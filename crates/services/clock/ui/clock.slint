@@ -1,0 +1,70 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// A time broken into calendar fields, in the local time zone.
+export struct ClockParts {
+    /// The year, such as 2026.
+    year: int,
+    /// The month, 1 (January) to 12.
+    month: int,
+    /// The day of the month, from 1.
+    day: int,
+    /// The day of the week, 1 (Monday) to 7 (Sunday), as ISO 8601 counts.
+    weekday: int,
+    /// The hour, 0 to 23.
+    hour: int,
+    /// The minute, 0 to 59.
+    minute: int,
+    /// The second, 0 to 59.
+    second: int,
+}
+
+/// The time now, and functions to write and compute dates in the local time zone.
+///
+/// It wakes the shell only as often as a window shows it: on the minute, or every second while a
+/// binding asks `now-every(1s)`.
+export global Clock {
+    /// Seconds since the Unix epoch, a whole number of them, as of the last tick. Ticks fall on
+    /// whole multiples of the interval on the wall clock.
+    ///
+    /// Read every 60 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `now-every(interval)`.
+    in property <float> now;
+    /// The first day of the week in the locale of the shell's environment (`LC_ALL`, `LC_TIME`,
+    /// `LANG`), numbered like `parts`' `weekday`: 1 (Monday) to 7 (Sunday). It is 7 for `en_US`, 1
+    /// for `de_DE`, and 1 for `C`, `POSIX` and a locale the shell doesn't know. Read once at start.
+    in property <int> first-weekday;
+    /// `now`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback now-every(interval: duration) -> float;
+    /// `time` (seconds since the Unix epoch, like `now`) in the local time zone, written with a
+    /// strftime pattern: `%H:%M`, `%a, %d.%m, %H:%M`, `%A, %-d. %B %Y`, `%V` for the ISO week. The
+    /// names of days and months (`%a %A %b %B`, `%p`) and the formats `%x %X %c %r` follow the
+    /// locale of the shell's environment (`LC_ALL`, `LC_TIME`, `LANG`), read once at start; `C`,
+    /// `POSIX` and a locale the shell doesn't know give English. `%^a` (and `%^B`, `%^p`, …)
+    /// write the name in capitals. A pattern that doesn't parse comes back as it is, and so does
+    /// one with a width such as `%5a` or `%3d`: unlike jiff's, the directives take `-`, `_` and `0`
+    /// as padding flags and no width.
+    pure callback format(time: float, pattern: string) -> string;
+    /// `time` (seconds since the Unix epoch, like `now`) as numbers in the local time zone, where a
+    /// calendar or a clock face computes with them instead of parsing `format`'s text. A `time`
+    /// that isn't a finite number, or is out of range, gives all zeros. Names of months and days
+    /// are `format`'s: `parts` has only numbers.
+    pure callback parts(time: float) -> ClockParts;
+    /// `format` in the time zone `zone`, an IANA name from the system's zoneinfo (`UTC`,
+    /// `Europe/Berlin`, `America/New_York`); a name the system doesn't know (logged) counts as
+    /// `UTC`.
+    pure callback format-in(time: float, zone: string, pattern: string) -> string;
+    /// The start of a day in the local time zone, in seconds since the Unix epoch; a month outside
+    /// 1 to 12 counts on into the next or back into the previous year, as calendars paging through
+    /// months need.
+    pure callback date(year: int, month: int, day: int) -> float;
+    /// How many days a month has; months outside 1 to 12 count as for `date`.
+    pure callback days-in-month(year: int, month: int) -> int;
+}

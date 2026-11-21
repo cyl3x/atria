@@ -1,0 +1,22 @@
+[package]
+name = "atria-clock"
+description = "The Clock global: the time, ticking only as often as something shows it, and date functions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+chrono.workspace = true
+jiff.workspace = true
+pure-rust-locales.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+atria-test-support.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
