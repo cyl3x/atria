@@ -1,0 +1,30 @@
+// A battery warning for the test in tests/e2e.rs: a `Logic` window alerts at 10 %,
+// and the text `warning` shows the level the last event came with, `none` before one.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { PowerBatteryAlert } from "@atria/power.slint";
+
+export component Warning inherits LayerWindow {
+    namespace: "test-battery";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 40px;
+
+    property <string> warning: "none";
+
+    callback power-battery-low(level: float);
+    power-battery-low(level) => { root.warning = "low at " + round(level * 100) + "%"; }
+
+    Rectangle {
+        background: white;
+        Text {
+            text: root.warning;
+            color: black;
+            accessible-id: "warning";
+        }
+    }
+}
+
+export component Alert inherits Logic {
+    PowerBatteryAlert { levels: [0.1]; }
+}

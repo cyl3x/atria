@@ -1,0 +1,16 @@
+// A window that copies with no wish for the clipboard, for the copy test in tests/e2e.rs: the IPC
+// handler `copy` calls `Clipboard.set-text`, and nothing here wants the clipboard read.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+
+export component Copier inherits LayerWindow {
+    namespace: "test-copy";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    callback copy(string);
+    copy(text) => { Clipboard.set-text(text); }
+}

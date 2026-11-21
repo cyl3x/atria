@@ -1,0 +1,48 @@
+// A picture in a global that one window shows and three never read, for the test in tests/e2e.rs:
+// `picture.png` (written by the test, big once decoded, a few KB on disk) is decoded when the
+// window that shows it reads it, and no other window pays for it.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export global Pictures {
+    out property <image> big: @image-url("picture.png");
+}
+
+export component Shown inherits LayerWindow {
+    namespace: "test-picture-shown";
+    anchors: { top: true, left: true };
+    width: 40px;
+    height: 40px;
+
+    Image {
+        source: Pictures.big;
+        image-fit: fill;
+    }
+}
+
+export component Plain1 inherits LayerWindow {
+    namespace: "test-picture-plain-1";
+    anchors: { top: true, right: true };
+    width: 40px;
+    height: 40px;
+
+    Rectangle { background: green; }
+}
+
+export component Plain2 inherits LayerWindow {
+    namespace: "test-picture-plain-2";
+    anchors: { bottom: true, left: true };
+    width: 40px;
+    height: 40px;
+
+    Rectangle { background: blue; }
+}
+
+export component Plain3 inherits LayerWindow {
+    namespace: "test-picture-plain-3";
+    anchors: { bottom: true, right: true };
+    width: 40px;
+    height: 40px;
+
+    Rectangle { background: yellow; }
+}

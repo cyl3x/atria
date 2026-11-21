@@ -1,0 +1,47 @@
+// A hidden on-request window whose `changed` handler on a shared global reads a service, for the
+// test in tests/e2e.rs: the bar's `flip` handler flips `State.open`, and the panel shows itself
+// only when the backlight, which changed while the panel was hidden, is above half (the panel's
+// copy of `Backlight` is linked to the value every window shows).
+
+import { LayerWindow, Shell } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+
+export global State {
+    in-out property <bool> open;
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-stale-bar";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+
+    callback flip();
+    flip => { State.open = !State.open; }
+
+    Rectangle {
+        background: #404040;
+        Text {
+            text: round(Backlight.screens[0].brightness * 100) + "%";
+            color: white;
+            accessible-id: "level";
+        }
+    }
+}
+
+export component Panel inherits LayerWindow {
+    namespace: "test-stale-panel";
+    starts-hidden: true;
+    anchors: { bottom: true };
+    width: 100px;
+    height: 20px;
+
+    out property <bool> open: State.open;
+    changed open => {
+        if Backlight.screens.length > 0 && Backlight.screens[0].brightness > 0.5 {
+            Shell.show(root.namespace);
+        }
+    }
+
+    Rectangle { background: white; }
+}

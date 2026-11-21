@@ -1,0 +1,107 @@
+// A bar that takes no keyboard (`KeyboardFocus.none`) and binds nothing to its popup, for
+// tests/e2e.rs: `open` opens a `PopupWindow` of three buttons (`m1`, `m2` which focuses the
+// `TextInput` `field`, and `sub`) and the field; arrows move the cursor only while the field has no
+// focus. `sub` opens a sub-menu popup of `s1` and `s2`. `state` says whether the bar has the
+// keyboard, `cursor-at` where the key navigation's cursor is.
+
+import { KeyboardFocus, LayerWindow, Surface, Cursor } from "@atria/lib.slint";
+
+component Cell inherits Rectangle {
+    in property <string> id;
+    callback activated();
+    width: 50px;
+    height: 30px;
+    background: Cursor.visible && Cursor.at == root.id ? #ffcc00 : #404040;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.id;
+    accessible-action-default => { root.activated(); }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popup-keyboard";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 100px;
+    background: #202020;
+    keyboard-focus: KeyboardFocus.none;
+    key-navigation: true;
+
+    Text {
+        x: 120px;
+        y: 0px;
+        text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+        color: white;
+        accessible-role: text;
+        accessible-id: "state";
+    }
+
+    Text {
+        x: 120px;
+        y: 20px;
+        text: Cursor.at;
+        color: white;
+        accessible-role: text;
+        accessible-id: "cursor-at";
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    Rectangle {
+        x: 200px;
+        y: 50px;
+        width: 100px;
+        height: 50px;
+        background: #303060;
+        accessible-role: button;
+        accessible-id: "outside";
+        accessible-label: "outside";
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 150px;
+        height: 130px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #606060;
+            Cell { x: 0px; y: 0px; id: "m1"; }
+            Cell { x: 0px; y: 30px; id: "m2"; activated => { field.focus(); } }
+            Cell { x: 0px; y: 60px; id: "sub"; activated => { sub-menu.show(); } }
+            field := TextInput {
+                x: 0px;
+                y: 95px;
+                width: 140px;
+                height: 20px;
+                color: white;
+                accessible-role: text-input;
+                accessible-id: "field";
+            }
+        }
+        sub-menu := PopupWindow {
+            x: 60px;
+            y: 0px;
+            width: 80px;
+            height: 70px;
+            close-policy: close-on-click-outside;
+            Rectangle {
+                background: #303060;
+                Cell { x: 0px; y: 0px; id: "s1"; }
+                Cell { x: 0px; y: 35px; id: "s2"; }
+            }
+        }
+    }
+}

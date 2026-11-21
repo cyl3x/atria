@@ -1,0 +1,90 @@
+// Who gets a controller's key for tests/e2e.rs: a window that takes the keyboard and records the
+// controller's keys that reach it as keys (`test-pad-accept-keys`), and a window that declares `pad-key -> EventResult`
+// and answers accept or reject, as its buttons set (`test-pad-accept-handler`).
+// Test hooks: the `accessible-id`s `keys` (the keys received, in order), `calls` (the handler's
+// calls, as the keys it got), `pad-count` (the controllers connected), `accept` and `reject`.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { Pad, PadKey } from "@atria/pad.slint";
+
+component Switch inherits Rectangle {
+    in property <string> id;
+    callback activated();
+    height: 20px;
+    background: #404040;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-action-default => { root.activated(); }
+}
+
+export component Keys inherits LayerWindow {
+    namespace: "test-pad-accept-keys";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: scope;
+    width: 400px;
+    height: 100px;
+    background: #202020;
+
+    property <string> keys;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            // only the keys a controller sends: the test's Shift, which gives the seat a keyboard,
+            // reaches this window too
+            if event.text == Key.RightArrow {
+                root.keys += "right ";
+            } else if event.text == Key.Return {
+                root.keys += "return ";
+            }
+            accept
+        }
+    }
+
+    Text {
+        text: root.keys;
+        accessible-role: text;
+        accessible-id: "keys";
+    }
+}
+
+export component Handler inherits LayerWindow {
+    namespace: "test-pad-accept-handler";
+    anchors: { bottom: true, left: true };
+    width: 400px;
+    height: 100px;
+    background: #303030;
+
+    property <bool> accepting: true;
+    property <string> calls;
+    pure function key-name(key: PadKey) -> string {
+        return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+    }
+    callback pad-key-pressed(/* key */ PadKey) -> EventResult;
+    pad-key-pressed(key) => {
+        root.calls += root.key-name(key) + " ";
+        return root.accepting ? EventResult.accept : EventResult.reject;
+    }
+
+    VerticalLayout {
+        Text {
+            text: root.calls;
+            accessible-role: text;
+            accessible-id: "calls";
+        }
+        Text {
+            text: Pad.controllers.length;
+            accessible-role: text;
+            accessible-id: "pad-count";
+        }
+        Switch {
+            id: "accept";
+            activated => { root.accepting = true; }
+        }
+        Switch {
+            id: "reject";
+            activated => { root.accepting = false; }
+        }
+    }
+}

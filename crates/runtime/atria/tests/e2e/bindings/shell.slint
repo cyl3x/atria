@@ -1,0 +1,23 @@
+// A window that counts calls, in a config that imports neither `Sway` nor `Compositor`, for the
+// bindings test in tests/e2e.rs: sway's `nop atria call count` reaches the shell all the same.
+// Test hook: the `accessible-id` `calls` shows the number of calls.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Counter inherits LayerWindow {
+    namespace: "test-bindings";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+
+    in-out property <int> calls;
+    callback count();
+    count => { root.calls += 1; }
+
+    Text {
+        text: "calls: \{root.calls}";
+        accessible-role: text;
+        accessible-id: "calls";
+    }
+}

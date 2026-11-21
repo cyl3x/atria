@@ -1,0 +1,83 @@
+// The field of another client that wants text, as `InputMethod` shows it, for the tests in
+// tests/e2e.rs. Test hooks: the `accessible-id`s; `commit`, `delete`, `key-a`, `key-backspace`, `key-shift-b` and `key-ctrl-left` are buttons.
+
+import { Palette } from "std-widgets.slint";
+import { LayerWindow, Logic, ServiceAvailability } from "@atria/lib.slint";
+import { InputMethod, InputMethodKeyboard, InputMethodPurpose } from "@atria/inputmethod.slint";
+
+export component Typing inherits LayerWindow {
+    namespace: "test-input-method";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 160px;
+    background: Palette.background;
+
+    Text { x: 0; y: 0; text: InputMethod.waiting-for-touch ? "no touch" : InputMethod.available ? "available" : InputMethod.availability == ServiceAvailability.not-configured ? "not configured" : InputMethod.availability == ServiceAvailability.in-use ? "in use" : InputMethod.availability == ServiceAvailability.not-supported ? "not supported" : "starting"; accessible-id: "state"; color: Palette.foreground; }
+    Text { x: 150px; y: 0; text: InputMethod.active ? "active" : "idle"; accessible-id: "active"; color: Palette.foreground; }
+    Text {
+        x: 0;
+        y: 20px;
+        text: InputMethod.purpose == InputMethodPurpose.password ? "password" : InputMethod.purpose == InputMethodPurpose.email ? "email" : InputMethod.purpose == InputMethodPurpose.pin ? "pin" : "normal";
+        accessible-id: "purpose";
+        color: Palette.foreground;
+    }
+    Text { x: 150px; y: 20px; text: "[" + InputMethod.surrounding-text + "]" + InputMethod.cursor; accessible-id: "around"; color: Palette.foreground; }
+    Rectangle {
+        x: 0;
+        y: 60px;
+        width: 140px;
+        height: 30px;
+        accessible-id: "commit";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.commit("hi"); } }
+    }
+    Rectangle {
+        x: 150px;
+        y: 60px;
+        width: 140px;
+        height: 30px;
+        accessible-id: "delete";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.delete(1, 0); } }
+    }
+    Rectangle {
+        x: 0px;
+        y: 100px;
+        width: 70px;
+        height: 30px;
+        accessible-id: "key-a";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.press("a"); InputMethod.release("a"); } }
+    }
+    Rectangle {
+        x: 75px;
+        y: 100px;
+        width: 70px;
+        height: 30px;
+        accessible-id: "key-backspace";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.press(Key.Backspace); InputMethod.release(Key.Backspace); } }
+    }
+    Rectangle {
+        x: 150px;
+        y: 100px;
+        width: 70px;
+        height: 30px;
+        accessible-id: "key-shift-b";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.press(Key.Shift); InputMethod.press("b"); InputMethod.release("b"); InputMethod.release(Key.Shift); } }
+    }
+    Rectangle {
+        x: 225px;
+        y: 100px;
+        width: 70px;
+        height: 30px;
+        accessible-id: "key-ctrl-left";
+        accessible-role: button;
+        TouchArea { clicked => { InputMethod.press(Key.Control); InputMethod.press(Key.LeftArrow); InputMethod.release(Key.LeftArrow); InputMethod.release(Key.Control); } }
+    }
+}
+
+export component TypingWatch inherits Logic {
+    InputMethodKeyboard { }
+}

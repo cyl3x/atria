@@ -1,0 +1,15 @@
+// An on-request window in the deferred half of the startup. Test hook: the `accessible-id`
+// `version`, a text the tests break (`text: "one";`).
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-startup-panel";
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+
+    Text { text: "one"; color: black; accessible-id: "version"; }
+}

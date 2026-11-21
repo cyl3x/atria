@@ -1,0 +1,64 @@
+// A consent window for the tests in tests/e2e.rs: `test-consent` (on-request, exclusive keyboard)
+// acts on Return, which `acted` counts, only once its `Armed` says so; `ignored` counts the
+// Returns it dropped. `test-consent-password` holds a password field and a plain one with text in
+// them, for the test that element queries never return a password's text.
+
+import { KeyboardFocus, LayerWindow, Armed } from "@atria/lib.slint";
+
+export component Consent inherits LayerWindow {
+    namespace: "test-consent";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: keys;
+    background: #202020;
+
+    property <int> acted;
+    property <int> ignored;
+
+    // IPC handler: starts another request while the window stays shown
+    callback next-request();
+    property <int> request;
+    next-request => { root.request += 1; }
+
+    armed := Armed { key: "request-\{root.request}"; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return && !event.repeat {
+                if armed.armed { root.acted += 1; } else { root.ignored += 1; }
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            width: 200px;
+            Text { text: "\{root.acted}"; color: white; accessible-role: text; accessible-id: "acted"; }
+            Text { text: "\{root.ignored}"; color: white; accessible-role: text; accessible-id: "ignored"; }
+            Text { text: armed.armed ? "armed" : "waiting"; color: white; accessible-role: text; accessible-id: "state"; }
+        }
+    }
+}
+
+export component Secrets inherits LayerWindow {
+    namespace: "test-consent-password";
+    background: #202020;
+
+    VerticalLayout {
+        width: 200px;
+        TextInput {
+            height: 20px;
+            color: white;
+            input-type: InputType.password;
+            text: "hunter2";
+            accessible-role: text-input;
+            accessible-id: "secret";
+        }
+        TextInput {
+            height: 20px;
+            color: white;
+            text: "visible";
+            accessible-role: text-input;
+            accessible-id: "plain";
+        }
+    }
+}

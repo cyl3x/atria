@@ -1,0 +1,54 @@
+// Layer windows for the `Surface.pointer-over` test in tests/e2e.rs. `test-pointer-over` says
+// whether the pointer is over it (`accessible-id` `state`), and its `open` button opens a popup
+// whose `inside` button closes it, below the window so that only the popup is under the pointer there; `test-pointer-over-other` is another window to move the pointer to.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Over inherits LayerWindow {
+    namespace: "test-pointer-over";
+    anchors: { top: true, right: true };
+    width: 200px;
+    height: 80px;
+    background: white;
+
+    VerticalLayout {
+        Text {
+            text: Surface.pointer-over ? "over" : "away";
+            accessible-role: text;
+            accessible-id: "state";
+        }
+        TouchArea {
+            height: 20px;
+            accessible-role: button;
+            accessible-id: "open";
+            clicked => { popup.show(); }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: 90px;
+        width: 100px;
+        height: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #cccccc; }
+        TouchArea {
+            accessible-role: button;
+            accessible-id: "inside";
+            clicked => { popup.close(); }
+        }
+    }
+}
+
+export component Other inherits LayerWindow {
+    namespace: "test-pointer-over-other";
+    anchors: { bottom: true, left: true };
+    width: 100px;
+    height: 40px;
+    background: #884444;
+
+    TouchArea {
+        accessible-role: button;
+        accessible-id: "other";
+    }
+}

@@ -1,0 +1,5 @@
+// Re-exports only, so the runtime splits its startup: the bar compiles first, the panel's
+// file after the first frame. The tests in tests/e2e/startup_errors.rs break one of the two files
+// in a copy of this directory.
+export { Bar } from "bar.slint";
+export { Panel } from "panel.slint";

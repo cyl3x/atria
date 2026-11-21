@@ -1,0 +1,23 @@
+// A window on every output that asks `System.cpu-every`, for the reload test in
+// tests/e2e/lifecycle.rs: the window on an output that is powered off never draws, so a reload's
+// demand waits for the limit, and then counts only the windows that did.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+
+export component Strip inherits LayerWindow {
+    namespace: "test-powered-off";
+    per-output: true;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    Text { text: "\{System.cpu-every(500ms).total}"; color: white; }
+    Text {
+        y: 10px;
+        text: Surface.shown ? "shown" : "hidden";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+}

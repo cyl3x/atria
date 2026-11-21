@@ -1,0 +1,37 @@
+// Two bars with an exclusive zone and no `Sway.refresh()`, for the zone test in tests/e2e.rs:
+// `test-zone-bar` (always shown, 40px at the top) and `test-zone-dock` (on-request, 30px at the
+// bottom), each saying the height of the workspace on its output, which sway lowers by the zones
+// without telling anyone. Test hook: the `accessible-id` `height`.
+
+import { ExclusiveZone, LayerWindow, Lists, Screen } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Palette } from "std-widgets.slint";
+
+component Height inherits Text {
+    property <int> own: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    text: own >= 0 ? Compositor.workspaces[own].height : -1;
+    color: Palette.foreground;
+    accessible-role: text;
+    accessible-id: "height";
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-zone-bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.reserve;
+    exclusive-size: 40px;
+    background: Palette.alternate-background;
+    Height {}
+}
+
+export component Dock inherits LayerWindow {
+    namespace: "test-zone-dock";
+    per-output: true;
+    starts-hidden: true;
+    anchors: { bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.reserve;
+    exclusive-size: 30px;
+    background: Palette.alternate-background;
+    Height {}
+}

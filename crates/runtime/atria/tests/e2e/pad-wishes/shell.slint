@@ -1,0 +1,107 @@
+// The wish for the controller's keys for tests/e2e.rs: two windows that both want them
+// (`test-pad-wishes-wheel` and `test-pad-wishes-keyboard`, which declares `pad-key`), and a window
+// that takes the keyboard and records the keys that reach it (`test-pad-wishes-keys`). The test
+// shows the first two and hides them one at a time, and desktop mode sends the keys on to the applications only
+// once none is shown.
+// Test hooks: the `accessible-id`s `keys` (the keys received as keys), `calls` (the `pad-key` calls,
+// as the keys it got), `pad-count` (the controllers connected), `desktop` (desktop mode's state) and
+// `desktop-on`.
+
+import { KeyboardFocus, LayerWindow, Logic } from "@atria/lib.slint";
+import { Pad, PadDesktop, PadKey, PadPointer, PadKeysToShell } from "@atria/pad.slint";
+
+// desktop mode is a placed element, so the shared `State` holds the switch
+export global State {
+    in-out property <bool> desktop;
+}
+
+export component PadMode inherits Logic {
+    if State.desktop: PadPointer { }
+}
+
+export component WheelWindow inherits LayerWindow {
+    namespace: "test-pad-wishes-wheel";
+    starts-hidden: true;
+    anchors: { bottom: true, left: true };
+    width: 200px;
+    height: 50px;
+    background: #303030;
+
+    PadKeysToShell { }
+}
+
+export component TypingWindow inherits LayerWindow {
+    namespace: "test-pad-wishes-keyboard";
+    starts-hidden: true;
+    anchors: { bottom: true, right: true };
+    width: 200px;
+    height: 50px;
+    background: #303030;
+
+    property <string> calls;
+    // accepting keeps the window that has the keyboard from getting them as keys too
+    pure function key-name(key: PadKey) -> string {
+        return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+    }
+    callback pad-key-pressed(/* key */ PadKey) -> EventResult;
+    pad-key-pressed(key) => {
+        root.calls += root.key-name(key) + " ";
+        return EventResult.accept;
+    }
+
+    PadKeysToShell { }
+
+    Text {
+        text: root.calls;
+        accessible-role: text;
+        accessible-id: "calls";
+    }
+}
+
+export component KeysWindow inherits LayerWindow {
+    namespace: "test-pad-wishes-keys";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: scope;
+    width: 400px;
+    height: 100px;
+    background: #202020;
+
+    property <string> keys;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            // only the keys a controller sends
+            if event.text == Key.RightArrow {
+                root.keys += "right ";
+            }
+            accept
+        }
+    }
+
+    VerticalLayout {
+        Text {
+            text: root.keys;
+            accessible-role: text;
+            accessible-id: "keys";
+        }
+        Text {
+            text: Pad.controllers.length;
+            accessible-role: text;
+            accessible-id: "pad-count";
+        }
+        Text {
+            text: Pad.desktop == PadDesktop.on ? "on" : Pad.desktop == PadDesktop.failed ? "failed" : "off";
+            accessible-role: text;
+            accessible-id: "desktop";
+        }
+        Rectangle {
+            height: 20px;
+            background: #404040;
+            accessible-role: button;
+            accessible-id: "desktop-on";
+            accessible-action-default => { State.desktop = true; }
+        }
+    }
+}

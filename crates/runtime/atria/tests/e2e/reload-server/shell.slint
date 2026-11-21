@@ -1,0 +1,25 @@
+// A bar and a notification server in a `Logic` window, for the reload tests in
+// tests/e2e/lifecycle.rs: the server owns its bus name for as long as a counting window places it.
+// Test hook: the `accessible-id` `version`.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { NotificationServer } from "@atria/notifications.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-reload-server";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    Text {
+        text: "one";
+        color: white;
+        accessible-role: text;
+        accessible-id: "version";
+    }
+}
+
+export component Server inherits Logic {
+    NotificationServer { }
+}

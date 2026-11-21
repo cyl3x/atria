@@ -1,0 +1,83 @@
+// Drops into the shell's windows, for the tests in tests/e2e.rs. `test-drop` accepts a drag
+// with the action the source proposes and says what happens (`accessible-id` `state`, `asks`,
+// `drops` and the last position as `spot`); `test-drop-other` is a second window that accepts and counts the same way; and
+// `test-drop-refuses` answers every hover with no action; and `test-drop-hides` starts hidden, which
+// the tests show and hide.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+component Target inherits Rectangle {
+    in property <string> label;
+    in property <bool> accepts: true;
+    property <int> asks;
+    property <int> drops;
+    property <string> spot: "none";
+    background: white;
+
+    area := DropArea {
+        can-drop(event) => {
+            root.asks += 1;
+            root.spot = Math.round(event.position.x / 1px) + "," + Math.round(event.position.y / 1px);
+            return root.accepts ? event.proposed-action : DragAction.none;
+        }
+        dropped(event) => {
+            root.drops += 1;
+            return event.proposed-action;
+        }
+    }
+    VerticalLayout {
+        Text {
+            text: area.has-drag ? "over" : "away";
+            accessible-role: text;
+            accessible-id: "state";
+        }
+        Text {
+            text: "asks " + root.asks;
+            accessible-role: text;
+            accessible-id: "asks";
+        }
+        Text {
+            text: "drops " + root.drops;
+            accessible-role: text;
+            accessible-id: "drops";
+        }
+        Text {
+            text: "at " + root.spot;
+            accessible-role: text;
+            accessible-id: "spot";
+        }
+    }
+}
+
+export component Drop inherits LayerWindow {
+    namespace: "test-drop";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 200px;
+    Target {}
+}
+
+export component Other inherits LayerWindow {
+    namespace: "test-drop-other";
+    anchors: { top: true, right: true };
+    width: 200px;
+    height: 100px;
+    Target {}
+}
+
+export component Refuses inherits LayerWindow {
+    namespace: "test-drop-refuses";
+    anchors: { bottom: true, left: true };
+    width: 200px;
+    height: 100px;
+    Target { accepts: false; }
+}
+
+export component Hides inherits LayerWindow {
+    namespace: "test-drop-hides";
+    anchors: { bottom: true, right: true };
+    starts-hidden: true;
+    width: 200px;
+    height: 100px;
+    Target {}
+}

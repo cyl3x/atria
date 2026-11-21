@@ -1,0 +1,58 @@
+// A config that is reloaded under the test in tests/e2e.rs, which works on a copy of it:
+// `test-reload-bar` (always shown) shows the `version` text the test edits, the `count` of the
+// shared `State`, and which deferred call waits (`ask` defers, `answer` ends it); `test-reload-panel`
+// (on-request) shows nothing that outlives a reload; `test-reload-kept` (on-request) shows itself
+// while `State.kept` holds, and the bar's `keep` handler sets that. Test hooks: the
+// `accessible-id`s `version`, `count` and `waiting` in the bar.
+
+import { Ipc, LayerWindow } from "@atria/lib.slint";
+
+export global State {
+    in-out property <int> count;
+    in-out property <bool> kept;
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-reload-bar";
+    anchors: { top: true, left: true };
+    width: 160px;
+    height: 60px;
+    background: #202020;
+
+    in-out property <int> waiting;
+
+    callback bump();
+    bump => { State.count += 1; }
+    callback keep(bool);
+    keep(flag) => { State.kept = flag; }
+    callback ask() -> string;
+    ask => {
+        root.waiting = Ipc.defer();
+        return "";
+    }
+
+    VerticalLayout {
+        Text { text: "one"; color: white; accessible-id: "version"; }
+        Text { text: "count " + State.count; color: white; accessible-id: "count"; }
+        Text { text: "waiting " + root.waiting; color: white; accessible-id: "waiting"; }
+    }
+}
+
+export component Panel inherits LayerWindow {
+    namespace: "test-reload-panel";
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}
+
+export component Kept inherits LayerWindow {
+    namespace: "test-reload-kept";
+    starts-hidden: true;
+    shown-while: State.kept;
+    anchors: { bottom: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}

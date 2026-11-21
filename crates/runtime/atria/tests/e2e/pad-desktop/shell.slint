@@ -1,0 +1,116 @@
+// Desktop mode of the pad for tests/e2e.rs: one window across the top of the output that takes
+// the keyboard, records the keys that reach it, and shows what the pointer does over it. Its
+// buttons switch desktop mode on (the keys go to the applications) and off through their
+// accessible action, so a test needn't use the pointer for that.
+// Test hooks: the `accessible-id`s `desktop` (off, on, failed), `failure`, `pointer-x`, `button`
+// (down while a pointer button is held), `clicks`, `keys` (the keys received, in order),
+// `modifiers`, `pad-count` (the controllers connected), `desktop-on` and `desktop-off`.
+
+import { Keyboard, KeyboardFocus, LayerWindow, Logic } from "@atria/lib.slint";
+import { Pad, PadPointer, PadDesktop } from "@atria/pad.slint";
+
+component Switch inherits Rectangle {
+    in property <string> id;
+    callback activated();
+    height: 20px;
+    background: #404040;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-action-default => { root.activated(); }
+}
+
+// desktop mode is a placed element, so the shared `State` holds the switch
+export global State {
+    in-out property <bool> desktop;
+}
+
+export component PadMode inherits Logic {
+    if State.desktop: PadPointer { }
+}
+
+export component Desktop inherits LayerWindow {
+    namespace: "test-pad-desktop";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: scope;
+    width: 1600px;
+    height: 300px;
+    background: #202020;
+
+    property <string> keys;
+    property <int> clicks;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return {
+                root.keys += "return ";
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.keys += "up ";
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.keys += "escape ";
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        Text {
+            text: Pad.desktop == PadDesktop.on ? "on" : Pad.desktop == PadDesktop.failed ? "failed" : "off";
+            accessible-role: text;
+            accessible-id: "desktop";
+        }
+        Text {
+            text: Pad.has-desktop-failure ? Pad.desktop-failure.detail : "";
+            accessible-role: text;
+            accessible-id: "failure";
+        }
+        Text {
+            text: Pad.controllers.length;
+            accessible-role: text;
+            accessible-id: "pad-count";
+        }
+        Text {
+            text: Keyboard.modifiers.shift ? "shift" : "none";
+            accessible-role: text;
+            accessible-id: "modifiers";
+        }
+        Text {
+            text: root.keys;
+            accessible-role: text;
+            accessible-id: "keys";
+        }
+        Text {
+            text: area.pressed ? "down" : "up";
+            accessible-role: text;
+            accessible-id: "button";
+        }
+        Text {
+            text: root.clicks;
+            accessible-role: text;
+            accessible-id: "clicks";
+        }
+        Text {
+            text: Math.round(area.mouse-x / 1px);
+            accessible-role: text;
+            accessible-id: "pointer-x";
+        }
+        Switch {
+            id: "desktop-on";
+            activated => {
+                State.desktop = true;
+            }
+        }
+        Switch {
+            id: "desktop-off";
+            activated => { State.desktop = false; }
+        }
+        area := TouchArea {
+            clicked => { root.clicks += 1; }
+        }
+    }
+}

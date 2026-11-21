@@ -1,0 +1,21 @@
+// A window that sizes from an `if` child, for the test in tests/e2e.rs: `test-if-sizing`
+// (on-request) is anchored top, left and right and holds only `if Surface.shown: VerticalLayout`
+// around a 40px bar. A bare Rectangle child, with or without `if`, never sizes a window; a layout
+// does. Test hook: the `accessible-id` `bar`.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export component IfSizing inherits LayerWindow {
+    namespace: "test-if-sizing";
+    starts-hidden: true;
+    anchors: { top: true, left: true, right: true };
+
+    if Surface.shown: VerticalLayout {
+        Rectangle {
+            height: 40px;
+            background: #3070c0;
+            accessible-role: text;
+            accessible-id: "bar";
+        }
+    }
+}

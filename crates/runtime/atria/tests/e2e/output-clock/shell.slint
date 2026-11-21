@@ -1,0 +1,27 @@
+// A bar on every output with the clock's seconds, for the output power test in
+// tests/e2e/outputs.rs. Test hooks: the `accessible-id`s `seconds` and `state`.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-output-clock";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    height: 20px;
+    background: #204060;
+
+    Text {
+        x: 100px;
+        text: Surface.shown ? "shown" : "hidden";
+        color: white;
+        accessible-role: text;
+        accessible-id: "state";
+    }
+    Text {
+        text: Clock.format(Clock.now-every(1s), "%S");
+        color: white;
+        accessible-role: text;
+        accessible-id: "seconds";
+    }
+}

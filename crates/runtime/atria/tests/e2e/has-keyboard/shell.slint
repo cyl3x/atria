@@ -1,0 +1,112 @@
+// Layer windows for the `Surface.has-keyboard` tests in tests/e2e.rs. `test-keyboard` and
+// `test-keyboard-second` take the keyboard on a click (`KeyboardFocus.on-click`) and say whether
+// they have it (`accessible-id` `state`); the first one's `open` button opens a popup of its own,
+// whose `inside` button closes it. `test-keyboard-closing` is the panel of
+// docs/guide/how-to/panel-window.md: on-request, and it hides itself when the keyboard goes
+// elsewhere. `test-keyboard-bar` takes no keyboard at all. `test-keyboard-second` also shows the
+// held modifiers (`Keyboard.modifiers`).
+
+import { Keyboard, KeyboardFocus, LayerWindow, Shell, Surface } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-keyboard-bar";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #884444;
+
+    TouchArea {
+        accessible-role: button;
+        accessible-id: "bar";
+    }
+}
+
+export component Plain inherits LayerWindow {
+    namespace: "test-keyboard";
+    anchors: { top: true, right: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    width: 200px;
+    height: 80px;
+    background: white;
+
+    VerticalLayout {
+        Text {
+            text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+            accessible-role: text;
+            accessible-id: "state";
+        }
+        TouchArea {
+            height: 20px;
+            accessible-role: button;
+            accessible-id: "open";
+            clicked => { popup.show(); }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #cccccc; }
+        TouchArea {
+            accessible-role: button;
+            accessible-id: "inside";
+            clicked => { popup.close(); }
+        }
+    }
+}
+
+export component Second inherits LayerWindow {
+    namespace: "test-keyboard-second";
+    anchors: { bottom: true, right: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    width: 200px;
+    height: 40px;
+    background: white;
+
+    VerticalLayout {
+        Text {
+            text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+            accessible-role: text;
+            accessible-id: "state";
+        }
+        Text {
+            text: Keyboard.modifiers.shift ? "shift" : Keyboard.modifiers.alt ? "alt" : "none";
+            accessible-role: text;
+            accessible-id: "modifiers";
+        }
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-id: "second";
+    }
+}
+
+export component Closing inherits LayerWindow {
+    namespace: "test-keyboard-closing";
+    anchors: { top: true, right: true };
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.on-click;
+    width: 200px;
+    height: 80px;
+    background: white;
+
+    property <bool> has-keyboard: Surface.keyboard-focused;
+    changed has-keyboard => {
+        if !root.has-keyboard {
+            Shell.hide(root.namespace);
+        }
+    }
+
+    Text {
+        text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-id: "panel";
+    }
+}

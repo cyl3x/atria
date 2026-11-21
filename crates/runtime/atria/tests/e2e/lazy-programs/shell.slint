@@ -1,0 +1,59 @@
+// One window that draws with each kind of FemtoVG shader program the example shell doesn't use at
+// rest: gradients (linear, radial, conic), an image, a drop shadow's blur and a concave path. The
+// programs are linked when a first draw needs them, for the test in tests/e2e/lazy_programs.rs.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Programs inherits LayerWindow {
+    namespace: "test-lazy-programs";
+    anchors: { top: true, left: true };
+    width: 280px;
+    height: 40px;
+
+    Rectangle {
+        x: 0px;
+        width: 40px;
+        height: 40px;
+        background: @linear-gradient(90deg, #ff0000 0%, #ff0000 100%);
+    }
+
+    Rectangle {
+        x: 40px;
+        width: 40px;
+        height: 40px;
+        background: @radial-gradient(circle, #00ff00 0%, #00ff00 100%);
+    }
+
+    Rectangle {
+        x: 80px;
+        width: 40px;
+        height: 40px;
+        background: @conic-gradient(#0000ff 0deg, #0000ff 360deg);
+    }
+
+    Image {
+        x: 120px;
+        width: 40px;
+        height: 40px;
+        source: @image-url("magenta.png");
+        image-fit: fill;
+    }
+
+    Rectangle {
+        x: 190px;
+        y: 5px;
+        width: 30px;
+        height: 30px;
+        background: #000000;
+        drop-shadow-color: #ff0000;
+        drop-shadow-blur: 8px;
+    }
+
+    Path {
+        x: 240px;
+        width: 40px;
+        height: 40px;
+        commands: "M 0 0 L 40 0 L 40 40 L 20 40 L 20 20 L 0 20 Z";
+        fill: #ff8000;
+    }
+}

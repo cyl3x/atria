@@ -1,0 +1,32 @@
+// Test hooks for the example shell's on-screen keyboard (tests/e2e-shell/keyboard.slint): three
+// keyboards that are always shown, one per layout (`us`, `de`, and the compositor's own).
+
+import { Palette } from "std-widgets.slint";
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { InputMethodKeyboard } from "@atria/inputmethod.slint";
+import { OnScreenKeyboard } from "keyboard.slint";
+
+export component Us inherits LayerWindow {
+    namespace: "test-keyboard-us";
+    anchors: { top: true, left: true };
+    background: Palette.background;
+    HorizontalLayout { OnScreenKeyboard { layout: "us"; } }
+}
+
+export component De inherits LayerWindow {
+    namespace: "test-keyboard-de";
+    anchors: { top: true, right: true };
+    background: Palette.background;
+    HorizontalLayout { OnScreenKeyboard { layout: "de"; } }
+}
+
+export component Session inherits LayerWindow {
+    namespace: "test-keyboard-session";
+    anchors: { bottom: true, left: true };
+    background: Palette.background;
+    HorizontalLayout { OnScreenKeyboard { } }
+}
+
+export component Typing inherits Logic {
+    InputMethodKeyboard { }
+}

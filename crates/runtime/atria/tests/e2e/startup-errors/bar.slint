@@ -1,0 +1,14 @@
+// An always-shown window with a text the tests break (`text: "one";`) and fix. Test hook: the
+// `accessible-id` `version`.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-startup-bar";
+    anchors: { top: true, left: true };
+    width: 160px;
+    height: 60px;
+    background: #202020;
+
+    Text { text: "one"; color: white; accessible-id: "version"; }
+}

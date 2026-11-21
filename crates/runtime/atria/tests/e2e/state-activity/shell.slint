@@ -1,0 +1,40 @@
+// A panel whose button and `toggle` handler flip a shared `State` that an activity element in a
+// `Logic` window follows, for the tests in tests/e2e/lifecycle.rs. Test hooks: the `accessible-id`s
+// `button` and `state`.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { PadPointer } from "@atria/pad.slint";
+
+export global State {
+    in-out property <bool> on;
+}
+
+export component Panel inherits LayerWindow {
+    namespace: "test-state-activity";
+    anchors: { top: true, left: true };
+    width: 120px;
+    height: 40px;
+    background: #202020;
+
+    callback toggle();
+    toggle => { State.on = !State.on; }
+
+    Text {
+        text: State.on ? "on" : "off";
+        color: white;
+        accessible-role: text;
+        accessible-id: "state";
+    }
+    Rectangle {
+        y: 20px;
+        height: 20px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "button";
+        TouchArea { clicked => { State.on = !State.on; } }
+    }
+}
+
+export component Activity inherits Logic {
+    if State.on: PadPointer { }
+}

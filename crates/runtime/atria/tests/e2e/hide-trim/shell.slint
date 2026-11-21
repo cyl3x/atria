@@ -1,0 +1,21 @@
+// An on-request window that draws a picture only while shown, for the test in
+// tests/e2e/pictures.rs: the decoded picture and the renderer's texture (llvmpipe keeps it in the
+// heap) are freed when the window hides, and the trim after an unmap gives their pages back to the
+// kernel. `picture.png` is written by the test.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Picture inherits LayerWindow {
+    namespace: "test-hidden-picture";
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 200px;
+
+    if Surface.shown: Image {
+        source: @image-url("picture.png");
+        width: 100%;
+        height: 100%;
+        image-fit: fill;
+    }
+}

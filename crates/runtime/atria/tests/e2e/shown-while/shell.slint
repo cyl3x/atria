@@ -1,0 +1,38 @@
+// A window that shows itself while a flag in the shared `State` holds, for the shown-while test in
+// tests/e2e.rs: `test-shown-while-control` is always shown and its IPC handler `set-flag` sets the
+// flag; `test-shown-while` (on-request, `linger: 1000ms`) binds `shown-while: State.flag`. Test
+// hooks: the `accessible-id` `state` in the second, which reads `Surface.visible`.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export global State {
+    in-out property <bool> flag;
+}
+
+export component Control inherits LayerWindow {
+    namespace: "test-shown-while-control";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    callback set-flag(bool);
+    set-flag(flag) => { State.flag = flag; }
+}
+
+export component Dialog inherits LayerWindow {
+    namespace: "test-shown-while";
+    starts-hidden: true;
+    shown-while: State.flag;
+    linger: 1000ms;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+
+    Text {
+        text: Surface.visible ? "visible" : "leaving";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+}

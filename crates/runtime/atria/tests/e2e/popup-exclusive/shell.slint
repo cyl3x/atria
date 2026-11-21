@@ -1,0 +1,111 @@
+// A bar that holds the keyboard exclusively while its popup is open, for tests/e2e.rs: `open` opens
+// a `PopupWindow` with a `TextInput` (`field`), `outside` is a click target of the bar outside the
+// popup, and `state` says whether the bar has the keyboard.
+
+import { KeyboardFocus, LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popup-exclusive";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 100px;
+    background: #202020;
+    keyboard-focus: menu.is-open ? KeyboardFocus.exclusive : KeyboardFocus.none;
+
+    Text {
+        x: 120px;
+        y: 0px;
+        text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    Rectangle {
+        x: 200px;
+        y: 50px;
+        width: 100px;
+        height: 50px;
+        background: #303060;
+        accessible-role: button;
+        accessible-id: "outside";
+        accessible-label: "outside";
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 150px;
+        height: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #606060; }
+        TextInput {
+            accessible-role: text-input;
+            accessible-id: "field";
+            init => { self.focus(); }
+        }
+    }
+}
+
+// Turns exclusive only when `take` inside its open popup is activated, so the popup exists before
+// the keyboard interactivity changes.
+export component Late inherits LayerWindow {
+    namespace: "test-popup-late";
+    anchors: { top: true, right: true };
+    width: 300px;
+    height: 100px;
+    background: #202020;
+    keyboard-focus: wants-keys ? KeyboardFocus.exclusive : KeyboardFocus.none;
+
+    property <bool> wants-keys;
+
+    Text {
+        x: 120px;
+        y: 0px;
+        text: wants-keys ? "exclusive" : "none";
+        accessible-role: text;
+        accessible-id: "wants";
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 150px;
+        height: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #606060; }
+        Rectangle {
+            accessible-role: button;
+            accessible-id: "take";
+            accessible-label: "take";
+            accessible-action-default => { root.wants-keys = true; }
+        }
+    }
+}

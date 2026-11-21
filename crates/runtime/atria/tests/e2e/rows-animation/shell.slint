@@ -1,0 +1,40 @@
+// A 60 fps animation over a list of 500 rows that each ask a source, for the budget test in
+// tests/e2e/lifecycle.rs. A source with no command and no file fails at once as not
+// configured, so no process runs: what the test costs is the windows' settling and the demand's
+// recompute on every frame. Test hook: the `test-rows` namespace.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Sources } from "@atria/sources.slint";
+
+export component Rows inherits LayerWindow {
+    namespace: "test-rows";
+    anchors: { top: true, left: true };
+    width: 400px;
+    height: 300px;
+    background: #202020;
+
+    // starts after the first frame, so the animation runs from a change
+    property <bool> running: false;
+    Timer {
+        interval: 200ms;
+        running: !root.running;
+        triggered => { root.running = true; }
+    }
+
+    for row in 500: Text {
+        x: mod(row, 10) * 30px;
+        y: floor(row / 10) * 6px;
+        font-size: 5px;
+        color: white;
+        text: Sources.output({ input: "row \{row}" }).text == "" ? "off" : "on";
+    }
+
+    Rectangle {
+        x: root.running ? 350px : 0px;
+        y: 290px;
+        width: 20px;
+        height: 10px;
+        background: #fb4934;
+        animate x { duration: 1s; iteration-count: -1; easing: linear; }
+    }
+}

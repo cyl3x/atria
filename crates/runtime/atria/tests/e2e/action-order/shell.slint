@@ -1,0 +1,21 @@
+// A window whose `go` handler sends two actions of one service, the first of which waits for an
+// activation token, for the ordering test in tests/e2e/lifecycle.rs. The second's short delay
+// keeps the order of the two lines in the file the order the actions arrived in.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+
+export component Window inherits LayerWindow {
+    namespace: "test-action-order";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    property <string> file: "@FILE@";
+    callback go();
+    go => {
+        Exec.spawn(["sh", "-c", "echo spawned >> " + root.file]);
+        Exec.shell("sleep 0.05; echo shell >> " + root.file);
+    }
+}

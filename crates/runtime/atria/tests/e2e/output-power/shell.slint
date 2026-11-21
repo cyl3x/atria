@@ -1,0 +1,20 @@
+// A window on every output, for the output-power test in tests/e2e.rs. It imports no service: which
+// outputs are powered off comes from the compositor's power protocol, not from a global. Test
+// hook: the `accessible-id` `state` shows `Surface.shown`, which is false while the output is off.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Strip inherits LayerWindow {
+    namespace: "test-output-power";
+    per-output: true;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+
+    Text {
+        text: Surface.shown ? "shown" : "hidden";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+}

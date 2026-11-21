@@ -1,0 +1,45 @@
+// Windows that are shown and hidden in quick succession, for the burst tests in tests/e2e.rs:
+// `test-burst-plain` (on-request) and `test-burst-linger` (on-request, `linger: 400ms`), and the
+// always shown `test-burst-control`, whose handlers show and hide them within one turn of the
+// event loop, before the compositor can answer between the calls.
+
+import { LayerWindow, Shell } from "@atria/lib.slint";
+
+export component Control inherits LayerWindow {
+    namespace: "test-burst-control";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    callback hide-at-once(string);
+    hide-at-once(namespace) => {
+        Shell.show(namespace);
+        Shell.hide(namespace);
+    }
+    callback show-hide-show(string);
+    show-hide-show(namespace) => {
+        Shell.show(namespace);
+        Shell.hide(namespace);
+        Shell.show(namespace);
+    }
+}
+
+export component Plain inherits LayerWindow {
+    namespace: "test-burst-plain";
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}
+
+export component Lingering inherits LayerWindow {
+    namespace: "test-burst-linger";
+    starts-hidden: true;
+    linger: 400ms;
+    anchors: { bottom: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}

@@ -1,0 +1,47 @@
+// An OSD for the test in tests/e2e.rs: `test-osd` is on-request, hides itself 3500 ms after the
+// last show, and is shown by the `backlight-screen-changed` and `audio-sink-changed` events. The text
+// `level` shows the brightness it was shown with and `volume-level` the volume.
+
+import { Layer, LayerWindow, Shell } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+
+export component Osd inherits LayerWindow {
+    namespace: "test-osd";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    starts-hidden: true;
+    hide-after: 3500ms;
+    width: 200px;
+    height: 40px;
+
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => { Shell.show(root.namespace); }
+
+    callback audio-sink-changed(volume: float, muted: bool);
+    audio-sink-changed(volume, muted) => { Shell.show(root.namespace); }
+
+    Rectangle {
+        background: white;
+        Text {
+            text: round(Backlight.screens[0].brightness * 100) + "%";
+            color: black;
+            accessible-id: "level";
+        }
+        Text {
+            y: 20px;
+            text: round(Audio.sink.volume * 100) + "%";
+            color: black;
+            accessible-id: "volume-level";
+        }
+    }
+}
+
+// always shown, so that the session has a window to find
+export component Bar inherits LayerWindow {
+    namespace: "test-osd-bar";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    Rectangle { background: #404040; }
+}

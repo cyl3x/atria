@@ -1,0 +1,58 @@
+// A bar at the right edge of the output whose popup is configured to hang over it, for
+// tests/e2e.rs: the compositor slides the popup back onto the output, so the button inside it is
+// not where the config's `x` puts it. `state` says what the button did.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popup-place";
+    anchors: { top: true, right: true };
+    width: 200px;
+    height: 40px;
+    background: #202020;
+
+    property <string> picked: "nothing";
+
+    Rectangle {
+        x: 140px;
+        width: 60px;
+        height: 40px;
+        background: #303060;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    Text {
+        x: 4px;
+        text: root.picked;
+        color: white;
+        accessible-role: text;
+        accessible-id: "state";
+    }
+
+    menu := PopupWindow {
+        x: 100px;
+        y: 44px;
+        width: 150px;
+        height: 50px;
+        Rectangle {
+            background: #404040;
+            Rectangle {
+                x: 100px;
+                width: 50px;
+                height: 50px;
+                background: #906030;
+                accessible-role: button;
+                accessible-id: "pick";
+                accessible-label: "pick";
+                TouchArea {
+                    clicked => { root.picked = "picked"; menu.close(); }
+                }
+            }
+        }
+    }
+}

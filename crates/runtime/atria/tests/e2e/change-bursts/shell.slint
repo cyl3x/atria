@@ -1,0 +1,31 @@
+// Requests that arrive in one turn of the event loop, for the change-handler test in
+// tests/e2e.rs: `set` stores its argument in `State.value`, and a `changed` handler counts every
+// value it sees in `State.seen`, shown under the accessible id `seen`.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export global State {
+    in-out property <string> value;
+    in-out property <int> seen;
+}
+
+export component Counter inherits LayerWindow {
+    namespace: "test-change-bursts";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    property <string> value: State.value;
+    changed value => { State.seen += 1; }
+
+    callback set(string);
+    set(value) => { State.value = value; }
+
+    Text {
+        text: "seen " + State.seen;
+        color: white;
+        accessible-role: text;
+        accessible-id: "seen";
+    }
+}

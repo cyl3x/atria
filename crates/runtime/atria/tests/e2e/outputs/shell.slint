@@ -1,0 +1,205 @@
+// Windows for the output tests in tests/e2e/outputs.rs, each with a 2 px border in a known colour
+// at the edge of its surface, which a screenshot reads. Only `test-outputs-keys` uses a service:
+// `Outputs`, without reading it. Test hooks: the `accessible-id`s and the `test-outputs-…`
+// namespaces.
+//
+// `always` is a 301×201 single window shown from the start, whose border is complete on all four
+// edges at a fractional scale only while the buffer and the renderer agree on its size; `request`
+// is a single window shown on request; `per-output` is one on every output, which says its own
+// output; `normal` is a floating window that follows sway's moves between outputs; `popup` has a no-auto-close popup beside a button that counts clicks.
+
+import { Layer, LayerWindow, NormalWindow, Screen } from "@atria/lib.slint";
+import { Outputs } from "@atria/outputs.slint";
+
+component Frame inherits Rectangle {
+    background: #282828;
+    border-width: 2px;
+    border-color: #fb4934;
+}
+
+export component Always inherits LayerWindow {
+    namespace: "test-outputs-always";
+    anchors: { top: true, left: true };
+    width: 301px;
+    height: 201px;
+
+    property <int> clicks;
+
+    Frame {}
+    Rectangle {
+        x: 20px;
+        y: 20px;
+        width: 100px;
+        height: 40px;
+        background: #504945;
+        accessible-role: button;
+        accessible-id: "hit";
+        TouchArea { clicked => { root.clicks += 1; } }
+    }
+    Text { x: 20px; y: 80px; text: "clicks " + root.clicks; color: white; accessible-role: text; accessible-id: "clicks"; }
+    Text {
+        x: 20px;
+        y: 120px;
+        text: Screen.output-known ? Screen.name + " " + Screen.scale : "unknown";
+        color: white;
+        accessible-role: text;
+        accessible-id: "screen";
+    }
+}
+
+// a floating window that isn't per output, which sway can move to another output
+export component Normal inherits NormalWindow {
+    namespace: "test-outputs-normal";
+    title: "Normal";
+    floating: true;
+    background: white;
+    preferred-width: 160px;
+    preferred-height: 60px;
+    Text {
+        text: Screen.output-known ? Screen.name : "unknown";
+        color: black;
+        accessible-role: text;
+        accessible-id: "screen";
+    }
+}
+
+export component Request inherits LayerWindow {
+    namespace: "test-outputs-request";
+    anchors: { top: true, left: true };
+    margins: { left: 400px };
+    starts-hidden: true;
+    width: 120px;
+    height: 60px;
+
+    // what `Screen.name` said when the window was shown
+    property <string> at-show: "none";
+    callback shown();
+    shown => { root.at-show = Screen.output-known ? Screen.name : "unknown"; }
+
+    Frame {}
+    Text {
+        text: Screen.output-known ? Screen.name : "unknown";
+        color: white;
+        accessible-role: text;
+        accessible-id: "screen";
+    }
+    Text {
+        y: 20px;
+        text: root.at-show;
+        color: white;
+        accessible-role: text;
+        accessible-id: "at-show";
+    }
+}
+
+export component PerOutput inherits LayerWindow {
+    namespace: "test-outputs-per";
+    per-output: true;
+    anchors: { top: true, right: true };
+    width: 160px;
+    height: 40px;
+
+    Frame {}
+    Text {
+        text: Screen.name + " " + Screen.scale;
+        color: white;
+        accessible-role: text;
+        accessible-id: "screen";
+    }
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    background: #504945;
+    Text { text: root.text; color: white; }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Popup inherits LayerWindow {
+    namespace: "test-outputs-popup";
+    layer: Layer.overlay;
+    anchors: { bottom: true, right: true };
+    width: 300px;
+    height: 120px;
+
+    property <int> clicks;
+    property <bool> opened;
+
+    Frame {}
+    Button {
+        x: 10px;
+        y: 10px;
+        width: 80px;
+        height: 30px;
+        text: "open";
+        accessible-id: "open";
+        clicked => {
+            root.opened = true;
+            pinned.show();
+        }
+
+        // stays until the config closes it: tooltips and peeks
+        pinned := PopupWindow {
+            x: 0;
+            y: 40px;
+            width: 100px;
+            height: 50px;
+            close-policy: no-auto-close;
+            Rectangle { background: #458588; }
+        }
+    }
+    Button {
+        x: 130px;
+        y: 10px;
+        width: 80px;
+        height: 30px;
+        text: "count";
+        accessible-id: "count";
+        clicked => { root.clicks += 1; }
+    }
+    Text { x: 10px; y: 105px; text: root.opened ? "open " + root.clicks : "closed " + root.clicks; color: white; accessible-id: "state"; }
+}
+
+export global State {
+    in-out property <bool> flag;
+}
+
+// `gated-set` opens and closes the gate for `gated`
+export component GatedControl inherits LayerWindow {
+    namespace: "test-outputs-gate";
+    anchors: { bottom: true, left: true };
+    width: 20px;
+    height: 20px;
+    callback gated-set(bool);
+    gated-set(flag) => { State.flag = flag; }
+}
+
+// a per-output window that reads its own `Screen.name` in `shown-while`, even after it was hidden
+export component Gated inherits LayerWindow {
+    namespace: "test-outputs-gated";
+    per-output: true;
+    starts-hidden: true;
+    shown-while: State.flag && Screen.name != "";
+    anchors: { bottom: true, right: true };
+    width: 60px;
+    height: 20px;
+    background: #d3869b;
+}
+
+// sets an output's scale as a key binding would: it reads nothing of `Outputs`, and the test
+// shows it first, so that its call holds no read for it
+export component Keys inherits LayerWindow {
+    namespace: "test-outputs-keys";
+    starts-hidden: true;
+    width: 10px;
+    height: 10px;
+
+    callback scale-to(output-id: string, scale: float);
+    scale-to(output-id, scale) => {
+        Outputs.set-scale(output-id, scale);
+        Outputs.apply(0s);
+    }
+}

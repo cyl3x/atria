@@ -1,0 +1,89 @@
+// A window with a text field and nothing else for focus: `forward-focus` is all it writes, for the
+// focus test in tests/e2e.rs. `test-focus` is `on-request` with a `linger`; the text with the
+// `accessible-id` `focus` says whether the field has the keyboard focus, and clicking `other` takes
+// it away.
+
+import { KeyboardFocus, LayerWindow, Shell } from "@atria/lib.slint";
+
+export component Dialog inherits LayerWindow {
+    namespace: "test-focus";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: field;
+    linger: 800ms;
+    background: white;
+
+    VerticalLayout {
+        field := TextInput {
+            width: 200px;
+            height: 20px;
+            accessible-role: text-input;
+            accessible-id: "field";
+        }
+        Text {
+            text: field.has-focus ? "focused" : "unfocused";
+            accessible-role: text;
+            accessible-id: "focus";
+        }
+        FocusScope {
+            height: 20px;
+            accessible-role: button;
+            accessible-id: "other";
+        }
+    }
+}
+
+export global Menus {
+    in-out property <bool> launcher;
+}
+
+component Launcher inherits Rectangle {
+    height: 20px;
+    TextInput {
+        accessible-role: text-input;
+        accessible-id: "launcher-field";
+        init => { self.focus(); }
+    }
+}
+
+// A menu with `forward-focus: keys` whose handler sets state and shows the window in one callback;
+// the state creates a component that focuses its own text field in `init`, and that focus must
+// stand. `keys-typed` has what reached the menu's `FocusScope`.
+export component Menu inherits LayerWindow {
+    namespace: "test-focus-menu";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: keys;
+    background: white;
+
+    property <string> typed;
+    callback open-launcher();
+    open-launcher => {
+        Menus.launcher = true;
+        Shell.show(root.namespace);
+    }
+    // the state alone, so a test can have the launcher exist before the show
+    callback prepare();
+    prepare => { Menus.launcher = true; }
+    callback close();
+    close => {
+        Menus.launcher = false;
+        Shell.hide(root.namespace);
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            root.typed += event.text;
+            accept
+        }
+        VerticalLayout {
+            Text {
+                text: root.typed;
+                accessible-role: text;
+                accessible-id: "keys-typed";
+            }
+            Text { text: "menu"; }
+            if Menus.launcher: Launcher { }
+        }
+    }
+}

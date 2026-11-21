@@ -1,0 +1,32 @@
+// A handler that reads a service global as it runs, for the test in tests/e2e.rs: the
+// `backlight-screen-changed` event copies the brightness the `Backlight` global has by then into `State`,
+// which has to be the brightness the event reports, because events arrive after the state they
+// describe.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+
+export global State {
+    in-out property <string> seen: "none";
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-event-order";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => {
+        State.seen = round(Backlight.screens[0].brightness * 100) + "%";
+    }
+
+    Rectangle {
+        background: #404040;
+        Text {
+            text: State.seen;
+            color: white;
+            accessible-id: "seen";
+        }
+    }
+}

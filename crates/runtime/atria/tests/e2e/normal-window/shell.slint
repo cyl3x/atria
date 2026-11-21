@@ -1,0 +1,52 @@
+// Normal windows for the tests in tests/e2e.rs: `test-normal-always` (shown at start, floating),
+// `test-normal-linger` (on-request, `linger: 1500ms`) and `test-normal-expires` (on-request,
+// `hide-after: 1000ms`) and `test-normal-escape` (on-request, `escape-hides`), all floating so that
+// sway maps them at once at a size of their own.
+
+import { NormalWindow, Surface } from "@atria/lib.slint";
+
+export component Always inherits NormalWindow {
+    namespace: "test-normal-always";
+    title: "Always";
+    floating: true;
+    background: white;
+    preferred-width: 120px;
+    preferred-height: 80px;
+    Text { text: "always"; color: black; accessible-id: "always-text"; accessible-role: text; }
+}
+
+export component Lingers inherits NormalWindow {
+    namespace: "test-normal-linger";
+    title: "Lingers";
+    floating: true;
+    starts-hidden: true;
+    linger: 1500ms;
+    background: white;
+    preferred-width: 120px;
+    preferred-height: 80px;
+    Text { text: "lingers"; color: black; accessible-id: "linger-text"; accessible-role: text; }
+}
+
+export component Expires inherits NormalWindow {
+    namespace: "test-normal-expires";
+    title: "Expires";
+    floating: true;
+    starts-hidden: true;
+    hide-after: 1000ms;
+    background: white;
+    preferred-width: 120px;
+    preferred-height: 80px;
+    Text { text: "expires"; color: black; accessible-id: "expires-text"; accessible-role: text; }
+}
+
+export component Escapes inherits NormalWindow {
+    namespace: "test-normal-escape";
+    title: "Escapes";
+    floating: true;
+    starts-hidden: true;
+    escape-hides: true;
+    background: white;
+    preferred-width: 120px;
+    preferred-height: 80px;
+    Text { text: "escapes"; color: black; accessible-id: "escape-text"; accessible-role: text; }
+}

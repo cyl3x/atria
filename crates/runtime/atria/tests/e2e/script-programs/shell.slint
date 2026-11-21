@@ -1,0 +1,83 @@
+// Script globals read from different kinds of window, for the tests in tests/e2e/scripts.rs:
+// `Tick` only by a `Logic` window, `Panelled` only by a window that starts hidden, and `Joiner` by
+// two windows, which join their reads and rate asks in the program's `reads` line, that `Joiner`
+// prints back as `line`.
+// Test hooks: the `test-…` namespaces and the `accessible-id`s `ticks`, `panelled` and `line`.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+
+export global State {
+    in-out property <int> ticks: -1;
+}
+
+export global Tick {
+    out property <[string]> script: ["sh", "-c", "n=0; while true; do n=$((n+1)); printf '{\"count\": %s}\\n' \"$n\"; sleep 1; done"];
+    in property <int> count;
+}
+
+export global Panelled {
+    out property <[string]> script: ["sh", "-c", "n=0; while true; do n=$((n+1)); printf '{\"count\": %s}\\n' \"$n\"; sleep 1; done"];
+    in property <int> count;
+}
+
+export global Joiner {
+    out property <[string]> script: ["sh", "-c", "while IFS= read -r line; do printf '{\"line\": \"%s\"}\\n' \"$(echo \"$line\" | sed 's/\"/_/g')\"; done"];
+    in property <string> line;
+    in property <int> a;
+    in property <int> b;
+    in property <int> c;
+    pure callback b-every(duration) -> int;
+}
+
+export component Display inherits LayerWindow {
+    namespace: "test-script-programs";
+    anchors: { top: true, left: true };
+    width: 400px;
+    height: 40px;
+    background: #202020;
+
+    VerticalLayout {
+        Text {
+            text: "\{State.ticks}";
+            color: white;
+            accessible-role: text;
+            accessible-id: "ticks";
+        }
+        Text {
+            text: Joiner.line + "\{Joiner.a}\{Joiner.b-every(2s)}";
+            color: white;
+            accessible-role: text;
+            accessible-id: "line";
+        }
+    }
+}
+
+export component Second inherits LayerWindow {
+    namespace: "test-script-second";
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+    Text { text: "\{Joiner.b-every(500ms)}\{Joiner.c}"; color: white; }
+}
+
+export component Panel inherits LayerWindow {
+    namespace: "test-script-panel";
+    starts-hidden: true;
+    anchors: { bottom: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+    Text {
+        text: "\{Panelled.count}";
+        color: white;
+        accessible-role: text;
+        accessible-id: "panelled";
+    }
+}
+
+export component Counter inherits Logic {
+    property <int> count: Tick.count;
+    changed count => { State.ticks = root.count; }
+}

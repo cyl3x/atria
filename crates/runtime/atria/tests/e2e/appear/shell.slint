@@ -1,0 +1,39 @@
+// Rows that fade in with `Appear`, for the test in tests/e2e.rs: `test-appear` (on-request) shows
+// `count` rows, which its IPC handler `add-row` grows, each fading over 3000ms. Test hooks: the
+// `accessible-id`s `row-0`, `row-1`, ...
+
+import { Appear, LayerWindow } from "@atria/lib.slint";
+
+component Row inherits Rectangle {
+    in property <string> key;
+    height: 20px;
+
+    appear := Appear { }
+
+    Rectangle {
+        background: white;
+        opacity: appear.appeared ? 1 : 0;
+        animate opacity { duration: 3000ms; }
+        accessible-role: text;
+        accessible-id: root.key;
+    }
+}
+
+export component AppearRows inherits LayerWindow {
+    namespace: "test-appear";
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+
+    property <int> count;
+
+    // IPC handler
+    callback add-row();
+    add-row => { root.count += 1; }
+
+    VerticalLayout {
+        width: 100px;
+        for index in root.count: Row {
+            key: "row-" + index;
+        }
+    }
+}

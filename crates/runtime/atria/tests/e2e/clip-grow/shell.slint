@@ -1,0 +1,62 @@
+// A rounded clip that grows from width 0 in a window that shows while a flag holds, for the clip
+// test in tests/e2e.rs: `test-clip-grow-control` is always shown and its IPC handler `set-flag`
+// sets the flag; `test-clip-grow` (on-request, `linger: 270ms`, anchored right) has a tab that
+// grows to its content's width, with a radius, a drop shadow and a `clip`. Test hooks: the tab's
+// children are two plain squares, the first green and the second red, which the test reads
+// through the output's picture at the pixel the second one covers once the tab has grown.
+
+import { ExclusiveZone, Layer, LayerWindow, PointerInput, Surface } from "@atria/lib.slint";
+
+export global State {
+    in-out property <bool> flag;
+}
+
+export component Control inherits LayerWindow {
+    namespace: "test-clip-grow-control";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    callback set-flag(bool);
+    set-flag(flag) => { State.flag = flag; }
+}
+
+export component Edge inherits LayerWindow {
+    namespace: "test-clip-grow";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.none;
+    starts-hidden: true;
+    shown-while: State.flag;
+    linger: 270ms;
+    width: 180px;
+
+    // false on the first frame of a show: the tab starts at width 0
+    property <bool> up: State.flag && Surface.visible;
+
+    Rectangle {
+        property <length> grown: content.preferred-width + 16px;
+        x: parent.width - 10px - self.width;
+        y: 40px;
+        width: root.up ? self.grown : 0;
+        // atria: allow(size-animated) the growing width is what the test is about
+        animate width { duration: 500ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        height: 24px;
+        background: #1e2127;
+        border-top-left-radius: 8px;
+        border-bottom-left-radius: 8px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000073;
+        clip: true;
+
+        content := HorizontalLayout {
+            x: 8px;
+            width: self.preferred-width;
+            spacing: 6px;
+            Rectangle { width: 12px; height: 12px; background: #00ff00; }
+            Rectangle { width: 60px; height: 12px; background: #ff0000; }
+        }
+    }
+}

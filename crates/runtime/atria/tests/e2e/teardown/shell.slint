@@ -1,0 +1,74 @@
+// Windows with a popup open when something takes them away, for tests/e2e/teardown.rs:
+// - `test-teardown-menu` (on-request, overlay, exclusive keyboard, top right) opens a `PopupWindow`
+//   that wants `System` data while it is open, over `test-teardown-under` (always shown, exclusive
+//   keyboard, bottom left), which has the keyboard whenever the menu hasn't;
+// - `test-teardown-per` (per-output, top left) does the same on every output.
+// Test hooks: the `accessible-id`s `open` (the button that opens the popup) and `popup`
+// in the menu and the per-output window; the popup is `#606060` at 0,40 to 100,90 of its window,
+// the window `#202020`.
+
+import { KeyboardFocus, Layer, LayerWindow } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+
+component Opener inherits Rectangle {
+    callback clicked();
+    width: 100px;
+    height: 40px;
+    background: #404040;
+    accessible-role: button;
+    accessible-id: "open";
+    accessible-label: "open";
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component PopupBox inherits PopupWindow {
+    x: 0px;
+    y: 40px;
+    width: 100px;
+    height: 50px;
+    Rectangle {
+        background: #606060;
+        accessible-role: text;
+        accessible-id: "popup";
+        accessible-label: "popup";
+    }
+}
+
+export component Menu inherits LayerWindow {
+    namespace: "test-teardown-menu";
+    starts-hidden: true;
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { top: true, right: true };
+    width: 300px;
+    height: 200px;
+    background: #202020;
+
+    Text { y: 150px; color: white; text: popup.is-open ? "\{System.cpu-every(2s).total}" : ""; }
+
+    Opener { x: 0px; y: 0px; clicked => { popup.show(); } }
+    popup := PopupBox { }
+}
+
+export component Under inherits LayerWindow {
+    namespace: "test-teardown-under";
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { bottom: true, left: true };
+    width: 100px;
+    height: 100px;
+    background: #303060;
+}
+
+export component PerOutput inherits LayerWindow {
+    namespace: "test-teardown-per";
+    per-output: true;
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 200px;
+    background: #202020;
+
+    Text { y: 150px; color: white; text: popup.is-open ? "\{System.cpu-every(2s).total}" : ""; }
+
+    Opener { x: 0px; y: 0px; clicked => { popup.show(); } }
+    popup := PopupBox { }
+}

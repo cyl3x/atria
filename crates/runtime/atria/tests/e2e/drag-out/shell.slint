@@ -1,0 +1,177 @@
+// Drags out of the shell's windows, for the tests in tests/e2e.rs. A `DragArea` offers a text or
+// two files and says how its drag ended (`accessible-id` `finished`, `files-finished`); a receiver
+// is a `DropArea` that counts what is dropped on it (`state`, `drops`, `text`, `paths`).
+// `test-drag-out` holds both sources and a receiver, `test-drag-out-other` a receiver of its own,
+// and the windows that start hidden are the ones the tests hide mid-drag: `-hides` by IPC, `-timed`
+// by `hide-after`, `-a` and `-b` by their group, and `-each` is on every output.
+
+import { DragData, LayerWindow } from "@atria/lib.slint";
+
+component TextSource inherits VerticalLayout {
+    in property <string> carried: "carried text";
+    property <int> finishes;
+    property <string> last: "none";
+    DragArea {
+        data: DragData.offer({ text: root.carried });
+        allow-copy: true;
+        allow-move: true;
+        drag-finished(action) => {
+            root.finishes += 1;
+            root.last = action == DragAction.copy ? "copy" : action == DragAction.move ? "move" : "none";
+        }
+        Rectangle {
+            background: gray;
+            Text {
+                text: "text";
+                accessible-role: text;
+                accessible-id: "source";
+            }
+        }
+    }
+    Text {
+        text: "finished " + root.finishes + ": " + root.last;
+        accessible-role: text;
+        accessible-id: "finished";
+    }
+}
+
+component FilesSource inherits VerticalLayout {
+    property <int> finishes;
+    property <string> last: "none";
+    DragArea {
+        data: DragData.offer({ paths: ["/tmp/a b", "/tmp/café"] });
+        allow-copy: true;
+        drag-finished(action) => {
+            root.finishes += 1;
+            root.last = action == DragAction.copy ? "copy" : "none";
+        }
+        Rectangle {
+            background: lightgray;
+            Text {
+                text: "files";
+                accessible-role: text;
+                accessible-id: "files";
+            }
+        }
+    }
+    Text {
+        text: "finished " + root.finishes + ": " + root.last;
+        accessible-role: text;
+        accessible-id: "files-finished";
+    }
+}
+
+component Receiver inherits VerticalLayout {
+    property <int> drops;
+    property <string> got-text: "none";
+    property <string> got-paths: "none";
+    area := DropArea {
+        can-drop(event) => { return event.proposed-action; }
+        dropped(event) => {
+            root.drops += 1;
+            let content = DragData.read(event.data);
+            root.got-text = content.text;
+            root.got-paths = content.paths.length + ": " + content.paths[0] + " "
+                + content.paths[1];
+            return event.proposed-action;
+        }
+        Rectangle {
+            background: area.has-drag ? lightblue : white;
+            Text {
+                text: area.has-drag ? "over" : "away";
+                accessible-role: text;
+                accessible-id: "state";
+            }
+        }
+    }
+    Text {
+        text: "drops " + root.drops;
+        accessible-role: text;
+        accessible-id: "drops";
+    }
+    Text {
+        text: "text " + root.got-text;
+        accessible-role: text;
+        accessible-id: "text";
+    }
+    Text {
+        text: "paths " + root.got-paths;
+        accessible-role: text;
+        accessible-id: "paths";
+    }
+}
+
+export component Main inherits LayerWindow {
+    namespace: "test-drag-out";
+    anchors: { top: true, left: true };
+    width: 420px;
+    height: 160px;
+    // what the text source offers: `grow` doubles it, so that a test over IPC gets more than a
+    // pipe holds, and `reset` is the text it starts with
+    in-out property <string> carried: "carried text";
+    callback grow();
+    grow() => { root.carried = root.carried + root.carried; }
+    callback reset();
+    reset() => { root.carried = "carried text"; }
+    HorizontalLayout {
+        TextSource { carried: root.carried; }
+        FilesSource {}
+        Receiver {}
+    }
+}
+
+export component Other inherits LayerWindow {
+    namespace: "test-drag-out-other";
+    anchors: { top: true, right: true };
+    width: 200px;
+    height: 160px;
+    Receiver {}
+}
+
+export component Hides inherits LayerWindow {
+    namespace: "test-drag-out-hides";
+    anchors: { bottom: true, left: true };
+    starts-hidden: true;
+    width: 200px;
+    height: 100px;
+    TextSource {}
+}
+
+export component Timed inherits LayerWindow {
+    namespace: "test-drag-out-timed";
+    anchors: { bottom: true, right: true };
+    starts-hidden: true;
+    hide-after: 1500ms;
+    width: 200px;
+    height: 100px;
+    TextSource {}
+}
+
+export component GroupA inherits LayerWindow {
+    namespace: "test-drag-out-a";
+    anchors: { left: true };
+    starts-hidden: true;
+    group: "pair";
+    width: 200px;
+    height: 100px;
+    TextSource {}
+}
+
+export component GroupB inherits LayerWindow {
+    namespace: "test-drag-out-b";
+    anchors: { right: true };
+    starts-hidden: true;
+    group: "pair";
+    width: 200px;
+    height: 100px;
+    TextSource {}
+}
+
+export component Each inherits LayerWindow {
+    namespace: "test-drag-out-each";
+    anchors: { bottom: true };
+    per-output: true;
+    width: 200px;
+    height: 100px;
+    TextSource {}
+}

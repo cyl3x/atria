@@ -1,0 +1,64 @@
+// A popup of a shown window that wants data while it is open, for tests/e2e.rs: `open` opens a
+// `PopupWindow` and a read of `System.cpu-every` is bound to the popup's `is-open`. Test hooks: the
+// `accessible-id`s `open` (the button), `outside` (a click target outside the popup) and `popup`.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popup-wants";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 200px;
+    background: #202020;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: keys;
+
+    // the sample is read, so asked for, only while the popup is open
+    Text { y: 150px; color: white; text: menu.is-open ? "\{System.cpu-every(2s).total}" : ""; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { menu.close(); return accept; }
+            reject
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    Rectangle {
+        x: 200px;
+        y: 100px;
+        width: 100px;
+        height: 100px;
+        background: #303060;
+        accessible-role: button;
+        accessible-id: "outside";
+        accessible-label: "outside";
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 50px;
+        Rectangle {
+            background: #606060;
+            accessible-role: text;
+            accessible-id: "popup";
+            accessible-label: "popup";
+        }
+    }
+}

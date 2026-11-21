@@ -1,0 +1,23 @@
+// A list taller than its window, for the wheel test in tests/e2e.rs: twenty rows of 40px in a
+// 200px Flickable. Test hooks: the rows' `accessible-id`s.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Rows inherits LayerWindow {
+    namespace: "test-scroll";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 200px;
+    background: #202020;
+
+    Flickable {
+        content-height: 20 * 40px;
+        for row in 20: Text {
+            y: row * 40px;
+            height: 40px;
+            text: "Row " + row;
+            color: white;
+            accessible-id: "row-" + row;
+        }
+    }
+}

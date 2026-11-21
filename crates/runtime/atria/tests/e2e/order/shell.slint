@@ -1,0 +1,37 @@
+// A calculator that asks only once the text ends with `=`: the binding that makes the call
+// appears and disappears with the text, with no wish, handler or Timer between typing and the
+// answer, for the test in tests/e2e.rs. Test hooks: the `accessible-id`s `expression` and
+// `answer`.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { Calculator } from "@atria/calculator.slint";
+import { Strings } from "@atria/strings.slint";
+
+export component Order inherits LayerWindow {
+    namespace: "test-order";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    width: 300px;
+    height: 80px;
+    background: #202020;
+
+    init => { field.focus(); }
+
+    property <bool> asking: Strings.matches("=$", field.text);
+
+    VerticalLayout {
+        field := TextInput {
+            color: white;
+            accessible-role: text-input;
+            accessible-id: "expression";
+            accessible-label: "expression";
+        }
+        Text {
+            text: root.asking && Calculator.result(Strings.replace("=$", field.text, "")).has-value
+                ? "= " + Calculator.result(Strings.replace("=$", field.text, "")).value : "";
+            color: white;
+            accessible-role: text;
+            accessible-id: "answer";
+        }
+    }
+}

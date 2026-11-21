@@ -1,0 +1,233 @@
+// Calls and actions that reach a window that is hidden, for the tests in tests/e2e/hold.rs.
+//
+// `test-hold-switcher` starts hidden and reads `Compositor` only in its handlers, as a window
+// switcher does: its cards would read the windows' pictures from `Capture`, which it never shows
+// here. `test-hold-anchor` is a toplevel for the `Compositor` to list. `test-hold-shot` takes a
+// still with `grab`, saves it and hides in the same handler (`keep`); once `saved` it copies the
+// still, and once `copied` it says so in `State.seen`, which `test-hold-anchor` shows. `Silent` and
+// `Printer` are script globals read from handlers of `test-hold-silent` and `test-hold-printed`:
+// the first program prints nothing, the second prints a line at once.
+// `test-hold-notice` dismisses the notifications and hides in one handler, and `Server` keeps the
+// notification server's D-Bus connection, a call that lasts as long as the shell runs.
+// `test-hold-menu` reads `Lister`, a script global, and `Compositor` inside an `if` that the
+// show of the window turns true (`Surface.visible`, true a frame after the show).
+// `test-hold-picker` asks `Slow.forecast`, whose program answers nothing and appends what it is told
+// to `asks.log`; its handler reads `Slow.summary`.
+// `test-hold-power` reads `Session.actions` inside an `if` on `Surface.visible`, and its handler
+// shows the window.
+// Test hooks: the `test-hold-…` namespaces, the handlers and the `accessible-id`s.
+
+import { AttemptStatus, LayerWindow, Logic, NormalWindow, Screen, Surface } from "@atria/lib.slint";
+import { NotificationServer, Notifications } from "@atria/notifications.slint";
+import { Capture, CaptureKind } from "@atria/capture.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Session } from "@atria/session.slint";
+
+export global State {
+    in-out property <string> seen;
+}
+
+export global Silent {
+    out property <[string]> script: ["sleep", "30"];
+    in property <int> count;
+}
+
+export global Printer {
+    out property <[string]> script: ["sh", "-c", "echo '{\"count\": 7}'; exec sleep 30"];
+    in property <int> count;
+}
+
+export global Lister {
+    out property <[string]> script: ["sh", "-c", "sleep 0.02; echo '{\"count\": 5}'; exec sleep 30"];
+    in property <int> count;
+}
+
+export global Slow {
+    out property <[string]> script: ["sh", "-c", "echo '{}'; cat >> \"$HOME/asks.log\""];
+    in property <string> summary;
+    pure callback forecast(string) -> string;
+}
+
+export component Anchor inherits NormalWindow {
+    namespace: "test-hold-anchor";
+    title: "Anchor";
+    floating: true;
+    background: white;
+    preferred-width: 120px;
+    preferred-height: 80px;
+
+    Text {
+        text: State.seen;
+        color: black;
+        accessible-role: text;
+        accessible-id: "seen";
+    }
+}
+
+export component Switcher inherits LayerWindow {
+    namespace: "test-hold-switcher";
+    starts-hidden: true;
+    background: white;
+    width: 300px;
+    height: 120px;
+
+    property <int> opened;
+
+    // how many windows the compositor lists when the handler runs
+    callback hold-list() -> string;
+    hold-list => { return "\{Compositor.windows.length}"; }
+
+    // the same, and the window shows itself, as a switcher's first Alt+Tab does
+    callback hold-open() -> string;
+    hold-open => {
+        root.opened += 1;
+        Surface.show();
+        return "\{Compositor.windows.length}";
+    }
+
+    callback hold-close();
+    hold-close => { Surface.hide(); }
+
+    // the same for a sway binding, which has nobody to answer: `State.seen` keeps it
+    callback hold-note();
+    hold-note => { State.seen = "listed \{Compositor.windows.length}"; }
+
+    HorizontalLayout {
+        for window in Compositor.windows: Image {
+            source: Capture.preview({ kind: CaptureKind.toplevel, id: window.id }, 100px, 60px);
+            width: 100px;
+            height: 60px;
+        }
+    }
+}
+
+export component Shot inherits LayerWindow {
+    namespace: "test-hold-shot";
+    starts-hidden: true;
+    background: white;
+    width: 300px;
+    height: 60px;
+
+    property <AttemptStatus> saving: Capture.save-attempt().status;
+    property <AttemptStatus> copying: Capture.copy-attempt().status;
+
+    // a chain, as a screenshot tool's: once saved, copied, both while the window is hidden
+    changed saving => {
+        if root.saving == AttemptStatus.done {
+            Capture.copy();
+        }
+    }
+    changed copying => {
+        if root.copying == AttemptStatus.done {
+            State.seen = "copied";
+        }
+    }
+
+    callback hold-grab();
+    hold-grab => {
+        State.seen = "";
+        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+    }
+
+    // saves the still and hides at once: the attempt ends after the window is hidden
+    callback hold-keep(string);
+    hold-keep(path) => {
+        Capture.save(path);
+        Surface.hide();
+    }
+
+    Text {
+        text: Capture.has-still ? "a still" : "no still";
+        color: black;
+        accessible-role: text;
+        accessible-id: "still";
+    }
+}
+
+export component SilentReader inherits LayerWindow {
+    namespace: "test-hold-silent";
+    starts-hidden: true;
+    background: white;
+    width: 100px;
+    height: 20px;
+
+    callback hold-silent() -> string;
+    hold-silent => { return "\{Silent.count}"; }
+}
+
+export component PrintedReader inherits LayerWindow {
+    namespace: "test-hold-printed";
+    starts-hidden: true;
+    background: white;
+    width: 100px;
+    height: 20px;
+
+    callback hold-printed() -> string;
+    hold-printed => { return "\{Printer.count}"; }
+}
+
+export component Server inherits Logic {
+    NotificationServer { }
+}
+
+export component Notice inherits LayerWindow {
+    namespace: "test-hold-notice";
+    starts-hidden: true;
+    background: white;
+    width: 100px;
+    height: 20px;
+
+    callback hold-dismiss();
+    hold-dismiss => {
+        Notifications.dismiss-all();
+        Surface.hide();
+    }
+}
+
+export component Menu inherits LayerWindow {
+    namespace: "test-hold-menu";
+    starts-hidden: true;
+    background: white;
+    width: 160px;
+    height: 20px;
+
+    callback hold-menu();
+    hold-menu => { Surface.show(); }
+
+    if Surface.visible: Text {
+        text: "\{Lister.count} \{Compositor.windows.length}";
+        color: black;
+    }
+}
+
+export component Picker inherits LayerWindow {
+    namespace: "test-hold-picker";
+    starts-hidden: true;
+    background: white;
+    width: 100px;
+    height: 20px;
+
+    callback hold-pick() -> string;
+    hold-pick => { return Slow.summary; }
+
+    Text {
+        text: Slow.forecast("tomorrow");
+        color: black;
+    }
+}
+
+export component Power inherits LayerWindow {
+    namespace: "test-hold-power";
+    starts-hidden: true;
+    background: white;
+    width: 100px;
+    height: 20px;
+
+    callback hold-power();
+    hold-power => { Surface.show(); }
+
+    if Surface.visible: Text {
+        text: "\{Session.actions.length}";
+        color: black;
+    }
+}

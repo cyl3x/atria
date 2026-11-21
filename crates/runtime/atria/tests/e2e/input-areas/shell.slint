@@ -1,0 +1,136 @@
+// A ClickArea and SliderAreas for the tests in tests/e2e.rs. Test hooks: the `accessible-id`s.
+// `bound` stands in for a service's value: the slider shows it, and only `set-bound` changes it.
+
+import { ClickArea, Cursor, Keyboard, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
+
+export component Areas inherits LayerWindow {
+    namespace: "test-input-areas";
+    keyboard-focus: KeyboardFocus.exclusive;
+    key-navigation: true;
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 320px;
+    background: #202020;
+
+    in-out property <float> bound: 0.5;
+    in-out property <string> last-click: "none";
+    in-out property <string> left-clicks: "0";
+    in-out property <int> steps-total: 0;
+    in-out property <int> steps-last: 0;
+    in-out property <float> asked: -1;
+    in-out property <float> bound-wide: 1.5;
+    in-out property <float> asked-wide: -1;
+    in-out property <float> asked-off: -1;
+
+    // the testing backend lists no TouchArea of its own, so a Rectangle carries the hook
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 200px;
+        height: 40px;
+        accessible-id: "click-area";
+        accessible-role: button;
+        ClickArea {
+        clicked => { root.left-clicks = root.left-clicks + "!"; }
+        clicked-with(button) => {
+            root.last-click = button == PointerEventButton.left ? "left" : button == PointerEventButton.right ? "right" : "middle";
+        }
+        stepped(steps) => {
+            root.steps-last = steps;
+            root.steps-total += steps;
+        }
+        }
+    }
+    Text { x: 0; y: 40px; text: root.last-click; accessible-id: "last-click"; color: white; }
+    Text { x: 100px; y: 40px; text: root.left-clicks; accessible-id: "left-clicks"; color: white; }
+    Text { x: 0; y: 60px; text: "" + root.steps-last; accessible-id: "steps-last"; color: white; }
+    Text { x: 50px; y: 60px; text: "" + root.steps-total; accessible-id: "steps-total"; color: white; }
+
+    slider := SliderArea {
+        x: 0;
+        y: 80px;
+        width: 200px;
+        height: 20px;
+        value: root.bound;
+        accessible-id: "slider";
+        accessible-label: "test";
+        moved(value) => { root.asked = value; }
+    }
+    Text { x: 0; y: 100px; text: "" + Math.round(root.asked * 100); accessible-id: "asked"; color: white; }
+    Text { x: 50px; y: 100px; text: "" + Math.round(slider.shown-value * 100); accessible-id: "shown"; color: white; }
+
+    // a range up to 1.5, like a volume that can go over 100 %
+    SliderArea {
+        x: 0;
+        y: 120px;
+        width: 200px;
+        height: 20px;
+        maximum: 1.5;
+        value: root.bound-wide;
+        accessible-id: "slider-wide";
+        accessible-label: "wide";
+        moved(value) => { root.asked-wide = value; }
+    }
+    Text { x: 0; y: 140px; text: "" + Math.round(root.asked-wide * 100); accessible-id: "asked-wide"; color: white; }
+
+    // a slider that is off: no click, no notch, no key step
+    SliderArea {
+        x: 0;
+        y: 160px;
+        width: 200px;
+        height: 20px;
+        enabled: false;
+        value: 0.5;
+        accessible-id: "slider-off";
+        accessible-label: "off";
+        moved(value) => { root.asked-off = value; }
+    }
+    Text { x: 0; y: 180px; text: "" + Math.round(root.asked-off * 100); accessible-id: "asked-off"; color: white; }
+    Text { x: 100px; y: 180px; text: Cursor.at; accessible-id: "cursor-at"; color: white; }
+
+    // a key that acts on press: `events` is what the area told, `typed` what the focused element
+    // got from Keyboard.press and Keyboard.release (v: down, ^: up)
+    in-out property <string> events;
+    in-out property <string> typed;
+    in-out property <int> repeats;
+    Rectangle {
+        x: 0;
+        y: 200px;
+        width: 100px;
+        height: 30px;
+        accessible-id: "key-area";
+        accessible-role: button;
+        ClickArea {
+            hold-delay: 300ms;
+            hold-interval: 0ms;
+            pressed-with(button) => { root.events += "P"; Keyboard.press("x", {}); }
+            released-with(button) => { root.events += "R"; Keyboard.release("x", {}); }
+            held(button) => { root.events += "H"; }
+        }
+    }
+    Rectangle {
+        x: 100px;
+        y: 200px;
+        width: 100px;
+        height: 30px;
+        accessible-id: "repeat-area";
+        accessible-role: button;
+        ClickArea {
+            hold-delay: 100ms;
+            hold-interval: 40ms;
+            held(button) => { root.repeats += 1; }
+        }
+    }
+    Text { x: 0; y: 235px; text: root.events; accessible-id: "events"; color: white; }
+    Text { x: 100px; y: 235px; text: "" + root.repeats; accessible-id: "repeats"; color: white; }
+    Text { x: 0; y: 255px; text: root.typed; accessible-id: "typed"; color: white; }
+    FocusScope {
+        key-pressed(event) => { root.typed += "v" + event.text; return accept; }
+        key-released(event) => { root.typed += "^" + event.text; return accept; }
+        init => { self.focus(); }
+    }
+
+    // stands in for the service's answer to `moved`
+    callback set-bound(float);
+    set-bound(value) => { root.bound = value; }
+}

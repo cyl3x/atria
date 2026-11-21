@@ -1,0 +1,89 @@
+// Window events and the Escape policy, for the lifecycle tests in tests/e2e.rs. `test-lifecycle`
+// (on-request, `linger: 300ms`, `escape-hides`) logs its `shown` and `hidden` events in the text
+// `log` as `S` and `H`; the text `field` takes Escape's default (a text field passes it on), the
+// `guard` the IPC handler sets makes a `FocusScope` accept Escape and count it in `kept`, and
+// `open` opens a popup. `pick` is a deferred IPC call that `hidden` fails.
+
+import { Ipc, KeyboardFocus, LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Dialog inherits LayerWindow {
+    namespace: "test-lifecycle";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    escape-hides: true;
+    linger: 300ms;
+    forward-focus: field;
+    background: white;
+
+    property <string> log;
+    property <bool> guard;
+    property <int> kept;
+    property <int> picking;
+
+    callback shown();
+    callback hidden();
+    shown => { root.log += "S"; }
+    hidden => {
+        root.log += "H";
+        if root.picking != 0 {
+            Ipc.fail(root.picking, "cancelled");
+            root.picking = 0;
+        }
+    }
+
+    callback set-guard(bool);
+    set-guard(on) => { root.guard = on; }
+    callback pick() -> string;
+    pick => {
+        root.picking = Ipc.defer();
+        return "";
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.guard {
+                root.kept += 1;
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            field := TextInput {
+                width: 200px;
+                height: 20px;
+                accessible-role: text-input;
+                accessible-id: "field";
+            }
+            Text {
+                text: root.log;
+                accessible-role: text;
+                accessible-id: "log";
+            }
+            Text {
+                text: "kept " + root.kept;
+                accessible-role: text;
+                accessible-id: "kept";
+            }
+            Rectangle {
+                height: 20px;
+                background: #404040;
+                accessible-role: button;
+                accessible-id: "open";
+                accessible-label: "open";
+                TouchArea { clicked => { menu.show(); } }
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 80px;
+        width: 100px;
+        height: 40px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #606060;
+            Text { text: "menu"; accessible-role: text; accessible-id: "menu"; }
+        }
+    }
+}

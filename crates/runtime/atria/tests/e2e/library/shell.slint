@@ -1,0 +1,77 @@
+// The library pieces for repeated idioms, for the tests in tests/e2e.rs. `test-argument` shows the
+// argument of its show (`argument`) and the arguments its `shown` saw (`seen`); `test-group-a` and
+// `test-group-b` are of one group; `test-secret` has a `SecretField` that clears after 1 s and
+// counts what `submitted` handed it (`sent`) and is disabled and enabled by `set-editable`; `Logic` answers `logic-ping`, and counts its timer.
+
+import { KeyboardFocus, LayerWindow, Logic, SecretField, Surface } from "@atria/lib.slint";
+
+export component Argued inherits LayerWindow {
+    namespace: "test-argument";
+    starts-hidden: true;
+    background: white;
+
+    property <string> seen;
+    callback shown();
+    shown => { root.seen += Surface.argument + ";"; }
+
+    VerticalLayout {
+        Text { text: Surface.argument; accessible-role: text; accessible-id: "argument"; }
+        Text { text: root.seen; accessible-role: text; accessible-id: "seen"; }
+    }
+}
+
+export component GroupA inherits LayerWindow {
+    namespace: "test-group-a";
+    group: "test-group";
+    starts-hidden: true;
+    background: white;
+    Text { text: "a"; accessible-role: text; accessible-id: "a"; }
+}
+
+export component GroupB inherits LayerWindow {
+    namespace: "test-group-b";
+    group: "test-group";
+    starts-hidden: true;
+    background: white;
+    Text { text: "b"; accessible-role: text; accessible-id: "b"; }
+}
+
+export component Secret inherits LayerWindow {
+    namespace: "test-secret";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: field;
+    background: white;
+
+    property <int> sent;
+    property <bool> editable: true;
+    callback set-editable(editable: bool);
+    // the field keeps its text meanwhile: the focus test types across several calls
+    property <bool> steady;
+    // disabling also takes the focus away, as the compositor does when the lock surface is made again
+    set-editable(editable) => {
+        root.steady = true;
+        root.editable = editable;
+        if !editable { field.clear-focus(); }
+    }
+    VerticalLayout {
+        field := SecretField {
+            enabled: root.editable;
+            width: 200px;
+            height: 20px;
+            clear-after: root.steady ? 0ms : 1s;
+            // a password field reads as empty through the accessibility tree
+            input-type: InputType.text;
+            accessible-role: text-input;
+            accessible-id: "field";
+            submitted(secret) => { root.sent = secret.character-count; }
+        }
+        Text { text: field.has-focus ? "focused" : "unfocused"; accessible-role: text; accessible-id: "focus"; }
+        Text { text: "sent " + root.sent; accessible-role: text; accessible-id: "sent"; }
+    }
+}
+
+export component Background inherits Logic {
+    callback logic-ping() -> string;
+    logic-ping => { return "pong"; }
+}

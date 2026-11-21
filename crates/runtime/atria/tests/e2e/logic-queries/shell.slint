@@ -1,0 +1,36 @@
+// A `Logic` window that reads an answered query, for the logic test in tests/e2e.rs: `Watcher`
+// copies the output of `echo` and the word of `State.word` into `State.text`, which the always
+// shown `test-logic-queries` displays under the accessible id `text`, and `say` changes the word,
+// which is another argument set for the query.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Source, SourceOutput, Sources } from "@atria/sources.slint";
+
+export global State {
+    in-out property <string> word: "first";
+    in-out property <string> text: "waiting";
+}
+
+export component Display inherits LayerWindow {
+    namespace: "test-logic-queries";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 20px;
+    background: #202020;
+
+    callback say(string);
+    say(word) => { State.word = word; }
+
+    Text {
+        text: State.text;
+        color: white;
+        accessible-role: text;
+        accessible-id: "text";
+    }
+}
+
+export component Watcher inherits Logic {
+    property <Source> source: { command: "echo " + State.word };
+    property <SourceOutput> output: Sources.output(root.source);
+    changed output => { State.text = root.output.text; }
+}

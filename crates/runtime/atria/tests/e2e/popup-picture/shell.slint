@@ -1,0 +1,46 @@
+// A picture that only a popup shows, for the test in tests/e2e/pictures.rs: the window never reads
+// `~/picture.png` (written by the test), so it is asked for the first time when a click in the open
+// popup reveals it, a change that draws the popup and not the window. Test hooks: the
+// `accessible-id`s `open` and `reveal`.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Images } from "@atria/images.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popup-picture";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 40px;
+    background: #202020;
+
+    Rectangle {
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 40px;
+        height: 40px;
+        close-policy: close-on-click-outside;
+        property <bool> revealed;
+        Rectangle {
+            background: #606060;
+            accessible-role: button;
+            accessible-id: "reveal";
+            accessible-label: "reveal";
+            TouchArea {
+                clicked => { menu.revealed = true; }
+            }
+        }
+        if revealed: Image {
+            source: Images.cover("~/picture.png", 40px, 40px);
+            image-fit: fill;
+        }
+    }
+}

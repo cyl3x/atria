@@ -1,0 +1,159 @@
+// The Hyprland backend under test (tests/e2e/hyprland.rs), on `Compositor` and layer shell.
+//
+// `test-hyprland` lists what `Compositor` knows, one text per window (`window-N`) and per workspace
+// (`workspace-N`) with `|` between the fields, the ids `Toplevels` has (`toplevel-N`), and how many
+// times the compositor's `event` dispatcher called `count` (`calls`). Its handlers act on the window
+// with a title, or on a workspace, so a test needs no pointer: `go`, `move`, `float`, `fullscreen`
+// and `shut` (close), and for the `Hyprland` global: `hypr` (its availability), `language`, `submap`,
+// `special-N` (a window of a special workspace as `name|monitor|id|title`), `layout-N` (the
+// keyboard layouts), `layout` (the active one), `power` and `network` (whether the services that
+// read the session's fakes are available), with the handlers `dispatch-text`,
+// `set-special-shown`, `to-special`, `refresh` and `set-layout`. `test-hyprland-bar` is a bar with an
+// exclusive zone on every output, saying the height of the workspace on its output;
+// `test-hyprland-key` takes the keyboard while it is shown.
+// Test hooks: the namespaces, the handlers and the `accessible-id`s.
+
+import { ExclusiveZone, KeyboardFocus, Layer, LayerWindow, Lists, Screen, ServiceAvailability, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Hyprland, HyprlandLanguage } from "@atria/hyprland.slint";
+import { Network } from "@atria/network.slint";
+import { Power } from "@atria/power.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+
+component Row inherits Text {
+    in property <string> id;
+    accessible-role: text;
+    accessible-id: root.id;
+    font-size: 8px;
+}
+
+export component Strip inherits LayerWindow {
+    pure function why(availability: ServiceAvailability) -> string {
+        return availability == ServiceAvailability.restarting ? "restarting"
+            : availability == ServiceAvailability.not-running ? "not running"
+            : availability == ServiceAvailability.not-configured ? "not configured" : "unavailable";
+    }
+
+    namespace: "test-hyprland";
+    layer: Layer.overlay;
+    anchors: { top: true, left: true };
+    background: white;
+
+    in-out property <int> calls;
+    callback count();
+    count => { root.calls += 1; }
+
+    function window-id(title: string) -> string {
+        let at = Lists.find-compositor-window(Compositor.windows, [Lists.equals("title", title)]);
+        return at >= 0 ? Compositor.windows[at].id : "";
+    }
+    callback go(string);
+    go(workspace) => { Compositor.activate-workspace(workspace); }
+    callback move(string, string);
+    move(title, workspace) => { Compositor.move-to-workspace(root.window-id(title), workspace); }
+    callback float(string, string);
+    float(title, on) => { Compositor.set-floating(root.window-id(title), on == "on"); }
+    callback fullscreen(string, string);
+    fullscreen(title, on) => { Compositor.set-fullscreen(root.window-id(title), on == "on"); }
+    callback shut(string);
+    shut(title) => { Compositor.close(root.window-id(title)); }
+
+    callback dispatch-text(string);
+    dispatch-text(text) => { Hyprland.dispatch(text); }
+    callback set-special-shown(string, string);
+    set-special-shown(name, on) => { Hyprland.set-special-shown(name, on == "on"); }
+    callback to-special(string, string);
+    to-special(title, name) => { Hyprland.move-to-special(root.window-id(title), name); }
+    callback refresh();
+    refresh() => { Hyprland.refresh(); }
+    callback set-layout(string);
+    set-layout(id) => { Compositor.set-keyboard-layout(id); }
+
+    VerticalLayout {
+        Row {
+            id: "hypr";
+            text: Hyprland.available ? "available" : "unavailable: \{root.why(Hyprland.availability)}";
+        }
+        Row {
+            id: "language";
+            text: Hyprland.language == HyprlandLanguage.lua ? "lua" : "hyprlang";
+        }
+        Row {
+            id: "submap";
+            text: "submap: \{Hyprland.submap}";
+        }
+        Row {
+            id: "power";
+            text: Power.available ? "power available" : "power unavailable";
+        }
+        Row {
+            id: "network";
+            text: Network.available ? "network available" : "network unavailable";
+        }
+        Row {
+            id: "layout";
+            text: Compositor.has-keyboard-layout ? Compositor.keyboard-layout.id : "none";
+        }
+        for layout[index] in Compositor.keyboard-layouts: Row {
+            id: "layout-\{index}";
+            text: "\{layout.id}|\{layout.name}";
+        }
+        for special[index] in Hyprland.special-workspaces: VerticalLayout {
+            for window[at] in special.windows: Row {
+                id: "special-\{index * 10 + at}";
+                text: "\{special.id}|\{special.monitor}|\{window.id}|\{window.title}";
+            }
+        }
+        Row {
+            id: "calls";
+            text: "calls: \{root.calls}";
+        }
+        Row {
+            id: "count";
+            text: Compositor.available ? "\{Compositor.windows.length} windows" : "no compositor: \{root.why(Compositor.availability)}";
+        }
+        for window[index] in Compositor.windows: Row {
+            id: "window-\{index}";
+            text: "\{window.title}|\{window.id}|\{window.workspace-id}|\{window.output}|\{window.x},\{window.y} \{window.width}x\{window.height}|\{window.floating ? "floating" : "tiled"}|\{window.fullscreen ? "fullscreen" : "windowed"}|\{window.focused ? "focused" : "unfocused"}|\{window.visible ? "visible" : "hidden"}";
+        }
+        for workspace[index] in Compositor.workspaces: Row {
+            id: "workspace-\{index}";
+            text: "\{workspace.id}|\{workspace.name}|\{workspace.output}|\{workspace.focused ? "focused" : "unfocused"}|\{workspace.visible ? "visible" : "hidden"}|\{workspace.width}x\{workspace.height}";
+        }
+        for toplevel[index] in Toplevels.toplevels: Row {
+            id: "toplevel-\{index}";
+            text: toplevel.id;
+        }
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-hyprland-bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.reserve;
+    exclusive-size: 40px;
+    background: #884444;
+
+    property <int> own: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    Row {
+        id: "height";
+        text: own >= 0 ? Compositor.workspaces[own].height : -1;
+    }
+}
+
+export component Key inherits LayerWindow {
+    namespace: "test-hyprland-key";
+    starts-hidden: true;
+    layer: Layer.overlay;
+    anchors: { bottom: true, left: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    width: 120px;
+    height: 24px;
+    background: white;
+
+    Row {
+        id: "state";
+        text: Surface.keyboard-focused ? "keyboard" : "no keyboard";
+    }
+}

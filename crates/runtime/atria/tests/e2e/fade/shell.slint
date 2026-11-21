@@ -1,0 +1,63 @@
+// Fades that start from outside a Wayland event, for the animation tests in tests/e2e.rs, each over
+// 3000ms: `test-fade-shown` (on-request) fades in with `Surface.shown` and a flag its IPC handler
+// sets, `test-fade-flag` (always shown) with a flag its IPC handler or a key toggles. Test hooks:
+// the `accessible-id`s `shown-box` and `flag-box`.
+
+import { KeyboardFocus, LayerWindow, Surface, Shell } from "@atria/lib.slint";
+
+export component FadeShown inherits LayerWindow {
+    namespace: "test-fade-shown";
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 100px;
+
+    property <bool> open;
+
+    // IPC handlers
+    callback fade-shown();
+    fade-shown => {
+        root.open = true;
+        Shell.show(root.namespace);
+    }
+    callback fade-away();
+    fade-away => { root.open = false; }
+
+    Rectangle {
+        background: white;
+        opacity: Surface.shown && root.open ? 1 : 0;
+        animate opacity { duration: 3000ms; }
+        accessible-role: text;
+        accessible-id: "shown-box";
+    }
+}
+
+export component FadeFlag inherits LayerWindow {
+    namespace: "test-fade-flag";
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 100px;
+
+    property <bool> open;
+
+    // IPC handler
+    callback fade-flag();
+    fade-flag => { root.open = !root.open; }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            root.open = !root.open;
+            accept
+        }
+    }
+
+    Rectangle {
+        background: white;
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: 3000ms; }
+        accessible-role: text;
+        accessible-id: "flag-box";
+    }
+}

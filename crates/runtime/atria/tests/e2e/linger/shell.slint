@@ -1,0 +1,81 @@
+// Windows that fade over 3000ms with `Surface.visible`, for the linger tests in tests/e2e.rs:
+// `test-linger` (on-request, exclusive keyboard, `linger: 3000ms`, over `test-linger-under`) and
+// `test-linger-zero` (on-request, no linger). Test hooks: the `accessible-id`s `box` and `field`
+// in the first; `count` (a button that counts clicks) and `sink` (a text field) in
+// `test-linger-under`, which is always shown and takes the exclusive keyboard when `test-linger`
+// lets go of it; `zero-box` in the last.
+
+import { KeyboardFocus, Layer, LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Lingering inherits LayerWindow {
+    namespace: "test-linger";
+    starts-hidden: true;
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    linger: 3000ms;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 100px;
+
+    Rectangle {
+        background: white;
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: root.linger; }
+        accessible-role: text;
+        accessible-id: "box";
+
+        TextInput {
+            init => { self.focus(); }
+            accessible-id: "field";
+        }
+    }
+}
+
+export component Under inherits LayerWindow {
+    namespace: "test-linger-under";
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 100px;
+
+    property <int> clicks;
+
+    // below `test-linger` in the layer order: the keys that window lets go of arrive in `sink`
+    VerticalLayout {
+        Rectangle {
+            background: #404040;
+            TouchArea {
+                clicked => { root.clicks += 1; }
+            }
+            Text {
+                text: "clicks " + root.clicks;
+                color: white;
+                accessible-id: "count";
+            }
+        }
+        Rectangle {
+            background: #202020;
+            TextInput {
+                color: white;
+                init => { self.focus(); }
+                accessible-id: "sink";
+            }
+        }
+    }
+}
+
+export component NoLinger inherits LayerWindow {
+    namespace: "test-linger-zero";
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 100px;
+
+    Rectangle {
+        background: white;
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: 3000ms; }
+        accessible-role: text;
+        accessible-id: "zero-box";
+    }
+}

@@ -1,0 +1,41 @@
+// Test hooks for the example shell's on-screen keyboard (tests/e2e-shell/keyboard.slint), whose
+// window is re-exported here: a window with a text field and a number field to touch, and a line
+// that says whether a field of another application is active.
+
+import { LineEdit, Palette } from "std-widgets.slint";
+import { KeyboardFocus, LayerWindow, Logic } from "@atria/lib.slint";
+import { InputMethod, InputMethodKeyboard } from "@atria/inputmethod.slint";
+
+export { OnScreenKeyboardWindow } from "keyboard.slint";
+
+export component Fields inherits LayerWindow {
+    namespace: "test-keyboard-fields";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    background: Palette.background;
+
+    VerticalLayout {
+        padding: 6pt;
+        spacing: 6pt;
+        width: 160pt;
+        LineEdit {
+            placeholder-text: "text";
+            accessible-id: "text-field";
+        }
+        LineEdit {
+            placeholder-text: "number";
+            input-type: InputType.number;
+            accessible-id: "number-field";
+        }
+        Text {
+            text: InputMethod.active ? "active" : "idle";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "active";
+        }
+    }
+}
+
+export component Typing inherits Logic {
+    InputMethodKeyboard { }
+}
