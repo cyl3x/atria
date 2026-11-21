@@ -1,0 +1,118 @@
+import { ClickArea, ExclusiveZone, KeyboardFocus, LayerWindow, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Audio, AudioDevice } from "@atria/audio.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Power, PowerChargeState } from "@atria/power.slint";
+
+export global Theme {
+    out property <color> background: #282828;
+    out property <color> foreground: #ebdbb2;
+    out property <color> selection: #504945;
+    out property <color> good: #b8bb26;
+    out property <length> padding: 6pt;
+    out property <length> radius: 4pt;
+}
+
+component WorkspaceButton inherits Rectangle {
+    in property <string> name;
+    in property <bool> active;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Theme.radius;
+    background: root.active ? Theme.selection : transparent;
+
+    Text {
+        text: root.name;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Theme.background;
+
+    HorizontalLayout {
+        padding: Theme.padding;
+        spacing: Theme.padding;
+
+        for workspace in Compositor.workspaces: WorkspaceButton {
+            min-width: 24pt;
+            name: workspace.name;
+            active: workspace.focused;
+            clicked => { Compositor.activate-workspace(workspace.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: !Audio.has-sink ? @tr("no sound")
+                : Audio.sink.muted ? @tr("muted")
+                : @tr("{} %", Math.round(Audio.sink.volume * 100));
+            color: Theme.foreground;
+            vertical-alignment: center;
+
+            ClickArea {
+                clicked => { Shell.toggle("outputs"); }
+                stepped(steps) => {
+                    Audio.set-volume(Audio.sink.id, clamp(Audio.sink.volume + steps * 0.05, 0, 1));
+                }
+            }
+        }
+        if Power.has-summary: Text {
+            text: @tr("{} %", Math.round(Power.summary.level * 100));
+            color: Power.summary.state == PowerChargeState.charging ? Theme.good : Theme.foreground;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Clock.format(Clock.now, "%a %d.%m  %H:%M");
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Outputs inherits LayerWindow {
+    namespace: "outputs";
+    anchors: { top: true, right: true };
+    starts-hidden: true;
+    linger: 150ms;
+    keyboard-focus: KeyboardFocus.on-click;
+    escape-hides: true;
+
+    Rectangle {
+        background: Theme.background;
+        border-radius: Theme.radius;
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: root.linger; }
+
+        VerticalLayout {
+            padding: Theme.padding;
+            spacing: Theme.padding / 2;
+
+            Text { text: @tr("Output"); color: Theme.foreground; font-weight: 700; }
+            for index in Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")]): Rectangle {
+                property <AudioDevice> device: Audio.devices[index];
+                min-height: 20pt;
+                border-radius: Theme.radius;
+                background: self.device.default ? Theme.selection : transparent;
+                accessible-role: button;
+                accessible-label: self.device.description;
+                accessible-action-default => { Audio.set-default(self.device.id); }
+
+                Text {
+                    text: parent.device.description;
+                    color: Theme.foreground;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { Audio.set-default(parent.device.id); } }
+            }
+        }
+    }
+}

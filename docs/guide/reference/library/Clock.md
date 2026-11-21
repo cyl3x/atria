@@ -1,0 +1,36 @@
+# Clock
+
+A global of the `@atria` library, declared in `clock.slint`.
+
+The time now, and functions to write and compute dates in the local time zone.
+
+It wakes the shell only as often as a window shows it: on the minute, or every second while a
+binding asks `now-every(1s)`.
+
+## Properties
+
+| Name | Direction | Type | Description |
+|---|---|---|---|
+| `now` | `in` | `float` | Seconds since the Unix epoch, a whole number of them, as of the last tick. Ticks fall on whole multiples of the interval on the wall clock.<br><br>Read every 60 s while a counting window reads it, or at the shortest interval a binding asks with `now-every(interval)`. |
+| `first-weekday` | `in` | `int` | The first day of the week in the locale of the shell's environment (`LC_ALL`, `LC_TIME`, `LANG`), numbered like `parts`' `weekday`: 1 (Monday) to 7 (Sunday). It is 7 for `en_US`, 1 for `de_DE`, and 1 for `C`, `POSIX` and a locale the shell doesn't know. Read once at start. |
+
+## Queries
+
+| Signature | Description |
+|---|---|
+| `pure callback now-every(interval: duration) -> float` | `now`, read at least every `interval` while the window counts, and the same value as the property: every reader sees it at the shortest interval asked. An interval of 0 asks nothing; one under 100 ms reads every 100 ms. |
+| `pure callback format(time: float, pattern: string) -> string` | `time` (seconds since the Unix epoch, like `now`) in the local time zone, written with a strftime pattern: `%H:%M`, `%a, %d.%m, %H:%M`, `%A, %-d. %B %Y`, `%V` for the ISO week. The names of days and months (`%a %A %b %B`, `%p`) and the formats `%x %X %c %r` follow the locale of the shell's environment (`LC_ALL`, `LC_TIME`, `LANG`), read once at start; `C`, `POSIX` and a locale the shell doesn't know give English. `%^a` (and `%^B`, `%^p`, …) write the name in capitals. A pattern that doesn't parse comes back as it is, and so does one with a width such as `%5a` or `%3d`: unlike jiff's, the directives take `-`, `_` and `0` as padding flags and no width. |
+| `pure callback parts(time: float) -> ClockParts` | `time` (seconds since the Unix epoch, like `now`) as numbers in the local time zone, where a calendar or a clock face computes with them instead of parsing `format`'s text. A `time` that isn't a finite number, or is out of range, gives all zeros. Names of months and days are `format`'s: `parts` has only numbers. |
+| `pure callback format-in(time: float, zone: string, pattern: string) -> string` | `format` in the time zone `zone`, an IANA name from the system's zoneinfo (`UTC`, `Europe/Berlin`, `America/New_York`); a name the system doesn't know (logged) counts as `UTC`. |
+| `pure callback date(year: int, month: int, day: int) -> float` | The start of a day in the local time zone, in seconds since the Unix epoch; a month outside 1 to 12 counts on into the next or back into the previous year, as calendars paging through months need. |
+| `pure callback days-in-month(year: int, month: int) -> int` | How many days a month has; months outside 1 to 12 count as for `date`. |
+
+## Use
+
+```slint
+import { Clock } from "@atria/clock.slint";
+```
+
+Shown in `examples/features/clock`, `examples/cytria`, `examples/gnotria`, `examples/greeter` and 4 more.
+
+How-to: [A calendar](../../how-to/calendar.md), [Ticking only while shown](../../how-to/timer-while-shown.md).

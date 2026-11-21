@@ -1,0 +1,26 @@
+# Compositors
+
+What the shell needs from the compositor's own IPC (which window is on which workspace, where it is, the focus order, focusing one) is the `Compositor` global, with one shape on every compositor that has a backend. Everything else the shell uses is Wayland protocols, which any compositor with them gives ([Wayland platform](../development/wayland-platform.md) lists what each one needs). The platform itself needs `wlr-layer-shell`.
+
+| Compositor | `Compositor` | Window ids | Keys without a process | Its own global |
+|---|---|---|---|---|
+| sway | 1.11 and later; an earlier sway sends no identifier, so ids are `sway:<number>` and do not match `Toplevels` | the `ext-foreign-toplevel-list` identifier, equal to `Toplevel.id` | `bindsym … nop atria …` | `Sway` (outputs, scratchpad, binding mode, `run`) |
+| Hyprland | **alpha:** 0.54 and later; an earlier version is `not-supported` | the same identifier (`stableId`) | the `event` dispatcher ([a key binding](how-to/key-binding.md)) | `Hyprland` (submap, special workspaces, `dispatch`) |
+| any other | no backend: `Compositor.availability` is `not-configured`; `Toplevels` and `Workspaces` are the portable fallback | | `atria msg call …` from the compositor's own binding | |
+
+- **Which backend runs** is decided from the environment when the shell starts: `HYPRLAND_INSTANCE_SIGNATURE` (set by Hyprland for its children) first, then `SWAYSOCK`.
+- **What a sway version lacks is not an error.** A global whose protocol is missing has the `availability` `not-supported` (`msg stats` says `not supported`). sway 1.11 has no `ext-workspace-v1`, so `Workspaces` is `not-supported` there (use `Compositor.workspaces`, which comes from sway's own IPC), and it captures outputs but not single windows; sway 1.12 has both.
+- **On Hyprland a workspace's `id`** is its number as text, or `name:` and its name for a workspace that has only a name; pass it back to `Compositor.activate-workspace` as it is. A number no workspace has yet is made by showing it or moving a window to it, as on sway; a `name:` id must be one Hyprland lists. A shown special workspace's windows are listed on the workspace its monitor shows, above the others. `z` and the order of a workspace's windows are approximations there, since Hyprland exposes no stacking.
+- **Keys without a process:** the key hand-off on sway (`nop`) and on Hyprland (the `event` dispatcher) is in [a key that opens a window or acts](how-to/key-binding.md).
+- **Workspaces and windows.** `Workspaces` and `Toplevels` are the portable globals (protocol-based): a list of names, activation by id, window titles. `Compositor` also carries the windows of each workspace with their geometry, which a miniature of a workspace needs ([a window list](how-to/window-list.md)); take `Workspaces` for a plain list of names and `Compositor` for miniatures and where the windows are.
+
+## The `Hyprland` global
+
+The global for what only Hyprland has. It compiles on every session; on sway its `availability` is `not-configured`, as `Sway`'s is on Hyprland.
+
+- **`dispatch(command)`** runs a dispatcher as written in the language `Hyprland.language` says.
+- **`submap`** is the submap the keyboard is in; empty in the default one.
+- **`special-workspaces`** lists the special workspaces that have windows, shown or hidden, and one that is shown without windows. `set-special-shown(special-workspace-id, shown)` toggles only when the workspace is not as wanted, and `move-to-special(window-id, special-workspace-id)` moves a window to one.
+- **A name** with a control character, an empty one, and for hyprlang one with a comma or spaces at its end are refused with a `warn` line.
+
+Another compositor with layer shell shows the windows of a config; it has no workspaces or window list through `Compositor`, and its own bindings call `atria msg` from a process.

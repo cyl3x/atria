@@ -1,0 +1,57 @@
+import { ExclusiveZone, LayerWindow } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+
+export global Theme {
+    out property <color> background: #282828;
+    out property <color> foreground: #ebdbb2;
+    out property <color> selection: #504945;
+    out property <length> padding: 6pt;
+    out property <length> radius: 4pt;
+}
+
+component WorkspaceButton inherits Rectangle {
+    in property <string> name;
+    in property <bool> active;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Theme.radius;
+    background: root.active ? Theme.selection : transparent;
+
+    Text {
+        text: root.name;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Theme.background;
+
+    HorizontalLayout {
+        padding: Theme.padding;
+        spacing: Theme.padding;
+
+        for workspace in Compositor.workspaces: WorkspaceButton {
+            min-width: 24pt;
+            name: workspace.name;
+            active: workspace.focused;
+            clicked => { Compositor.activate-workspace(workspace.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: Clock.format(Clock.now, "%a %d.%m  %H:%M");
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+    }
+}
