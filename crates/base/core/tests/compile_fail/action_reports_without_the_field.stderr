@@ -1,0 +1,49 @@
+error[E0080]: evaluation panicked: an action that `reports = …` has a field of each name the other action's `target` names
+  --> tests/compile_fail/action_reports_without_the_field.rs:13:29
+   |
+13 | #[action(command, reports = Start)]
+   |                             ^^^^^ evaluation of `<StartNamed as atria_core::definition::Callback>::TARGET` failed inside this call
+   |
+note: inside `atria_core::definition::__private::feed_target::<1>`
+  --> $RUST/core/src/panic.rs
+   |
+   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+   |
+  ::: src/definition/__private.rs
+   |
+   | /             assert!(
+   | |                 position < own.len(),
+   | |                 "an action that `reports = …` has a field of each name the other action's \
+   | |                  `target` names"
+   | |             );
+   | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/compile_fail/action_reports_without_the_field.rs:12:10
+   |
+12 | #[derive(Action)]
+   |          ^^^^^^
+   |
+   = note: this note originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: an action that `reports = …` has a field of each name the other action's `target` names
+  --> tests/compile_fail/action_reports_without_the_field.rs:13:29
+   |
+13 | #[action(command, reports = Start)]
+   |                             ^^^^^ evaluation of `<StartNamed as atria_core::definition::Callback>::FEEDS` failed inside this call
+   |
+note: inside `atria_core::definition::__private::feed_target::<1>`
+  --> $RUST/core/src/panic.rs
+   |
+   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+   |
+  ::: src/definition/__private.rs
+   |
+   | /             assert!(
+   | |                 position < own.len(),
+   | |                 "an action that `reports = …` has a field of each name the other action's \
+   | |                  `target` names"
+   | |             );
+   | |_____________- in this macro invocation

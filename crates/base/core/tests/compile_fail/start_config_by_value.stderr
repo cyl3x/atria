@@ -1,0 +1,5 @@
+error: `start` takes its config by reference: `config: &<Config>`
+  --> tests/compile_fail/start_config_by_value.rs:31:29
+   |
+31 |     async fn start(_config: (), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+   |                             ^^

@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: the handler of an action with an attempt reports it: it returns `Done<…>`
+  --> tests/compile_fail/service_attempt_handler_without_done.rs:79:31
+   |
+79 |     fn start_it(&mut self, _: Start) {}
+   |                               ^^^^^ evaluation of `_` failed here

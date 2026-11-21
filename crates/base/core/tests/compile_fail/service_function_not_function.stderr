@@ -1,0 +1,21 @@
+error[E0277]: `Shout` isn't a function
+  --> tests/compile_fail/service_function_not_function.rs:32:51
+   |
+32 | #[service(state = (), view = ProbeView, functions(Shout))]
+   |                                                   ^^^^^ unsatisfied trait bound
+   |
+help: the trait `atria_core::definition::Function<_>` is not implemented for `Shout`
+  --> tests/compile_fail/service_function_not_function.rs:25:1
+   |
+25 | struct Shout {
+   | ^^^^^^^^^^^^
+   = note: derive `Query` for its arguments and answer, and implement `Function` or `FunctionOver<()>` to answer it on the UI thread
+   = note: required for `Shout` to implement `FunctionOver<(), _>`
+note: required by a bound in `GlobalDef::function`
+  --> src/definition/mod.rs
+   |
+   |     pub fn function<F, State, C>(self) -> Self
+   |            -------- required by a bound in this associated function
+   |     where
+   |         F: FunctionOver<State, C>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `GlobalDef::function`

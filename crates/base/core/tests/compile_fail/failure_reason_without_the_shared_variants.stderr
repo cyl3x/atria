@@ -1,0 +1,5 @@
+error: a failure reason starts with the shared variants `Failed`, `Unavailable`, `NotFound`, `NotAllowed`, `TimedOut`, `Invalid`, in this order: `NotFound` is not at position 3
+ --> tests/compile_fail/failure_reason_without_the_shared_variants.rs:5:6
+  |
+5 | enum ProbeFailureReason {
+  |      ^^^^^^^^^^^^^^^^^^

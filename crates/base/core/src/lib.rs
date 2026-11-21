@@ -1,0 +1,61 @@
+//! The foundation every service crate shares, without a UI library: the [`actor`] runtime
+//! services run on, the [`definition`] of what a service shows a config (its globals and the
+//! generated Slint text), what a failure means ([`Recovery`], [`UnavailableReason`],
+//! [`Availability`]), the drivers periodic and external work shares ([`Aligned`], [`FileWatch`],
+//! [`Process`], [`spawn_blocking`]), what each service costs ([`service_metrics`]), and the helpers for text,
+//! images and secrets that come from outside, and the [`ui`] capability a service reaches the UI
+//! thread's platform through.
+//!
+//! It doesn't own helpers for particular backends.
+
+pub mod actor;
+mod align;
+pub mod definition;
+mod error;
+mod file_watch;
+pub mod fuzzy;
+mod image;
+mod memory;
+mod metrics;
+mod process;
+/// What the runtime and the test kit use of the actor and the definition: the mailbox and the
+/// services thread, the table of attempts, the tables that map elements and events to services.
+/// A service crate doesn't name them.
+pub mod runtime {
+    pub use crate::actor::events::{BoxedEvent, Events};
+    pub use crate::actor::handlers::{
+        Async, AsyncUnit, AsyncUnitKey, BoxedAction, Plain, PlainUnit, PlainUnitKey,
+    };
+    pub use crate::actor::lifecycle::{Lifecycle, Phase, Step};
+    pub use crate::actor::mailbox::Mailbox;
+    pub use crate::actor::services::{Services, ServicesThread};
+    pub use crate::actor::supervise::{Local, ServiceHandle, Spawned};
+    pub use crate::definition::attempts::{Attempts, Began, Call, Ended, GRACE, UNSEEN_CAP};
+    pub use crate::definition::tables::{Duplicate, Element, Tables};
+}
+pub mod runtime_dir;
+mod secret;
+mod text;
+pub mod ui;
+mod wall_sleep;
+
+pub use align::{Aligned, sleep_until_next, until_next, wait_for_due};
+pub use error::{Availability, Error, Recover, Recovery, UnavailableReason, error_chain};
+pub use file_watch::{
+    Detail, EntryChange, FileEvent, FileWatch, FileWatchError, WatchId, wait_for_socket,
+};
+pub use image::{CacheStats, Cached, Image, ImageAnswer, ImageCache, Picture, Pixels};
+pub use memory::{lock_pages, protect_memory};
+pub use metrics::{
+    OTHER, PartMetrics, ServiceMetrics, WorkState, counted, ended_blocking_cpu, service_metrics,
+    spawn_blocking, spawn_blocking_as,
+};
+pub use process::{
+    Followed, MAX_LINE, MAX_OUTPUT, MAX_STDERR, Output, Process, ProcessError, STOP_PATIENCE,
+    spawn_child,
+};
+pub use secret::Secret;
+pub use text::{
+    MAX_ACTIONS, MAX_LIST_ITEMS, MAX_MENU_ENTRIES, MAX_NAME_CHARS, MAX_TEXT_CHARS, bounded,
+    bounded_line, bounded_line_lossy,
+};

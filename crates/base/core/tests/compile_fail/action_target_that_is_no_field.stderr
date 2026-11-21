@@ -1,0 +1,5 @@
+error: `idd` is no field of the action
+ --> tests/compile_fail/action_target_that_is_no_field.rs:5:36
+  |
+5 | #[action(setter, attempt, target = idd)]
+  |                                    ^^^

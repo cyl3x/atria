@@ -1,0 +1,5 @@
+error: an `#[action]` takes `(&mut self, <Action>, &mut Ctx<Self>)`, or `(&mut self, <Action>)` when it needs no context
+  --> tests/compile_fail/action_context.rs:40:37
+   |
+40 |     fn rescan(&mut self, _: Rescan, _ctx: &Ctx<Self>) {}
+   |                                     ^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: `limit` needs `#[join(min)]`, `#[join(max)]`, `#[join(union)]` or `#[join(any)]`: the elements in several windows are joined per parameter
+ --> tests/compile_fail/activity_without_join.rs:7:5
+  |
+7 |     limit: u32,
+  |     ^^^^^

@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a list of structs needs `key = <row field>` or `by_position`
+  --> tests/compile_fail/view_struct_list_unkeyed.rs:16:5
+   |
+16 |     rows: Vec<Row>,
+   |     ^^^^ evaluation of `_` failed here

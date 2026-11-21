@@ -1,0 +1,5 @@
+error: a `#[service]` needs `async fn start(config: &<Config>, ctx: &mut Ctx<Self>) -> Result<Self, <Error>>`, or a plain `fn` for one that awaits nothing
+  --> tests/compile_fail/service_without_start.rs:30:6
+   |
+30 | impl Probe {
+   |      ^^^^^

@@ -1,0 +1,5 @@
+error: a setter has a value to set
+ --> tests/compile_fail/action_a_setter_with_nothing_to_set.rs:6:8
+  |
+6 | struct SetLevel {
+  |        ^^^^^^^^

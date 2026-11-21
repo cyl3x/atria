@@ -1,0 +1,5 @@
+error: an action is a `setter` or a `command`, not both
+ --> tests/compile_fail/action_an_action_that_is_both.rs:5:18
+  |
+5 | #[action(setter, command)]
+  |                  ^^^^^^^

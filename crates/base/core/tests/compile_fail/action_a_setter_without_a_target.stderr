@@ -1,0 +1,5 @@
+error: a setter says what it sets: `target = <field>`, `target = (<fields>)` or `target = none`
+ --> tests/compile_fail/action_a_setter_without_a_target.rs:6:8
+  |
+6 | struct SetLevel {
+  |        ^^^^^^^^

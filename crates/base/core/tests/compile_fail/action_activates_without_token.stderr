@@ -1,0 +1,5 @@
+error: an `#[action(activates)]` takes its token in a field marked `#[action(token)]`: `token: Option<String>`
+ --> tests/compile_fail/action_activates_without_token.rs:6:8
+  |
+6 | struct Open {
+  |        ^^^^

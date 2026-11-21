@@ -1,0 +1,30 @@
+[package]
+name = "atria-core"
+description = "The actor runtime services run on, their definitions, and the helpers they share"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-macros.workspace = true
+nucleo-matcher.workspace = true
+inotify.workspace = true
+rustix = { workspace = true, features = ["fs", "mm", "process", "time"] }
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+trybuild.workspace = true

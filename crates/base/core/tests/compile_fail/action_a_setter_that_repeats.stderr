@@ -1,0 +1,5 @@
+error: `repeat` is for a `command`: a setter's newer value replaces
+ --> tests/compile_fail/action_a_setter_that_repeats.rs:5:18
+  |
+5 | #[action(setter, repeat, target = none)]
+  |                  ^^^^^^

@@ -1,0 +1,5 @@
+error: an `#[action]` takes its action by value: `_: Rescan`
+  --> tests/compile_fail/action_by_reference.rs:40:29
+   |
+40 |     fn rescan(&mut self, _: &Rescan, _ctx: &mut Ctx<Self>) {}
+   |                             ^^^^^^^

@@ -1,0 +1,5 @@
+error: an action that `reports = …` takes its target from that action's, by field name: it has no `target` of its own
+  --> tests/compile_fail/action_reports_with_a_target.rs:13:36
+   |
+13 | #[action(command, reports = Start, target = id)]
+   |                                    ^^^^^^

@@ -1,0 +1,17 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// A global with no property: only a function over the state, which has to be shown the state all
+/// the same.
+export global Tally {
+    /// How many items are loud and have a name that starts with `prefix`.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    pure callback loud-count(prefix: string) -> int;
+}

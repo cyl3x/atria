@@ -1,0 +1,5 @@
+error: a `#[service]` needs `fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>`
+  --> tests/compile_fail/service_without_work_for.rs:30:6
+   |
+30 | impl Probe {
+   |      ^^^^^

@@ -1,0 +1,5 @@
+error: unknown `failure_reason` attribute: it takes `failed`, `unavailable`, `not_found`, `not_allowed`, `timed_out`, `invalid`, each a doc
+ --> tests/compile_fail/failure_reason_unknown_key.rs:4:18
+  |
+4 | #[failure_reason(not_here = "Nothing is.")]
+  |                  ^^^^^^^^

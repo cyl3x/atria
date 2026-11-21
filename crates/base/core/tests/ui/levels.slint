@@ -1,0 +1,19 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// The level new items start at, as a switch.
+export global Levels {
+    /// Whether new items start loud.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <bool> loud;
+    /// Makes new items start loud or quiet.
+    ///
+    /// A setter.
+    callback set-loud(loud: bool);
+}

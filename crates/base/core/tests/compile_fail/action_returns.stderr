@@ -1,0 +1,5 @@
+error: an `#[action]` returns nothing, `Result<(), <Error>>` or `Done<<Reason>>`
+  --> tests/compile_fail/action_returns.rs:40:40
+   |
+40 |     fn rescan(&mut self, _: Rescan) -> bool {
+   |                                        ^^^^

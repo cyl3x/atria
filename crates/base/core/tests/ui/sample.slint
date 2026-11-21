@@ -1,0 +1,213 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// What the backend is busy with.
+export struct SampleLoad {
+    /// All of it, 0 to 1.
+    total: float,
+    /// Each core's, 0 to 1.
+    cores: [float],
+}
+
+/// How loud an item is.
+export enum SampleLevel {
+    /// Not at all.
+    quiet,
+    /// As loud as it goes.
+    loud,
+    /// Off: the item has no power.
+    power-off,
+}
+
+/// One item.
+export struct SampleItem {
+    /// Its id, stable while it exists.
+    id: string,
+    /// Its name.
+    name: string,
+    /// How loud it is.
+    level: SampleLevel,
+    /// Whether `charge` is known.
+    has-charge: bool,
+    /// Its battery's charge, 0 to 1, when it has one.
+    charge: float,
+}
+
+/// Why a call of the sample service failed.
+export enum SampleFailureReason {
+    /// It didn't work.
+    failed,
+    /// The service isn't there.
+    unavailable,
+    /// The item isn't there.
+    not-found,
+    /// Not allowed.
+    not-allowed,
+    /// It took too long.
+    timed-out,
+    /// The arguments are no good.
+    invalid,
+    /// The sample's own reason.
+    stuck,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct SampleFailure {
+    /// The reason, to decide on.
+    reason: SampleFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct SampleAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: SampleFailure,
+}
+
+/// A sample service: items with a level, and the backend's load.
+///
+/// A window gets these events by declaring their callbacks:
+///
+/// - `callback sample-level-changed(id: string, level: SampleLevel);`
+///
+///   An item's level changed.
+///
+/// - `callback sample-opened(id: string);`
+///
+///   An item was opened: the window that asked hears it.
+export global Sample {
+    /// Whether the service reaches its backend. Lists are empty and values default while it
+    /// doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether `load` is known.
+    in property <bool> has-load;
+    /// The backend's load.
+    ///
+    /// Read every 2 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `load-every(interval)`.
+    in property <SampleLoad> load;
+    /// Every item, by id.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[SampleItem]> items;
+    /// The names of the loud items.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[string]> loud;
+    /// The level new items start at.
+    in property <SampleLevel> level;
+    /// The backend's badge; empty without one.
+    in property <image> badge;
+    /// Sets how loud an item is. A newer one for the same item replaces one that waits.
+    ///
+    /// A setter on `id`.
+    callback set-level(id: string, level: SampleLevel);
+    /// Makes an item loud, reporting on `set-level`'s attempt as a call of it does.
+    ///
+    /// A command.
+    callback louden(id: string);
+    /// Reads every item again.
+    ///
+    /// A command.
+    callback rescan();
+    /// Opens an item in its application, which the compositor lets take the focus.
+    ///
+    /// A command.
+    callback open(id: string);
+    /// `load`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback load-every(interval: duration) -> SampleLoad;
+    /// The name of `level`, in English.
+    pure callback level-name(level: SampleLevel) -> string;
+    /// The items shown whose names contain `text`. Its attempt is `busy` while no item is shown,
+    /// and `failed` when none matches.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `items` too.
+    pure callback search(text: string) -> [SampleItem];
+    /// The items whose names contain `text`.
+    ///
+    /// The answer arrives later: until it does, this returns an empty list. A binding that calls
+    /// this asks while its window counts, and runs again when the answer changes. A call that an
+    /// `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback lookup(text: string) -> [SampleItem];
+    /// How an item's name is shown in a window.
+    ///
+    /// The answer arrives later: until it does, this returns `""`. A binding that calls this asks
+    /// while its window counts, and runs again when the answer changes. A call that an `||`, `&&`
+    /// or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback magnified(id: string) -> string;
+    /// How the latest `set-level` call on this id went, as any window, key binding and `atria msg`
+    /// made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting`
+    /// while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It
+    /// holds nothing in the config, so rows made again lose nothing. A call that asks for what is
+    /// already under way joins it.
+    pure callback set-level-attempt(id: string) -> SampleAttempt;
+    /// How the answer of `search` with the same arguments is, worked out from the state in the
+    /// frame that asks: `busy` while the state doesn't hold what it needs yet, `done`, or `failed`
+    /// with the `failure`. A binding that calls this runs again at every new state.
+    pure callback search-attempt(text: string) -> SampleAttempt;
+    /// How the answer of `lookup` with the same arguments is: `waiting` while the service is
+    /// unavailable, `busy` until it is answered, then `done`, or `failed` with the `failure`.
+    /// Calling this asks the query too.
+    pure callback lookup-attempt(text: string) -> SampleAttempt;
+    /// Used by `SampleHold`; not for configs.
+    pure callback activity-sample-hold(
+        linger: duration,
+        items: [string],
+        loud: bool,
+        limit: int
+    ) -> bool;
+    /// Used by `SampleServer`; not for configs.
+    pure callback activity-sample-server() -> bool;
+}
+
+/// Keeps the items' levels sampled while it exists.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+export component SampleHold {
+    /// How long a changed level stays marked. Elements in several windows join at the largest.
+    in property <duration> linger;
+    /// The items to sample, all of them while empty. Elements in several windows join into one
+    /// list, each value once.
+    in property <[string]> items;
+    /// Whether the loud items are sampled too. Elements in several windows join: true when any of
+    /// them is.
+    in property <bool> loud;
+    /// How many items are sampled at most. Elements in several windows join at the smallest.
+    in property <int> limit: 50;
+    property <bool> active: Sample.activity-sample-hold(linger, items, loud, limit);
+    changed active => {}
+}
+
+/// Makes the shell the items' server while it exists.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component SampleServer {
+    property <bool> active: Sample.activity-sample-server();
+    changed active => {}
+}

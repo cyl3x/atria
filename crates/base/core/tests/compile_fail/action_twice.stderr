@@ -1,0 +1,5 @@
+error: `Rescan` has two `#[action]` handlers, `rescan` and `rescan_again`: an action type has one
+  --> tests/compile_fail/action_twice.rs:43:41
+   |
+43 |     async fn rescan_again(&mut self, _: Rescan) {}
+   |                                         ^^^^^^

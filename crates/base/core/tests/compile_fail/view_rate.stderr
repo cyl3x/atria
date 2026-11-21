@@ -1,0 +1,5 @@
+error: a duration is a whole number of `ms` or `s` above 0, such as "2s"
+ --> tests/compile_fail/view_rate.rs:8:19
+  |
+8 |     #[view(rate = "fast")]
+  |                   ^^^^^^

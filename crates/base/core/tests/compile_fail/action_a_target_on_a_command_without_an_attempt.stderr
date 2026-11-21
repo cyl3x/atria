@@ -1,0 +1,5 @@
+error: only a setter or an action with an attempt has a target
+ --> tests/compile_fail/action_a_target_on_a_command_without_an_attempt.rs:5:19
+  |
+5 | #[action(command, target = id)]
+  |                   ^^^^^^

@@ -1,0 +1,5 @@
+error: an action says what it does: `#[action(setter, …)]` or `#[action(command)]`
+ --> tests/compile_fail/action_an_action_without_a_kind.rs:5:8
+  |
+5 | struct Launch {
+  |        ^^^^^^

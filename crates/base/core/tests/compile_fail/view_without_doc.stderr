@@ -1,0 +1,5 @@
+error: `count` needs a `///` doc comment: config authors read it
+ --> tests/compile_fail/view_without_doc.rs:7:5
+  |
+7 |     count: u32,
+  |     ^^^^^

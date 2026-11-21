@@ -1,0 +1,5 @@
+error: an action has an attempt of its own (`attempt`) or reports through another's (`reports = <Action>`), not both
+  --> tests/compile_fail/action_reports_and_has_an_attempt.rs:11:8
+   |
+11 | struct StartAgain;
+   |        ^^^^^^^^^^

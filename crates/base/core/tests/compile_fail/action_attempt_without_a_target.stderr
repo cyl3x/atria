@@ -1,0 +1,5 @@
+error: an action with an attempt says what it acts on: `target = <field>`, `target = (<fields>)` or `target = none`
+ --> tests/compile_fail/action_attempt_without_a_target.rs:6:8
+  |
+6 | struct Launch {
+  |        ^^^^^^

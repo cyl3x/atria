@@ -1,0 +1,11 @@
+error[E0609]: no field `idd` on type `&Row`
+  --> tests/compile_fail/view_key_typo.rs:16:18
+   |
+16 |     #[view(key = idd)]
+   |                  ^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+16 -     #[view(key = idd)]
+16 +     #[view(key = id)]
+   |

@@ -1,0 +1,5 @@
+error: `Set` has unnamed fields: a config reads their names, so write `struct Set { id: String }`, or a unit struct for none
+ --> tests/compile_fail/action_unnamed_fields.rs:6:11
+  |
+6 | struct Set(String, f32);
+  |           ^^^^^^^^^^^^^
