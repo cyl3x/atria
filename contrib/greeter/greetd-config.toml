@@ -1,0 +1,6 @@
+# The part of greetd's config that starts the greeter.
+# Goes to: /etc/greetd/config.toml, replacing [default_session]; keep the [terminal] table and the user your package set.
+# A mistake here leaves a text console: keep another TTY open while you try it.
+[default_session]
+command = "/usr/local/bin/atria-greeter"
+user = "greeter"

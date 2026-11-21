@@ -1,0 +1,8 @@
+# A passive method that runs a program of your own: a camera check, a phone's approval. Its exit status is the verdict.
+# Goes to: /etc/pam.d/atria-lock-script (root), mode 0644, with `[atria.lock.methods.script]` and `passive = true` in settings.toml.
+# `quiet` keeps pam_exec from reporting the exit status. A non-zero exit is not a refusal for PAM but a system error, which
+# `sufficient` passes over to pam_deny. Replace the path; the program runs as the user,
+# and ends with the conversation. No pam_faillock: see atria-lock-fingerprint.
+auth     sufficient  pam_exec.so quiet /usr/local/bin/atria-lock-check
+auth     required    pam_deny.so
+account  required    pam_permit.so

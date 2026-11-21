@@ -1,0 +1,9 @@
+# A target for sway's session: graphical-session.target refuses a manual start, so sway's config starts this one, which binds it.
+# Goes to: ~/.config/systemd/user/sway-session.target (one user), or /usr/lib/systemd/user/ (every user).
+# Then, in sway's config: exec systemctl --user start sway-session.target
+[Unit]
+Description=sway compositor session
+Documentation=man:systemd.special(7)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target

@@ -1,0 +1,22 @@
+# The shell as a systemd user service.
+# Goes to: ~/.config/systemd/user/atria.service (one user), or /usr/lib/systemd/user/ (every user).
+# Then: systemctl --user daemon-reload && systemctl --user enable --now atria
+# The Nix modules write the same directives (checks.modules compares them), with store paths.
+[Unit]
+Description=atria desktop shell
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/atria --config %h/.config/atria --hot
+ExecReload=/usr/bin/atria msg reload
+Restart=on-failure
+RestartSec=100ms
+RestartSteps=5
+RestartMaxDelaySec=10s
+NotifyAccess=main
+
+[Install]
+WantedBy=graphical-session.target

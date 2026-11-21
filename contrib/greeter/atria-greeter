@@ -1,0 +1,19 @@
+#!/bin/sh
+# greetd's session command: sway with the greeter's config, and greetd's text greeter when the runtime fails.
+# Goes to: /usr/local/bin/atria-greeter, mode 0755, and /etc/greetd/config.toml's [default_session] command points at it.
+# The greeter user (greeter on Arch, _greetd on Debian and Ubuntu) has no home: its remembered choice lives in the state directory,
+# which must exist and belong to it: install -d -o greeter -g greeter /var/lib/atria-greeter
+export XDG_STATE_HOME=/var/lib/atria-greeter
+# sway's exit status says nothing about the runtime, so its command leaves a mark in this directory
+ATRIA_GREETER_RESULT=$(mktemp -d)
+export ATRIA_GREETER_RESULT
+sway --config /etc/atria-greeter/sway.conf
+handed_over=false
+if [ -e "$ATRIA_GREETER_RESULT/handed-over" ]; then handed_over=true; fi
+rm -r "$ATRIA_GREETER_RESULT"
+# greetd starts the session now; without one it would end and restart this greeter, and five quick failures stop it for good
+if $handed_over; then exit 0; fi
+echo "atria's greeter failed, greetd's text greeter takes over" >&2
+# a shell is what is left to repair the greeter from; agreety is in /usr/sbin on Debian and Ubuntu, /usr/bin on Arch
+# shellcheck disable=SC2016
+exec agreety --cmd 'exec "$SHELL" -l'

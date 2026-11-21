@@ -1,0 +1,9 @@
+# A passive method: a fingerprint reader, which runs while the session is locked, beside the password, and whose success unlocks.
+# Goes to: /etc/pam.d/atria-lock-fingerprint (root), mode 0644, with `[atria.lock.methods.fingerprint]` and `passive = true` in settings.toml.
+# Nothing in it may ask for typed text (a prompt of any kind is answered with an error and ends the conversation), and it must
+# not hold pam_faillock: nobody is at the reader while it runs, so its failures would count toward locking the password out.
+# `max-tries` and `timeout` bound how many scans a conversation takes and how long the reader is held; the lock stops
+# a method after three refused conversations. Another reader replaces the first line.
+auth     sufficient  pam_fprintd.so max-tries=3 timeout=30
+auth     required    pam_deny.so
+account  required    pam_permit.so

@@ -1,0 +1,4 @@
+# Read access to game controllers for the seat's active user, for the controller wheel.
+# Goes to: /usr/lib/udev/rules.d/70-atria-pad.rules (or /etc/udev/rules.d/); it must sort before 73-seat-late.rules, which applies uaccess.
+# Then: udevadm control --reload && udevadm trigger --subsystem-match=input
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="?*", TAG+="uaccess"

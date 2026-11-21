@@ -1,0 +1,82 @@
+# AUR package of the development version: builds the repository's default branch.
+# Maintainer: cyl3x
+pkgname=atria-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='A desktop shell framework for Wayland: shells written in Slint, backed by system services'
+arch=('x86_64')
+url='https://github.com/cyl3x/atria'
+license=('GPL-3.0-or-later' 'MIT')
+# sway 1.11 is the oldest compositor the platform is tested on; fontconfig and libxkbcommon are linked, PipeWire's libraries too
+depends=('wayland' 'libxkbcommon' 'libglvnd' 'fontconfig' 'libpipewire' 'pam'
+         'sway>=1.11' 'pipewire' 'ttf-dejavu' 'tzdata' 'xkeyboard-config')
+makedepends=('git' 'rust' 'clang' 'pkgconf')
+optdepends=('mesa: OpenGL driver for the GPU renderer'
+            'wireplumber: the default audio device and its profiles'
+            'pipewire-pulse: audio for PulseAudio clients'
+            'networkmanager: the Network service'
+            'bluez: the Bluetooth service'
+            'upower: the Power service'
+            'power-profiles-daemon: power profiles'
+            'polkit: the Polkit agent'
+            'adwaita-icon-theme: an icon theme for Icons'
+            'fprintd: a fingerprint method of the lock, see /usr/share/atria/contrib/pam'
+            'greetd: a login screen, see /usr/share/atria/contrib/greeter'
+            'xdg-desktop-portal-wlr: screen sharing with the shell as the chooser'
+            'pinentry: a fallback pinentry (pinentry-curses)'
+            'hyprland: Hyprland 0.54 or later instead of sway')
+provides=('atria')
+conflicts=('atria')
+backup=('etc/pam.d/atria-lock')
+options=('!lto')
+source=('atria::git+https://github.com/cyl3x/atria.git')
+sha256sums=('SKIP')
+
+pkgver() {
+  cd atria
+  printf '%s.r%s.g%s' "$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd atria
+  # the patched Slint and femtovg are generated from vendor/patches (vendor/README.md); this downloads their .crate files.
+  # Offline: tools/vendor.sh refresh --from <dir with the .crate files> --out vendor
+  tools/vendor.sh refresh
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd atria
+  cargo build --release --locked --frozen -p atria
+}
+
+package() {
+  cd atria
+  # the lock finds its helper beside the shell's own executable
+  for binary in atria atria-lock-auth pinentry-atria; do
+    install -Dm755 "target/release/$binary" "$pkgdir/usr/bin/$binary"
+  done
+  # the library's files, for editors resolving `@atria` in configs: written by the binary, since `lib.slint` and `lists.slint` exist only in it
+  "$pkgdir/usr/bin/atria" docs --library "$pkgdir/usr/share/atria/ui"
+  if [ -d docs/guide ]; then
+    install -d "$pkgdir/usr/share/doc/atria"
+    cp -R --no-preserve=mode docs/guide "$pkgdir/usr/share/doc/atria/guide"
+  fi
+  install -d "$pkgdir/usr/share/atria/examples"
+  for example in greeter gnotria features; do
+    cp -R --no-preserve=mode "examples/$example" "$pkgdir/usr/share/atria/examples/$example"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  if [ -f examples/LICENSE ]; then
+    install -Dm644 examples/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-examples"
+  fi
+  # the optional files, each with where it goes in its first lines
+  install -d "$pkgdir/usr/share/atria/contrib"
+  for part in systemd pam udev gnupg dbus xdg-desktop-portal-wlr greeter; do
+    cp -R --no-preserve=mode "contrib/$part" "$pkgdir/usr/share/atria/contrib/$part"
+  done
+  install -Dm644 contrib/systemd/atria.service "$pkgdir/usr/lib/systemd/user/atria.service"
+  # the lock needs this file; the package owns it, the admin may edit it (backup)
+  install -Dm644 contrib/pam/atria-lock "$pkgdir/etc/pam.d/atria-lock"
+}

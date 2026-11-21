@@ -1,0 +1,7 @@
+#!/bin/sh
+# The compositor's only command: when the runtime exits, which it does once greetd accepted a session, the compositor ends and greetd starts the session.
+# A runtime that fails leaves no mark, and atria-greeter then runs greetd's text greeter.
+# Goes to: /usr/local/bin/atria-greeter-in-compositor, mode 0755. The config directory is the installed examples/greeter, or a copy of it.
+# greetd gives the greeter no log of its own: stderr goes to the journal.
+systemd-cat -t atria-greeter atria --config /usr/share/atria/examples/greeter && touch "$ATRIA_GREETER_RESULT/handed-over"
+swaymsg exit

@@ -1,0 +1,4 @@
+#!/bin/sh
+# gpg-agent's pinentry-program takes a path and no arguments, so the fallback goes through this wrapper.
+# Goes to: /usr/local/bin/pinentry-atria-fallback, mode 0755 (the path in gpg-agent.conf). Both programs are found on PATH.
+exec pinentry-atria --fallback pinentry-curses "$@"

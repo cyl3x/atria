@@ -1,0 +1,7 @@
+# A passive method: a security key, whose touch unlocks the session while it is locked.
+# Goes to: /etc/pam.d/atria-lock-key (root), mode 0644, with `[atria.lock.methods.key]` and `passive = true` in settings.toml.
+# `cue` asks for the touch on the lock screen; no `interactive` and no PIN, which would need typed text. The keys are
+# the user's own (pamu2fcfg writes ~/.config/Yubico/u2f_keys). No pam_faillock: see atria-lock-fingerprint.
+auth     sufficient  pam_u2f.so cue
+auth     required    pam_deny.so
+account  required    pam_permit.so

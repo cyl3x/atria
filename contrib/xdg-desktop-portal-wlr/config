@@ -1,0 +1,7 @@
+# The shell as xdg-desktop-portal-wlr's screen-share chooser.
+# Goes to: ~/.config/xdg-desktop-portal-wlr/config (one user), or /etc/xdg/xdg-desktop-portal-wlr/config.
+# Then: systemctl --user restart xdg-desktop-portal-wlr
+# Needs the config's `screencast-chooser` handler (examples/features/chooser/chooser.slint); with no shell running the share is declined.
+[screencast]
+chooser_type=simple
+chooser_cmd=atria msg call screencast-chooser

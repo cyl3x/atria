@@ -1,0 +1,9 @@
+# The PAM service of the lock's typed method, `password`: what is typed at the lock screen is checked here.
+# Goes to: /etc/pam.d/atria-lock (root), mode 0644. Without it the lock stays unavailable and never locks.
+# Self-contained on purpose: `include common-auth` or `system-auth` would let a fingerprint, a token or
+# another factor of the distribution unlock the screen. A user from systemd-homed, LDAP or SSSD needs that
+# module's line in place of pam_unix. pam_faillock may stand here and counts the wrong passwords.
+# The stack ends in pam_deny: only a module that accepts unlocks.
+auth     sufficient  pam_unix.so
+auth     required    pam_deny.so
+account  required    pam_permit.so

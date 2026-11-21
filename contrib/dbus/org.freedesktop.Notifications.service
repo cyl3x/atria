@@ -1,0 +1,11 @@
+# Starts the shell for a notification that is sent before it owns org.freedesktop.Notifications, at login or
+# while it restarts. Without this file such a notification is lost, or starts another installed daemon (mako,
+# dunst, swaync) that then keeps the name for the session.
+# Goes to: ~/.local/share/dbus-1/services/org.freedesktop.Notifications.service (one user), mode 0644.
+# Install it only for a user whose config places `NotificationServer`: the service that takes the name runs only
+# then, and otherwise every notification waits out the bus's activation timeout (25 s) and is lost.
+# Exec is required by dbus-daemon and never run: SystemdService wins.
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/bin/false
+SystemdService=atria.service
