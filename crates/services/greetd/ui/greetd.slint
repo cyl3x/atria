@@ -1,0 +1,176 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// Where the login stands. Whether greetd is working (checking an answer, starting the session, or
+/// waiting for a PAM module that waits itself, such as one for a security key's touch) is
+/// `login-attempt`, which says why a login failed.
+export enum GreetdPhase {
+    /// PAM asks nothing and has accepted nobody: before a login, while greetd works on one
+    /// (`user-id` names whom, and `notices` say what PAM said), and after it failed or was
+    /// cancelled (a new `login` tries again).
+    idle,
+    /// PAM asks `prompt`; `answer` answers it.
+    prompt,
+    /// PAM accepted the user; `start` starts a session.
+    authenticated,
+    /// greetd starts the session once the greeter has exited, which the shell does by quitting.
+    started,
+}
+
+/// Something PAM said during the login that needs no answer.
+export struct GreetdNotice {
+    /// Whether it reports a problem, such as a locked account, rather than what to do next.
+    error: bool,
+    /// The message.
+    text: string,
+}
+
+/// A user to log in as.
+export struct GreetdUser {
+    /// The login name `login` takes.
+    id: string,
+    /// The name to show: the account's full name, or its login name.
+    name: string,
+    /// Whether the user has a picture.
+    has-avatar: bool,
+    /// The user's picture, a file's path for `Images.contain`; empty while `!has-avatar`.
+    avatar: string,
+    /// Whether this user has a remembered session that is still in `sessions`. A config preselects
+    /// it when the user is chosen.
+    has-last-session-id: bool,
+    /// The `id` of the session this user started last, a login that wasn't started with `remember`
+    /// false; empty while `!has-last-session-id`.
+    last-session-id: string,
+}
+
+/// A Wayland session to start.
+export struct GreetdSession {
+    /// The session's id, which `start` takes.
+    id: string,
+    /// The name to show, such as `Sway`.
+    name: string,
+}
+
+/// Why the conversation failed: what `Greetd.login-attempt` says when it has failed.
+export enum GreetdFailureReason {
+    /// It didn't work: greetd failed, such as in starting the session. `detail` is greetd's
+    /// description.
+    failed,
+    /// The service isn't running, or greetd went away while it worked.
+    unavailable,
+    /// What the call names isn't there.
+    not-found,
+    /// A session is starting already, and takes no new login.
+    not-allowed,
+    /// It didn't end in time.
+    timed-out,
+    /// The login names nobody: an empty user.
+    invalid,
+    /// Authentication refused: a wrong password, an expired or locked account. `detail` is greetd's
+    /// description, such as PAM's `Authentication failure`.
+    wrong-secret,
+    /// `cancel` ended the login. It is not a failure to show.
+    cancelled,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct GreetdFailure {
+    /// The reason, to decide on.
+    reason: GreetdFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct GreetdAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: GreetdFailure,
+}
+
+/// Logging in through greetd, for a greeter config: the users and sessions to choose from, the
+/// login as PAM asks its questions. The shell quits once greetd accepted a session, so greetd can
+/// start it.
+///
+/// `user-id` and `prompt` are empty outside the phases that give them meaning, and `phase` says
+/// which. A question PAM leaves blank is a `prompt` phase with an empty `prompt`.
+export global Greetd {
+    /// Whether the shell runs under greetd and reaches it. While it doesn't, the rest is empty:
+    /// `phase` is `idle`, and so are the users and sessions.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Where the login is.
+    in property <GreetdPhase> phase;
+    /// The user a login is under way for, from `login` until it fails or is cancelled; empty
+    /// otherwise.
+    in property <string> user-id;
+    /// PAM's question while `prompt`, such as `Password:`.
+    in property <string> prompt;
+    /// Whether the answer to `prompt` is hidden, as a password's is.
+    in property <bool> prompt-secret;
+    /// What PAM said during the login, oldest first: what a security key or a second factor asks
+    /// for, or why an account is locked. Kept when the login fails.
+    in property <[GreetdNotice]> notices;
+    /// The users to choose from, by uid: accounts with a login shell and a uid from 1000 to 60000.
+    in property <[GreetdUser]> users;
+    /// The Wayland sessions to choose from, by name.
+    in property <[GreetdSession]> sessions;
+    /// Whether a login that started a session is remembered, and its user is still in `users`.
+    in property <bool> has-remembered-user-id;
+    /// The `id` of the user of the last remembered login, which a config preselects; empty while
+    /// `!has-remembered-user-id`. Each user's own session is `last-session-id` in `users`.
+    in property <string> remembered-user-id;
+    /// Begins a login for `user-id`, ending the one under way. A `password` answers PAM's first
+    /// hidden question, so it may be typed before PAM asks; with an empty one, PAM's questions show
+    /// as `prompt`. Any name may log in, also one not in `users`.
+    ///
+    /// Its attempt (`login-attempt`) is the whole conversation's: `busy` while greetd works,
+    /// whether on the login, an `answer` or a `start`; `done` once greetd waits for the user (a
+    /// question, or an accepted user) or accepted the session; `failed` with `wrong-secret` for a
+    /// wrong password or a locked account, `failed` for another error of greetd (`detail` is
+    /// greetd's description), `cancelled` once `cancel` ended the login (not a failure to show),
+    /// `invalid` without a user and `not-allowed` once a session is starting. A new `login`
+    /// replaces it.
+    ///
+    /// A command.
+    callback login(user-id: string, password: string);
+    /// Answers `prompt`. It does nothing without a question. What it leads to is `login-attempt`: a
+    /// call begins the login's attempt again at once, and one that does nothing ends it as the
+    /// login stands.
+    ///
+    /// A command.
+    callback answer(text: string);
+    /// Starts the session `session-id` once the user is authenticated: at once if they are, else as
+    /// soon as PAM accepts them, so it may follow `login` right away. With `remember`, greetd's
+    /// acceptance makes the user the `remembered-user-id` and the session their `last-session-id`;
+    /// without, nothing is remembered, as for a login by a controller's PIN that the keyboard's
+    /// next one shouldn't follow. It does nothing without a login under way or for a `session-id`
+    /// that isn't in `sessions`. What it leads to is `login-attempt`, which stays `busy` until
+    /// greetd has accepted the session; a call begins it again at once, and one that does nothing
+    /// ends it as the login stands.
+    ///
+    /// A command.
+    callback start(session-id: string, remember: bool);
+    /// Ends the login under way.
+    ///
+    /// A command.
+    callback cancel();
+    /// How the latest `login` call went, as any window, key binding and `atria msg` made it: `idle`
+    /// while nothing was called or after it ended and nothing watched it, `waiting` while the
+    /// service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing
+    /// in the config, so rows made again lose nothing. A call that asks for what is already under
+    /// way joins it.
+    pure callback login-attempt() -> GreetdAttempt;
+}

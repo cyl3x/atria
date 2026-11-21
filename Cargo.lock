@@ -243,6 +243,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-greetd"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-headless-fakes",
+ "atria-test-support",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "atria-headless"
 version = "0.1.0"
 dependencies = [
