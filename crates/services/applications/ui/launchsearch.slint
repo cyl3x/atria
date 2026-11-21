@@ -1,0 +1,58 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// A row of a launcher: an installed application, or an item of the config's own.
+export struct LaunchSearchItem {
+    /// `applications` for desktop entries; the config's own name for its items, such as `code`.
+    source: string,
+    /// The desktop file id, or the config's id (a project's path); what `Applications.launch` or
+    /// the config's own start takes.
+    id: string,
+    /// What a match counts most.
+    title: string,
+    /// Counts less: an application's generic name, or its comment without one; a path.
+    detail: string,
+    /// A theme name or a path, for `Icons`; empty when none.
+    icon: string,
+    /// Counts least; space-separated.
+    keywords: string,
+    /// In answers: how often it was started. An application's count is `Applications`'; an item's
+    /// is the number of `record-launch` calls.
+    launches: int,
+}
+
+/// The applications and the config's own items, ranked for a text.
+///
+/// A launcher that mixes sources is the config's to build; this is the one list to rank them in, so
+/// the config doesn't have to. Nothing is read until a counting window wants the applications: one
+/// that calls `search` does, as one that reads `Applications.applications` or calls
+/// `Applications.search` does (the two together are one read).
+///
+/// `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
+/// is answered at once, from the applications as last read, and ranks them together with `items` by
+/// the title first (an exact match, then a prefix, then the start of a word) and then by the fuzzy
+/// match, as walker does.
+export global LaunchSearch {
+    /// Counts a start of an item of the config's own for the ranking: it moves up for the same
+    /// text, as a launched application does. The count is kept in the state directory
+    /// (`launches.json`). Applications are counted by `Applications.launch`: `record-launch` with
+    /// the source `applications` does nothing.
+    ///
+    /// A command.
+    callback record-launch(source: string, item-id: string);
+    /// The applications (as items with the source `applications`) and `items`, ranked for `text`,
+    /// best first, at most `limit` of them. By the title, case-insensitively: an exact match, then
+    /// a prefix, then a word that starts with the text, then the fuzzy match over title, detail and
+    /// keywords (as `Applications.search` weighs them). Within a tier, the match and how often and
+    /// how lately an item was started decide, then the title. An empty `text` lists all, the most
+    /// started first. Every word of `text` has to match some field.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    pure callback search(text: string, items: [LaunchSearchItem], limit: int) -> [LaunchSearchItem];
+}
