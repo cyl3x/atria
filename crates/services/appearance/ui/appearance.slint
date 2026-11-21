@@ -1,0 +1,33 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// The desktop's colour scheme, as the user chose it in the system's settings.
+export enum AppearanceColorScheme {
+    /// The user has no preference: a config picks its own.
+    no-preference,
+    /// The user prefers a dark appearance.
+    prefer-dark,
+    /// The user prefers a light appearance.
+    prefer-light,
+}
+
+/// The system's appearance settings, from the freedesktop settings portal.
+export global Appearance {
+    /// Whether the settings portal can be asked; the properties keep their defaults while it can't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// The colour scheme the user chose; `no-preference` before the portal answers and where it has
+    /// none.
+    in property <AppearanceColorScheme> color-scheme;
+    /// Whether the user prefers a dark appearance (`color-scheme` is `prefer-dark`): false for
+    /// `no-preference`, so a config that wants a default says what it is.
+    in property <bool> dark;
+}
