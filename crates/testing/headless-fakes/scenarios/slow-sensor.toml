@@ -1,0 +1,11 @@
+# One hwmon device whose sensor takes 50 ms to read, like `dell_ddv` through WMI: a bar that reads
+# it with `dell_ddv/CPU` is what `atria msg stats --sample` flags (docs/testing.md).
+[hwmon]
+
+[[hwmon.device]]
+name = "dell_ddv"
+
+[[hwmon.device.sensor]]
+label = "CPU"
+celsius = 52.0
+read-ms = 50

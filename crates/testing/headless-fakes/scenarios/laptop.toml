@@ -1,0 +1,352 @@
+# headless-fakes' default scenario: a laptop on battery at home, on Wi-Fi with a VPN and a
+# WireGuard tunnel up, a headset connected, music playing, and two applications in the tray.
+# Each section starts one fake; leave one out and that service is absent. docs/testing.md,
+# "Fake services", describes what each fake does with commands.
+
+[network]
+connectivity = "full"            # full, limited, portal, none: what the check finds once connected
+wireless-enabled = true
+# metered = "guess-no"           # unknown, yes, no, guess-yes, guess-no: what NetworkManager says of the cost
+# A connection that lacks its secret (no saved password, a wrong one, an 802.1X network) asks the
+# registered secret agent for it: how long the agent gets to answer before the activation is
+# cancelled; two minutes without.
+# secrets-timeout-ms = 120000
+
+[[network.device]]
+interface = "lo"
+kind = "loopback"
+
+[[network.device]]
+interface = "enp0s31f6"
+# loopback, ethernet, wifi; WireGuard devices come with their connections
+kind = "ethernet"
+cable = false
+ipv4 = ["192.168.178.31/24"]
+
+[[network.device]]
+interface = "wlan0"
+kind = "wifi"
+ipv4 = ["192.168.178.42/24"]     # the addresses it has while connected
+ipv6 = ["fe80::3a7c:76ff:fe12:3456/64", "2001:db8:1:0:3a7c:76ff:fe12:3456/64"]
+
+[[network.access-point]]
+ssid = "Home"
+device = "wlan0"
+strength = 78
+frequency = 5180
+security = "wpa2"                # open, owe, wep, wpa2, wpa3, wpa2-wpa3, enterprise
+password = "correct horse"       # what joining takes; any password without
+
+[[network.access-point]]
+ssid = "Home"
+device = "wlan0"
+strength = 64
+frequency = 2437
+security = "wpa2"
+password = "correct horse"
+
+[[network.access-point]]
+ssid = "Café Libre"
+device = "wlan0"
+strength = 41
+frequency = 2462
+
+[[network.access-point]]
+ssid = "Neighbour 5G"
+device = "wlan0"
+strength = 35
+frequency = 5500
+security = "wpa3"
+password = "battery staple"
+
+[[network.access-point]]
+ssid = "eduroam"
+device = "wlan0"
+strength = 52
+frequency = 5240
+security = "enterprise"
+
+[[network.access-point]]
+ssid = ""                        # a hidden network
+device = "wlan0"
+strength = 30
+frequency = 2412
+security = "wpa2"
+
+[[network.access-point]]
+ssid = "DIRECT-42-Printer"
+device = "wlan0"
+strength = 22
+frequency = 2412
+security = "wpa2-wpa3"
+after-scan = true                # appears with the first scan
+
+[[network.connection]]
+id = "Home"
+kind = "wifi"                    # wifi, ethernet, vpn, wireguard
+password = "correct horse"
+active = true
+
+[[network.connection]]
+id = "Office VPN"
+kind = "vpn"
+autoconnect = false
+active = true
+
+[[network.connection]]
+id = "wg-home"
+kind = "wireguard"
+interface = "wg0"
+ipv4 = ["10.8.0.2/24"]
+autoconnect = false
+active = true
+
+# A WireGuard profile that leaves its secrets to the secret agent: activating it asks for the
+# private key and the peer's pre-shared key (NetworkManager's `wireguard` setting), asks again
+# while the reply isn't what `private-key` and `preshared-key` say. `peer` and `preshared-key`
+# come together and are optional; made-up keys, none real.
+[[network.connection]]
+id = "wg-office"
+kind = "wireguard"
+interface = "wg1"
+ipv4 = ["10.9.0.2/24"]
+autoconnect = false
+active = false
+private-key = "cHJpdmF0ZSBrZXkgZm9yIHRoZSBmYWtlIG9mZmljZSE="
+peer = "b2ZmaWNlIHBlZXIgcHVibGljIGtleSwgbWFkZSB1cCEh"
+preshared-key = "cHJlc2hhcmVkIGtleSBmb3IgdGhlIGZha2Ugb2ZmaWNl"
+
+[[network.connection]]
+id = "Wired connection 1"
+kind = "ethernet"
+
+[[network.connection]]
+id = "Phone Hotspot"
+kind = "wifi"
+ssid = "Pixel 8"
+password = "hotspot123"
+autoconnect = false
+
+[bluetooth]
+name = "laptop"
+powered = true
+
+[[bluetooth.device]]
+address = "AC:80:0A:12:34:56"
+name = "WH-1000XM4"
+icon = "audio-headset"           # BlueZ's icon names: audio-headphones, input-keyboard, phone, …
+paired = true
+connected = true
+battery = 70                     # percent, while connected
+
+[[bluetooth.device]]
+address = "F4:73:35:AB:CD:01"
+name = "MX Keys"
+icon = "input-keyboard"
+paired = true
+pairing = "display-passkey"
+
+[[bluetooth.device]]
+address = "D8:3A:DD:10:20:30"
+name = "Pixel 8"
+icon = "phone"
+known = true                     # seen before, not paired
+pairing = "confirm"              # just-works, confirm, display-passkey, enter-passkey, pin
+
+[[bluetooth.device]]
+address = "00:0D:18:A1:B2:C3"
+name = "Living Room Speaker"
+icon = "audio-card"
+paired = true
+in-range = false                 # connecting times out
+
+[[bluetooth.device]]
+address = "C0:28:8D:44:55:66"
+name = "Jabra Elite 4"
+icon = "audio-headphones"
+battery = 90
+discovered-after = 1.0           # unknown: shows up this long into a discovery
+rssi = -48
+
+[[bluetooth.device]]
+address = "5C:F3:70:77:88:99"
+name = "Old Car Kit"
+icon = "audio-card"
+pairing = "pin"
+pin = "1234"
+discovered-after = 2.5
+rssi = -75
+
+[[bluetooth.device]]
+address = "7E:12:9A:00:11:22"    # nameless, as a beacon
+discovered-after = 3.5
+rssi = -88
+
+[upower]
+line-power = false               # true: plugged in, the battery charges
+
+[[upower.device]]
+# battery, ups, mouse, keyboard, phone, tablet, gaming-input, pen, touchpad, headset, headphones
+kind = "battery"
+name = "battery_BAT0"
+model = "5B10W51867"
+vendor = "LGC"
+percentage = 64.0
+energy-full = 57.0               # Wh
+rate = 9.5                       # W, drained on battery or charged on line power, once a minute
+
+[[upower.device]]
+kind = "mouse"
+model = "MX Master 3S"
+vendor = "Logitech"
+percentage = 55.0
+
+[power-profiles]
+active = "balanced"
+profiles = ["power-saver", "balanced", "performance"]
+degraded = ""                    # why performance is held back, such as "lap-detected"
+
+[[media]]
+name = "fakeplayer"              # org.mpris.MediaPlayer2.fakeplayer
+identity = "Fake Player"
+desktop-entry = "fakeplayer"
+status = "playing"               # playing, paused, stopped
+current = 2                      # the track, from 1
+position = 42.0                  # seconds into it
+volume = 0.8
+loop = "playlist"                # none, track, playlist
+
+[[media.track]]
+title = "Morning Light"
+artist = ["The Placeholders"]
+album = "Test Patterns"
+length = 214.0
+art = ["#f6d365", "#fda085"]     # a cover made up of one or two colours
+
+[[media.track]]
+title = "Headless Highway"
+artist = ["The Placeholders", "Null Sink"]
+album = "Test Patterns"
+length = 187.0
+art = ["#5ee7df", "#b490ca"]
+
+[[media.track]]
+title = "Idle Wakeups"
+artist = ["The Placeholders"]
+album = "Test Patterns"
+length = 243.0
+art = ["#667eea", "#764ba2"]
+
+[[media]]
+name = "videos.instance_1_23"
+identity = "Fake Videos"
+status = "paused"
+position = 612.0
+
+[[media.track]]
+title = "A Lecture on Wayland"
+artist = ["Conference Channel"]
+length = 2710.0
+
+[[tray]]
+id = "fake-chat"
+title = "Fake Chat"
+category = "communications"      # application-status, communications, system-services, hardware
+status = "needs-attention"       # passive, active, needs-attention; activating it makes it active
+icon-name = "mail-unread"
+attention-icon-name = "mail-unread"
+tooltip = "Fake Chat"
+tooltip-body = "3 unread messages"
+
+[[tray.menu]]
+label = "Open Fake Chat"
+icon-name = "mail-unread"
+
+[[tray.menu]]
+separator = true
+
+[[tray.menu]]
+label = "Do not disturb"
+checkbox = false
+
+[[tray.menu]]
+label = "Status"
+
+[[tray.menu.submenu]]
+label = "Online"
+radio = true
+
+[[tray.menu.submenu]]
+label = "Away"
+radio = false
+
+[[tray.menu.submenu]]
+label = "Offline"
+radio = false
+
+[[tray.menu]]
+separator = true
+
+[[tray.menu]]
+label = "Quit"
+enabled = false
+
+[[tray]]
+id = "fake-sync"
+title = "Fake Sync"
+category = "application-status"
+icon-colour = "#2e86de"          # an icon as pixels: a disc of this colour
+tooltip-body = "Up to date"
+item-is-menu = true              # a primary click is for its menu
+
+[[tray.menu]]
+label = "Pause syncing"
+checkbox = false
+
+[[tray.menu]]
+label = "Open folder"
+
+# Game controllers for the pad service: sockets standing in for /dev/input, driven with
+# `headless run headless-fakes pad press cross` (docs/testing.md, "Fake services").
+[pad]
+controllers = ["playstation"]    # plugged in at the start: playstation, xbox; `pad plug` adds more
+
+# the CPU's temperature, a directory standing in for /sys/class/hwmon: `System.sensors("cpu")`
+# finds `coretemp`'s package
+[hwmon]
+
+[[hwmon.device]]
+name = "coretemp"
+
+[[hwmon.device.sensor]]
+label = "Package id 0"
+celsius = 48.0
+
+# The panel's backlight: a directory standing in for /sys/class/backlight, changed with
+# `headless run headless-fakes backlight set intel_backlight 100` (docs/testing.md, "Fake services").
+[backlight]
+
+[[backlight.device]]
+name = "intel_backlight"
+kind = "raw"                     # firmware, platform, raw: the class's interface type
+max = 400
+brightness = 200
+
+# the keyboard backlight, an LED of /sys/class/leds; the shell's own writes reach it through logind
+[[backlight.keyboard]]
+name = "tpacpi::kbd_backlight"
+max = 2
+brightness = 0
+
+# logind answers what the power actions may do, and which session this process is in (the polkit
+# agent registers for it); polkitd takes that registration (docs/testing.md, "Fake services").
+[logind]
+can-power-off = "yes"            # yes, no, challenge (polkit would ask for a password), na
+can-reboot = "yes"
+can-suspend = "yes"
+can-hibernate = "na"
+
+[polkitd]
+
+# one Bluetooth radio, unblocked; `headless-fakes rfkill block|unblock` sets its soft block
+[rfkill]

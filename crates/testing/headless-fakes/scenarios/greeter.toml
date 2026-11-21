@@ -1,0 +1,14 @@
+# A greeter's backends: a fake greetd on `greetd.sock` in the session's runtime directory, where
+# every user logs in with the password (and the code, asked after an info message), and a logind
+# that allows powering off and rebooting, asks for a password to suspend, and can't hibernate. The session exports
+# `GREETD_SOCK` (docs/testing.md, "Fake services").
+
+[greetd]
+password = "hunter2"
+code = "123456"                  # leave it out for a password alone
+
+[logind]
+can-power-off = "yes"            # yes, no, challenge (polkit would ask for a password), na
+can-reboot = "yes"
+can-suspend = "challenge"
+can-hibernate = "na"
