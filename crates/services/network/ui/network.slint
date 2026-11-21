@@ -1,0 +1,504 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// How connected the computer is, over all its devices.
+export enum NetworkGlobalState {
+    /// NetworkManager doesn't say.
+    unknown,
+    /// Networking is switched off.
+    asleep,
+    /// No connection is up.
+    disconnected,
+    /// The connections are being taken down.
+    disconnecting,
+    /// A connection is being set up.
+    connecting,
+    /// Connected to this computer only.
+    connected-local,
+    /// Connected to the local network, but not to the internet.
+    connected-site,
+    /// Connected to the internet.
+    connected-global,
+}
+
+/// Whether the internet is reachable, as NetworkManager's check last found.
+export enum NetworkConnectivity {
+    /// Not checked: the check is off or hasn't run.
+    unknown,
+    /// No network at all.
+    none,
+    /// Behind a captive portal: a login page catches the traffic.
+    portal,
+    /// A network that doesn't reach the internet.
+    limited,
+    /// The internet is reachable.
+    full,
+}
+
+/// What kind of connection a connection is.
+export enum NetworkConnectionKind {
+    /// Wired Ethernet.
+    ethernet,
+    /// Wi-Fi.
+    wifi,
+    /// A VPN through one of NetworkManager's VPN plugins, such as OpenVPN.
+    vpn,
+    /// WireGuard.
+    wireguard,
+    /// Anything else: bridges, tunnels, Bluetooth, mobile broadband.
+    other,
+}
+
+/// What it takes to join a Wi-Fi network.
+export enum NetworkSecurity {
+    /// Nothing: an open network.
+    open,
+    /// Nothing, but the traffic is encrypted (OWE).
+    enhanced-open,
+    /// A WEP key; the shell can't join such a network itself.
+    wep,
+    /// A password: WPA, WPA2, or WPA3 personal.
+    personal,
+    /// An account (802.1X); the shell can't join such a network itself.
+    enterprise,
+}
+
+/// A Wi-Fi frequency band.
+export enum NetworkBand {
+    /// 2.4 GHz.
+    two-ghz,
+    /// 5 GHz.
+    five-ghz,
+    /// 6 GHz.
+    six-ghz,
+    /// Another band, such as 60 GHz, or an unknown frequency.
+    other,
+}
+
+/// A Wi-Fi network as one Wi-Fi device sees it: the strongest access point of its name, or the one
+/// the device is connected to.
+export struct NetworkAccessPoint {
+    /// Unique in `Network.access-points`: the device and the network's name.
+    id: string,
+    /// The id of the Wi-Fi device that sees it, such as `wlan0`.
+    device-id: string,
+    /// The network's name.
+    ssid: string,
+    /// Signal strength, 0 to 1.
+    strength: float,
+    /// How it is secured.
+    security: NetworkSecurity,
+    /// The frequency band it uses.
+    band: NetworkBand,
+    /// Whether the device is connected to it.
+    active: bool,
+    /// Whether a connection for its name and security is saved, so joining needs no password.
+    saved: bool,
+}
+
+/// The connection the internet is reached through: the one a bar shows. With a VPN up, it's the
+/// connection the VPN runs over. A struct of its own rather than a `NetworkActiveConnection`
+/// because NetworkManager's primary connection comes with its access point and its device.
+export struct NetworkPrimary {
+    /// Its profile's UUID, as in `Network.active-connections` and `Network.saved-connections`.
+    id: string,
+    /// Its profile's name.
+    name: string,
+    /// What kind of connection it is.
+    kind: NetworkConnectionKind,
+    /// Whether NetworkManager names the device it runs on.
+    has-device-id: bool,
+    /// The id of the device it runs on; meaningful while `has-device-id`.
+    device-id: string,
+    /// Whether `access-point` is known: it is meaningful only while this is true.
+    has-access-point: bool,
+    /// For Wi-Fi, the network; meaningful while `has-access-point`.
+    access-point: NetworkAccessPoint,
+}
+
+/// What kind of network device a device is.
+export enum NetworkDeviceKind {
+    /// Wired Ethernet.
+    ethernet,
+    /// Wi-Fi.
+    wifi,
+    /// A WireGuard tunnel.
+    wireguard,
+    /// Anything else: bridges, tunnels, virtual Ethernet, modems, Bluetooth.
+    other,
+}
+
+/// How far a device is connected.
+export enum NetworkDeviceState {
+    /// NetworkManager doesn't say.
+    unknown,
+    /// NetworkManager leaves it alone: something else configures it, or nothing does.
+    unmanaged,
+    /// It can't be used: no cable, Wi-Fi switched off, firmware missing.
+    unavailable,
+    /// It could connect, but isn't connected.
+    disconnected,
+    /// Connecting: preparing, configuring, getting addresses.
+    connecting,
+    /// Connecting, and waiting for a secret such as a Wi-Fi password.
+    needs-auth,
+    /// Connected.
+    connected,
+    /// Being disconnected.
+    disconnecting,
+    /// The last attempt to connect failed.
+    failed,
+}
+
+/// An IP address with its prefix length, such as `192.168.1.20` and 24.
+export struct NetworkAddress {
+    /// The address as text.
+    address: string,
+    /// Up to 32 for IPv4, up to 128 for IPv6.
+    prefix: int,
+}
+
+/// A connection, by UUID and name.
+export struct NetworkConnectionRef {
+    /// Its UUID, which the actions take.
+    id: string,
+    /// Its name, such as the network's name or `Wired connection 1`.
+    name: string,
+}
+
+/// A network device, such as a Wi-Fi card or an Ethernet port.
+export struct NetworkDevice {
+    /// Its interface name, such as `wlan0`, which the actions take.
+    id: string,
+    /// What kind of device it is.
+    kind: NetworkDeviceKind,
+    /// Where it is in connecting.
+    state: NetworkDeviceState,
+    /// Whether `link-speed` is known: a wired device with a cable.
+    has-link-speed: bool,
+    /// For a wired device, the link speed in Mb/s; meaningful while `has-link-speed`.
+    link-speed: int,
+    /// Its IPv4 addresses.
+    ipv4: [NetworkAddress],
+    /// Its IPv6 addresses, link-local ones included.
+    ipv6: [NetworkAddress],
+    /// Its MAC address, such as `AA:BB:CC:DD:EE:FF`; empty where it has none.
+    hw-address: string,
+    /// The IPv4 gateway; empty without one.
+    ipv4-gateway: string,
+    /// The IPv6 gateway; empty without one.
+    ipv6-gateway: string,
+    /// The DNS servers it uses, IPv4 ones first.
+    dns: [string],
+    /// Whether `connection` is known: it is meaningful only while this is true.
+    has-connection: bool,
+    /// The connection up on it; meaningful while `has-connection`.
+    connection: NetworkConnectionRef,
+    /// Whether `access-point` is known: it is meaningful only while this is true.
+    has-access-point: bool,
+    /// For Wi-Fi, the network it's connected to; meaningful while `has-access-point`.
+    access-point: NetworkAccessPoint,
+}
+
+/// How far an active connection is up.
+export enum NetworkActiveState {
+    /// NetworkManager doesn't say.
+    unknown,
+    /// Being set up.
+    activating,
+    /// Up.
+    activated,
+    /// Being taken down.
+    deactivating,
+    /// Down; it leaves the list shortly.
+    deactivated,
+}
+
+/// A connection that is up, or on its way up or down.
+export struct NetworkActiveConnection {
+    /// Its profile's UUID, which `Network.set-active` takes.
+    id: string,
+    /// Its profile's name.
+    name: string,
+    /// What kind of connection it is.
+    kind: NetworkConnectionKind,
+    /// Where it is in coming up or going down.
+    state: NetworkActiveState,
+    /// Whether the internet's traffic goes through it.
+    default-route: bool,
+    /// Whether something other than NetworkManager set it up, such as a container's bridge.
+    external: bool,
+    /// The ids of the devices it's up on; for a VPN, its tunnel once it has one.
+    device-ids: [string],
+}
+
+/// A saved connection: what `Network.set-active` can start.
+export struct NetworkSavedConnection {
+    /// Its UUID, which `Network.set-active` and `Network.forget` take.
+    id: string,
+    /// Its name, such as the network's name.
+    name: string,
+    /// What kind of connection it is.
+    kind: NetworkConnectionKind,
+    /// Whether NetworkManager connects it on its own when it can.
+    autoconnect: bool,
+}
+
+/// Why NetworkManager asks for a secret.
+export enum NetworkSecretReason {
+    /// NetworkManager holds no secret for the connection: the profile leaves it to an agent, or has
+    /// none yet.
+    missing,
+    /// The last secret was refused, such as a wrong Wi-Fi password: ask again and say so.
+    rejected,
+}
+
+/// One value a request for secrets asks the user for.
+export struct NetworkSecretField {
+    /// NetworkManager's name for the value, such as `psk`, `wep-key0` or `password`: the key to map
+    /// a translated label from. A `WireGuard` request has `private-key` and, for a peer's
+    /// pre-shared key, `peers.<public key>.preshared-key`.
+    id: string,
+    /// What to call it, in English, such as `Password`, `Private key password`, `Private key` or
+    /// `Pre-shared key (aGVsbG8g…)`, a peer's, with the first 8 characters of its public key. Map
+    /// a peer's by its `peers.` prefix and `.preshared-key` suffix.
+    label: string,
+    /// Whether the value is hidden as it is typed; true for every field of the supported settings.
+    secret: bool,
+}
+
+/// NetworkManager can't complete a connection without secrets and asks the user for them.
+export struct NetworkSecretRequest {
+    /// Counts up with every request, as text, across restarts of the service; the answering actions
+    /// take it.
+    id: string,
+    /// The connection that needs the secrets: a Wi-Fi network's profile, an 802.1X connection, a
+    /// `WireGuard` profile.
+    connection: NetworkConnectionRef,
+    /// NetworkManager's setting that holds them: `802-11-wireless-security`, `802-1x` or
+    /// `wireguard`.
+    setting: string,
+    /// Why they are asked.
+    reason: NetworkSecretReason,
+    /// What to ask for, in the order to show it; never empty.
+    fields: [NetworkSecretField],
+}
+
+/// The traffic through one device over the last second.
+export struct NetworkTraffic {
+    /// Whether the rates are measured: false until the second sample, a second after the first ask,
+    /// and for a device the manager doesn't list.
+    known: bool,
+    /// Bytes received per second over the last second.
+    rx-bytes-per-second: float,
+    /// Bytes sent per second over the last second.
+    tx-bytes-per-second: float,
+}
+
+/// Why a call of the network service failed, or a device's attempt to connect did.
+export enum NetworkFailureReason {
+    /// It didn't work, or NetworkManager doesn't say why.
+    failed,
+    /// NetworkManager isn't there, or went away meanwhile.
+    unavailable,
+    /// The connection, device or network the call names isn't there.
+    not-found,
+    /// NetworkManager's policy refused the call: the user may not.
+    not-allowed,
+    /// NetworkManager or the access point didn't answer in time.
+    timed-out,
+    /// NetworkManager can't use what the call asks.
+    invalid,
+    /// No secret to authenticate with: NetworkManager asked for the password and got none, which is
+    /// also what a rejected Wi-Fi password ends in.
+    no-secrets,
+    /// The authentication or the association was refused or dropped.
+    auth-failed,
+    /// The connection's settings can't be applied.
+    config-failed,
+    /// No address came: DHCP failed, link-local addressing failed, or the address is a duplicate.
+    ip-config,
+    /// The network isn't in range.
+    ssid-not-found,
+    /// The device needs firmware that is missing.
+    firmware-missing,
+    /// The link went down: the cable was pulled.
+    carrier,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct NetworkFailure {
+    /// The reason, to decide on.
+    reason: NetworkFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct NetworkAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: NetworkFailure,
+}
+
+/// The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks,
+/// and traffic rates (`traffic(device-id)`).
+///
+/// Wi-Fi networks and traffic rates cost work: the service follows and scans for networks while a
+/// counting window reads `access-points`, and samples the counters while a binding asks
+/// `traffic(device-id)`.
+///
+/// A connection NetworkManager can't complete on its own (a saved Wi-Fi network whose password it
+/// doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one entry
+/// in `secret-requests`, which `answer-secret-request` answers with a value per field and
+/// `cancel-secret-request` cancels. The shell is NetworkManager's secret agent only while a `Logic`
+/// window places `NetworkSecretAgent {}`; without one NetworkManager fails such a connection at
+/// once, as it does without an agent. Secrets are asked every time: the shell keeps none. VPN
+/// secrets aren't asked.
+export global Network {
+    /// Whether the service reaches NetworkManager; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// How connected the computer is, as NetworkManager sees it.
+    in property <NetworkGlobalState> state;
+    /// Whether the internet can be reached, as NetworkManager checked.
+    in property <NetworkConnectivity> connectivity;
+    /// Whether networking is on; off is airplane mode for every device, as `set-networking-enabled`
+    /// sets it.
+    in property <bool> networking-enabled;
+    /// Whether Wi-Fi is switched on.
+    in property <bool> wireless-enabled;
+    /// Whether the hardware switch lets Wi-Fi on; while it doesn't, Wi-Fi stays off.
+    in property <bool> wireless-hardware-enabled;
+    /// Whether `primary` is known: it is meaningful only while this is true.
+    in property <bool> has-primary;
+    /// The connection the internet is reached through; meaningful while `has-primary`.
+    in property <NetworkPrimary> primary;
+    /// Every network device but loopback, in NetworkManager's order, unmanaged ones included. The
+    /// `id`s stay while the device exists.
+    in property <[NetworkDevice]> devices;
+    /// The connections that are up, VPNs included, in NetworkManager's order. The `id`s stay while
+    /// the connection is up.
+    in property <[NetworkActiveConnection]> active-connections;
+    /// The saved connections, by name. The `id`s stay while the profile exists.
+    in property <[NetworkSavedConnection]> saved-connections;
+    /// The Wi-Fi networks in range, one per name and device: the connected one first, then by
+    /// strength. The `id` stays while the device sees the network. While they are read, the service
+    /// asks for a scan every 30 s.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[NetworkAccessPoint]> access-points;
+    /// The requests for secrets that wait for the user, oldest first; empty unless a `Logic` window
+    /// places `NetworkSecretAgent`. The `id`s stay while the request waits. Show the first (or
+    /// each) and answer it.
+    in property <[NetworkSecretRequest]> secret-requests;
+    /// Switches networking on or off: off, NetworkManager disconnects everything and leaves every
+    /// device unmanaged, which is airplane mode for the whole computer; `networking-enabled`
+    /// follows.
+    ///
+    /// A setter.
+    callback set-networking-enabled(enabled: bool);
+    /// Switches Wi-Fi on or off.
+    ///
+    /// A setter.
+    callback set-wireless-enabled(enabled: bool);
+    /// Joins a Wi-Fi network with a device: its saved connection of that security if there is one,
+    /// else a new one with the password (empty for an open network, or to have NetworkManager ask
+    /// for it).
+    ///
+    /// A command.
+    callback connect-access-point(
+        device-id: string,
+        ssid: string,
+        security: NetworkSecurity,
+        password: string
+    );
+    /// Starts or takes down a saved connection, such as a VPN: `active` is whether it should be up.
+    /// A connection that is as asked already is done at once. Its attempt (`set-active-attempt`)
+    /// follows the connection until it is up or down, also when NetworkManager starts it on its own
+    /// while a window watches.
+    ///
+    /// A setter on `saved-connection-id`.
+    callback set-active(saved-connection-id: string, active: bool);
+    /// Switches whether NetworkManager starts a saved connection by itself when it can, as
+    /// `NetworkSavedConnection.autoconnect` shows. Does nothing when the connection is as asked, or
+    /// isn't known. Only that setting changes, and the saved secrets, a Wi-Fi password among them,
+    /// stay. NetworkManager's refusal is logged at `warn`.
+    ///
+    /// A setter on `saved-connection-id`.
+    callback set-autoconnect(saved-connection-id: string, autoconnect: bool);
+    /// Disconnects a device; it stays disconnected until a connection is started on it.
+    ///
+    /// A command.
+    callback disconnect-device(device-id: string);
+    /// Deletes a saved connection.
+    ///
+    /// A command.
+    callback forget(saved-connection-id: string);
+    /// Asks every Wi-Fi device to scan now, at most once every 10 s.
+    ///
+    /// A command.
+    callback rescan();
+    /// Answers the request `secret-request-id` names with a value for each of its `fields`, in
+    /// their order; the connection continues. Does nothing unless that request waits, the number of
+    /// values is the number of fields and none is empty. The values aren't kept, logged, or put in
+    /// any state: clear the fields that held them.
+    ///
+    /// A command.
+    callback answer-secret-request(secret-request-id: string, values: [string]);
+    /// Cancels the request `secret-request-id` names: NetworkManager learns that the user refused
+    /// and fails the connection.
+    ///
+    /// A command.
+    callback cancel-secret-request(secret-request-id: string);
+    /// The traffic through the device `device-id` names, the `id` of a `Network.devices` row (its
+    /// interface name, such as `wlan0`): `known` is false until the second sample. The service
+    /// samples the counters once a second, at every whole second of the wall clock, while a binding
+    /// asks, and not at all otherwise. One read of the kernel's counters serves every device. A
+    /// device the service doesn't know stays unknown, and the log says so.
+    ///
+    /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
+    /// or false. A binding that calls this asks while its window counts, and runs again when the
+    /// answer changes. A call that an `||`, `&&` or `?:` skips asks nothing then: write it before
+    /// what may skip it, as `Global.query(…) && !other` does.
+    pure callback traffic(device-id: string) -> NetworkTraffic;
+    /// How the latest `connect-access-point` call on this device-id and ssid went, as any window,
+    /// key binding and `atria msg` made it: `idle` while nothing was called or after it ended and
+    /// nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or
+    /// `failed` with the `failure`. It holds nothing in the config, so rows made again lose
+    /// nothing. A call that asks for what is already under way joins it.
+    pure callback connect-access-point-attempt(device-id: string, ssid: string) -> NetworkAttempt;
+    /// How the latest `set-active` call on this saved-connection-id went, as any window, key
+    /// binding and `atria msg` made it: `idle` while nothing was called or after it ended and
+    /// nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or
+    /// `failed` with the `failure`. It holds nothing in the config, so rows made again lose
+    /// nothing. A call that asks for what is already under way joins it.
+    pure callback set-active-attempt(saved-connection-id: string) -> NetworkAttempt;
+    /// Used by `NetworkSecretAgent`; not for configs.
+    pure callback activity-network-secret-agent() -> bool;
+}
+
+/// Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret
+/// NetworkManager doesn't hold shows in `Network.secret-requests`. Place it with the dialog that
+/// shows them.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component NetworkSecretAgent {
+    property <bool> active: Network.activity-network-secret-agent();
+    changed active => {}
+}
