@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Exec=foot -c @FOOTINI@ bash --rcfile @RCFILE@
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
+Terminal=false

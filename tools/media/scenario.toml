@@ -1,0 +1,187 @@
+# The fake services of the README media (the media example, crates/testing/e2e/examples/media): a laptop on battery at home, on Wi-Fi
+# with a VPN, a headset connected and a player with a cover. The fields are those of
+# crates/testing/headless-fakes/scenarios/laptop.toml.
+
+[network]
+connectivity = "full"
+wireless-enabled = true
+
+[[network.device]]
+interface = "lo"
+kind = "loopback"
+
+[[network.device]]
+interface = "wlan0"
+kind = "wifi"
+ipv4 = ["192.168.178.42/24"]
+
+[[network.access-point]]
+ssid = "Home"
+device = "wlan0"
+strength = 78
+frequency = 5180
+security = "wpa2"
+password = "correct horse"
+
+[[network.access-point]]
+ssid = "Cafe Libre"
+device = "wlan0"
+strength = 41
+frequency = 2462
+
+[[network.access-point]]
+ssid = "Neighbour 5G"
+device = "wlan0"
+strength = 35
+frequency = 5500
+security = "wpa3"
+password = "battery staple"
+
+[[network.access-point]]
+ssid = "Campus"
+device = "wlan0"
+strength = 52
+frequency = 5240
+security = "enterprise"
+
+[[network.connection]]
+id = "Home"
+kind = "wifi"
+password = "correct horse"
+active = true
+
+[[network.connection]]
+id = "Office VPN"
+kind = "vpn"
+autoconnect = false
+active = true
+
+[bluetooth]
+name = "laptop"
+powered = true
+
+[[bluetooth.device]]
+address = "AC:80:0A:12:34:56"
+name = "Headset"
+icon = "audio-headset"
+paired = true
+connected = true
+battery = 70
+
+[[bluetooth.device]]
+address = "F4:73:35:AB:CD:01"
+name = "Keyboard"
+icon = "input-keyboard"
+paired = true
+
+[[bluetooth.device]]
+address = "D8:3A:DD:10:20:30"
+name = "Phone"
+icon = "phone"
+known = true
+pairing = "confirm"
+
+[upower]
+line-power = false
+
+[[upower.device]]
+kind = "battery"
+name = "battery_BAT0"
+model = "BAT0"
+vendor = "Demo"
+percentage = 72.0
+energy-full = 57.0
+rate = 9.5
+
+[power-profiles]
+active = "balanced"
+profiles = ["power-saver", "balanced", "performance"]
+
+[[media]]
+name = "player"
+identity = "Music"
+desktop-entry = "music"
+status = "playing"
+current = 1
+position = 42.0
+volume = 0.8
+loop = "playlist"
+
+[[media.track]]
+title = "Morning Light"
+artist = ["The Placeholders"]
+album = "Test Patterns"
+length = 214.0
+art-file = "@COVER@"
+
+[[media.track]]
+title = "Headless Highway"
+artist = ["The Placeholders"]
+album = "Test Patterns"
+length = 187.0
+art-file = "@COVER@"
+
+[[media.track]]
+title = "Idle Wakeups"
+artist = ["The Placeholders"]
+album = "Test Patterns"
+length = 243.0
+art-file = "@COVER@"
+
+[[tray]]
+id = "chat"
+title = "Chat"
+category = "communications"
+status = "needs-attention"
+icon-name = "mail-unread"
+attention-icon-name = "mail-unread"
+tooltip = "Chat"
+tooltip-body = "3 unread messages"
+
+[[tray.menu]]
+label = "Open Chat"
+
+[[tray.menu]]
+label = "Quit"
+
+[[tray]]
+id = "sync"
+title = "Sync"
+category = "application-status"
+icon-colour = "#2e86de"
+tooltip-body = "Up to date"
+item-is-menu = true
+
+[[tray.menu]]
+label = "Pause syncing"
+checkbox = false
+
+[pad]
+controllers = ["playstation"]
+
+[backlight]
+
+[[backlight.device]]
+name = "intel_backlight"
+kind = "raw"
+max = 400
+brightness = 240
+
+[logind]
+can-power-off = "yes"
+can-reboot = "yes"
+can-suspend = "yes"
+can-hibernate = "na"
+
+[polkitd]
+
+[rfkill]
+
+[hwmon]
+
+[[hwmon.device]]
+name = "coretemp"
+
+[[hwmon.device.sensor]]
+label = "Package id 0"
+celsius = 48.0

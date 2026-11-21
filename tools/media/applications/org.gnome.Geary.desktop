@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Mail
+Exec=geary
+Icon=internet-mail
+Categories=Network;Email;
+Terminal=false

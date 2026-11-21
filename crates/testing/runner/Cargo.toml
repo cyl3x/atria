@@ -1,0 +1,28 @@
+[package]
+name = "atria-e2e-runner"
+description = "Runs the end-to-end suites, each test in a free session of a pool, and repeats them under load for the stability gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "e2e-run"
+path = "src/main.rs"
+
+[dependencies]
+atria-headless.workspace = true
+clap.workspace = true
+rustix = { workspace = true, features = ["fs", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

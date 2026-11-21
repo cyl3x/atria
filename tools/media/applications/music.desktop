@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Exec=music
+Icon=multimedia-audio-player
+Categories=AudioVideo;Audio;Player;
+Terminal=false

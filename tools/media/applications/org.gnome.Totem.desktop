@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Videos
+Exec=totem
+Icon=multimedia-video-player
+Categories=AudioVideo;Video;Player;
+Terminal=false

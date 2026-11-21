@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Exec=nautilus
+Icon=system-file-manager
+Categories=System;FileManager;
+Terminal=false

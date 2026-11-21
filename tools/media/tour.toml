@@ -1,0 +1,61 @@
+# The tour (cargo run -p atria-e2e --example media -- tools/media/tour.toml OUT): one terminal starts and stops three examples in
+# turn, and each shows its signature. The terminal and a calm window are set up by the script; the
+# shell is the terminal's, so the capture has none of its own.
+
+icon-theme = "Papirus"
+
+# the examples the terminal runs, staged at ~/atria/examples/NAME with their media settings
+examples = ["cytria", "gnotria", "noctria"]
+
+sway = [
+    "gaps inner all set 8",
+    "gaps outer all set 8",
+    "default_border pixel 2",
+    "for_window [app_id=\".*\"] border pixel 2",
+    "[app_id=\".*\"] border pixel 2",
+    "client.focused #70a5fa #1E2227 #CDD6F4 #70a5fa #70a5fa",
+    "client.unfocused #383D46 #1E2227 #99a1b7 #383D46 #383D46",
+]
+
+[terminal]
+background = "#1E2227"
+foreground = "#CDD6F4"
+regular = ["#252C34", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#bd8df7", "#71d8eb", "#CDD6F4"]
+bright = ["#383D46", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#f5a9e1", "#71d8eb", "#ffffff"]
+
+# a key before the first frame plugs in the keyboard, so the terminal shows its focused cursor;
+# a key before the first frame plugs the keyboard in, so the terminal's cursor is the focused one;
+# a clear screen at the end is the first frame again, so the loop has no seam
+[[capture]]
+name = "tour"
+kind = "gif"
+shell = "none"
+fps = 30
+mp4 = true
+budget = 200_000_000
+crop = "full"
+steps = [
+    "key Shift_L", "wait 500", "record", "wait 800",
+
+    "slowtype 50 atria --config examples/cytria", "wait 300", "key Return", "wait-up", "wait 600",
+    "call panel-toggle system", "wait 2000", "call panel-close", "wait 500",
+    "call toolbar-toggle", "wait 2000", "key Escape", "wait 500",
+    "call menu-toggle launcher", "wait 500", "slowtype 150 ter", "wait 900", "key Escape", "wait 500",
+    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+
+    "slowtype 50 atria --config examples/gnotria", "wait 300", "key Return", "wait-up", "wait 600",
+    "call toggle-overview", "wait 2500", "call toggle-overview", "wait 500",
+    "click gnome-topbar status", "wait 2000", "key Escape", "wait 500",
+    "click gnome-topbar clock", "wait 1500", "key Escape", "wait 500",
+    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+
+    "slowtype 50 atria --config examples/noctria", "wait 300", "key Return", "wait-up", "wait 600",
+    "call toggle-control-center home", "wait 2000", "hide noctria-control-center", "wait 500",
+    "call toggle-launcher", "wait 500", "slowtype 150 =2*21", "wait 1000", "call toggle-launcher", "wait 500",
+    "call toggle-settings", "wait 800", "click noctria-settings settings/palette/Dracula", "wait 1500",
+    "call toggle-settings", "wait 500",
+    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+
+    "chord Ctrl+l", "wait 800",
+    "stop",
+]

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Exec=gnome-calendar
+Icon=office-calendar
+Categories=Office;Calendar;
+Terminal=false

@@ -1,0 +1,36 @@
+[package]
+name = "atria-e2e"
+description = "The end-to-end test kit: starts a shell in the headless session and drives it the way Playwright drives a page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+atria-headless.workspace = true
+atria-ipc.workspace = true
+atria-headless-input.workspace = true
+rustix = { workspace = true, features = ["time"] }
+serde_json.workspace = true
+tempfile.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-misc.workspace = true
+wayland-protocols-wlr.workspace = true
+xkbcommon.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+png.workspace = true
+# `display` writes the merged settings of a flow
+toml = { workspace = true, features = ["display"] }
+
+[lints]
+workspace = true
+
+# the flow parser's unit tests run with the workspace's tests
+[[example]]
+name = "media"
+path = "examples/media/main.rs"
+test = true
