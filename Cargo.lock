@@ -49,6 +49,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-headless"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "atria-headless-fakes"
 version = "0.1.0"
 dependencies = [

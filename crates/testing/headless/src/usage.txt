@@ -1,0 +1,56 @@
+usage: headless [-n NAME] COMMAND [ARGS...]
+
+  start [--scale S] [--outputs N] [--gpu [NODE]] [--hyprland]
+                                   start sway (headless, pixman, or --gpu: the render node NODE,
+                                   the first one by default) with its own buses and runtime dir;
+                                   --hyprland starts Hyprland instead, nested in a headless labwc
+                                   inside a sandbox with no seat (ATRIA_HYPRLAND and ATRIA_LABWC
+                                   name the binaries, else the PATH; docs/testing.md, "Hyprland")
+  stop                             end everything the session started; drops the shells' state
+                                   and caches, keeps logs and artefacts
+  list                             every session: name, running or stopped, size
+  status                           display, outputs and processes of the session
+  run CMD...                       run a command inside, in the foreground
+  spawn CMD...                     start a command inside, in the background; logs to log/<cmd>.log
+  shot FILE ["X,Y WxH"] [--wait S] screenshot all outputs or a region (logical coordinates)
+  input STEP...                    keyboard and pointer input from one virtual device each; steps:
+                                     press KEY, release KEY, key KEY    KEY: an xkb keysym (Alt_L, Tab, a)
+                                     move X Y                           logical, as get_outputs reports them
+                                     click|down|up [left|right|middle]  left by default
+                                     scroll N                           wheel steps, positive is down
+                                     sleep SECONDS
+  measure [--idle S] CMD...        run CMD (atria) and report its first frame, idle wakeups and
+                                   CPU over S seconds (default 30), memory and threads
+  bench [--gpu] [--json FILE] [--idle S] [--rounds N] [--budgets FILE] [--baseline FILE]
+                                   start a session of its own, run the example shell and a dock
+                                   config against the fakes, and report startup, memory, idle
+                                   activity and interaction latencies (docs/testing.md, "Benchmark");
+                                   --budgets exits 1 when a gate fails, --baseline compares
+  fakes [--stop | SCENARIO]        start fake NetworkManager, BlueZ, UPower, power profiles,
+                                   logind, MPRIS players and tray items on the session's buses, and
+                                   greetd on runtime/greetd.sock and game controllers on
+                                   runtime/input, in the background; SCENARIO is a
+                                   TOML file or the name of one that comes with the fakes (greeter,
+                                   laptop, slow-sensor), a laptop at home without; logs to log/headless-fakes.log;
+                                   --stop ends the fakes and nothing else of the session
+  lock-shell [--stop | CONFIG]     start examples/lock-shell on the config directory CONFIG in the
+                                   background: the runtime with a PAM stack that takes the fixed lock
+                                   password
+                                   `open-sesame` and a fake polkit helper that takes it; logs to
+                                   log/lock-shell.log; HEADLESS_LOCK_SHELL_BIN names the binary
+  grab [--greedy | --stop]         start a client that takes the keyboard (an overlay layer
+                                   surface with exclusive interactivity), with --greedy mapping
+                                   again whenever it loses it; logs to log/headless-grab.log;
+                                   HEADLESS_GRAB_BIN names the binary
+  keyboard --hold | --release      keep a virtual keyboard in the background, so the seat has one
+                                   between `headless input` calls; while it is held they type
+                                   through it (otherwise each makes and removes its own);
+                                   --release removes it
+  watch                            show the session in a viewer of yours: wayvnc, read-only, on
+                                   runtime/vnc.sock (reachable only by you; TigerVNC 1.11 and
+                                   later open a socket path); prints the socket and the viewer
+                                   line; it ends with the session; logs to log/wayvnc.log
+
+-n NAME runs a separate session (default: default) in $XDG_RUNTIME_DIR/atria-headless/NAME.
+start deletes stopped sessions, oldest first, while they together exceed HEADLESS_KEEP_MB
+(default 256), and refuses to start with less than 64 MiB free there.

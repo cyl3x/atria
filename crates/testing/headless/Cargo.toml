@@ -1,0 +1,29 @@
+[package]
+name = "atria-headless"
+description = "The headless test session as a library and a command: a private sway or Hyprland with its own buses, PipeWire and runtime directory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "atria_headless"
+path = "src/lib.rs"
+
+[[bin]]
+name = "headless"
+path = "src/main.rs"
+
+[dependencies]
+rustix = { workspace = true, features = ["fs", "process"] }
+serde_json.workspace = true
+# the short runtime directory of a Hyprland session
+tempfile.workspace = true
+thiserror.workspace = true
+# SIGINT and SIGTERM of the command, on a thread of its own, so that a start can end what it began:
+# a blocked signal would stay blocked in every process the start spawns
+tokio.workspace = true
+
+[lints]
+workspace = true
