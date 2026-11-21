@@ -1,0 +1,32 @@
+[package]
+name = "atria-wayland"
+description = "Slint platform on Wayland layer-shell: outputs, surfaces, popups, scaling, input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+slint = { workspace = true, features = ["renderer-femtovg", "renderer-software", "software-renderer-systemfonts"] }
+# Slint's internal window-adapter hooks (the mouse cursor), the version slint uses
+i-slint-core.workspace = true
+# FemtoVG's suspend and resume of an OpenGL context, which slint doesn't re-export
+i-slint-renderer-femtovg = { workspace = true, features = ["opengl"] }
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+wayland-egl.workspace = true
+khronos-egl.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "time"] }
+xkbcommon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
