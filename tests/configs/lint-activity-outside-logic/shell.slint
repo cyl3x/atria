@@ -1,0 +1,22 @@
+// The lint `activity-outside-logic`: a server or an agent acts only in a `Logic` window. The agent
+// and the alert in `Agents` are fine, `SampleHold` (the runtime's test service) is no server, and
+// the silenced agent is fine.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { NetworkSecretAgent } from "@atria/network.slint";
+import { PowerBatteryAlert } from "@atria/power.slint";
+import { SampleHold } from "@atria/sample.slint";
+
+export component Dialog inherits LayerWindow {
+    starts-hidden: true;
+    NetworkSecretAgent { }
+    PowerBatteryAlert { levels: [0.1]; }
+    SampleHold { }
+    // atria: allow(activity-outside-logic)
+    NetworkSecretAgent { }
+}
+
+export component Agents inherits Logic {
+    NetworkSecretAgent { }
+    PowerBatteryAlert { levels: [0.1]; }
+}

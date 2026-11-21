@@ -1,0 +1,8 @@
+// Test config that doesn't compile: line 7 sets a property LayerWindow doesn't have. The runtime
+// reports it with file, line, and column and shows its error window.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Broken inherits LayerWindow {
+    colour: red;
+}

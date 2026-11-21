@@ -1,0 +1,250 @@
+// The pinentry dialog: gpg-agent asks for a passphrase or PIN (`gpg --sign`, an ssh key through
+// gpg-agent, a smartcard), and the question appears here, not in a window of another program. The
+// package's `pinentry-atria` (NixOS: `programs.atria.pinentry.enable`) is what gpg-agent
+// runs; it asks this shell. The dialog shows itself while `Pinentry.has-request`.
+// Escape cancels; Return answers, once the dialog has been on screen for a moment (`Armed`).
+// Test hook: the `armed` text (`ready` once Return answers), which the end-to-end tests wait for
+// instead of a fixed time; it has no size, so it draws nothing and takes no room.
+
+import { Armed, AttemptStatus, Keyboard, KeyboardFocus, Layer, Logic } from "@atria/lib.slint";
+import { Pinentry, PinentryAgent, PinentryFailureReason, PinentryMode } from "@atria/pinentry.slint";
+import { Caption, Label, PanelFrame, ShellWindow, Switch } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+component Field inherits Rectangle {
+    in property <bool> secret: true;
+    in property <string> label;
+    // the field that takes the focus when it appears
+    in property <bool> first: false;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    callback edited();
+    height: Theme.control-height;
+    background: Theme.background;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    border-width: Theme.border-width;
+    border-radius: Theme.radius / 2;
+
+    input := TextInput {
+        x: Theme.spacing;
+        width: parent.width - 2 * Theme.spacing;
+        color: Theme.foreground;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        input-type: root.secret ? InputType.password : InputType.text;
+        accessible-label: root.label;
+        accessible-id: root.label;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+        // a focused TextInput blinks its cursor, which would wake the shell twice a second while the
+        // dialog is hidden: the fields exist only while a request is asked, and take the focus then
+        init => { if root.first { self.focus(); } }
+    }
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+    height: Theme.control-height;
+    background: root.primary ? Theme.selection : area.has-hover ? Theme.highlight : Theme.raised;
+    border-radius: Theme.radius / 2;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing * 1.5;
+        padding-right: Theme.spacing * 1.5;
+        Label { text: root.text; horizontal-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// gpg-agent's questions reach the shell while this window exists, shown or not: the dialog's own
+// window is hidden until one is asked.
+export component PinentryListener inherits Logic {
+    PinentryAgent { }
+}
+
+export component PinentryDialog inherits ShellWindow {
+    namespace: "atria-pinentry";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Pinentry.has-request;
+    forward-focus: keys;
+
+    pure function or(text: string, fallback: string) -> string {
+        return text != "" ? text : fallback;
+    }
+
+    // the answers are cleared as soon as they are sent
+    property <string> secret;
+    property <string> repeated;
+    // unchecked for every request: saving a passphrase is the user's choice each time
+    property <bool> store: false;
+    property <bool> asking: Pinentry.has-request && Pinentry.request.mode == PinentryMode.pin;
+
+    // a new request disarms it again: keys typed for another window as it appears are dropped
+    armed := Armed { key: Pinentry.request.id; }
+
+    // busy while gpg-agent checks the answer; failed `mismatch` for two fields that differ
+    property <AttemptStatus> attempt: Pinentry.answer-attempt(Pinentry.request.id).status;
+
+    function submit() {
+        if armed.armed && root.attempt != AttemptStatus.busy {
+            Pinentry.answer(Pinentry.request.id, root.secret, root.repeated, root.store && Pinentry.request.store-offered);
+        }
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+    }
+
+    function cancel() {
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+        Pinentry.cancel(Pinentry.request.id);
+    }
+
+    // what the fields hold was typed for one request: gpg asks again after a wrong passphrase, and
+    // another request may take the dialog
+    property <string> request: Pinentry.request.id;
+    changed request => {
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+    }
+
+    // the strength bar follows what is typed (gpg-agent scores it)
+    changed secret => { if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, root.secret); } }
+
+    Text {
+        width: 0;
+        height: 0;
+        text: armed.armed ? "ready" : "not yet";
+        accessible-role: text;
+        accessible-id: "armed";
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            // Escape cancels here, not in `hidden`: a reload hides the old window too, and the request goes on
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            if event.text == Key.Return && !root.asking {
+                if armed.armed && !event.repeat { Pinentry.confirm(Pinentry.request.id, true); }
+                return accept;
+            }
+            reject
+        }
+
+        PanelFrame {
+            VerticalLayout {
+                width: 300pt;
+                spacing: Theme.spacing;
+                // who asks, as gpg-agent says it: any program of the user can ask for a passphrase
+                Caption {
+                    text: Pinentry.request.has-requested-by ? @tr("GnuPG passphrase request from {}", Pinentry.request.requested-by)
+                        : @tr("Not asked through gpg-agent: be careful what you type");
+                    color: Pinentry.request.has-requested-by ? Theme.muted : Theme.warning;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: "requester";
+                }
+                Label {
+                    text: root.or(Pinentry.request.title, @tr("Authentication"));
+                    font-size: Theme.title-size;
+                    accessible-role: text;
+                    accessible-label: "title";
+                }
+                Label {
+                    text: Pinentry.request.description;
+                    wrap: word-wrap;
+                    visible: Pinentry.request.description != "";
+                    accessible-role: text;
+                    accessible-label: "description";
+                }
+                if root.asking: VerticalLayout {
+                    spacing: Theme.spacing / 2;
+                    Caption { text: root.or(Pinentry.request.prompt, @tr("Passphrase:")); }
+                    Field {
+                        text <=> root.secret;
+                        label: "passphrase";
+                        first: true;
+                        accepted => {
+                            if Pinentry.request.has-repeat-prompt { Keyboard.send(Key.Tab, {}); } else { root.submit(); }
+                        }
+                    }
+                    Caption {
+                        text: Keyboard.caps-lock ? @tr("Caps Lock is on") : "";
+                        color: Theme.warning;
+                    }
+                    if Pinentry.request.has-quality-bar: VerticalLayout {
+                        spacing: Theme.spacing / 4;
+                        Caption { text: Pinentry.request.quality-bar; }
+                        Rectangle {
+                            height: 3pt;
+                            background: Theme.border;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * (Pinentry.request.has-quality ? Pinentry.request.quality : 0);
+                                background: Pinentry.request.quality-poor ? Theme.critical : Theme.success;
+                            }
+                            accessible-role: progress-indicator;
+                            accessible-label: "quality";
+                            accessible-value: Pinentry.request.has-quality ? Math.round(Pinentry.request.quality * 100) : 0;
+                            accessible-value-minimum: 0;
+                            accessible-value-maximum: 100;
+                        }
+                    }
+                    if Pinentry.request.has-repeat-prompt: VerticalLayout {
+                        spacing: Theme.spacing / 2;
+                        Caption { text: Pinentry.request.repeat-prompt; }
+                        Field {
+                            text <=> root.repeated;
+                            label: "repeat";
+                            accepted => { root.submit(); }
+                        }
+                    }
+                    if Pinentry.request.store-offered: Switch {
+                        id: "store";
+                        text: @tr("Save in password manager");
+                        checked: root.store;
+                        clicked => { root.store = !root.store; }
+                    }
+                }
+                Caption {
+                    text: root.attempt == AttemptStatus.busy ? "checking…" : root.attempt == AttemptStatus.failed ? Pinentry.answer-attempt(Pinentry.request.id).failure.detail : Pinentry.request.error;
+                    color: root.attempt == AttemptStatus.busy ? Theme.muted : Theme.critical;
+                    wrap: word-wrap;
+                    visible: root.attempt == AttemptStatus.busy || root.attempt == AttemptStatus.failed || Pinentry.request.error != "";
+                    accessible-role: text;
+                    accessible-label: "error";
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    alignment: end;
+                    if Pinentry.request.cancel-offered: Button {
+                        text: root.or(Pinentry.request.cancel-label, @tr("Cancel"));
+                        clicked => { root.cancel(); }
+                    }
+                    if Pinentry.request.has-not-ok-label: Button {
+                        text: root.or(Pinentry.request.not-ok-label, @tr("No"));
+                        clicked => { Pinentry.confirm(Pinentry.request.id, false); }
+                    }
+                    Button {
+                        text: root.or(Pinentry.request.ok-label, @tr("OK"));
+                        primary: true;
+                        clicked => {
+                            if root.asking { root.submit(); } else { Pinentry.confirm(Pinentry.request.id, true); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

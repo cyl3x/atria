@@ -1,0 +1,10 @@
+// The example shell's own state, shared by all its windows (docs/architecture.md, "Shared state").
+
+export global State {
+    /// Whether the notification centre is open.
+    in-out property <bool> notification-centre;
+    /// Whether the on-screen keyboard was opened by hand (`atria msg call toggle-keyboard`), to type into other applications' fields.
+    in-out property <bool> keyboard-open;
+    /// Whether desktop mode (the controllers as pointer and keyboard) is on.
+    in-out property <bool> pad-desktop;
+}

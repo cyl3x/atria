@@ -1,0 +1,93 @@
+[package]
+name = "atria"
+default-run = "atria"
+description = "The runtime: loads a shell config written in Slint with slint-interpreter and connects its windows to the services; a library for custom shells"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-appearance.workspace = true
+atria-applications.workspace = true
+atria-audio.workspace = true
+atria-backlight.workspace = true
+atria-bluetooth.workspace = true
+atria-calculator.workspace = true
+atria-clock.workspace = true
+atria-core.workspace = true
+atria-framework.workspace = true
+atria-greetd.workspace = true
+atria-hyprland.workspace = true
+atria-icons.workspace = true
+atria-inhibit.workspace = true
+atria-ipc.workspace = true
+atria-lock.workspace = true
+# only the lock-auth helper's main uses it, so that only that binary links libpam
+atria-lock-pam.workspace = true
+atria-media.workspace = true
+atria-network.workspace = true
+atria-notifications.workspace = true
+atria-pad.workspace = true
+atria-pinentry.workspace = true
+atria-polkit.workspace = true
+atria-power.workspace = true
+atria-protocols.workspace = true
+atria-session.workspace = true
+atria-strings.workspace = true
+atria-sources.workspace = true
+atria-sway.workspace = true
+atria-system.workspace = true
+atria-tray.workspace = true
+atria-wayland.workspace = true
+clap = { workspace = true, optional = true }
+clap_complete = { workspace = true, optional = true }
+# Slint's element search, for the end-to-end tests' element queries (`ATRIA_TEST_MODE=1`)
+i-slint-backend-testing.workspace = true
+i-slint-compiler.workspace = true
+i-slint-core.workspace = true
+regex-lite.workspace = true
+rustix = { workspace = true, features = ["param", "time"] }
+serde_json.workspace = true
+# renderer-software: windows that render nothing, for `atria check`
+slint = { workspace = true, features = ["renderer-software"] }
+# "internal": the types of globals' and handlers' members, from the pinned compiler;
+# "internal-json": the config's Saved global as JSON
+slint-interpreter = { workspace = true, features = ["internal", "internal-json"] }
+spin_on.workspace = true
+# Saved is written to a temporary file and renamed over the old one
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+# the log subscriber a binary installs: journald when the journal captures stderr, stderr otherwise
+tracing-journald.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+atria-e2e.workspace = true
+atria-headless-fakes.workspace = true
+png.workspace = true
+futures-core.workspace = true
+zbus.workspace = true
+
+[features]
+default = ["cli"]
+# the binary's command line; a library user leaves it out
+cli = ["dep:clap", "dep:clap_complete"]
+
+[lib]
+name = "atria"
+
+[[bin]]
+name = "atria"
+path = "src/main.rs"
+required-features = ["cli"]
+

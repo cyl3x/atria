@@ -1,0 +1,75 @@
+// The calculator: type an expression with units (`3 ft to cm`, `5 km / 20 min -> km/h`) and the
+// answer shows below it. Enter copies the value and closes, Escape closes. `atria msg call
+// calculator` opens it (bind it to a key). The helper that evaluates runs only while it is shown:
+// the binding that calls `Calculator.answer` is the request.
+
+import { AttemptStatus, KeyboardFocus, Layer, Surface } from "@atria/lib.slint";
+import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+import { Caption, PanelFrame, ShellWindow, Title } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component CalculatorWindow inherits ShellWindow {
+    namespace: "atria-calculator";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: expression;
+    escape-hides: true;
+
+    // IPC handler
+    callback calculator();
+    calculator => { root.open(); }
+
+    property <CalculatorResult> answer: Calculator.result(expression.text);
+    property <CalculatorAttempt> attempt: Calculator.result-attempt(expression.text);
+
+    function open() {
+        expression.text = "";
+        Surface.show();
+    }
+
+    function copy() {
+        if root.answer.has-value {
+            Clipboard.set-text(root.answer.value);
+            Surface.hide();
+        }
+    }
+
+    HorizontalLayout {
+        PanelFrame {
+            width: 360pt;
+            Title { text: "Calculator"; }
+            Rectangle {
+                height: Theme.control-height;
+                background: Theme.background;
+                border-color: Theme.accent;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                expression := TextInput {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    accessible-id: "expression";
+                    accessible-label: "expression";
+                    accepted => { root.copy(); }
+                }
+            }
+            if root.attempt.status == AttemptStatus.failed: Caption {
+                text: root.attempt.failure.detail;
+                overflow: elide;
+            }
+            if root.answer.has-value: Text {
+                text: "= " + root.answer.value;
+                color: Theme.foreground;
+                font-size: Theme.font-size;
+                accessible-role: text;
+                accessible-id: "answer";
+                overflow: elide;
+            }
+            if root.attempt.status == AttemptStatus.busy && expression.text != "": Caption { text: "…"; }
+        }
+    }
+}

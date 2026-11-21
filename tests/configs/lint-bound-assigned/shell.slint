@@ -1,0 +1,32 @@
+// The lint `bound-assigned`: an assignment removes the binding of a property that depends on
+// others. `counter` has a constant start value, which is fine to assign; `mirrored` follows
+// `source`, so assigning it stops that. The second handler is silenced, and the allow on `held`'s
+// declaration covers both assignments to it.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Assigns inherits LayerWindow {
+    in property <int> source;
+    property <int> mirrored: root.source + 1;
+    property <int> counter: 0;
+    TouchArea {
+        clicked => {
+            root.mirrored = 3;
+            root.counter += 1;
+        }
+    }
+    TouchArea {
+        clicked => {
+            // atria: allow(bound-assigned)
+            root.mirrored = 4;
+        }
+    }
+    // atria: allow(bound-assigned)
+    property <int> held: root.source;
+    TouchArea {
+        clicked => { root.held = 1; }
+    }
+    TouchArea {
+        clicked => { root.held = 2; }
+    }
+}

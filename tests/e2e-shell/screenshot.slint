@@ -1,0 +1,256 @@
+// A screenshot tool: `atria msg call screenshot save|copy` freezes the output with the focus
+// and shows it full screen, dimmed. Drag a region, or switch the toolbar to a window or the whole
+// output and click: the picture is saved as a PNG in `Settings.directory` (`save`) or put on the
+// clipboard (`copy`). Escape cancels.
+//
+// One instance owns a display's IPC socket, so this isn't run next to another shell: run it alone
+// (`atria --config examples/features/screenshot`) to try it, and in a real shell copy this file next to
+// `shell.slint` and `export { Screenshot } from "screenshot.slint";`; it reads `Settings.directory`
+// (settings.slint) and the shell's `Theme` and widgets (theme.slint, widgets.slint). In sway's config:
+//   bindsym Print exec atria msg call screenshot save
+//   bindsym Shift+Print exec atria msg call screenshot copy
+//
+// The window mode takes window boxes from `Compositor.windows`, which no portable protocol exposes:
+// without a compositor backend, that mode finds no windows.
+//
+// In the headless session: `headless -n demo spawn target/debug/atria --config
+// examples/features/screenshot`, then `headless -n demo run atria msg call screenshot save` and
+// look at `headless -n demo shot out.png`.
+
+import { AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Capture, CaptureAttempt, CaptureKind } from "@atria/capture.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Caption, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+enum Pick { region, window, screen }
+
+component ModeButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: Theme.control-height;
+    border-radius: Theme.radius / 2;
+    background: root.active ? Theme.selection : area.has-hover ? Theme.border : Theme.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: Theme.spacing * 2;
+        padding-right: Theme.spacing * 2;
+        Caption { text: root.text; color: Theme.foreground; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Screenshot inherits ShellWindow {
+    namespace: "atria-screenshot";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    per-output: true;
+    starts-hidden: true;
+    // the windows of the outputs that aren't being captured stay empty and out of the way
+    keyboard-focus: root.own ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    pointer-input: root.own ? PointerInput.all : PointerInput.none;
+    escape-hides: true;
+
+    // set in the window of the output the handler ran for
+    property <bool> own;
+    property <bool> copy;
+    property <Pick> pick: Pick.region;
+    // the selection while dragging, in logical pixels
+    property <bool> dragging;
+    property <length> start-x;
+    property <length> start-y;
+    property <length> end-x;
+    property <length> end-y;
+    // what the pointer is over in window mode, or the last pick (for the dim cut-out)
+    property <bool> has-selection;
+    property <length> sel-x;
+    property <length> sel-y;
+    property <length> sel-width;
+    property <length> sel-height;
+    // how the save or the copy that was asked for went
+    property <CaptureAttempt> outcome: root.copy ? Capture.copy-attempt() : Capture.save-attempt();
+    property <bool> finished: root.outcome.status == AttemptStatus.done || root.outcome.status == AttemptStatus.failed;
+    // still pixels per logical pixel: the output's scale
+    property <float> factor: Capture.still-width / max(root.width / 1px, 1);
+
+    // IPC handler: `atria msg call screenshot save|copy`
+    callback screenshot(string);
+    screenshot(action) => {
+        root.copy = action == "copy";
+        root.pick = Pick.region;
+        root.has-selection = false;
+        root.dragging = false;
+        root.own = true;
+        // asked before the window is shown, so the picture never contains the overlay; the request
+        // holds the still until `Capture.discard()`
+        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        Surface.show();
+    }
+
+    callback hidden();
+    hidden => {
+        root.own = false;
+        Capture.discard();
+    }
+
+    // logical rectangle to the still's pixels
+    function finish(x: length, y: length, width: length, height: length) {
+        if width < 4px || height < 4px || !Capture.has-still { return; }
+        let region = {
+            x: round(x / 1px * root.factor),
+            y: round(y / 1px * root.factor),
+            width: round(width / 1px * root.factor),
+            height: round(height / 1px * root.factor),
+        };
+        if root.copy {
+            Capture.copy-region(region);
+        } else {
+            Capture.save-region(Settings.directory + "/screenshot-" + Clock.format(Clock.now, "%Y%m%d-%H%M%S") + ".png", region);
+        }
+    }
+
+    function select(x: length, y: length, width: length, height: length) {
+        root.sel-x = x;
+        root.sel-y = y;
+        root.sel-width = width;
+        root.sel-height = height;
+        root.has-selection = true;
+    }
+
+    // closes itself a moment after the result is known
+    Timer {
+        running: Surface.shown && root.own && root.finished;
+        interval: 1200ms;
+        triggered => { Surface.hide(); }
+    }
+
+    if root.own && Capture.has-still: Rectangle {
+        Image {
+            source: Capture.still;
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+        Rectangle { background: #00000066; }
+
+        // the selection, undimmed
+        if root.has-selection: Rectangle {
+            x: root.sel-x;
+            y: root.sel-y;
+            width: root.sel-width;
+            height: root.sel-height;
+            clip: true;
+            border-width: 1px;
+            border-color: Theme.accent;
+            Image {
+                x: -root.sel-x;
+                y: -root.sel-y;
+                source: Capture.still;
+                width: root.width;
+                height: root.height;
+                image-fit: fill;
+            }
+        }
+
+        // region: drag
+        if root.pick == Pick.region: TouchArea {
+            mouse-cursor: crosshair;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.dragging = true;
+                    root.start-x = self.mouse-x;
+                    root.start-y = self.mouse-y;
+                    root.end-x = self.mouse-x;
+                    root.end-y = self.mouse-y;
+                    root.select(self.mouse-x, self.mouse-y, 0px, 0px);
+                    root.has-selection = false;
+                } else if event.kind == PointerEventKind.up && root.dragging {
+                    root.dragging = false;
+                    root.finish(root.sel-x, root.sel-y, root.sel-width, root.sel-height);
+                }
+            }
+            moved => {
+                if root.dragging {
+                    root.end-x = self.mouse-x;
+                    root.end-y = self.mouse-y;
+                    root.select(min(root.start-x, root.end-x), min(root.start-y, root.end-y),
+                        abs(root.end-x - root.start-x), abs(root.end-y - root.start-y));
+                }
+            }
+        }
+
+        // window: the boxes sway has, in the order it stacks them. A workspace's origin is
+        // taken as the top left of the output under a bar along its top, the shell's own.
+        if root.pick == Pick.window: Rectangle {
+            for window in Compositor.windows: Rectangle {
+                visible: window.visible && window.has-workspace-index && window.output == Screen.name;
+                property <length> origin-y: root.height - Compositor.workspaces[window.workspace-index].height * 1px;
+                x: window.x * 1px;
+                y: self.origin-y + window.y * 1px;
+                width: window.width * 1px;
+                height: window.height * 1px;
+                z: window.z;
+                accessible-role: button;
+                accessible-label: window.title;
+                accessible-action-default => { root.finish(self.x, self.y, self.width, self.height); }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.finish(parent.x, parent.y, parent.width, parent.height); }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move {
+                            root.select(parent.x, parent.y, parent.width, parent.height);
+                        }
+                    }
+                }
+            }
+        }
+
+        // screen: everywhere
+        if root.pick == Pick.screen: TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.finish(0px, 0px, root.width, root.height); }
+        }
+
+        // the toolbar, above the pick surfaces
+        Rectangle {
+            y: Theme.padding * 2;
+            width: toolbar.preferred-width;
+            height: toolbar.preferred-height;
+            x: (root.width - self.width) / 2;
+            background: Theme.background;
+            border-radius: Theme.radius;
+            toolbar := HorizontalLayout {
+                padding: Theme.spacing;
+                spacing: Theme.spacing;
+                ModeButton {
+                    text: @tr("Region");
+                    active: root.pick == Pick.region;
+                    clicked => { root.pick = Pick.region; root.has-selection = false; }
+                }
+                ModeButton {
+                    text: @tr("Window");
+                    active: root.pick == Pick.window;
+                    clicked => { root.pick = Pick.window; root.has-selection = false; }
+                }
+                ModeButton {
+                    text: @tr("Screen");
+                    active: root.pick == Pick.screen;
+                    clicked => { root.pick = Pick.screen; root.select(0px, 0px, root.width, root.height); }
+                }
+                Caption {
+                    text: root.outcome.status == AttemptStatus.busy ? @tr("working…")
+                        : root.outcome.status == AttemptStatus.done ? (root.copy ? @tr("copied") : @tr("saved to {}", Capture.saved-path))
+                        : root.outcome.status == AttemptStatus.failed ? @tr("failed: {}", root.outcome.failure.detail)
+                        : root.copy ? @tr("copies to the clipboard") : @tr("saves to {}", Settings.directory);
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

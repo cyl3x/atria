@@ -1,0 +1,34 @@
+// The lint `secret-field-handler-replaced`: a `SecretField` clears itself through its own
+// `accepted` and `edited` handlers. `Replaced` writes both, `Inherited` writes one on a component
+// of its own, `Fine` uses `submitted` and `typed`, and `Allowed` is silenced.
+
+import { LayerWindow, SecretField } from "@atria/lib.slint";
+
+component Mine inherits SecretField { }
+
+export component Replaced inherits LayerWindow {
+    SecretField {
+        accepted => { }
+        edited => { }
+    }
+}
+
+export component Inherited inherits LayerWindow {
+    Mine {
+        accepted => { }
+    }
+}
+
+export component Fine inherits LayerWindow {
+    SecretField {
+        submitted(secret) => { }
+        typed => { }
+    }
+}
+
+export component Allowed inherits LayerWindow {
+    SecretField {
+        // atria: allow(secret-field-handler-replaced)
+        accepted => { }
+    }
+}

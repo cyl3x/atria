@@ -1,0 +1,171 @@
+// Notifications: banners at the top right while they're new, and the notification centre with
+// the history and do-not-disturb, opened from the bar or with `atria msg call notifications`.
+// Whether the centre is open is shared state (`State`, shell.slint), so every window knows it:
+// banners give way while it's open.
+
+import { Appear, Layer, KeyboardFocus, Lists, Screen, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { ListView } from "std-widgets.slint";
+import { Icons } from "@atria/icons.slint";
+import { Notification, NotificationUrgency, Notifications, NotificationHold, NotificationLinger } from "@atria/notifications.slint";
+import { Caption, Label, PanelFrame, ShellWindow, Switch, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+import { State } from "state.slint";
+
+/// One notification, fading in when it appears and out when it leaves: dismissed by a click anywhere but its buttons.
+/// `compact` is a row of fixed height for a long list: one line each, the buttons beside the text.
+component Card inherits Rectangle {
+    in property <Notification> notification;
+    in property <bool> compact;
+    // its own picture, or else the icon it names or its application's
+    property <image> picture: root.notification.image.width > 0
+        ? root.notification.image
+        : Icons.notification-icon(
+            root.notification.image-icon,
+            root.notification.icon,
+            root.notification.desktop-entry,
+            40pt);
+
+    background: Theme.surface;
+    border-color: root.notification.urgency == NotificationUrgency.critical ? Theme.accent : Theme.border;
+    border-width: Theme.border-width;
+    border-radius: Theme.radius;
+    opacity: appear.appeared && !root.notification.leaving ? 1 : 0;
+    animate opacity { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-label: root.notification.summary;
+    accessible-action-default => { Notifications.dismiss(root.notification.id); }
+
+    appear := Appear { }
+    // under the buttons, which take their own clicks
+    area := TouchArea {
+        clicked => {
+            // the test a_click_on_a_banner_focuses_the_senders_window_and_dismisses_it
+            let sender = Lists.find-compositor-window(Compositor.windows, [Lists.equals("app-id", root.notification.desktop-entry), Lists.equals("own", "false")]);
+            if root.notification.desktop-entry != "" && sender >= 0 {
+                Compositor.activate(Compositor.windows[sender].id);
+            }
+            Notifications.dismiss(root.notification.id);
+        }
+    }
+    HorizontalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        if root.picture.width > 0: Image {
+            source: root.picture;
+            width: 40pt;
+            height: 40pt;
+            image-fit: contain;
+        }
+        VerticalLayout {
+            spacing: Theme.spacing / 2;
+            Caption { text: root.notification.app-name; }
+            Label {
+                text: root.notification.summary;
+                font-weight: 700;
+                wrap: root.compact ? no-wrap : word-wrap;
+                overflow: root.compact ? elide : clip;
+            }
+            if root.notification.body != "": Label {
+                text: root.notification.body;
+                wrap: root.compact ? no-wrap : word-wrap;
+                overflow: root.compact ? elide : clip;
+            }
+            if !root.compact && root.notification.actions.length > 0: HorizontalLayout {
+                spacing: Theme.spacing;
+                alignment: start;
+                for action in root.notification.actions: TextButton {
+                    text: action.label;
+                    clicked => { Notifications.invoke(root.notification.id, action.id); }
+                }
+            }
+        }
+        if root.compact: HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: center;
+            for action in root.notification.actions: TextButton {
+                text: action.label;
+                clicked => { Notifications.invoke(root.notification.id, action.id); }
+            }
+        }
+    }
+}
+
+export component NotificationPopups inherits ShellWindow {
+    namespace: "atria-notifications";
+    layer: Layer.overlay;
+    anchors: { top: true, right: true };
+    starts-hidden: true;
+    // shown while there's a banner, whatever brought it, and the centre isn't showing them all
+    shown-while: Notifications.banners.length > 0 && !State.notification-centre;
+
+    // a banner under the pointer stays; one that left stays as long as its fade takes
+    if Surface.pointer-over: NotificationHold { }
+    NotificationLinger { duration: Theme.animation-duration; }
+
+    VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        for notification in Notifications.banners: Card {
+            // in the layout, so the window is as wide whatever the text
+            width: 320pt;
+            notification: notification;
+        }
+    }
+}
+
+export component NotificationCentre inherits ShellWindow {
+    namespace: "atria-notification-centre";
+    layer: Layer.top;
+    anchors: { top: true, right: true };
+    // only while it's shown: Escape closes it
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: State.notification-centre;
+    escape-hides: true;
+
+    // IPC handler: `atria msg call notifications`
+    callback notifications();
+    notifications => { State.notification-centre = !State.notification-centre; }
+
+    callback hidden();
+    hidden => { State.notification-centre = false; }
+
+    // in a layout, so the frame's width sizes the window
+    HorizontalLayout {
+        PanelFrame {
+            width: 340pt;
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                Label { text: "Notifications"; font-weight: 700; horizontal-stretch: 1; }
+                Switch {
+                    text: "Do not disturb";
+                    action: Notifications.do-not-disturb ? "do not disturb: on" : "do not disturb: off";
+                    checked: Notifications.do-not-disturb;
+                    clicked => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+                }
+                TextButton {
+                    text: "clear";
+                    clicked => { Notifications.dismiss-all(); }
+                }
+            }
+            if Notifications.notifications.length == 0: Caption {
+                text: Notifications.available ? "nothing new" : "no notification server";
+            }
+            // the history can be long: only the rows in view are built
+            ListView {
+                // as tall as its rows, up to most of the screen
+                height: min(Notifications.notifications.length * (Theme.row-height + Theme.spacing), Screen.height * 0.8) + 1px;
+                // a row's height is the same for every row, which is what a ListView builds from
+                for notification in Notifications.notifications: Rectangle {
+                    height: Theme.row-height + Theme.spacing;
+                    Card {
+                        height: Theme.row-height;
+                        compact: true;
+                        notification: notification;
+                    }
+                }
+            }
+        }
+    }
+}

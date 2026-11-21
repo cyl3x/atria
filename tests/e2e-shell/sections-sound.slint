@@ -1,0 +1,139 @@
+// The panel's audio and media tabs. Each is a component the panel shows with `if` while its tab
+// is open, so a tab nobody looks at has no elements.
+
+import { Lists } from "@atria/lib.slint";
+import { Audio, AudioDirection } from "@atria/audio.slint";
+import { AudioProfiles } from "@atria/audioprofiles.slint";
+import { Privacy, PrivacyKind } from "@atria/privacy.slint";
+import { Media, MediaPlaybackStatus } from "@atria/media.slint";
+import { Caption, Heading, Label, Meter, Slider, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component AudioSection inherits VerticalLayout {
+    spacing: Theme.spacing;
+
+    if !Audio.available: Caption { text: "no PipeWire"; }
+    if Audio.has-sink: VerticalLayout {
+        spacing: Theme.spacing / 2;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Label { text: Audio.sink.description; overflow: elide; horizontal-stretch: 1; }
+            TextButton {
+                min-width: 64pt;
+                id: "audio/sink-mute";
+                text: Audio.sink.muted ? "unmute" : "mute";
+                clicked => { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+            }
+        }
+        Slider {
+            id: "audio/volume";
+            label: "volume";
+            value: Audio.sink.volume;
+            moved(value) => { Audio.set-volume(Audio.sink.id, value); }
+        }
+    }
+    if Audio.has-source: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption { text: "microphone: " + Audio.source.description; overflow: elide; horizontal-stretch: 1; }
+        TextButton {
+            min-width: 64pt;
+            id: "audio/source-mute";
+            text: Audio.source.muted ? "unmute" : "mute";
+            clicked => { Audio.set-muted(Audio.source.id, !Audio.source.muted); }
+        }
+    }
+
+    for use in Privacy.uses: Caption {
+        text: (use.kind == PrivacyKind.screen ? "your screen is shared with " : use.kind == PrivacyKind.camera ? "your camera is used by " : "your microphone is used by ") + use.app;
+        color: Theme.warning;
+    }
+
+    Heading { text: "Output"; }
+    for index in Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")]): TextButton {
+        id: "audio/output/" + Audio.devices[index].id;
+        text: Audio.devices[index].description;
+        active: Audio.devices[index].default;
+        clicked => { Audio.set-default(Audio.devices[index].id); }
+    }
+
+    if AudioProfiles.cards.length > 0: Heading { text: "Profiles"; }
+    for card in AudioProfiles.cards: VerticalLayout {
+        spacing: Theme.spacing / 2;
+        Caption { text: card.description; overflow: elide; }
+        for profile in card.profiles: TextButton {
+            id: "audio/profile/" + card.id + "/" + profile.id;
+            text: profile.description;
+            active: profile.active;
+            enabled: profile.available;
+            clicked => { AudioProfiles.set-profile(card.id, profile.id); }
+        }
+    }
+
+    Heading { text: "Applications"; }
+    if Audio.streams.length == 0: Caption { text: "nothing plays or records"; }
+    for stream in Audio.streams: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption {
+            horizontal-stretch: 1;
+            overflow: elide;
+            text: (stream.direction == AudioDirection.output ? "playing " : "recording ") + stream.app;
+        }
+        if stream.known: Meter { width: 60pt; value: stream.volume; dimmed: stream.muted; }
+        TextButton {
+            min-width: 64pt;
+            id: "audio/stream-mute/" + stream.id;
+            text: stream.muted ? "unmute" : "mute";
+            clicked => { Audio.set-muted(stream.id, !stream.muted); }
+        }
+    }
+}
+
+export component MediaSection inherits VerticalLayout {
+    // the active player's position, which moves every second while it plays
+    property <int> seconds: round(Media.position-every(1s) / 1s);
+
+    spacing: Theme.spacing;
+
+    if Media.players.length == 0: Caption { text: Media.available ? "no player" : "no session bus"; }
+    if Media.has-active: Caption {
+        text: "active: " + (Media.active.identity != "" ? Media.active.identity : Media.active.app)
+            + " · " + floor(root.seconds / 60) + ":" + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
+    }
+    for player in Media.players: VerticalLayout {
+        spacing: Theme.spacing / 2;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            if player.track.art.width > 0: Image {
+                source: player.track.art;
+                image-fit: contain;
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label {
+                    text: player.track.title != "" ? player.track.title : "no title";
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Caption {
+                    text: (player.track.artists.length > 0 ? player.track.artists[0] : "no artist")
+                        + " · " + (player.identity != "" ? player.identity : player.app);
+                    overflow: elide;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: start;
+            TextButton { id: "media/previous/" + player.id; text: "prev"; enabled: player.can.previous; clicked => { Media.previous(player.id); } }
+            TextButton {
+                id: "media/play-pause/" + player.id;
+                text: player.status == MediaPlaybackStatus.playing ? "pause" : "play";
+                clicked => { Media.set-status(player.id, player.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+            }
+            TextButton { id: "media/next/" + player.id; text: "next"; enabled: player.can.next; clicked => { Media.next(player.id); } }
+            TextButton { id: "media/raise/" + player.id; text: "raise"; enabled: player.can.raise; clicked => { Media.raise(player.id); } }
+        }
+    }
+}

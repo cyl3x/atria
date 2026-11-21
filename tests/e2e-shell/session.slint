@@ -1,0 +1,95 @@
+// The session menu: lock the screen, suspend, reboot, power off, log out. Only what logind allows is
+// enabled, and reboot, power off and log out take a second press within a few seconds. Opened from the panel's power tab, or with `atria msg call session` (a key binding).
+
+import { KeyboardFocus, Layer, Surface } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+import { Session, SessionActionKind, SessionPermission } from "@atria/session.slint";
+import { Caption, PanelFrame, ShellWindow, TextButton, Title } from "widgets.slint";
+import { Settings } from "settings.slint";
+
+export component SessionMenu inherits ShellWindow {
+    namespace: "atria-session";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    escape-hides: true;
+
+    // IPC handler: `atria msg call session`
+    callback session();
+    session => { Surface.show(); }
+
+    // the action that waits for its second press, by its name; empty when none does
+    property <string> armed;
+    // a timer that runs only while an action is armed
+    Timer {
+        interval: 4s;
+        running: root.armed != "";
+        triggered => { root.armed = ""; }
+    }
+
+    // seconds until the menu powers off (`Settings.power-countdown`, off at 0), counted while it is
+    // shown: the tests the_session_menu_counts_down_while_it_is_shown_and_cancel_and_escape_close_it
+    // and the_countdown_powers_off_at_zero_and_only_while_the_menu_is_shown
+    property <int> remaining;
+    Timer {
+        interval: 1s;
+        running: Settings.power-countdown > 0 && Surface.visible;
+        triggered => {
+            root.remaining -= 1;
+            if root.remaining <= 0 {
+                Surface.hide();
+                Session.perform(SessionActionKind.power-off);
+            }
+        }
+    }
+
+    callback shown();
+    shown => { root.remaining = Settings.power-countdown; }
+
+    callback hidden();
+    hidden => { root.armed = ""; }
+
+    pure function name(action: SessionActionKind) -> string {
+        if action == SessionActionKind.power-off { return "power off"; }
+        if action == SessionActionKind.reboot { return "reboot"; }
+        if action == SessionActionKind.suspend { return "suspend"; }
+        if action == SessionActionKind.log-out { return "log out"; }
+        return "hibernate";
+    }
+
+    // in a layout, so the frame's width sizes the window
+    HorizontalLayout {
+        PanelFrame {
+            width: 200pt;
+            Title { text: "Session"; }
+            if !Session.available: Caption { text: "no logind"; }
+            if Settings.power-countdown > 0: Caption {
+                text: "power off in " + root.remaining + " s";
+                accessible-id: "power-countdown";
+                accessible-value: "\{root.remaining}";
+            }
+            TextButton {
+                text: "lock";
+                enabled: Lock.available;
+                clicked => {
+                    Surface.hide();
+                    Lock.lock();
+                }
+            }
+            for state in Session.actions: TextButton {
+                text: root.armed == root.name(state.id) ? "really " + root.name(state.id) + "?" : root.name(state.id);
+                enabled: state.permission != SessionPermission.no;
+                active: root.armed == root.name(state.id);
+                clicked => {
+                    if (state.id == SessionActionKind.power-off || state.id == SessionActionKind.reboot || state.id == SessionActionKind.log-out) && root.armed != root.name(state.id) {
+                        root.armed = root.name(state.id);
+                        return;
+                    }
+                    Surface.hide();
+                    Session.perform(state.id);
+                }
+            }
+            TextButton { id: "cancel"; text: "cancel"; clicked => { Surface.hide(); } }
+        }
+    }
+}

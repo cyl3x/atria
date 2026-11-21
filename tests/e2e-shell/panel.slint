@@ -1,0 +1,95 @@
+// The panel: what the bar's chips open, at the top right under the bar. One window with a tab per
+// service, so the shell has one panel's worth of elements and one window's worth of memory
+// instead of eight. Only the open tab has elements (`if`), and only the open tab's service is
+// asked for what it displays (by the window's reads, and by an element such as `BluetoothDiscovery`):
+// hidden, the panel costs nothing.
+//
+// Keys: the arrow keys (a controller's D-pad too) move a cursor over the tabs and buttons, which
+// show it with a frame, and Return or Space press the one under it; Left and Right step a slider.
+//
+// IPC handler: `atria msg call panel audio` (or any tab's name) opens it on that tab, from a
+// key binding: `bindsym XF86AudioMedia nop atria call panel media`.
+
+import { KeyboardFocus, Layer, Shell, Surface } from "@atria/lib.slint";
+import { BluetoothDiscovery } from "@atria/bluetooth.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+import { PanelFrame, ShellWindow, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+import { AudioSection, MediaSection } from "sections-sound.slint";
+import { BluetoothSection, NetworkSection } from "sections-network.slint";
+import { ClipboardSection, DisplaySection, PowerSection, SystemSection } from "sections-system.slint";
+
+// an icon per tab; the open one also says its name
+component Tab inherits TextButton {
+    in property <string> section;
+    in property <string> glyph;
+    id: "tab-" + root.section;
+    symbol: root.glyph;
+    text: root.active ? root.section : "";
+    accessible-label: root.section;
+}
+
+export component Panel inherits ShellWindow {
+    namespace: "atria-panel";
+    layer: Layer.top;
+    anchors: { top: true, right: true };
+    margins: { top: Theme.spacing, right: Theme.spacing };
+    keyboard-focus: KeyboardFocus.on-click;
+    starts-hidden: true;
+    linger: 150ms;
+    escape-hides: true;
+    key-navigation: true;
+
+    // the tab the last show named ("audio", "network", "bluetooth", "power", "media", "system",
+    // "display" or "clipboard"): the bar's chips and the tabs pass it with `Shell.show-with`
+    property <string> section: Surface.argument == "" ? "audio" : Surface.argument;
+
+    callback panel(/* tab */ string);
+    panel(tab) => { Shell.show-with(root.namespace, tab); }
+
+    if root.section == "bluetooth": BluetoothDiscovery { }
+
+    HorizontalLayout {
+        PanelFrame {
+            width: 420pt;
+            opacity: Surface.visible ? 1 : 0;
+            animate opacity { duration: root.linger; }
+            HorizontalLayout {
+                spacing: Theme.spacing / 2;
+                for tab in [
+                    { section: "audio", glyph: "audio-volume-high-symbolic" },
+                    { section: "network", glyph: "network-wireless-signal-good-symbolic" },
+                    { section: "bluetooth", glyph: "bluetooth-active-symbolic" },
+                    { section: "power", glyph: "battery-full-symbolic" },
+                    { section: "media", glyph: "media-playback-start-symbolic" },
+                    { section: "system", glyph: "computer-symbolic" },
+                    { section: "display", glyph: "display-brightness-symbolic" },
+                    { section: "clipboard", glyph: "edit-paste-symbolic" },
+                ]: Tab {
+                    section: tab.section;
+                    glyph: tab.glyph;
+                    active: root.section == tab.section;
+                    clicked => { Shell.show-with(root.namespace, tab.section); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TextButton { id: "close"; symbol: "window-close-symbolic"; accessible-label: "close"; clicked => { Surface.hide(); } }
+            }
+            Flickable {
+                height: min(content.preferred-height, 420pt);
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    if root.section == "audio": AudioSection {}
+                    if root.section == "network": NetworkSection {}
+                    if root.section == "bluetooth": BluetoothSection {}
+                    if root.section == "power": PowerSection { session-menu => { Shell.show("atria-session"); } }
+                    if root.section == "media": MediaSection {}
+                    if root.section == "system": SystemSection {}
+                    if root.section == "display": DisplaySection {}
+                    if root.section == "clipboard": ClipboardSection {}
+                }
+            }
+        }
+    }
+}

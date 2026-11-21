@@ -1,0 +1,43 @@
+// The lint `shown-while-starts-shown`: the runtime follows `shown-while`
+// only for a window that starts hidden. `Own` binds it, `TwoWay` binds it with `<=>` and `Inherits`
+// gets it from a base of the config, all three starting shown. `Hidden` and `Bound` start hidden
+// (`Bound` through its base), `Plain` binds nothing and `Allowed` is silenced.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export global Flag {
+    in-out property <bool> on;
+}
+
+component HiddenBase inherits LayerWindow {
+    starts-hidden: true;
+    shown-while: Flag.on;
+}
+
+component ShownBase inherits LayerWindow {
+    shown-while: Flag.on;
+}
+
+export component Own inherits LayerWindow {
+    shown-while: Flag.on;
+}
+
+export component TwoWay inherits LayerWindow {
+    shown-while <=> Flag.on;
+}
+
+export component Inherits inherits ShownBase { }
+
+export component Hidden inherits LayerWindow {
+    starts-hidden: true;
+    shown-while: Flag.on;
+}
+
+export component Bound inherits HiddenBase { }
+
+export component Plain inherits LayerWindow { }
+
+export component Allowed inherits LayerWindow {
+    // atria: allow(shown-while-starts-shown)
+    shown-while: Flag.on;
+}

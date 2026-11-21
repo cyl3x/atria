@@ -1,0 +1,17 @@
+// The lint `list-field-unknown`: a literal field the rows don't have matches nothing. The right
+// spelling, a field built at run time and the silenced call are fine.
+
+import { LayerWindow, Lists } from "@atria/lib.slint";
+import { Network } from "@atria/network.slint";
+
+export component Fields inherits LayerWindow {
+    in property <string> chosen;
+    VerticalLayout {
+        for index in Lists.filter-network-device(Network.devices, [Lists.equals("id", "wlan0")]): Text { text: "ok"; }
+        for index in Lists.filter-network-device(Network.devices, [Lists.equals("di", "wlan0")]): Text { text: "typo"; }
+        for index in Lists.filter-network-device(Network.devices, [Lists.equals(root.chosen, "x")]): Text { text: "run time"; }
+        Text { text: Lists.sort-network-device(Network.devices, [], "knid", false).length; }
+        // atria: allow(list-field-unknown)
+        for index in Lists.filter-network-device(Network.devices, [Lists.one-of("nope", ["a"])]): Text { text: "silenced"; }
+    }
+}

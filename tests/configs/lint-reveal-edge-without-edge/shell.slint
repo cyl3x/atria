@@ -1,0 +1,47 @@
+// The lint `reveal-edge-without-edge`: `reveal-edge` needs one side to sit on. `Corner` (two sides),
+// `Opposite` (two opposite sides only) and `Floating` (none) have no edge; `Bottom` and `Left` have
+// one, `Off` doesn't ask for a strip, and `Allowed` is silenced.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Bottom inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { bottom: true, left: true, right: true };
+    reveal-edge: 2px;
+}
+
+export component Left inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { top: true, bottom: true, left: true };
+    reveal-edge: 2px;
+}
+
+export component Corner inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    reveal-edge: 2px;
+}
+
+export component Opposite inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { left: true, right: true };
+    reveal-edge: 2px;
+}
+
+export component Floating inherits LayerWindow {
+    starts-hidden: true;
+    reveal-edge: 2px;
+}
+
+export component Off inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    reveal-edge: 0px;
+}
+
+export component Allowed inherits LayerWindow {
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    // atria: allow(reveal-edge-without-edge)
+    reveal-edge: 2px;
+}

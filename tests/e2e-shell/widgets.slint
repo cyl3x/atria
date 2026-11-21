@@ -1,0 +1,255 @@
+// What the example shell's windows build their controls from: its windows, text, frames, and
+// controls. Every colour and size comes from `Theme` (theme.slint).
+
+import { Cursor, LayerWindow, LockWindow, SliderArea } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+/// A layer-shell window in the theme's font, which every window of the shell inherits.
+export component ShellWindow inherits LayerWindow {
+    // the frame Slint draws around a tooltip comes from `Palette.color-scheme`, which can only be
+    // assigned, not bound: so a change of the theme's scheme sets it again
+    property <bool> light: Theme.light;
+    changed light => { Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    init => { Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-size;
+}
+
+/// A lock window in the theme's font and background.
+export component ShellLockWindow inherits LockWindow {
+    background: Theme.background;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-size;
+}
+
+/// Body text in the theme's foreground colour and font size.
+export component Label inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.font-size;
+    vertical-alignment: center;
+}
+
+/// Secondary text: smaller, in the muted colour.
+export component Caption inherits Text {
+    color: Theme.muted;
+    font-size: Theme.caption-size;
+    vertical-alignment: center;
+}
+
+/// A raised frame with rounded corners and a border, laying its children out in a padded column.
+export component PanelFrame inherits Rectangle {
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: Theme.border-width;
+    border-radius: Theme.radius;
+
+    VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        @children
+    }
+}
+
+/// A symbolic icon of the desktop's icon theme by name (`audio-volume-high-symbolic`), drawn in
+/// `tint`: the theme's symbolic icons are one colour, so the shell colours them.
+export component Glyph inherits Image {
+    in property <string> name;
+    in property <length> size: Theme.small-icon-size;
+    in property <color> tint: Theme.foreground;
+
+    width: root.size;
+    height: root.size;
+    source: Icons.icon(root.name, root.size);
+    colorize: root.tint;
+    image-fit: contain;
+}
+
+/// A button as text in a frame, with an `icon` or a symbolic `symbol` before it when there is one; `active` marks the
+/// current choice of a group of them. With an `id` (unique in its window) a window with
+/// `key-navigation` can put its cursor on it: the frame shows where it is.
+export component TextButton inherits Rectangle {
+    in property <string> id;
+    in property <string> text;
+    in property <image> icon;
+    in property <string> symbol;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> under-cursor: root.id != "" && Cursor.visible && Cursor.at == root.id;
+
+    min-height: Theme.control-height;
+    border-radius: Theme.radius / 2;
+    background: root.active ? Theme.selection
+        : touch.pressed && root.enabled ? Theme.border
+        : touch.has-hover && root.enabled ? Theme.highlight
+        : Theme.raised;
+    border-color: Theme.accent;
+    border-width: root.under-cursor ? 2 * Theme.border-width : root.active ? Theme.border-width : 0;
+    opacity: root.enabled ? 1 : 0.5;
+    animate background { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing * 1.25;
+        padding-right: Theme.spacing * 1.25;
+        spacing: Theme.spacing / 2;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: Theme.small-icon-size;
+                height: Theme.small-icon-size;
+            }
+        }
+        if root.symbol != "": VerticalLayout {
+            alignment: center;
+            Glyph { name: root.symbol; }
+        }
+        if root.text != "": Caption {
+            text: root.text;
+            color: Theme.foreground;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// An on/off setting as one control: its name beside a switch that shows the state. `action`, when
+/// set, is the accessible label (what a click does, "Wi-Fi off" while it is on); `id` works as
+/// for `TextButton`.
+export component Switch inherits Rectangle {
+    in property <string> id;
+    in property <string> text;
+    in property <string> action;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> under-cursor: root.id != "" && Cursor.visible && Cursor.at == root.id;
+
+    horizontal-stretch: 0;
+    min-height: Theme.control-height;
+    border-radius: Theme.radius / 2;
+    background: touch.has-hover && root.enabled ? Theme.highlight : transparent;
+    border-color: Theme.accent;
+    border-width: root.under-cursor ? 2 * Theme.border-width : 0;
+    opacity: root.enabled ? 1 : 0.5;
+    animate background { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.action != "" ? root.action : root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing * 1.25;
+        padding-right: Theme.spacing * 1.25;
+        spacing: Theme.spacing;
+        Label { text: root.text; overflow: elide; }
+        VerticalLayout {
+            alignment: center;
+            track := Rectangle {
+                width: 26pt;
+                height: 14pt;
+                border-radius: self.height / 2;
+                background: root.checked ? Theme.accent : Theme.highlight;
+                animate background { duration: Theme.animation-duration; }
+                Rectangle {
+                    width: 10pt;
+                    height: 10pt;
+                    y: (parent.height - self.height) / 2;
+                    x: root.checked ? parent.width - self.width - 2pt : 2pt;
+                    border-radius: self.height / 2;
+                    background: root.checked ? Theme.background : Theme.muted;
+                    animate x { duration: Theme.animation-duration; }
+                }
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A section's label: small, muted and bold, with room above to set it off from the section before.
+export component Heading inherits VerticalLayout {
+    in property <string> text;
+
+    padding-top: Theme.spacing;
+    Text {
+        text: root.text;
+        color: Theme.muted;
+        font-size: Theme.caption-size;
+        font-weight: 700;
+    }
+}
+
+/// The title of a window.
+export component Title inherits Label {
+    font-size: Theme.title-size;
+    font-weight: 700;
+}
+
+/// A fraction from 0 to 1 as a bar; `dimmed` greys it out (a muted sink).
+export component Meter inherits Rectangle {
+    in property <float> value;
+    in property <bool> dimmed;
+
+    height: 4pt;
+    border-radius: self.height / 2;
+    background: Theme.highlight;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        border-radius: parent.border-radius;
+        background: root.dimmed ? Theme.muted : Theme.accent;
+    }
+}
+
+/// A fraction you can set: a click or drag on the bar reports the fraction under the pointer, and
+/// the bar shows the service's value again once it answers. With an `id` (unique in its window) the
+/// cursor of a window with `key-navigation` can rest on it, and Left and Right step it.
+export component Slider inherits SliderArea {
+    in property <string> id;
+    in property <string> label;
+
+    height: 16pt;
+    accessible-id: root.id;
+    accessible-label: root.label;
+    mouse-cursor: pointer;
+
+    Meter {
+        value: root.shown-value;
+        width: parent.width;
+        y: (parent.height - self.height) / 2;
+    }
+    Rectangle {
+        width: 12pt;
+        height: 12pt;
+        x: (parent.width - self.width) * clamp(root.shown-value, 0, 1);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: Theme.foreground;
+    }
+    Rectangle {
+        border-radius: Theme.radius / 2;
+        border-width: root.id != "" && Cursor.visible && Cursor.at == root.id ? 2 * Theme.border-width : 0;
+        border-color: Theme.accent;
+    }
+}

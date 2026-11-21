@@ -1,0 +1,79 @@
+// Test config for `headless bench` (docs/testing.md, "Benchmark"): the test shell, linked as
+// `example/` so the runtime finds the services its files import, plus a 260 × 40 px dock at the
+// bottom left with the two interactions the shell lacks: a button that opens a popup panel
+// upwards, and a hover area whose tooltip shows 500 ms after the pointer rests on it.
+
+import { Caption, Label, PanelFrame, ShellWindow } from "example/widgets.slint";
+import { Theme } from "example/theme.slint";
+
+export * from "example/shell.slint";
+
+export component BenchDock inherits ShellWindow {
+    namespace: "bench-dock";
+    anchors: { bottom: true, left: true };
+    preferred-width: 260px;
+    preferred-height: 40px;
+    background: Theme.background;
+
+    property <bool> hovering: hover-touch.has-hover;
+    property <bool> tip-shown;
+    changed hovering => {
+        if !root.hovering {
+            root.tip-shown = false;
+            tip.close();
+        }
+    }
+
+    HorizontalLayout {
+
+        Rectangle {
+            width: 130px;
+            background: panel-touch.has-hover ? Theme.highlight : transparent;
+            accessible-role: button;
+            accessible-label: "bench panel";
+            accessible-action-default => { panel.show(); }
+            Label { text: "panel"; }
+            panel-touch := TouchArea {
+                clicked => { panel.show(); }
+            }
+
+            panel := PopupWindow {
+                x: 0;
+                y: -300px - 3px;
+                width: 400px;
+                height: 300px;
+                close-policy: close-on-click-outside;
+
+                PanelFrame {
+                    Label { text: "bench panel"; }
+                    Caption { text: "closes on a click outside it"; }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 130px;
+            background: hover-touch.has-hover ? Theme.highlight : transparent;
+            Label { text: "hover"; }
+            hover-touch := TouchArea {}
+
+            tip-delay := Timer {
+                interval: 500ms;
+                running: root.hovering && !root.tip-shown;
+                triggered => {
+                    root.tip-shown = true;
+                    tip.show();
+                }
+            }
+
+            tip := PopupWindow {
+                x: 0;
+                y: -60px;
+                close-policy: no-auto-close;
+                PanelFrame {
+                    Label { text: "a tooltip"; }
+                }
+            }
+        }
+    }
+}

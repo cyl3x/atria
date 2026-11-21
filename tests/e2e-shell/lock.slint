@@ -1,0 +1,131 @@
+// The lock screen: shown on every output while the session is locked (`Lock.lock()`,
+// `loginctl lock-session`, a suspend). The clock, a password field where Enter unlocks, and why
+// the last attempt failed. `atria msg call lock` locks the session, so a key can be bound to it.
+
+import { AttemptStatus, Keyboard, Screen, SecretField } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
+import { Caption, Label, ShellLockWindow } from "widgets.slint";
+import { OnScreenKeyboard } from "keyboard.slint";
+import { Theme } from "theme.slint";
+
+export component Locker inherits ShellLockWindow {
+    // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
+    property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
+
+    pure function status() -> string {
+        if Lock.keyboard-elsewhere { return @tr("another program has the keyboard: don't type here"); }
+        if Lock.retry-in > 0ms { return @tr("too many wrong passwords: try again in {} s", Math.round(Lock.retry-in / 1s)); }
+        if Lock.checking { return @tr("checking…"); }
+        if Lock.phase == LockPhase.unlocking { return @tr("unlocking…"); }
+        if root.failed && Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret { return @tr("wrong password"); }
+        if root.failed && Lock.answer-attempt().failure.reason == LockFailureReason.error { return @tr("the password couldn't be checked"); }
+        if Lock.phase == LockPhase.locking { return @tr("locking…"); }
+        if Lock.awaiting && Lock.prompt != "" { return Lock.prompt; }
+        return "";
+    }
+
+    // a passive method (a fingerprint reader, set up in settings.toml) runs while the session is locked;
+    // its hint shows while it isn't idle
+    pure function method-hint(method: LockMethod) -> string {
+        if method.has-message { return method.message.text; }
+        if method.state == LockMethodState.paused { return @tr("Touch a key to try again"); }
+        if method.state == LockMethodState.exhausted { return @tr("Too many tries: use the password"); }
+        if method.state == LockMethodState.unavailable { return @tr("Not available: use the password"); }
+        return method.label;
+    }
+
+    // bind a key to `atria msg call lock`
+    callback lock();
+    lock => { Lock.lock(); }
+
+    // a key or a click reveals the field, which the window with the keyboard shows first: the test
+    // the_lock_reveals_its_field_by_a_key_or_a_click_and_the_fixed_password_unlocks
+    property <bool> revealed;
+    TouchArea { clicked => { root.revealed = true; } }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.spacing * 2;
+        Label {
+            horizontal-alignment: center;
+            text: Clock.format(Clock.now, "%H:%M");
+            font-size: Theme.title-size * 2;
+        }
+        Caption {
+            horizontal-alignment: center;
+            text: Clock.format(Clock.now, "%A, %-d. %B") + " · " + Screen.name;
+        }
+        if !root.revealed: Caption {
+            horizontal-alignment: center;
+            text: @tr("Press a key or click");
+            accessible-role: text;
+            accessible-id: "lock-hint";
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 180pt;
+                height: Theme.control-height;
+                background: Theme.surface;
+                border-color: root.failed ? Theme.critical : Theme.border;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                // clears after sending, after 10 s without an edit, and when the phase leaves `locked`
+                password := SecretField {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    input-type: Lock.prompt-secret ? InputType.password : InputType.text;
+                    enabled: Lock.answerable || Lock.awaiting;
+                    // the field that has the keyboard is on one output: the others show the clock only
+                    autofocus: true;
+                    accessible-label: "password";
+                    accessible-id: "password";
+                    key: Lock.phase == LockPhase.locked ? "" : "away";
+                    typed => { root.revealed = true; }
+                    submitted(secret) => { Lock.answer(secret); }
+                }
+            }
+        }
+        Caption {
+            horizontal-alignment: center;
+            text: status();
+            color: root.failed || Lock.keyboard-elsewhere ? Theme.critical : Theme.muted;
+            accessible-role: text;
+            accessible-label: "status";
+            accessible-id: "lock-status";
+            accessible-value: status();
+        }
+        for method in Lock.methods: Caption {
+            horizontal-alignment: center;
+            text: method-hint(method);
+            color: (method.has-message && method.message.error) || method.state != LockMethodState.active ? Theme.warning : Theme.muted;
+            accessible-role: text;
+            accessible-label: method.label;
+        }
+        for notice in Lock.notices: Caption {
+            horizontal-alignment: center;
+            text: notice.text;
+            color: notice.error ? Theme.critical : Theme.muted;
+            accessible-role: text;
+            accessible-label: "notice";
+        }
+        Caption {
+            horizontal-alignment: center;
+            text: Keyboard.caps-lock ? @tr("Caps Lock is on") : "";
+            color: Theme.warning;
+        }
+        // typed with `Keyboard.send` only: never the input method on the lock screen
+        if Keyboard.touch-typing: HorizontalLayout {
+            alignment: center;
+            OnScreenKeyboard {
+                shell-only: true;
+                // the field keeps the focus, so the hardware keyboard keeps typing
+                can-hide: false;
+            }
+        }
+    }
+}

@@ -1,0 +1,43 @@
+// The lint `size-animated`: animating `width` or `height` of an element in a layout, or of one that
+// holds a layout, runs the layout every frame. A plain rectangle outside any layout, such as a
+// level bar's fill, has no layout to run and is quiet.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Sized inherits LayerWindow {
+    VerticalLayout {
+        Rectangle {
+            animate width { duration: 100ms; }
+        }
+    }
+    HorizontalLayout {
+        Rectangle {
+            // atria: allow(size-animated)
+            animate height { duration: 100ms; }
+        }
+    }
+    Rectangle {
+        animate width { duration: 100ms; }
+        VerticalLayout {
+            Text { text: "holds a layout"; }
+        }
+    }
+    Rectangle {
+        animate width { duration: 100ms; }
+    }
+    Rectangle {
+        animate x { duration: 100ms; }
+    }
+    VerticalLayout {
+        Rectangle {
+            width: 10px;
+            animate width { duration: 100ms; }
+        }
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            // atria: allow(size-animated)
+            animate width, height { duration: 100ms; }
+        }
+    }
+}

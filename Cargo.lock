@@ -260,6 +260,68 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "atria"
+version = "0.1.0"
+dependencies = [
+ "atria-appearance",
+ "atria-applications",
+ "atria-audio",
+ "atria-backlight",
+ "atria-bluetooth",
+ "atria-calculator",
+ "atria-clock",
+ "atria-core",
+ "atria-e2e",
+ "atria-framework",
+ "atria-greetd",
+ "atria-headless-fakes",
+ "atria-hyprland",
+ "atria-icons",
+ "atria-inhibit",
+ "atria-ipc",
+ "atria-lock",
+ "atria-lock-pam",
+ "atria-media",
+ "atria-network",
+ "atria-notifications",
+ "atria-pad",
+ "atria-pinentry",
+ "atria-polkit",
+ "atria-power",
+ "atria-protocols",
+ "atria-session",
+ "atria-sources",
+ "atria-strings",
+ "atria-sway",
+ "atria-system",
+ "atria-tray",
+ "atria-wayland",
+ "clap",
+ "clap_complete",
+ "futures-core",
+ "i-slint-backend-testing",
+ "i-slint-compiler",
+ "i-slint-core",
+ "png",
+ "regex-lite",
+ "rustix 1.1.6",
+ "serde_json",
+ "slint",
+ "slint-interpreter",
+ "spin_on",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-journald",
+ "tracing-subscriber",
+ "zbus 6.2.1",
+ "zeroize",
+]
+
+[[package]]
 name = "atria-appearance"
 version = "0.1.0"
 dependencies = [
@@ -1309,6 +1371,15 @@ dependencies = [
  "anstyle",
  "clap_lex",
  "strsim",
+]
+
+[[package]]
+name = "clap_complete"
+version = "4.6.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "037e2a1a92236d0aff7e845093f64661d6df4c02c9fcc61a60e9e1d736fa392f"
+dependencies = [
+ "clap",
 ]
 
 [[package]]
@@ -5164,6 +5235,7 @@ dependencies = [
  "lyon_path",
  "num-traits",
  "once_cell",
+ "serde_json",
  "smol_str 0.3.7",
  "typed-index-collections",
  "vtable",
@@ -5710,6 +5782,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
+ "valuable",
+]
+
+[[package]]
+name = "tracing-journald"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d3a81ed245bfb62592b1e2bc153e77656d94ee6a0497683a65a12ccaf2438d0"
+dependencies = [
+ "libc",
+ "tracing-core",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5913,6 +5997,12 @@ dependencies = [
  "serde_core",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "version-compare"

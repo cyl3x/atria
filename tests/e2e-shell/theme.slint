@@ -1,0 +1,72 @@
+// The theme the shell's widgets draw with: each token once, with its default. A `[theme]` table in
+// settings.toml fills the `in` properties of the global of that name (docs/guide, "Settings"),
+// so this is the only place a token is declared. Sizes are lengths there: a number is points
+// (4/3 px), a string takes a unit ("12px"); `animation-duration` is milliseconds or "1.5s".
+//
+// The colours come in a dark and a light set and follow the desktop's choice; dark is the default
+// where the desktop has none. Text reads at 4.5:1 or better on every surface it sits on.
+
+import { Appearance, AppearanceColorScheme } from "@atria/appearance.slint";
+
+/// Colours, sizes, and fonts.
+export global Theme {
+    /// Whether the desktop asks for a light appearance; the palette below follows it.
+    out property <bool> light: Appearance.color-scheme == AppearanceColorScheme.prefer-light;
+
+    /// Bars and full-surface backgrounds.
+    in property <color> background: light ? #eceff4 : #14161b;
+    /// Panels and buttons.
+    in property <color> surface: light ? #ffffff : #1c1f26;
+    /// A raised surface, such as a card on a panel.
+    in property <color> raised: light ? #eef0f5 : #272b35;
+    /// What the pointer hovers over.
+    in property <color> highlight: light ? #e1e5ee : #323847;
+    /// The background of the selected row or item.
+    in property <color> selection: light ? #d6e2ff : #2b3858;
+    /// Frames and separators.
+    in property <color> border: light ? #d3d8e3 : #343a48;
+    /// Text and icons.
+    in property <color> foreground: light ? #1a1d25 : #e8ebf2;
+    /// Secondary text, inactive icons.
+    in property <color> muted: light ? #555e72 : #9ba4b8;
+    /// Focus, selection, highlights.
+    in property <color> accent: light ? #2552b0 : #8fb4ff;
+    /// Errors, urgent windows, low battery.
+    in property <color> critical: light ? #b3212a : #ff8078;
+    /// Warnings.
+    in property <color> warning: light ? #7a5200 : #e6b84d;
+    /// Success and "on" states.
+    in property <color> success: light ? #13683f : #5fd69a;
+
+    /// The font family; empty for the system's default.
+    in property <string> font-family: "";
+    /// Body text.
+    in property <length> font-size: 10pt;
+    /// Captions and secondary lines.
+    in property <length> caption-size: 8.5pt;
+    /// Panel titles.
+    in property <length> title-size: 14pt;
+
+    /// Between elements in a row or column.
+    in property <length> spacing: 6pt;
+    /// Inside frames.
+    in property <length> padding: 10pt;
+    /// Corner radius of frames.
+    in property <length> radius: 10pt;
+    /// Width of frame borders.
+    in property <length> border-width: 0.75pt;
+
+    /// The height of a button and a text field.
+    in property <length> control-height: 22pt;
+
+    /// App icons in the dock.
+    in property <length> icon-size: 24pt;
+    /// App icons in the bar's window list, and symbolic icons beside text.
+    in property <length> small-icon-size: 14pt;
+
+    /// The height of a row in a long list, such as the notification history.
+    in property <length> row-height: 56pt;
+
+    /// Length of state transitions.
+    in property <duration> animation-duration: 120ms;
+}

@@ -1,0 +1,28 @@
+// The lint `timer-while-hidden`: a `Timer` that is always running and an animation that never ends
+// keep waking the shell while a window that can hide is hidden. `Hidden` has both; `Gated` binds
+// the timer to `Surface.visible`; `Always` is never hidden; `Allowed` is silenced.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+
+export component Hidden inherits LayerWindow {
+    starts-hidden: true;
+    Timer { interval: 1s; }
+    Rectangle {
+        animate opacity { duration: 1s; iteration-count: -1; }
+    }
+}
+
+export component Gated inherits LayerWindow {
+    starts-hidden: true;
+    Timer { interval: 1s; running: Surface.visible; }
+}
+
+export component Always inherits LayerWindow {
+    Timer { interval: 1s; }
+}
+
+export component Allowed inherits LayerWindow {
+    starts-hidden: true;
+    // atria: allow(timer-while-hidden)
+    Timer { interval: 1s; }
+}

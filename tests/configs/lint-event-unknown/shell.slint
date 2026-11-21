@@ -1,0 +1,15 @@
+// The lint `event-unknown`: a callback spelled almost like an event of a global (`power-…`) that
+// is none of its events is never called by the service. The event, a name that only starts like
+// the global's (`power-countdown`) and the silenced callback are fine.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Events inherits LayerWindow {
+    callback power-battery-lw(level: float);
+    callback power-battery-lows(level: float);
+    callback power-countdown();
+    callback power-battery-low(level: float);
+    callback toggle-power();
+    // atria: allow(event-unknown)
+    callback power-mine();
+}

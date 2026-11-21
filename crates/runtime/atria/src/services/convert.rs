@@ -1,0 +1,178 @@
+//! A definition's [`Value`]s as the interpreter's and back: what a service shows a window, what
+//! a window's call passes.
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use atria_core::definition::Value;
+use atria_framework::models::sync_rows;
+use slint::{Image, Model as _, ModelRc, SharedPixelBuffer, VecModel};
+use zeroize::Zeroize as _;
+
+use super::linked::Linked;
+use crate::bridge::same;
+
+/// `value` as an interpreter value. With `in_place`, a list keeps the model `linked` holds for
+/// its path (see [`Linked::nested_list`]), which its rows are synced into, so a struct holding it
+/// stays equal while nothing in the list changed; `path` is the list's place and is restored on
+/// return. Without it every list is a new model.
+pub(crate) fn to_slint(
+    value: &Value,
+    mut in_place: Option<(&Linked, &mut String)>,
+) -> slint_interpreter::Value {
+    match value {
+        Value::Bool(value) => slint_interpreter::Value::Bool(*value),
+        Value::Number(value) => slint_interpreter::Value::Number(*value),
+        Value::String(value) => slint_interpreter::Value::String(value.as_str().into()),
+        Value::List(items) => match in_place {
+            Some((linked, path)) => {
+                let model = linked.nested_list(path);
+                let length = path.len();
+                let rows: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        path.extend(["[", &index.to_string(), "]"]);
+                        let row = to_slint(item, Some((linked, &mut *path)));
+                        path.truncate(length);
+                        row
+                    })
+                    .collect();
+                // one key for every row matches them by position
+                sync_rows(&model, &rows, |_| (), same);
+                slint_interpreter::Value::Model(ModelRc::from(model))
+            }
+            None => list(items.iter().map(|item| to_slint(item, None)).collect()),
+        },
+        Value::Struct(fields) => slint_interpreter::Value::Struct(
+            fields
+                .iter()
+                .map(|(name, value)| {
+                    let converted = match in_place.as_mut() {
+                        Some((linked, path)) => {
+                            let length = path.len();
+                            path.extend([".", name]);
+                            let converted = to_slint(value, Some((*linked, &mut **path)));
+                            path.truncate(length);
+                            converted
+                        }
+                        None => to_slint(value, None),
+                    };
+                    (name.clone().into_owned(), converted)
+                })
+                .collect(),
+        ),
+        Value::Enum { name, variant } => {
+            slint_interpreter::Value::EnumerationValue(name.to_string(), variant.to_string())
+        }
+        Value::Image(picture) => slint_interpreter::Value::Image(
+            picture
+                .as_ref()
+                .and_then(|picture| {
+                    picture.made(|width, height, rgba| {
+                        Image::from_rgba8_premultiplied(SharedPixelBuffer::clone_from_slice(
+                            rgba, width, height,
+                        ))
+                    })
+                })
+                .unwrap_or_default(),
+        ),
+    }
+}
+
+/// A list of `rows`, a model of its own.
+pub(crate) fn list(rows: Vec<slint_interpreter::Value>) -> slint_interpreter::Value {
+    slint_interpreter::Value::Model(ModelRc::new(VecModel::from(rows)))
+}
+
+/// `rows`, synced into `model` in place by position, as the model of a list answer.
+pub(crate) fn rows_into(
+    model: &Rc<VecModel<slint_interpreter::Value>>,
+    rows: &[slint_interpreter::Value],
+) -> slint_interpreter::Value {
+    sync_rows(model, rows, |_| (), same);
+    slint_interpreter::Value::Model(ModelRc::from(Rc::clone(model)))
+}
+
+/// A callback's argument; `None` for an image or anything else a definition can't take.
+pub(crate) fn from_slint(value: &slint_interpreter::Value) -> Option<Value> {
+    match value {
+        slint_interpreter::Value::Bool(value) => Some(Value::Bool(*value)),
+        slint_interpreter::Value::Number(value) => Some(Value::Number(*value)),
+        slint_interpreter::Value::String(value) => Some(Value::String(value.to_string())),
+        slint_interpreter::Value::Model(items) => items
+            .iter()
+            .map(|item| from_slint(&item))
+            .collect::<Option<_>>()
+            .map(Value::List),
+        slint_interpreter::Value::Struct(fields) => fields
+            .iter()
+            .map(|(name, value)| from_slint(value).map(|value| (name.to_owned().into(), value)))
+            .collect::<Option<Vec<(Cow<'static, str>, Value)>>>()
+            .map(|mut fields| {
+                // the interpreter keeps fields in a hash map: sorted, equal structs are equal
+                fields.sort_by(|(a, _), (b, _)| a.cmp(b));
+                Value::Struct(fields)
+            }),
+        slint_interpreter::Value::EnumerationValue(name, variant) => Some(Value::Enum {
+            name: name.clone().into(),
+            variant: variant.clone().into(),
+        }),
+        _ => None,
+    }
+}
+
+/// Every argument of a call; `None` when one can't be taken.
+pub(crate) fn arguments(args: &[slint_interpreter::Value]) -> Option<Vec<Value>> {
+    args.iter().map(from_slint).collect()
+}
+
+/// Overwrites the text of `values`, which [`from_slint`] copied out of the toolkit's values: a
+/// callback's argument can be a password, and this copy is ours to wipe. The toolkit's own copy
+/// isn't.
+pub(crate) fn wipe(values: &mut [Value]) {
+    for value in values {
+        match value {
+            Value::String(text) => text.zeroize(),
+            Value::List(items) => wipe(items),
+            Value::Struct(fields) => {
+                for (_, field) in fields {
+                    wipe(std::slice::from_mut(field));
+                }
+            }
+            Value::Bool(_) | Value::Number(_) | Value::Enum { .. } | Value::Image(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_cross_both_ways() {
+        let value = Value::Struct(vec![
+            ("id".into(), Value::from("a")),
+            ("level".into(), Value::variant("SampleLevel", "power-off")),
+            ("cores".into(), Value::List(vec![Value::Number(0.5)])),
+        ]);
+        let back = from_slint(&to_slint(&value, None)).unwrap();
+        let mut sorted = match value {
+            Value::Struct(fields) => fields,
+            _ => Vec::new(),
+        };
+        sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
+        assert_eq!(back, Value::Struct(sorted));
+        assert_eq!(
+            from_slint(&slint_interpreter::Value::Image(Image::default())),
+            None
+        );
+    }
+
+    #[test]
+    fn a_wiped_argument_keeps_no_text() {
+        let mut values = vec![Value::List(vec![Value::from("hunter2")])];
+        wipe(&mut values);
+        assert_eq!(values, [Value::List(vec![Value::from("")])]);
+    }
+}

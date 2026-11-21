@@ -1,0 +1,336 @@
+// The bar along the top of every output: workspaces, the windows on this output, the tray, one
+// chip per service (a click opens the panel on its tab), the notification centre's button, and
+// the clock. It is the one window that is always shown, so what it asks of a service is what the
+// shell needs all the time: the lists it draws and the clock.
+
+import { ClickArea, ExclusiveZone, KeyboardFocus, Lists, Screen, Shell } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Icons } from "@atria/icons.slint";
+import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { Media, MediaPlaybackStatus } from "@atria/media.slint";
+import { Network, NetworkConnectionKind, NetworkGlobalState } from "@atria/network.slint";
+import { Notifications } from "@atria/notifications.slint";
+import { Power, PowerChargeState } from "@atria/power.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Tray, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
+import { Workspaces } from "@atria/workspaces.slint";
+import { Caption, Glyph, Label, ShellWindow, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+import { State } from "state.slint";
+
+/// A status in the bar: an icon and a short value that open the panel on `section`, or do
+/// `activated`; `hint`, when there is one, shows as a tooltip after the pointer rests on it. The
+/// accessible label is the section, whatever the value says.
+component Chip inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> hint;
+    in property <string> section;
+    in property <color> tint: Theme.foreground;
+    // a long value (a track's title) gives way first when the bar is narrow
+    in property <bool> shrinks;
+    callback activated();
+
+    border-radius: Theme.radius / 2;
+    background: touch.pressed ? Theme.border : touch.has-hover ? Theme.highlight : transparent;
+    animate background { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-label: root.section != "" ? root.section : root.text;
+    accessible-description: root.text;
+    accessible-action-default => { root.open(); }
+
+    function open() {
+        if root.section != "" {
+            Shell.show-with("atria-panel", root.section);
+        }
+        root.activated();
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: Theme.spacing / 2;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Glyph { name: root.icon; tint: root.tint; }
+        }
+        if root.text != "": Label { text: root.text; color: root.tint; overflow: root.shrinks ? TextOverflow.elide : TextOverflow.clip; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    // custom content in the bar's colours, inside the frame Slint draws (a 1px border and a 4px radius)
+    if root.hint != "": Tooltip {
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 4px;
+            HorizontalLayout {
+                padding: Theme.spacing;
+                Caption { text: root.hint; }
+            }
+        }
+    }
+}
+
+/// Chips that belong together, on a quiet pill.
+component Pill inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius / 2 + 2px;
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        @children
+    }
+}
+
+/// A tray item: a click activates, a middle click does the secondary action, a right click opens
+/// its menu in the bar's popup.
+component TrayButton inherits Rectangle {
+    in property <string> icon-name;
+    in property <image> pixels;
+    in property <string> title;
+    in property <bool> attention;
+    callback activate();
+    callback secondary();
+    callback menu();
+
+    // the theme's icon by name, else the pixels the application sent
+    property <image> named: root.icon-name != "" ? Icons.icon(root.icon-name, 14pt) : root.pixels;
+
+    width: 20pt;
+    border-radius: Theme.radius / 2;
+    background: touch.has-hover ? Theme.highlight : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.activate(); }
+
+    Image {
+        source: root.named.width > 0 ? root.named : root.pixels;
+        width: 14pt;
+        height: 14pt;
+        image-fit: contain;
+    }
+    if root.attention: Rectangle {
+        x: parent.width - self.width - 2px;
+        y: 2px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+    touch := ClickArea {
+        mouse-cursor: pointer;
+        clicked-with(button) => {
+            if button == PointerEventButton.left { root.activate(); }
+            if button == PointerEventButton.middle { root.secondary(); }
+            if button == PointerEventButton.right { root.menu(); }
+        }
+    }
+}
+
+export component Bar inherits ShellWindow {
+    namespace: "atria-bar";
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    per-output: true;
+    background: Theme.background;
+
+    // a browser that reaches org.freedesktop.ScreenSaver skips the Wayland inhibitor: hand it on, so swayidle waits too
+    inhibit-idle: IdleInhibitors.inhibited;
+
+    pure function volume-text() -> string {
+        if !Audio.has-sink { return "no sound"; }
+        return (Audio.sink.muted ? "muted" : round(Audio.sink.volume * 100) + "%");
+    }
+
+    pure function volume-icon() -> string {
+        if !Audio.has-sink || Audio.sink.muted { return "audio-volume-muted-symbolic"; }
+        if Audio.sink.volume < 0.34 { return "audio-volume-low-symbolic"; }
+        if Audio.sink.volume < 0.67 { return "audio-volume-medium-symbolic"; }
+        return "audio-volume-high-symbolic";
+    }
+
+    pure function network-text() -> string {
+        if !Network.available { return "no network"; }
+        if Network.state == NetworkGlobalState.connected-global && Network.has-primary { return Network.primary.name; }
+        if Network.state == NetworkGlobalState.connecting { return "connecting"; }
+        return "offline";
+    }
+
+    pure function network-icon() -> string {
+        if Network.state == NetworkGlobalState.connecting { return "network-wireless-acquiring-symbolic"; }
+        if !Network.available || Network.state != NetworkGlobalState.connected-global || !Network.has-primary { return "network-offline-symbolic"; }
+        if Network.primary.kind == NetworkConnectionKind.ethernet { return "network-wired-symbolic"; }
+        if Network.primary.kind == NetworkConnectionKind.vpn || Network.primary.kind == NetworkConnectionKind.wireguard { return "network-vpn-symbolic"; }
+        return "network-wireless-signal-good-symbolic";
+    }
+
+    pure function battery-text() -> string {
+        if !Power.has-summary { return "ac"; }
+        return round(Power.summary.level * 100) + "%";
+    }
+
+    pure function network-hint() -> string {
+        if !Network.has-primary || !Network.primary.has-device-id { return ""; }
+        return Network.primary.name + " on " + Network.primary.device-id;
+    }
+
+    // whether workspaces of another output exist: the sign of a second output, without asking for the outputs
+    property <bool> several-outputs: Lists.filter-workspace(Workspaces.workspaces, [Lists.equals("output", Screen.name)]).length < Workspaces.workspaces.length;
+
+    // the windows on this output, in the compositor's order
+    property <[int]> windows: Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("output", Screen.name)]);
+
+    HorizontalLayout {
+        padding-left: Theme.padding;
+        padding-right: Theme.padding;
+        padding-top: Theme.spacing / 2;
+        padding-bottom: Theme.spacing / 2;
+        spacing: Theme.spacing;
+
+        Label { text: "atria"; font-weight: 700; }
+
+        for index in Lists.filter-workspace(Workspaces.workspaces, [Lists.equals("output", Screen.name)]): TextButton {
+            text: Workspaces.workspaces[index].name;
+            active: Workspaces.workspaces[index].active;
+            clicked => { Workspaces.activate(Workspaces.workspaces[index].id); }
+        }
+
+        for index in root.windows: TextButton {
+            max-width: 110pt;
+            icon: Icons.app-icon(Toplevels.toplevels[index].app-id, Theme.small-icon-size);
+            text: Toplevels.toplevels[index].app-id != "" ? Toplevels.toplevels[index].app-id : Toplevels.toplevels[index].title;
+            active: Toplevels.toplevels[index].activated;
+            enabled: Toplevels.toplevels[index].controllable;
+            clicked => { Toplevels.activate(Toplevels.toplevels[index].id); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if Media.has-active: Chip {
+            section: "media";
+            shrinks: true;
+            max-width: 160pt;
+            icon: Media.active.status == MediaPlaybackStatus.playing ? "media-playback-start-symbolic" : "media-playback-pause-symbolic";
+            text: Media.active.track.title;
+        }
+
+        for item in Tray.items: TrayButton {
+            title: item.title != "" ? item.title : item.app-id;
+            attention: item.status == TrayStatus.needs-attention;
+            icon-name: item.icon.name;
+            pixels: item.icon.pixels;
+            activate => { Tray.activate(item.id, 0, 0); }
+            secondary => { Tray.secondary-activate(item.id, 0, 0); }
+            menu => {
+                if item.menu-offered {
+                    root.menu-item = item.id;
+                    tray-menu.show();
+                } else {
+                    Tray.context-menu(item.id, 0, 0);
+                }
+            }
+        }
+
+        // the active layout, only while there is a choice; a click switches to the next
+        if Compositor.keyboard-layouts.length > 1: Chip {
+            text: Compositor.has-keyboard-layout ? Compositor.keyboard-layout.name : "?";
+            accessible-label: "keyboard layout";
+            activated => {
+                // the next row after the active one, wrapping around
+                Compositor.set-keyboard-layout(Compositor.keyboard-layouts[Math.mod(Lists.find-compositor-keyboard-layout(Compositor.keyboard-layouts, [Lists.equals("id", Compositor.keyboard-layout.id)]) + 1, Compositor.keyboard-layouts.length)].id);
+            }
+        }
+
+        Pill {
+            Chip { section: "audio"; icon: root.volume-icon(); text: root.volume-text(); hint: Audio.has-sink ? Audio.sink.description : ""; }
+            Chip { section: "network"; icon: root.network-icon(); text: root.network-text(); hint: root.network-hint(); }
+            if Bluetooth.available: Chip {
+                section: "bluetooth";
+                icon: Bluetooth.adapter.powered ? "bluetooth-active-symbolic" : "bluetooth-disabled-symbolic";
+                accessible-description: Bluetooth.adapter.powered ? "on" : "off";
+            }
+            Chip {
+                section: "power";
+                icon: Power.has-summary ? Power.summary.icon-name : "battery-full-charging-symbolic";
+                text: root.battery-text();
+                tint: Power.has-summary && Power.summary.level < 0.15 ? Theme.critical : Theme.foreground;
+            }
+        }
+        Pill {
+            Chip { section: "display"; icon: Backlight.available ? "display-brightness-symbolic" : "video-display-symbolic"; text: Backlight.available ? round(Backlight.screen.brightness * 100) + "%" : ""; }
+            Chip { section: "system"; icon: "computer-symbolic"; }
+            Chip { section: "clipboard"; icon: "edit-paste-symbolic"; text: Clipboard.history.length > 0 ? Clipboard.history.length : ""; }
+        }
+        Chip {
+            icon: "preferences-system-notifications-symbolic";
+            text: Notifications.notifications.length > 0 ? Notifications.notifications.length : "";
+            tint: Notifications.banners.length > 0 ? Theme.accent : Notifications.do-not-disturb ? Theme.muted : Theme.foreground;
+            accessible-label: "notification centre";
+            accessible-description: (Notifications.do-not-disturb ? "do not disturb, " : "") + Notifications.notifications.length + " notifications";
+            activated => { State.notification-centre = !State.notification-centre; }
+        }
+        // the output's name tells the bars apart only while there is more than one output
+        if root.several-outputs: Caption { text: Screen.name; vertical-alignment: center; }
+        // the date quiet, the time the one bold thing at the right edge
+        HorizontalLayout {
+            spacing: Theme.spacing / 2;
+            Caption { text: Clock.format(Clock.now, "%a %-d %b"); }
+            Label { text: Clock.format(Clock.now, "%H:%M"); font-weight: 700; }
+        }
+    }
+
+    // the tray asks for an item's menu when a click on an item that only offers one (nm-applet's)
+    // reaches it: the popup shows it, which is the request
+    callback tray-menu-requested(id: string);
+    tray-menu-requested(id) => {
+        root.menu-item = id;
+        tray-menu.show();
+    }
+
+    // the item whose menu the popup shows: the popup's call of `Tray.menu` is the request, so the
+    // menu is read while the popup is open and not after
+    property <string> menu-item;
+
+    tray-menu := PopupWindow {
+        x: root.width - 240pt - Theme.padding;
+        y: root.height;
+        width: 240pt;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: Theme.border-width;
+            border-radius: Theme.radius;
+        }
+        VerticalLayout {
+            padding: Theme.spacing;
+            spacing: Theme.spacing / 2;
+            for entry in Tray.menu(root.menu-item).entries: HorizontalLayout {
+                padding-left: entry.depth * 10pt;
+                if entry.kind == TrayMenuEntryKind.separator: Rectangle { height: 1px; background: Theme.border; }
+                if entry.kind == TrayMenuEntryKind.standard: TextButton {
+                    enabled: entry.enabled;
+                    text: (entry.toggle == TrayToggle.none ? "" : entry.toggle-state == TrayToggleState.on ? "[x] " : "[ ] ")
+                        + entry.label + (entry.submenu-offered ? " >" : "");
+                    clicked => {
+                        if entry.submenu-offered {
+                            Tray.menu-about-to-show(root.menu-item, entry.id);
+                        } else {
+                            Tray.menu-clicked(root.menu-item, entry.id);
+                            tray-menu.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

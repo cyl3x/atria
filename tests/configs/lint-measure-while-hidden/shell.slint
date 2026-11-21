@@ -1,0 +1,43 @@
+// The lint `measure-while-hidden`: an invisible element with no `x` or `y` in a parent that is no
+// layout is merged into the parent's layout info, so it holds the parent at least as large as
+// itself. `x: 0;` takes it out of the merge and keeps its `preferred-width`.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> compact;
+    out property <length> saving: full.preferred-width;
+    full := Text { opacity: 0; text: root.text; }
+    HorizontalLayout {
+        Text { text: "▶"; }
+        if !root.compact: Text { text: root.text; }
+    }
+}
+
+component Measured inherits Rectangle {
+    in property <string> text;
+    out property <length> saving: full.preferred-width;
+    full := Text { x: 0; opacity: 0; text: root.text; }
+}
+
+component Fading inherits Rectangle {
+    in property <bool> shown;
+    Text { opacity: root.shown ? 1 : 0; text: "fade"; animate opacity { duration: 100ms; } }
+}
+
+component Hidden inherits Rectangle {
+    Text { visible: false; text: "gone"; }
+}
+
+component InLayout inherits Rectangle {
+    HorizontalLayout { Text { opacity: 0; text: "in a layout"; } }
+}
+
+export component Measure inherits LayerWindow {
+    Chip { text: "label"; }
+    Measured { text: "label"; }
+    Fading { }
+    Hidden { }
+    InLayout { }
+}

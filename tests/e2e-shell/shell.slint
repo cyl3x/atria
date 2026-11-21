@@ -1,0 +1,63 @@
+// The example shell: what a complete config looks like, and the shell the regression bench runs.
+// Every service the library has is used here, each in the window it belongs in:
+//
+//   watchers.slint       what runs without a window: the clipboard history, idle dimming and locking
+//   bar.slint            the bar on every output: workspaces, window list, tray, status chips,
+//                        the clock
+//   dock.slint           the dock on every output: pinned and running applications, launch and focus,
+//                        a menu with each one's windows and a pin row, the applications button
+//   overview.slint       a box for every window and a search over the applications
+//   panel.slint          the tabbed panel the chips open (audio, network, Bluetooth, power, media,
+//                        system, display, clipboard), its tabs in sections-*.slint
+//   launcher.slint       run a command, pick a window; `pick-window` is a deferred IPC call
+//   applications.slint   the application picker: search the installed applications and launch one
+//   calculator.slint     the calculator: an expression with units, its answer copied with Enter
+//   switcher.slint       the window switcher (Alt+Tab)
+//   osd.slint            volume and brightness feedback
+//   notifications.slint  banners and the notification centre
+//   session.slint        lock, suspend, reboot, power off
+//   polkit.slint         the authentication dialog
+//   pinentry.slint       GnuPG's passphrase and PIN dialog (the bar shows it)
+//   network-secrets.slint  NetworkManager's secret agent: the password it asks for
+//   lock.slint           the lock screen
+//   keyboard.slint       the on-screen keyboard, in its own window and in the lock screen
+//   chooser.slint        the screen-share chooser
+//   screenshot.slint     the screenshot tool (examples/features/screenshot runs it alone)
+//   wheel.slint          the controller's wheel
+//   settings.slint, theme.slint, widgets.slint
+//                        how the shell styles itself: the `Settings` global and the `Theme`
+//                        global that settings.toml fills (its `[theme]` table), and the windows,
+//                        text and controls every other file builds from
+//
+// Run it with `atria --config tests/e2e-shell`, or in the headless session with fakes in place
+// of the system's services: `headless -n demo fakes`, then
+// `headless -n demo spawn atria --config tests/e2e-shell` (docs/testing.md).
+//
+// A window that isn't always needed is `starts-hidden: true` (something else shows it, and it
+// is shown only when asked). What a service does (a scan, a sampled number, a preview) follows
+// what a shown window reads, asks or places, and stops when it hides; the servers and agents sit
+// in `Logic` (watchers.slint). See docs/performance.md.
+
+export { Watchers } from "watchers.slint";
+export { Bar } from "bar.slint";
+export { Dock } from "dock.slint";
+export { Overview } from "overview.slint";
+export { Panel } from "panel.slint";
+export { Launcher } from "launcher.slint";
+export { ApplicationPicker } from "applications.slint";
+export { CalculatorWindow } from "calculator.slint";
+export { SessionMenu } from "session.slint";
+export { PolkitDialog } from "polkit.slint";
+export { PinentryDialog } from "pinentry.slint";
+export { NetworkSecretsDialog } from "network-secrets.slint";
+export { NotificationCentre, NotificationPopups } from "notifications.slint";
+export { State } from "state.slint";
+export { Locker } from "lock.slint";
+export { OnScreenKeyboardWindow } from "keyboard.slint";
+export { Chooser } from "chooser.slint";
+export { Screenshot } from "screenshot.slint";
+export { Settings } from "settings.slint";
+export { Theme } from "theme.slint";
+export { Osd } from "osd.slint";
+export { Switcher } from "switcher.slint";
+export { Wheel } from "wheel.slint";

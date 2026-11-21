@@ -1,0 +1,17 @@
+// The lint `event-signature`: an event's handler that takes other arguments than the event passes
+// isn't called. The right one in `Right` and the silenced one are fine.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Wrong inherits LayerWindow {
+    callback power-battery-low(level: string);
+}
+
+export component Right inherits LayerWindow {
+    callback power-battery-low(level: float);
+}
+
+export component Silenced inherits LayerWindow {
+    // atria: allow(event-signature)
+    callback power-battery-low();
+}

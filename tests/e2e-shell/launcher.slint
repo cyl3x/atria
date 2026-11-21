@@ -1,0 +1,163 @@
+// The launcher: type a command and press Enter to run it, or pick one of the open windows.
+// `atria msg call launcher` opens it (bind it to a key); Escape closes it.
+//
+// `atria msg call pick-window` is the same window as a picker, like dmenu for windows: the
+// call waits (a deferred IPC call) and prints the id of the window you pick, or fails when you
+// cancel, so scripts can ask. The on-screen keys under the list send the arrow keys and Enter
+// with `Keyboard.send`, for a touch screen or the controller's wheel, which have no keyboard.
+
+import { Ipc, Keyboard, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Caption, Heading, PanelFrame, ShellWindow, TextButton, Title } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// a key's cap, small and quiet: pressing it sends the key, for a touch screen or the controller
+component KeyHint inherits Rectangle {
+    in property <string> label;
+    in property <string> shown;
+    callback clicked();
+
+    width: Theme.control-height * 1.2;
+    height: Theme.control-height * 0.8;
+    border-radius: Theme.radius / 3;
+    border-color: Theme.border;
+    border-width: Theme.border-width;
+    background: touch.has-hover ? Theme.highlight : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Caption { text: root.shown; horizontal-alignment: center; vertical-alignment: center; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Launcher inherits ShellWindow {
+    namespace: "atria-launcher";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    linger: 150ms;
+    forward-focus: command;
+    escape-hides: true;
+
+    // the id of the call a window is picked for, 0 when the launcher runs commands
+    property <int> picking;
+    // the window the arrow keys point at
+    property <int> selected;
+
+    // IPC handlers
+    callback launcher();
+    callback pick-window() -> string;
+    launcher => {
+        root.picking = 0;
+        Surface.show();
+    }
+    pick-window => {
+        root.picking = Ipc.defer();
+        Surface.show();
+        return "";
+    }
+
+    // events of the window, called by the runtime: a pick that is hidden any way ends cancelled
+    callback shown();
+    callback hidden();
+    shown => {
+        root.selected = 0;
+        command.text = "";
+    }
+    hidden => {
+        if root.picking != 0 {
+            Ipc.fail(root.picking, "cancelled");
+            root.picking = 0;
+        }
+    }
+
+    // the open windows, grouped by application
+    property <[int]> windows: Lists.sort-toplevel(Toplevels.toplevels, [], "app-id", false);
+
+    function choose(index: int) {
+        if root.picking != 0 {
+            Ipc.reply(root.picking, Toplevels.toplevels[index].id);
+            root.picking = 0;
+        } else {
+            Toplevels.activate(Toplevels.toplevels[index].id);
+        }
+        Surface.hide();
+    }
+
+    function run() {
+        if root.picking == 0 && command.text != "" {
+            Exec.spawn(["sh", "-c", command.text]);
+            Surface.hide();
+        } else if root.windows.length > 0 {
+            root.choose(root.windows[clamp(root.selected, 0, root.windows.length - 1)]);
+        }
+    }
+
+    // in a layout, so the frame's width sizes the window
+    HorizontalLayout {
+        PanelFrame {
+            width: 360pt;
+            opacity: Surface.visible ? 1 : 0;
+            animate opacity { duration: root.linger; }
+            Title { text: root.picking != 0 ? "Pick a window" : "Run"; }
+            Rectangle {
+                height: Theme.control-height;
+                background: Theme.background;
+                border-color: Theme.accent;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                command := TextInput {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    read-only: root.picking != 0;
+                    accessible-label: "command";
+                    accepted => { root.run(); }
+                    // on the field itself: a single-line field takes the arrows for its cursor before anything around it
+                    key-pressed(event) => {
+                        if event.text == Key.DownArrow {
+                            root.selected = min(root.selected + 1, root.windows.length - 1);
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow {
+                            root.selected = max(root.selected - 1, 0);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            Heading { text: "Windows"; }
+            if root.windows.length == 0: Caption { text: Toplevels.available ? "no windows" : "no window list"; }
+            Flickable {
+                height: min(list.preferred-height, 200pt);
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    width: parent.width;
+                    spacing: Theme.spacing / 2;
+                    for index[row] in root.windows: TextButton {
+                        text: Toplevels.toplevels[index].app-id + ": " + Toplevels.toplevels[index].title;
+                        active: row == root.selected;
+                        accessible-description: row == root.selected ? "selected" : "";
+                        clicked => { root.choose(index); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing / 2;
+                alignment: end;
+                KeyHint { label: "up"; shown: "↑"; clicked => { Keyboard.send(Key.UpArrow, {}); } }
+                KeyHint { label: "down"; shown: "↓"; clicked => { Keyboard.send(Key.DownArrow, {}); } }
+                KeyHint { label: "enter"; shown: "⏎"; clicked => { Keyboard.send(Key.Return, {}); } }
+                KeyHint { label: "escape"; shown: "esc"; clicked => { Keyboard.send(Key.Escape, {}); } }
+            }
+        }
+    }
+}

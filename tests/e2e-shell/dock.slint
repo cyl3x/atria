@@ -1,0 +1,225 @@
+// The dock: the pinned applications and the running ones, along the bottom of every output. A dot
+// under an icon says the application has windows (wider with several, in the accent colour while
+// one has the focus, critical while one asks for attention). A click launches a pinned application
+// or focuses its window, and again cycles through its windows; a middle click starts another
+// instance; a right click opens a menu with its windows and a close button for each. The pointer
+// resting on an icon shows its name.
+//
+// Pinned applications are `[dock]` in settings.toml (settings.slint). With `autohide` the dock
+// slides away while a tiled window is on the workspace this output shows, and the pointer at the
+// bottom edge brings it back.
+//
+// At rest it costs its frame: no timer, and no list of applications is read (`entry-for` looks one
+// entry up for an icon's name). Windows come from `Compositor` (sway and Hyprland).
+
+import { ExclusiveZone, Layer, Lists, PointerInput, Screen, ClickArea, Shell, Surface } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Icons } from "@atria/icons.slint";
+import { Caption, ShellWindow, TextButton } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+/// One application: its icon, a dot while it has windows, and what a click does.
+component DockItem inherits Rectangle {
+    in property <string> app-id;
+    in property <bool> pinned;
+    out property <bool> menu-open: menu.is-open;
+    callback toggle-pin();
+
+    property <ApplicationEntry> entry: Applications.entry-for(root.app-id);
+    property <string> name: root.entry.name != "" ? root.entry.name : root.app-id;
+    // its windows, the most recently focused first
+    property <[int]> windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.app-id), Lists.equals("own", "false")]);
+    property <bool> running: root.windows.length > 0;
+    property <bool> focused: root.running && Compositor.windows[root.windows[0]].focused;
+    property <bool> urgent: Lists.count-compositor-window(Compositor.windows, [Lists.equals("app-id", root.app-id), Lists.equals("own", "false"), Lists.equals("urgent", "true")]) > 0;
+
+    function launch() {
+        Applications.launch(root.entry.id != "" ? root.entry.id : root.app-id + ".desktop", "");
+    }
+
+    // a focused application's next click goes to its least recently used window, so clicks rotate
+    function activate() {
+        if !root.running {
+            root.launch();
+            return;
+        }
+        Compositor.activate(Compositor.windows[root.windows[root.focused ? root.windows.length - 1 : 0]].id);
+    }
+
+    width: Theme.icon-size + 2 * Theme.spacing;
+    height: Theme.icon-size + 3 * Theme.spacing;
+    border-radius: Theme.radius / 2;
+    background: area.has-hover ? Theme.highlight : transparent;
+    accessible-role: button;
+    accessible-id: "dock-" + root.app-id;
+    accessible-label: root.name;
+    accessible-description: root.focused ? "focused" : root.running ? "running" : "";
+    accessible-value: "\{root.windows.length}";
+    accessible-action-default => { root.activate(); }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: Theme.spacing;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        source: Icons.app-icon(root.app-id, Theme.icon-size);
+    }
+    if root.running: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - Theme.spacing / 2 - self.height;
+        width: root.windows.length > 1 ? 2 * Theme.spacing : Theme.spacing;
+        height: 2 * Theme.border-width;
+        border-radius: Theme.border-width;
+        background: root.urgent ? Theme.critical : root.focused ? Theme.accent : Theme.muted;
+    }
+    area := ClickArea {
+        mouse-cursor: pointer;
+        clicked-with(button) => {
+            if button == PointerEventButton.left { root.activate(); }
+            if button == PointerEventButton.middle { root.launch(); }
+            if button == PointerEventButton.right { menu.show(); }
+        }
+    }
+    // after the click area: what comes later in the tree gets the pointer first
+    Tooltip {
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 4px;
+            HorizontalLayout {
+                padding: Theme.spacing;
+                Caption { text: root.name; }
+            }
+        }
+    }
+
+    // above the icon: a popup is placed by the platform, which keeps it on the screen
+    menu := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: -self.height - Theme.spacing;
+        width: 220pt;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: Theme.border-width;
+            border-radius: Theme.radius;
+        }
+        VerticalLayout {
+            padding: Theme.spacing;
+            spacing: Theme.spacing / 2;
+            for index[row] in root.windows: HorizontalLayout {
+                spacing: Theme.spacing / 2;
+                TextButton {
+                    id: "dock-window-" + root.app-id + "-" + row;
+                    horizontal-stretch: 1;
+                    text: Compositor.windows[index].title != "" ? Compositor.windows[index].title : root.name;
+                    active: Compositor.windows[index].focused;
+                    accessible-description: Compositor.windows[index].focused ? "focused" : "";
+                    clicked => {
+                        Compositor.activate(Compositor.windows[index].id);
+                        menu.close();
+                    }
+                }
+                TextButton {
+                    id: "dock-close-" + root.app-id + "-" + row;
+                    text: "close";
+                    clicked => {
+                        Compositor.close(Compositor.windows[index].id);
+                        menu.close();
+                    }
+                }
+            }
+            // the pin and unpin rows: the tests the_dock_menu_pins_a_running_application_and_unpins_it
+            TextButton {
+                id: (root.pinned ? "dock-unpin-" : "dock-pin-") + root.app-id;
+                text: root.pinned ? "unpin" : "pin";
+                clicked => {
+                    menu.close();
+                    root.toggle-pin();
+                }
+            }
+            if !root.running: TextButton {
+                id: "dock-launch-" + root.app-id;
+                text: "launch " + root.name;
+                clicked => {
+                    root.launch();
+                    menu.close();
+                }
+            }
+        }
+    }
+}
+
+export component Dock inherits ShellWindow {
+    namespace: "atria-dock";
+    layer: Layer.top;
+    per-output: true;
+    anchors: { bottom: true };
+    // a hidden dock reserves nothing, so a window that covers the bottom isn't pushed up when it shows
+    exclusive-zone: Settings.dock.autohide ? ExclusiveZone.respect : ExclusiveZone.auto;
+    background: transparent;
+    // only the dock itself takes the pointer: what is around its rounded corners is the desktop's
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: content.x, y: content.y, width: content.width, height: root.height - content.y }];
+
+    // the workspace this output shows
+    property <int> shown-workspace: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name), Lists.equals("visible", "true")]);
+    // a tiled window reaches the bottom edge
+    property <bool> covered: root.shown-workspace >= 0 && Lists.count-compositor-window(Compositor.windows-of(Compositor.workspaces[root.shown-workspace].id), [Lists.equals("visible", "true"), Lists.equals("floating", "false")]) > 0;
+    property <bool> hidden: Settings.dock.autohide && root.covered && !Surface.pointer-over && !root.menu-open;
+    property <bool> menu-open;
+    // the pinned applications: the settings' until a menu pins or unpins one
+    property <[string]> pins: Settings.dock.pinned;
+
+    // the running applications that aren't pinned, once each, by name: the compositor's own order is
+    // the most recently focused first, which would reorder the dock at every focus change
+    property <[string]> running-apps: Lists.sorted(Lists.distinct-compositor-window(Compositor.windows, [Lists.none-of("app-id", root.pins), Lists.equals("own", "false")], "app-id"));
+
+    HorizontalLayout {
+        content := Rectangle {
+            // a cell the layout stretches would let `y` move it past the edge, which 1.19 warns about
+            height: items.preferred-height;
+            y: root.hidden ? root.height - 2px : 0;
+            animate y { duration: Theme.animation-duration; }
+            accessible-role: groupbox;
+            accessible-id: "dock";
+            accessible-label: "dock";
+
+            // taller than the window so that only the top corners are round
+            Rectangle {
+                height: parent.height + Theme.radius;
+                background: Theme.background;
+                border-color: Theme.border;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius;
+            }
+            background := TouchArea { }
+            items := HorizontalLayout {
+                padding: Theme.spacing;
+                // an item carries its own spacing: an application whose item isn't shown takes none
+                // the applications button opens the picker: the test the_docks_applications_button_opens_the_picker_and_a_click_launches
+                TextButton {
+                    id: "dock-show-apps";
+                    text: "apps";
+                    clicked => { Shell.show("atria-applications"); }
+                }
+                for app in root.pins: DockItem {
+                    app-id: app;
+                    pinned: true;
+                    // atria: allow(bound-assigned)
+                    toggle-pin => { root.pins = Lists.without(root.pins, app); }
+                    changed menu-open => { root.menu-open = self.menu-open; }
+                }
+                for app in root.running-apps: DockItem {
+                    app-id: app;
+                    // atria: allow(bound-assigned)
+                    toggle-pin => { root.pins = Lists.with(root.pins, app); }
+                    changed menu-open => { root.menu-open = self.menu-open; }
+                }
+            }
+        }
+    }
+}

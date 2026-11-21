@@ -1,0 +1,1706 @@
+//! The shell: [`Shell::builder`] registers the services a config can use, and [`Shell::run`]
+//! shows the config's windows until the shell quits.
+
+use std::cell::RefCell;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
+use atria_core::definition::Service;
+use atria_core::error_chain;
+use atria_core::runtime::ServicesThread;
+use atria_core::ui::Ui;
+use atria_framework::{
+    Changes, Settings, Surfaces, WatchPaths, Watcher, WindowKind, ipc as serving,
+};
+use atria_ipc as ipc;
+use atria_wayland::{Handle, LockState, WaylandPlatform};
+use i_slint_core::properties::ChangeTracker;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tracing::{debug, error, info, warn};
+
+use crate::bridge::{Context, Kind, Window};
+use crate::check::{self, Checked, Numbers};
+use crate::commands::{Command, Commands, superseded};
+use crate::config;
+use crate::deferrals::Deferrals;
+use crate::elements;
+use crate::error_surface::{self, ErrorSurface};
+use crate::library::{Library, RUNTIME_GLOBALS};
+use crate::lints::{self, Lint};
+use crate::reference::{self, Page};
+use crate::registry::Registry;
+use crate::services::{Activation, CALL_BOUND, Delivery, Held, Hold, Services, Use};
+use crate::shared::{self, Shared};
+use crate::watchdog::{self, Watchdog};
+use crate::{heap, stats, ui};
+
+/// What can go wrong building or running a [`Shell`].
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// Neither `XDG_CONFIG_HOME` nor `HOME` is set, and the builder was given no config directory.
+    #[error("no config directory: neither XDG_CONFIG_HOME nor HOME is set, and none was given")]
+    NoConfigDir,
+    /// A service's definition declares a name another one declares already.
+    #[error("registering a service")]
+    Duplicate(#[source] atria_core::runtime::Duplicate),
+    /// The Wayland connection or the renderer couldn't be set up.
+    #[error("starting the Wayland platform")]
+    Platform(#[source] atria_wayland::Error),
+    /// A Slint platform was installed already.
+    #[error("installing the Wayland platform")]
+    SetPlatform(#[source] slint::platform::SetPlatformError),
+    /// The event loop failed.
+    #[error("running the event loop")]
+    EventLoop(#[source] slint::PlatformError),
+    /// The event loop ended while the session was locked or being locked: the compositor keeps it
+    /// locked with nothing to unlock it, so this is a failure, which a service manager that
+    /// restarts on failure answers with a shell that locks again.
+    #[error("stopped while the session is locked")]
+    LockedAtExit,
+    /// The thread the services run on couldn't be started.
+    #[error("starting the services thread")]
+    ServicesThread(#[source] atria_core::Error),
+    /// The IPC server couldn't be started because another shell runs on this display.
+    #[error("starting the IPC server")]
+    Ipc(#[source] atria_framework::Error),
+}
+
+/// Builds a [`Shell`]; start with [`Shell::builder`], which registers the built-in services.
+#[derive(Debug)]
+pub struct ShellBuilder {
+    registry: Registry,
+    config: Option<PathBuf>,
+    hot_reload: bool,
+    started: Instant,
+    problem: Option<Error>,
+    commands: Commands,
+    queue: UnboundedReceiver<Command>,
+    /// The lock service's config, whose methods the settings give when the shell is built.
+    lock: Option<atria_lock::LockConfig>,
+}
+
+impl ShellBuilder {
+    /// Registers service `S` with `config`: a built-in or an outside crate's, through the same
+    /// call. Its globals join the `@atria` library, each in its own file, so a config imports a
+    /// global from `@atria/<global>.slint`. It runs while a loaded window references one of its
+    /// globals; each start gets a copy of `config`.
+    ///
+    /// A service whose definition declares a name another already declares makes
+    /// [`build`](Self::build) fail.
+    #[must_use]
+    pub fn service<S: Service>(mut self, config: S::Config) -> Self
+    where
+        S::Config: Clone,
+    {
+        if let Err(problem) = self.registry.add::<S>(config) {
+            self.problem.get_or_insert(Error::Duplicate(problem));
+        }
+        self
+    }
+
+    /// Registers service `S` with `config` in place of the built-in one of the same name, which
+    /// keeps its place: for a shell that swaps a built-in service's backends for its own, as a
+    /// test does. Whoever calls this decides what the service reaches: it's code in your binary,
+    /// never read from the config or the environment. A service that isn't registered is added,
+    /// as [`service`](Self::service) does.
+    #[must_use]
+    pub fn replace<S: Service>(mut self, config: S::Config) -> Self
+    where
+        S::Config: Clone,
+    {
+        if let Err(problem) = self.registry.replace::<S>(config) {
+            self.problem.get_or_insert(Error::Duplicate(problem));
+        }
+        self
+    }
+
+    /// Registers the lock service, whose methods come from the `atria.lock` table of `settings.toml`
+    /// when the shell is built.
+    #[must_use]
+    fn lock(mut self, ui: Ui, started: Instant) -> Self {
+        let marker = atria_core::runtime_dir::display_dir_from_env().map(|dir| dir.join("locked"));
+        let config = atria_lock::LockConfig::system(ui, marker, started);
+        self.lock = Some(config.clone());
+        self.service::<atria_lock::Lock>(config)
+    }
+
+    /// Registers the services of the session's compositor, which the runtime always needs:
+    /// Hyprland's where `hyprland` names a live instance, sway's otherwise (unavailable, not
+    /// configured, where `sway` has no socket either). Both declare `Compositor`, so the service
+    /// of the other compositor keeps only its own global (`Sway` or `Hyprland`): a config that
+    /// imports either compiles on every session, and the service starts for it alone.
+    #[must_use]
+    fn compositor(
+        mut self,
+        hyprland: atria_hyprland::HyprlandConfig,
+        sway: atria_sway::SwayConfig,
+    ) -> Self {
+        let result = if hyprland.in_session() {
+            self = self.service::<atria_hyprland::Hyprland>(hyprland);
+            let definition = atria_sway::Sway::definition().without_global("Compositor");
+            self.registry.add_with::<atria_sway::Sway>(sway, definition)
+        } else {
+            self = self.service::<atria_sway::Sway>(sway);
+            let definition = atria_hyprland::Hyprland::definition().without_global("Compositor");
+            self.registry
+                .add_with::<atria_hyprland::Hyprland>(hyprland, definition)
+        };
+        if let Err(problem) = result {
+            self.problem.get_or_insert(Error::Duplicate(problem));
+        }
+        self
+    }
+
+    /// The capability that reaches the UI thread's platform (the session lock, presentation),
+    /// for the config of a service that needs it.
+    #[must_use]
+    pub fn ui(&self) -> Ui {
+        ui::capability(&self.commands)
+    }
+
+    /// Every file of the `@atria` library as (path relative to its root, source), the generated
+    /// `lib.slint` and `lists.slint` among them: what an editor's language server needs on disk.
+    #[must_use]
+    pub fn library_files(&self) -> Vec<(String, String)> {
+        reference::library_files(&self.registry.library())
+    }
+
+    /// The generated reference of the `@atria` library these services make: a page for each
+    /// global, struct, enum and component, the page of events, and the index. With `examples`,
+    /// an `examples` directory, a global's page names the configs there that import it and links the
+    /// how-to pages of `docs/guide/how-to` beside it that reference it.
+    #[must_use]
+    pub fn library_reference(&self, examples: Option<&Path>) -> Vec<Page> {
+        let library = self.registry.library();
+        let examples_dir = examples;
+        let examples = examples_dir
+            .map(|root| reference::examples_of(root, &library))
+            .unwrap_or_default();
+        let how_tos = examples_dir
+            .and_then(Path::parent)
+            .map(|root| reference::how_tos_of(&root.join("docs/guide/how-to")))
+            .unwrap_or_default();
+        let files = reference::library_files(&library);
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, source)| (path.as_str(), source.as_str()))
+            .collect();
+        reference::pages(&files, &examples, &how_tos)
+    }
+
+    /// Reads the config from `dir`, which holds `shell.slint`, instead of from
+    /// `$XDG_CONFIG_HOME/atria` or `~/.config/atria`.
+    #[must_use]
+    pub fn config_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.config = Some(dir.into());
+        self
+    }
+
+    /// Watches the config directory and `settings.toml` and reloads when they change. Off by
+    /// default: the watch costs an inotify descriptor, and without it a reload comes from
+    /// `atria msg reload` only.
+    #[must_use]
+    pub fn hot_reload(mut self, hot: bool) -> Self {
+        self.hot_reload = hot;
+        self
+    }
+
+    /// The shell.
+    ///
+    /// # Errors
+    ///
+    /// The first registration the library couldn't take ([`Error::Duplicate`]).
+    pub fn build(self) -> Result<Shell, Error> {
+        if let Some(lock) = &self.lock {
+            lock.set_methods(lock_methods(self.config.as_deref()));
+        }
+        match self.problem {
+            Some(problem) => Err(problem),
+            None => Ok(Shell {
+                registry: Rc::new(self.registry),
+                config: self.config,
+                hot_reload: self.hot_reload,
+                started: self.started,
+                commands: self.commands,
+                queue: self.queue,
+            }),
+        }
+    }
+}
+
+/// A shell: the services a config can use and where its config is. Run it with [`run`](Self::run)
+/// from `main`, on the main thread.
+#[derive(Debug)]
+pub struct Shell {
+    pub(crate) registry: Rc<Registry>,
+    config: Option<PathBuf>,
+    hot_reload: bool,
+    started: Instant,
+    commands: Commands,
+    queue: UnboundedReceiver<Command>,
+}
+
+impl Shell {
+    /// A builder with the built-in services registered. Its creation counts as the start of the
+    /// process in the shell's startup log lines, so call it first thing in `main`.
+    #[must_use]
+    pub fn builder() -> ShellBuilder {
+        let builder = Self::bare();
+        let started = builder.started;
+        let ui = builder.ui();
+        builder
+            .service::<atria_appearance::Appearance>(atria_appearance::Backends::session())
+            .service::<atria_applications::Applications>(
+                atria_applications::ApplicationsConfig::system(),
+            )
+            .service::<atria_audio::Audio>(atria_audio::AudioConfig::system())
+            .service::<atria_backlight::Backlight>(atria_backlight::Backends::system())
+            .service::<atria_bluetooth::Bluetooth>(atria_bluetooth::BluetoothConfig::new(
+                atria_bluetooth::Backends::system(),
+            ))
+            .service::<atria_calculator::Calculator>(atria_calculator::Backends::system())
+            .service::<atria_clock::Clock>(())
+            .service::<atria_greetd::Greetd>(atria_greetd::GreetdConfig::system(ui.clone()))
+            .service::<atria_icons::Icons>(atria_icons::IconsConfig::system())
+            .service::<atria_inhibit::Inhibit>(atria_inhibit::InhibitConfig::new(
+                atria_inhibit::Backends::system(),
+            ))
+            .lock(ui.clone(), started)
+            .service::<atria_media::Media>(atria_media::Backends::session())
+            .service::<atria_network::Network>(atria_network::NetworkConfig::new(
+                atria_network::Backends::system(),
+            ))
+            .service::<atria_notifications::Notifications>(
+                atria_notifications::NotificationsConfig::system(),
+            )
+            .service::<atria_pad::Pad>(atria_pad::PadConfig::system(ui.clone()))
+            .service::<atria_pinentry::Pinentry>(atria_pinentry::PinentryConfig::system(ui.clone()))
+            .service::<atria_polkit::Polkit>(atria_polkit::PolkitConfig::system(ui.clone()))
+            .service::<atria_power::Power>(atria_power::Backends::system())
+            .service::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::system())
+            .service::<atria_session::Session>(atria_session::Backends::system())
+            .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
+            .service::<atria_sources::Sources>(())
+            .service::<atria_strings::Strings>(())
+            .service::<atria_system::System>(atria_system::Backends::system())
+            .service::<atria_tray::Tray>(atria_tray::TrayConfig::system())
+            .compositor(
+                atria_hyprland::HyprlandConfig::system(ui.clone()),
+                atria_sway::SwayConfig::system(ui),
+            )
+    }
+
+    /// A builder without services.
+    fn bare() -> ShellBuilder {
+        let (commands, queue) = Commands::new();
+        ShellBuilder {
+            registry: Registry::default(),
+            config: None,
+            hot_reload: false,
+            started: Instant::now(),
+            problem: None,
+            commands,
+            queue,
+            lock: None,
+        }
+    }
+
+    /// Shows the config's windows and runs until the shell quits: `atria msg quit`, SIGTERM,
+    /// SIGINT. `msg quit` is refused while the session is locked; the signals end the shell,
+    /// which then fails with [`Error::LockedAtExit`]. Installs the Wayland platform, so call it
+    /// once, on the main thread, and install a log subscriber before it if you want the log lines.
+    ///
+    /// # Errors
+    ///
+    /// When no config directory can be found, there's no Wayland connection, another shell runs
+    /// on this display, the event loop fails, or the session was locked when it ended
+    /// ([`Error::LockedAtExit`]).
+    pub fn run(self) -> Result<(), Error> {
+        run(self)
+    }
+
+    /// Loads the config without a display, services, or IPC, and reports what the runtime would
+    /// have logged or shown as an error. Installs a Slint platform that renders nothing, so it
+    /// can't run in a process that [`run`](Self::run)s.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoConfigDir`], when there's no directory to look at. Problems with the config are
+    /// the [`Checked`] report's.
+    pub fn check(&self) -> Result<Checked, Error> {
+        Ok(check::run(&self.registry, &self.dir()?, Numbers::Skip))
+    }
+
+    /// [`check`](Self::check), and when the config compiles, its numbers in
+    /// [`Checked::measured`].
+    ///
+    /// # Errors
+    ///
+    /// As [`check`](Self::check).
+    pub fn check_with_stats(&self) -> Result<Checked, Error> {
+        Ok(check::run(&self.registry, &self.dir()?, Numbers::Measure))
+    }
+
+    /// The lints of the config: pitfalls that compile and run but cost wakeups or behave wrongly,
+    /// each with its file, line, and column. Compiles the config once more to read its object
+    /// tree, which the runtime doesn't keep: only for `atria check`. A config that doesn't compile
+    /// has none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoConfigDir`], when there's no directory to look at.
+    pub fn lint(&self) -> Result<Vec<Lint>, Error> {
+        let library = Rc::new(self.registry.library());
+        Ok(lints::run(
+            &library,
+            self.registry.definitions(),
+            self.registry.tables(),
+            &self.dir()?,
+        ))
+    }
+
+    /// The config directory: the one given, or the default.
+    fn dir(&self) -> Result<PathBuf, Error> {
+        match &self.config {
+            Some(dir) => Ok(dir.clone()),
+            None => default_dir(),
+        }
+    }
+}
+
+/// The lock's authentication methods from the `atria.lock` table of `settings.toml` in `dir` (the
+/// default config directory without one). A table that isn't valid, or a file that can't be read,
+/// leaves the default: one typed password method. The reasons are logged here for the table, and
+/// where the settings are loaded for the file.
+fn lock_methods(dir: Option<&Path>) -> Vec<atria_lock::MethodSpec> {
+    let default = || vec![atria_lock::MethodSpec::password()];
+    let Some(dir) = dir.map(Path::to_path_buf).or_else(|| default_dir().ok()) else {
+        return default();
+    };
+    let Ok(settings) = Settings::load(&dir.join("settings.toml")) else {
+        return default();
+    };
+    atria_lock::methods::from_settings(settings.runtime("lock")).unwrap_or_else(|reason| {
+        error!(
+            reason,
+            "the `atria.lock` table of settings.toml isn't valid: the lock has the password method only"
+        );
+        default()
+    })
+}
+
+/// `$XDG_CONFIG_HOME/atria`, or `~/.config/atria`.
+fn default_dir() -> Result<PathBuf, Error> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or(Error::NoConfigDir)?;
+    Ok(config_home.join("atria"))
+}
+
+/// The handler of a controller's key, which a window that doesn't take it gets as a key.
+const PAD_KEY: &str = "pad-key-pressed";
+
+/// How long a reload holds the demand from before the swap when its new windows don't draw.
+const SETTLE_LIMIT: Duration = Duration::from_secs(1);
+
+/// Activation tokens from the Wayland platform.
+struct Tokens(Handle);
+
+impl Activation for Tokens {
+    fn request(&self, window: &slint::Window, done: Box<dyn FnOnce(Option<String>)>) {
+        self.0.request_activation_token(window, done);
+    }
+}
+
+fn run(shell: Shell) -> Result<(), Error> {
+    let dir = shell.dir()?;
+    let Shell {
+        registry,
+        hot_reload,
+        started,
+        commands,
+        queue,
+        ..
+    } = shell;
+    let platform = WaylandPlatform::new().map_err(Error::Platform)?;
+    let handle = platform.handle();
+    slint::platform::set_platform(Box::new(platform)).map_err(Error::SetPlatform)?;
+    let thread = ServicesThread::start().map_err(Error::ServicesThread)?;
+    let end = tokio_util::sync::CancellationToken::new();
+    // before any window: a second instance on this display stops here
+    let (ipc_requests, ipc_incoming) = tokio::sync::mpsc::channel(16);
+    start_ipc(thread.runtime(), end.child_token(), ipc_requests)?;
+    quit_on_signals(thread.runtime(), end.child_token());
+
+    let paths = WatchPaths {
+        settings: dir.join("settings.toml"),
+        config: dir,
+    };
+    let library = Rc::new(registry.library());
+    let services = Services::new(Rc::clone(&registry), thread.services(), commands.clone());
+    services.set_activation(Rc::new(Tokens(handle.clone())));
+    let runtime = Rc::new(RefCell::new(Runtime {
+        surfaces: new_surfaces(&handle, started, &commands),
+        paths: paths.clone(),
+        platform: handle.clone(),
+        commands: commands.clone(),
+        services,
+        library,
+        loaded: false,
+        deferred: None,
+        error: None,
+        hot_reload,
+        started,
+        tasks: thread.runtime().clone(),
+        config_stats: ipc::Config::default(),
+        deferrals: Deferrals::default(),
+        watchdog: Rc::new(Watchdog::from_env(thread.runtime().clone())),
+        shared: Shared::new(shared::default_file(), thread.runtime().clone()),
+        testing: elements::testing_requested(),
+    }));
+    {
+        let mut runtime = runtime.borrow_mut();
+        // failures are logged; at startup there's nobody else to tell
+        let _logged = runtime.load_settings(true);
+        let _logged = runtime.load();
+    }
+    if hot_reload {
+        watch(thread.runtime(), end.child_token(), paths, commands);
+    }
+    handle_commands(queue, Rc::downgrade(&runtime));
+    handle_ipc(ipc_incoming, Rc::downgrade(&runtime));
+    follow_platform(&handle, &runtime);
+    watchdog::reset_restarts_when_stable();
+    let ran = slint::run_event_loop_until_quit().map_err(Error::EventLoop);
+    let locked = handle.lock_state().is_held();
+    runtime.borrow().shared.flush();
+    // the windows go before the services they show; the callbacks hold the runtime weakly
+    drop(runtime);
+    end.cancel();
+    thread.stop();
+    info!("stopped");
+    if locked && ran.is_ok() {
+        // a clean exit isn't restarted by systemd (`Restart=on-failure`), and the lock stays on
+        // with nothing to unlock it until something takes the abandoned lock over
+        warn!(
+            "stopped while the session is locked: exiting with a failure, so that a restart locks again"
+        );
+        return Err(Error::LockedAtExit);
+    }
+    ran
+}
+
+/// Starts the IPC server. Only another shell on the display is an error; any other failure is
+/// logged and the shell runs without IPC.
+fn start_ipc(
+    runtime: &tokio::runtime::Handle,
+    token: tokio_util::sync::CancellationToken,
+    requests: tokio::sync::mpsc::Sender<serving::Incoming>,
+) -> Result<(), Error> {
+    match serving::start(runtime, token, requests) {
+        Ok(()) => Ok(()),
+        Err(error @ atria_framework::Error::AlreadyRunning { .. }) => Err(Error::Ipc(error)),
+        Err(error) => {
+            error!(
+                error = error_chain(&error),
+                "no IPC: atria msg can't reach this instance"
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Ends the event loop on SIGTERM or SIGINT, from the services thread.
+fn quit_on_signals(runtime: &tokio::runtime::Handle, token: tokio_util::sync::CancellationToken) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let _context = runtime.enter();
+    let (mut terminate, mut interrupt) = match (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) {
+        (Ok(terminate), Ok(interrupt)) => (terminate, interrupt),
+        (Err(error), _) | (_, Err(error)) => {
+            error!(
+                error = &error as &dyn std::error::Error,
+                "no signal handling: SIGTERM kills"
+            );
+            return;
+        }
+    };
+    runtime.spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => info!("SIGTERM, stopping"),
+            _ = interrupt.recv() => info!("SIGINT, stopping"),
+            () = token.cancelled() => return,
+        }
+        if let Err(error) = slint::quit_event_loop() {
+            error!(
+                error = &error as &dyn std::error::Error,
+                "ending the event loop"
+            );
+        }
+    });
+}
+
+/// The windows' home: what every new window is prepared with, and the wakes of lingering and
+/// revealed windows.
+fn new_surfaces(handle: &Handle, started: Instant, commands: &Commands) -> Surfaces {
+    let mut surfaces = Surfaces::new(handle.clone(), started);
+    surfaces.set_linger_wake({
+        let commands = commands.clone();
+        move || commands.send(Command::LingerEnded)
+    });
+    surfaces.set_reveal_wake({
+        let commands = commands.clone();
+        move |namespace, output| commands.send(Command::Show(namespace, output))
+    });
+    surfaces.set_prepare({
+        let platform = handle.clone();
+        let commands = commands.clone();
+        move |window| {
+            if let Some(window) = window.as_any().downcast_ref::<Window>() {
+                window.connect_escape_hides(&platform, &commands);
+                window.connect_key_navigation(&platform);
+                window.connect_keyboard(&platform);
+                window.connect_pointer_over(&platform);
+                window.connect_output(&platform);
+                let platform = platform.clone();
+                window.connect_frames(
+                    move |window, hook| {
+                        if let Err(error) = platform.after_next_frame(window, hook) {
+                            debug!(
+                                error = &error as &dyn std::error::Error,
+                                "no frame to await in this window"
+                            );
+                        }
+                    },
+                    slint::Window::request_redraw,
+                );
+            }
+        }
+    });
+    surfaces
+}
+
+/// Follows what the platform reports: outputs, their power, the lock, the keyboard's locks.
+fn follow_platform(handle: &Handle, runtime: &Rc<RefCell<Runtime>>) {
+    handle.on_outputs_changed({
+        let runtime = Rc::downgrade(runtime);
+        move || {
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.borrow_mut().surfaces.outputs_changed();
+            }
+        }
+    });
+    // sway sends no event when a layer surface's exclusive zone changes the workspaces' rectangles
+    handle.on_exclusive_zones_applied({
+        let runtime = Rc::downgrade(runtime);
+        move || {
+            if let Some(runtime) = runtime.upgrade() {
+                // without sway's service there is nothing to read again
+                drop(
+                    runtime
+                        .borrow()
+                        .services
+                        .send_internal("Sway", "zones-applied", &[]),
+                );
+            }
+        }
+    });
+    handle.on_powered_off_changed({
+        let runtime = Rc::downgrade(runtime);
+        let platform = handle.clone();
+        move || {
+            if let Some(runtime) = runtime.upgrade() {
+                let powered_off = platform.powered_off_outputs();
+                runtime.borrow_mut().surfaces.set_powered_off(powered_off);
+            }
+        }
+    });
+    handle.watch_lock({
+        let runtime = Rc::downgrade(runtime);
+        move |_| {
+            let Some(runtime) = runtime.upgrade() else {
+                return ControlFlow::Break(());
+            };
+            runtime.borrow_mut().surfaces.lock_changed();
+            ControlFlow::Continue(())
+        }
+    });
+    handle.on_locks_changed({
+        let runtime = Rc::downgrade(runtime);
+        move || {
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.borrow().surfaces.keyboard_changed();
+            }
+        }
+    });
+}
+
+/// Watches the config and settings on the services thread and queues their changes.
+/// Without a watcher nothing reloads on its own; the shell keeps running.
+fn watch(
+    runtime: &tokio::runtime::Handle,
+    token: tokio_util::sync::CancellationToken,
+    paths: WatchPaths,
+    commands: Commands,
+) {
+    runtime.spawn(async move {
+        let watched = match Watcher::new(paths).await {
+            Ok(watcher) => {
+                watcher
+                    .run(token, move |changes| {
+                        commands.send(Command::Reload(changes));
+                    })
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = watched {
+            error!(
+                error = error_chain(&error),
+                "not watching the config: changes need `atria msg reload`"
+            );
+        }
+    });
+}
+
+/// Handles the queued commands on the UI thread, one at a time, outside any other borrow of the
+/// runtime: a command can come from the config's own code, which runs while the runtime works.
+fn handle_commands(mut queue: UnboundedReceiver<Command>, runtime: Weak<RefCell<Runtime>>) {
+    let spawned = slint::spawn_local(async move {
+        let mut batch = Vec::new();
+        // what is queued now is one batch: after a stall, only the newest change of a service applies
+        while queue.recv_many(&mut batch, usize::MAX).await > 0 {
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let superseded = superseded(&batch);
+            for (command, superseded) in batch.drain(..).zip(superseded) {
+                if superseded {
+                    continue;
+                }
+                match command {
+                    // a binding's call holds the hidden windows it reaches, as a socket's does
+                    Command::Request(request @ ipc::Request::Call { .. }) => {
+                        call(&runtime, request, |runtime, request| {
+                            if let Some(runtime) = runtime {
+                                runtime.borrow_mut().handle(Command::Request(request));
+                            }
+                        });
+                    }
+                    command => runtime.borrow_mut().handle(command),
+                }
+            }
+        }
+    });
+    if let Err(error) = spawned {
+        error!(
+            error = error_chain(&error),
+            "not handling commands: no reload, no hidden windows"
+        );
+    }
+}
+
+/// Answers IPC requests on the UI thread, one at a time.
+fn handle_ipc(
+    mut incoming: tokio::sync::mpsc::Receiver<serving::Incoming>,
+    weak: Weak<RefCell<Runtime>>,
+) {
+    let spawned = slint::spawn_local(async move {
+        while let Some(serving::Incoming { request, reply }) = incoming.recv().await {
+            let Some(runtime) = weak.upgrade() else {
+                return;
+            };
+            match request {
+                ipc::Request::Stats => {
+                    // its own task, holding the runtime only while it reads: a strong handle
+                    // kept across the await would keep the runtime from dropping at shutdown
+                    let weak = Weak::clone(&weak);
+                    let answered = slint::spawn_local(async move {
+                        reply.send(stats_response(weak).await);
+                    });
+                    if let Err(error) = answered {
+                        error!(error = error_chain(&error), "not answering stats");
+                    }
+                    continue;
+                }
+                ipc::Request::Call { .. } => call(&runtime, request, |runtime, request| {
+                    if let Some(runtime) = runtime {
+                        answer(runtime, request, reply);
+                    } else {
+                        reply.send(
+                            ipc::Refusal::new(ipc::ErrorCode::Stopping, "the shell is stopping")
+                                .into(),
+                        );
+                    }
+                }),
+                request => {
+                    let response = runtime.borrow_mut().request(request);
+                    reply.send(response);
+                }
+            }
+            runtime.borrow().after_command();
+        }
+    });
+    if let Err(error) = spawned {
+        error!(error = error_chain(&error), "not answering IPC requests");
+    }
+}
+
+/// Runs a call's handlers with `run`, from the socket or a binding. A call that reaches a hidden
+/// window first holds the window's reads and waits until the services whose demand that changed
+/// have delivered, up to [`CALL_BOUND`]: the handler reads what no counting window keeps current.
+/// A call that reaches shown windows only runs at once. `run` gets no runtime when the shell
+/// stopped meanwhile.
+fn call(
+    runtime: &Rc<RefCell<Runtime>>,
+    request: ipc::Request,
+    run: impl FnOnce(Option<&Rc<RefCell<Runtime>>>, ipc::Request) + 'static,
+) {
+    let Some(mut hold) = runtime.borrow().hold_for(&request) else {
+        run(Some(runtime), request);
+        return;
+    };
+    if hold.waits.is_empty() {
+        run(Some(runtime), request);
+        runtime.borrow().services.release_after_commands(hold);
+        return;
+    }
+    let weak = Rc::downgrade(runtime);
+    let spawned = slint::spawn_local(async move {
+        let served = hold.delivered(CALL_BOUND).await;
+        // looked up again: a reload meanwhile has the call land in its windows
+        let Some(runtime) = weak.upgrade() else {
+            run(None, request);
+            return;
+        };
+        runtime.borrow().services.show_latest(&served);
+        run(Some(&runtime), request);
+        // after the commands the handler queued: a handler that shows its window finds it
+        // counting then
+        runtime.borrow().services.release_after_commands(hold);
+    });
+    if let Err(error) = spawned {
+        error!(
+            error = error_chain(&error),
+            "not waiting for a hidden window's services"
+        );
+    }
+}
+
+/// Runs a handler for the socket and answers, or, when the handler deferred the call
+/// (`Ipc.defer`), hands the way back to the client to the deferral: the answer comes from a later
+/// event, and the client leaving ends it. The first deferring window's call counts.
+fn answer(runtime: &Rc<RefCell<Runtime>>, request: ipc::Request, reply: serving::Reply) {
+    let deferrals = runtime.borrow().deferrals.clone();
+    deferrals.arm();
+    let response = runtime.borrow_mut().request(request);
+    let deferred = deferrals.take();
+    let (Some((&id, others)), ipc::Response::Ok { .. }) = (deferred.split_first(), &response)
+    else {
+        for id in deferred {
+            deferrals.forget(id);
+        }
+        reply.send(response);
+        return;
+    };
+    for &other in others {
+        deferrals.forget(other);
+    }
+    let (pending, gone) = reply.defer();
+    deferrals.attach(id, pending);
+    let spawned = slint::spawn_local(async move {
+        gone.wait().await;
+        deferrals.forget(id);
+    });
+    if let Err(error) = spawned {
+        error!(
+            error = error_chain(&error),
+            "not noticing a client that leaves a deferred call"
+        );
+    }
+}
+
+/// The answer to a `stats` request: the process numbers are read on the services runtime's
+/// blocking pool, as a job of their own, so the UI thread doesn't wait for `/proc`.
+async fn stats_response(runtime: Weak<RefCell<Runtime>>) -> ipc::Response {
+    let Some(runtime) = runtime.upgrade() else {
+        return ipc::Refusal::new(ipc::ErrorCode::Stopping, "the shell is stopping").into();
+    };
+    let (process, mut stats) = {
+        let runtime = runtime.borrow();
+        let started = runtime.started;
+        (
+            atria_core::spawn_blocking_as(&runtime.tasks, "stats", move || {
+                stats::procfs::process(started)
+            }),
+            runtime.stats(),
+        )
+    };
+    drop(runtime);
+    stats.process = process.await.unwrap_or_default();
+    ipc::Response::stats(stats)
+}
+
+/// Why `quit` is refused: a clean exit isn't restarted by systemd, and a locked session stays
+/// locked without a shell to unlock it. `None` when the session isn't locked.
+fn quit_refusal(lock: LockState) -> Option<ipc::Refusal> {
+    lock.is_held().then(|| {
+        ipc::Refusal::new(
+            ipc::ErrorCode::Refused,
+            "the session is locked: quitting would leave it locked with nothing to unlock it",
+        )
+        .hint("unlock the session first")
+        .hint("`systemctl --user stop atria` stops the shell regardless")
+    })
+}
+
+/// What runs on the UI thread: the config's windows and the services they show, or its errors.
+struct Runtime {
+    paths: WatchPaths,
+    surfaces: Surfaces,
+    platform: Handle,
+    commands: Commands,
+    services: Services,
+    library: Rc<Library>,
+    loaded: bool,
+    /// The windows of the config's first load that wait for the first frame to be compiled.
+    deferred: Option<Deferred>,
+    /// Shown while no version of the config has loaded.
+    error: Option<ErrorSurface>,
+    /// Whether a save of the config reloads it, which the error window says.
+    hot_reload: bool,
+    /// When the process started.
+    started: Instant,
+    /// The services runtime, whose blocking pool reads `/proc` for `stats`.
+    tasks: tokio::runtime::Handle,
+    /// What the last load cost, recorded when it ran.
+    config_stats: ipc::Config,
+    /// The IPC calls whose handlers answer later.
+    deferrals: Deferrals,
+    /// Armed while locked once the lock service asks.
+    watchdog: Rc<Watchdog>,
+    /// The config's `State` and `Saved`, kept across reloads.
+    shared: Shared,
+    /// Whether element queries and taps are answered (`ATRIA_TEST_MODE=1`).
+    testing: bool,
+}
+
+/// What is left of the first load once the first frame is out.
+struct Deferred {
+    /// The export statements of the compile ([`config::Startup::deferred`]).
+    exports: String,
+    /// What the first compile warned about, so the second doesn't say it again.
+    warned: Vec<String>,
+}
+
+/// How long the windows of a first load wait for the first frame before the rest compiles.
+const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(1);
+
+impl Runtime {
+    /// Handles one command, then runs the `changed` handlers it set off (queued, they would see
+    /// only the last value of a burst) and walks the `Logic` windows.
+    fn handle(&mut self, command: Command) {
+        // what a person or the config does may need a window that waits: it compiles first
+        if !matches!(
+            command,
+            Command::Service { .. }
+                | Command::Attempts(_)
+                | Command::Ui(_)
+                | Command::Thaw(_)
+                | Command::Walk
+                | Command::Release(_)
+                | Command::PlacementChanged
+                | Command::Reload(_)
+        ) {
+            self.finish_load();
+        }
+        match command {
+            Command::Reload(changes) => {
+                // logged; a file change has nobody to answer
+                let _logged = self.reload(changes);
+            }
+            Command::Show(namespace, output) => {
+                self.surfaces.show(&namespace, output.as_deref());
+            }
+            Command::ShowWith(namespace, argument) => {
+                self.surfaces.show_with(&namespace, None, &argument);
+            }
+            Command::Hide(namespace, output) => {
+                self.surfaces.hide(&namespace, output.as_deref());
+            }
+            Command::Toggle(namespace, output) => {
+                self.surfaces.toggle(&namespace, output.as_deref());
+            }
+            Command::Follow(namespace, output) => {
+                self.surfaces.follow(&namespace, output.as_deref());
+            }
+            Command::Request(request) => {
+                if let ipc::Response::Error { message, .. } = self.request(request) {
+                    warn!(message, "keybinding request failed");
+                }
+            }
+            Command::Service {
+                service,
+                run,
+                update,
+            } => {
+                if let Some(delivery) = self.services.update(service, run, update) {
+                    self.deliver(&delivery);
+                }
+            }
+            Command::Attempts(service) => self.services.attempts_changed(service),
+            Command::Ui(job) => job(&ui::Runtime {
+                handle: &self.platform,
+                surfaces: &self.surfaces,
+                commands: &self.commands,
+                watchdog: &self.watchdog,
+            }),
+            Command::Thaw(freeze) => {
+                debug!("the reload's windows settled: demand thawed");
+                self.services.thaw(freeze);
+            }
+            // compiled above
+            Command::FinishLoad => {}
+            // `after_command` walks them
+            Command::Walk => self.services.walking(),
+            Command::Release(hold) => self.services.released(hold),
+            Command::PlacementChanged => self.surfaces.placements_changed(),
+            Command::LingerEnded => self.surfaces.lingers_ended(),
+        }
+        self.after_command();
+    }
+
+    /// Runs the `changed` handlers what the shell just did set off, then walks the `Logic`
+    /// windows: no frame builds their rows or settles their uses, so an `if` a command or a
+    /// window's frame ([`Command::Walk`]) toggled in one takes effect at once.
+    fn after_command(&self) {
+        ChangeTracker::run_change_handlers();
+        let logic: Vec<&Window> = self
+            .surfaces
+            .logic_windows()
+            .filter_map(|window| window.as_any().downcast_ref::<Window>())
+            .collect();
+        for window in &logic {
+            window.instantiate();
+        }
+        ChangeTracker::run_change_handlers();
+        for window in logic {
+            window.settle();
+        }
+    }
+
+    /// Delivers a service's event to the window it answers, or the one on the focused output.
+    fn deliver(&self, delivery: &Delivery) {
+        let focused = self.services.focused_output();
+        let delivered = self.surfaces.deliver(
+            &delivery.name,
+            focused.as_deref(),
+            delivery.reply_to,
+            delivery.input,
+            &mut |window| {
+                window
+                    .as_any()
+                    .downcast_ref::<Window>()?
+                    .deliver(&delivery.name, &delivery.arguments)
+            },
+        );
+        let accepted = match delivered {
+            Ok(answer) => answer.accepted,
+            Err(refusal) => {
+                debug!(message = refusal.message, "event not handled");
+                false
+            }
+        };
+        if !accepted {
+            self.pad_key_as_key(delivery);
+        }
+    }
+
+    /// Sends a controller's `pad-key-pressed` as a key to the window with the keyboard, unless that
+    /// window declares the `pad-key-pressed` handler itself and took it from the call: a window that
+    /// handles keys handles the controller too. Not called when a handler answered
+    /// `EventResult.accept`. Runs after the handlers; the key reaches its window in the next
+    /// event-loop iteration either way.
+    fn pad_key_as_key(&self, delivery: &Delivery) {
+        if delivery.name != PAD_KEY {
+            return;
+        }
+        let Some(key) = delivery.arguments.first().and_then(|key| match key {
+            slint_interpreter::Value::EnumerationValue(_, key) => crate::keys::pad_key(key),
+            _ => None,
+        }) else {
+            return;
+        };
+        let declaring: Vec<&slint::Window> = self
+            .surfaces
+            .windows()
+            .filter(|window| window.declares(PAD_KEY))
+            .map(atria_framework::ShellWindow::window)
+            .collect();
+        if let Err(error) = self.platform.send_key_except(&declaring, key) {
+            warn!(
+                error = &error as &dyn std::error::Error,
+                "sending a pad key"
+            );
+        }
+    }
+
+    /// Holds the reads of the hidden windows a call reaches, so its handler finds the services
+    /// current; `None` when the request is no call or reaches only windows that count.
+    fn hold_for(&self, request: &ipc::Request) -> Option<Hold> {
+        let ipc::Request::Call { name, .. } = request else {
+            return None;
+        };
+        let focused = self.services.focused_output();
+        let uses: Vec<Rc<Use>> = self
+            .surfaces
+            .hidden_targets(name, focused.as_deref())
+            .iter()
+            .filter_map(|window| window.as_any().downcast_ref::<Window>())
+            .flat_map(|window| window.uses().iter().cloned())
+            .collect();
+        (!uses.is_empty()).then(|| self.services.hold(&uses, Held::All))
+    }
+
+    fn request(&mut self, request: ipc::Request) -> ipc::Response {
+        if !matches!(
+            request,
+            ipc::Request::Quit
+                | ipc::Request::Stats
+                | ipc::Request::Status
+                | ipc::Request::Reload
+                | ipc::Request::Version
+        ) {
+            self.finish_load();
+        }
+        let result = match request {
+            ipc::Request::Reload => {
+                let failed = self.reload(Changes {
+                    config: true,
+                    settings: true,
+                });
+                if failed.is_empty() {
+                    Ok(None)
+                } else {
+                    Err(ipc::Refusal::new(ipc::ErrorCode::Failed, failed.join("; ")))
+                }
+            }
+            ipc::Request::Quit => {
+                if let Some(refusal) = quit_refusal(self.platform.lock_state()) {
+                    Err(refusal)
+                } else {
+                    // the answer goes out before the loop ends
+                    if let Err(error) = slint::quit_event_loop() {
+                        error!(error = error_chain(&error), "quitting");
+                    }
+                    Ok(None)
+                }
+            }
+            ipc::Request::Version => {
+                return ipc::Response::version(env!("CARGO_PKG_VERSION").to_owned());
+            }
+            ipc::Request::List => {
+                return ipc::Response::listing(self.surfaces.listing());
+            }
+            ipc::Request::Show {
+                namespace,
+                argument,
+                output,
+            } => self
+                .surfaces
+                .show_with(&namespace, output.as_deref(), &argument)
+                .then_some(None)
+                .ok_or_else(|| self.surfaces.no_window(&namespace, output.as_deref())),
+            ipc::Request::Hide { namespace, output } => self
+                .surfaces
+                .hide(&namespace, output.as_deref())
+                .then_some(None)
+                .ok_or_else(|| self.surfaces.no_window(&namespace, output.as_deref())),
+            ipc::Request::Toggle { namespace, output } => self
+                .surfaces
+                .toggle(&namespace, output.as_deref())
+                .then_some(None)
+                .ok_or_else(|| self.surfaces.no_window(&namespace, output.as_deref())),
+            ipc::Request::Call { name, args, .. } => self
+                .surfaces
+                .call(&name, &args, self.services.focused_output().as_deref())
+                .map(|value| (!value.is_empty()).then_some(value)),
+            ipc::Request::Action { .. } => self.action(&request),
+            // the socket's is answered with the process numbers too (stats_response)
+            ipc::Request::Stats => {
+                return ipc::Response::stats(self.stats());
+            }
+            ipc::Request::Status => {
+                return ipc::Response::status(self.status());
+            }
+            ipc::Request::Why { global } => {
+                return match self.why(&global) {
+                    Ok(why) => ipc::Response::why(why),
+                    Err(refusal) => refusal.into(),
+                };
+            }
+            ipc::Request::Elements {
+                namespace,
+                selector,
+                output,
+            } => return self.elements_response(&namespace, output.as_deref(), &selector),
+            ipc::Request::Activate {
+                namespace,
+                selector,
+                output,
+            } => self
+                .elements(&namespace, output.as_deref(), &selector)
+                .and_then(|found| elements::activate(&selector, &found))
+                .map(|()| None),
+            ipc::Request::Tap { namespace, x, y } => self
+                .tap(&namespace, (f64::from(x), f64::from(y)))
+                .map(|()| None),
+            ipc::Request::TestEvents { after } => {
+                crate::test_events::answer(self.testing, after).map(Some)
+            }
+        };
+        match result {
+            Ok(value) => ipc::Response::value(value),
+            Err(refusal) => refusal.into(),
+        }
+    }
+
+    /// Sends the internal action an `action` request names.
+    fn action(&self, request: &ipc::Request) -> Result<Option<String>, ipc::Refusal> {
+        let ipc::Request::Action {
+            global,
+            action,
+            args,
+        } = request
+        else {
+            return Ok(None);
+        };
+        self.services
+            .send_internal(global, action, args)
+            .map(|()| None)
+    }
+
+    /// The answer to an `elements` request.
+    fn elements_response(
+        &self,
+        namespace: &str,
+        output: Option<&str>,
+        selector: &ipc::Selector,
+    ) -> ipc::Response {
+        match self.elements(namespace, output, selector) {
+            Ok(found) => {
+                ipc::Response::elements(found.into_iter().map(|(element, _)| element).collect())
+            }
+            Err(refusal) => refusal.into(),
+        }
+    }
+
+    /// Taps the window with `namespace` at `position`, for the tests (`ATRIA_TEST_MODE=1`).
+    fn tap(&self, namespace: &str, position: (f64, f64)) -> Result<(), ipc::Refusal> {
+        if !self.testing {
+            return Err(elements::not_testing());
+        }
+        let mut windows = self.surfaces.windows_named(namespace, None);
+        let (Some((_, window)), None) = (windows.next(), windows.next()) else {
+            return Err(self.surfaces.no_window_named(namespace, None));
+        };
+        self.platform
+            .tap(window.window(), position)
+            .map_err(|error| ipc::Refusal::new(ipc::ErrorCode::Failed, error.to_string()))
+    }
+
+    /// The elements of the windows with `namespace` that the selector keeps, with their handles,
+    /// for the tests (`ATRIA_TEST_MODE=1`).
+    fn elements(
+        &self,
+        namespace: &str,
+        output: Option<&str>,
+        selector: &ipc::Selector,
+    ) -> Result<Vec<elements::Found>, ipc::Refusal> {
+        if !self.testing {
+            return Err(elements::not_testing());
+        }
+        if let Some(error) = self
+            .error
+            .as_ref()
+            .filter(|_| namespace == error_surface::NAMESPACE)
+        {
+            return Ok(elements::find_in(
+                error.instance(),
+                namespace,
+                None,
+                selector,
+                &|_| None,
+            ));
+        }
+        let mut windows = self.surfaces.windows_named(namespace, output).peekable();
+        if windows.peek().is_none() {
+            return Err(self.surfaces.no_window_named(namespace, output));
+        }
+        Ok(windows
+            .filter_map(|(output, window)| {
+                let window = window.as_any().downcast_ref::<Window>()?;
+                Some(elements::find(
+                    window,
+                    namespace,
+                    output,
+                    selector,
+                    &|popup| self.platform.popup_origin(popup),
+                ))
+            })
+            .flatten()
+            .collect())
+    }
+
+    /// The numbers of everything but the process, read from counters and states, for `stats`.
+    fn stats(&self) -> ipc::Stats {
+        let mut caches = self.services.caches();
+        caches.extend(stats::fonts());
+        stats::assemble(
+            self.config_stats.clone(),
+            self.surfaces.window_stats(),
+            self.services.status(),
+            atria_core::service_metrics(),
+            &|global| self.services.service_of(global),
+            caches,
+        )
+    }
+
+    /// Each service's state and what the windows count of it, for `status`.
+    fn status(&self) -> Vec<ipc::Service> {
+        let mut services = self.services.status();
+        stats::add_demand(&mut services, &self.surfaces.window_stats());
+        services
+    }
+
+    /// Why the service behind `global` runs or doesn't, for `why`.
+    fn why(&self, global: &str) -> Result<ipc::Why, ipc::Refusal> {
+        let windows: Vec<(String, &[Rc<Use>])> = self
+            .surfaces
+            .windows()
+            .filter_map(|window| window.as_any().downcast_ref::<Window>())
+            .map(|window| (window.label(), window.uses()))
+            .collect();
+        self.services.why(global, &windows)
+    }
+
+    /// Reloads what `changes` names; what failed to load, each in a few words, is returned (and
+    /// logged).
+    fn reload(&mut self, changes: Changes) -> Vec<String> {
+        info!(
+            config = changes.config,
+            settings = changes.settings,
+            "reloading"
+        );
+        let mut failed = Vec::new();
+        if changes.settings {
+            failed.extend(self.load_settings(false));
+        }
+        if changes.config {
+            failed.extend(self.load());
+        }
+        failed
+    }
+
+    /// Loads settings.toml. A file that doesn't parse leaves the defaults at startup and the
+    /// values in use on reload; then its problem is returned.
+    fn load_settings(&mut self, startup: bool) -> Option<String> {
+        let path = &self.paths.settings;
+        match Settings::load(path) {
+            Ok(settings) => {
+                self.surfaces.set_settings(settings, path.clone());
+                None
+            }
+            Err(problem) => {
+                if startup {
+                    error!(%problem, "settings not loaded, using the defaults");
+                } else {
+                    error!(%problem, "settings not loaded, keeping the ones in use");
+                }
+                Some(format!("settings: {problem}"))
+            }
+        }
+    }
+
+    /// Compiles the config and shows its windows. A config that doesn't compile leaves the
+    /// previous version running; before any version has loaded, its errors are shown instead.
+    /// Then the first error is returned.
+    ///
+    /// The services the new windows reference start before the windows are made, and those
+    /// they don't stop once the old windows are gone. A reload holds the services' demand from
+    /// before the swap until the new windows have drawn, so a service they want as the old ones
+    /// did hears nothing.
+    ///
+    /// The first load compiles the windows that show at once, and the ones that wait to be shown
+    /// after the first frame ([`Self::finish_load`]); a reload compiles them all, so the old
+    /// windows stay until the new ones are there.
+    fn load(&mut self) -> Option<String> {
+        let split = if self.loaded {
+            None
+        } else {
+            config::startup_split(&self.paths.config)
+        };
+        let before_compile = stats::mark();
+        let compiled = match &split {
+            Some(split) => config::compile_exports(&self.paths.config, &self.library, &split.first),
+            None => config::compile(&self.paths.config, &self.library),
+        };
+        let compiled = match compiled {
+            Ok(compiled) => compiled,
+            Err(errors) => return Some(self.report(&errors)),
+        };
+        let after_compile = stats::mark();
+        heap::release_freed();
+        self.config_stats = ipc::Config {
+            loads: self.config_stats.loads.saturating_add(1),
+            compile_ms: u64::try_from(compiled.elapsed.as_millis()).unwrap_or(u64::MAX),
+            before_compile,
+            after_compile,
+            after_trim: stats::mark(),
+            size: compiled.size,
+        };
+        for warning in &compiled.warnings {
+            warn!(%warning, "config warning");
+        }
+        self.deferred = split.map(|split| Deferred {
+            exports: split.deferred,
+            warned: compiled.warnings.iter().map(ToString::to_string).collect(),
+        });
+        let reloading = self.loaded;
+        self.services.load(&compiled.windows);
+        let kinds = self.kinds(compiled.windows);
+        let freeze = reloading.then(|| self.services.freeze());
+        self.surfaces.replace(kinds);
+        self.services.settle_lifetime();
+        self.after_command();
+        // a reload's old windows were freed only now, after the trim above
+        heap::release_freed_soon();
+        let commands = self.commands.clone();
+        if let Some(freeze) = freeze {
+            self.surfaces
+                .after_settled(SETTLE_LIMIT, move || commands.send(Command::Thaw(freeze)));
+        } else if self.deferred.is_some() {
+            self.surfaces.after_settled(FIRST_FRAME_LIMIT, move || {
+                commands.send(Command::FinishLoad);
+            });
+        }
+        self.error = None;
+        self.loaded = true;
+        None
+    }
+
+    /// Compiles the windows the first load left for after the first frame, and adds them: the
+    /// services they reference start, and none stops. Nothing to do when there are none.
+    ///
+    /// The config is one config: when this half doesn't compile, the windows already shown go
+    /// and the errors are shown instead.
+    fn finish_load(&mut self) {
+        let Some(deferred) = self.deferred.take() else {
+            return;
+        };
+        match config::compile_exports(&self.paths.config, &self.library, &deferred.exports) {
+            Ok(compiled) => {
+                let after_compile = stats::mark();
+                heap::release_freed();
+                let config_stats = &mut self.config_stats;
+                config_stats.compile_ms = config_stats.compile_ms.saturating_add(
+                    u64::try_from(compiled.elapsed.as_millis()).unwrap_or(u64::MAX),
+                );
+                config_stats.after_compile = after_compile;
+                config_stats.after_trim = stats::mark();
+                config_stats.size = config::add_sizes(config_stats.size, compiled.size);
+                for warning in &compiled.warnings {
+                    if !deferred.warned.contains(&warning.to_string()) {
+                        warn!(%warning, "config warning");
+                    }
+                }
+                self.services.add(&compiled.windows);
+                let kinds = self.kinds(compiled.windows);
+                self.surfaces.add(kinds);
+                self.after_command();
+            }
+            Err(errors) => {
+                self.surfaces.clear();
+                self.loaded = false;
+                self.services.load(&[]);
+                self.services.settle_lifetime();
+                self.report(&errors);
+            }
+        }
+    }
+
+    /// Logs a config's errors and, before any version has loaded, shows them. Returns the first.
+    fn report(&mut self, errors: &[config::Diagnostic]) -> String {
+        for diagnostic in errors {
+            error!(%diagnostic, "config error");
+        }
+        if self.loaded {
+            warn!("the config doesn't compile: the previous version keeps running");
+        } else if let Some(surface) = &self.error {
+            surface.update(errors);
+        } else {
+            self.error = ErrorSurface::show(&self.platform, errors, self.hot_reload);
+        }
+        let first = errors.first().map(ToString::to_string).unwrap_or_default();
+        format!("the config doesn't compile: {first}")
+    }
+
+    fn kinds(
+        &self,
+        windows: Vec<slint_interpreter::ComponentDefinition>,
+    ) -> Vec<Box<dyn WindowKind>> {
+        let context = Rc::new(Context {
+            commands: self.commands.clone(),
+            services: self.services.clone(),
+            deferrals: self.deferrals.clone(),
+            shared: Some(self.shared.clone()),
+            events: self.services.event_names(),
+            library: RUNTIME_GLOBALS
+                .iter()
+                .copied()
+                .chain(
+                    self.services
+                        .registry()
+                        .tables()
+                        .globals()
+                        .map(|(global, _)| global),
+                )
+                .collect(),
+        });
+        windows
+            .into_iter()
+            .map(|definition| {
+                Box::new(Kind::new(definition, Rc::clone(&context))) as Box<dyn WindowKind>
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shell_doesnt_watch_the_config_unless_asked() {
+        let hot = |builder: ShellBuilder| builder.build().map(|shell| shell.hot_reload);
+        assert!(!hot(Shell::builder()).unwrap());
+        assert!(hot(Shell::builder().hot_reload(true)).unwrap());
+    }
+
+    #[test]
+    fn a_replaced_service_keeps_its_place_and_the_globals_stay_declared_once() {
+        let before = Shell::builder().build().unwrap().registry;
+        let index = before.index("lock").unwrap();
+        let ui = Shell::builder().ui();
+        let config = atria_lock::LockConfig::new(
+            atria_lock::Backends {
+                system_bus: None,
+                marker: None,
+                started: Instant::now(),
+            },
+            PathBuf::from("atria-lock-auth"),
+            vec![atria_lock::MethodSpec::password()],
+            ui,
+        );
+        let after = Shell::builder()
+            .replace::<atria_lock::Lock>(config)
+            .build()
+            .unwrap()
+            .registry;
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after.index("lock"), Some(index));
+    }
+
+    /// A Hyprland instance directory with an event socket and a lock naming the running test.
+    fn live_hyprland() -> (
+        tempfile::TempDir,
+        atria_hyprland::Sockets,
+        std::os::unix::net::UnixListener,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let sockets = atria_hyprland::Sockets::in_dir(dir.path());
+        let events = std::os::unix::net::UnixListener::bind(&sockets.events).unwrap();
+        std::fs::write(
+            dir.path().join("hyprland.lock"),
+            format!("{}\nwayland-1\n", std::process::id()),
+        )
+        .unwrap();
+        (dir, sockets, events)
+    }
+
+    /// The service that serves `Compositor` in the session, and every global the library offers.
+    fn compositor_session(
+        hyprland: Option<atria_hyprland::Sockets>,
+        sway: Option<PathBuf>,
+    ) -> (String, Vec<String>) {
+        let builder = Shell::bare().compositor(
+            atria_hyprland::HyprlandConfig::new(
+                hyprland.filter(atria_hyprland::Sockets::is_live),
+                |_| {},
+            ),
+            atria_sway::SwayConfig::new(sway, |_| {}),
+        );
+        let shell = builder.build().unwrap();
+        let serving: Vec<&str> = shell
+            .registry
+            .definitions()
+            .filter(|definition| {
+                definition
+                    .globals
+                    .iter()
+                    .any(|global| global.name == "Compositor")
+            })
+            .map(|definition| definition.service)
+            .collect();
+        assert_eq!(
+            serving.len(),
+            1,
+            "one service declares Compositor: {serving:?}"
+        );
+        let mut globals: Vec<String> = shell
+            .registry
+            .definitions()
+            .flat_map(|definition| {
+                definition
+                    .globals
+                    .iter()
+                    .map(|global| global.name.to_owned())
+            })
+            .collect();
+        globals.sort();
+        (serving[0].to_owned(), globals)
+    }
+
+    #[test]
+    fn the_session_is_hyprlands_first_then_sways() {
+        let (_dir, sockets, _events) = live_hyprland();
+        let sway = Some(PathBuf::from("/nonexistent/sway-ipc.sock"));
+        let served = |hyprland, sway| compositor_session(hyprland, sway).0;
+        assert_eq!(served(Some(sockets.clone()), sway.clone()), "hyprland");
+        // a signature whose instance is gone doesn't claim a sway session
+        let gone = atria_hyprland::Sockets::in_dir(Path::new("/nonexistent/hypr"));
+        assert_eq!(served(Some(gone), sway.clone()), "sway");
+        assert_eq!(served(None, sway), "sway");
+        assert_eq!(served(Some(sockets), None), "hyprland");
+        assert_eq!(served(None, None), "sway");
+    }
+
+    #[test]
+    fn every_session_offers_sway_hyprland_and_compositor() {
+        let (_dir, sockets, _events) = live_hyprland();
+        let all = ["Compositor", "Hyprland", "Sway"].map(str::to_owned);
+        assert_eq!(compositor_session(Some(sockets), None).1, all);
+        assert_eq!(compositor_session(None, None).1, all);
+    }
+
+    #[test]
+    fn sway_beside_hyprland_declares_sway_alone_and_is_needed_by_reference() {
+        let (_dir, sockets, _events) = live_hyprland();
+        let builder = Shell::bare().compositor(
+            atria_hyprland::HyprlandConfig::new(Some(sockets), |_| {}),
+            atria_sway::SwayConfig::new(None, |_| {}),
+        );
+        let shell = builder.build().unwrap();
+        let sway = shell
+            .registry
+            .definitions()
+            .find(|definition| definition.service == "sway")
+            .unwrap();
+        let globals: Vec<_> = sway.globals.iter().map(|global| global.name).collect();
+        assert_eq!(globals, ["Sway"]);
+        assert_eq!(
+            sway.globals[0].needed,
+            atria_core::definition::Needed::ByReference
+        );
+        // the whole definition beside Hyprland's would declare `Compositor` twice
+        let both = Shell::bare()
+            .service::<atria_hyprland::Hyprland>(atria_hyprland::HyprlandConfig::new(None, |_| {}))
+            .service::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .build();
+        assert!(matches!(both, Err(Error::Duplicate(_))));
+    }
+
+    #[test]
+    fn hyprland_beside_sway_declares_hyprland_alone_and_is_needed_by_reference() {
+        let builder = Shell::bare().compositor(
+            atria_hyprland::HyprlandConfig::new(None, |_| {}),
+            atria_sway::SwayConfig::new(None, |_| {}),
+        );
+        let shell = builder.build().unwrap();
+        let hyprland = shell
+            .registry
+            .definitions()
+            .find(|definition| definition.service == "hyprland")
+            .unwrap();
+        let globals: Vec<_> = hyprland.globals.iter().map(|global| global.name).collect();
+        assert_eq!(globals, ["Hyprland"]);
+        assert_eq!(
+            hyprland.globals[0].needed,
+            atria_core::definition::Needed::ByReference
+        );
+    }
+
+    #[test]
+    fn a_service_registered_twice_fails_the_build() {
+        let shell = Shell::builder().service::<atria_clock::Clock>(()).build();
+        assert!(matches!(shell, Err(Error::Duplicate(_))), "{shell:?}");
+    }
+
+    #[test]
+    fn quit_is_refused_while_the_session_is_locked_or_locking() {
+        for lock in [LockState::Locking, LockState::Locked] {
+            let refusal = quit_refusal(lock).unwrap();
+            assert!(!refusal.hints.is_empty(), "{lock:?} says what to do");
+            assert_eq!(refusal.code, ipc::ErrorCode::Refused);
+        }
+        for lock in [LockState::Unlocked, LockState::Refused] {
+            assert_eq!(quit_refusal(lock), None, "{lock:?}");
+        }
+    }
+
+    fn methods_in(settings: Option<&str>) -> Vec<atria_lock::MethodSpec> {
+        let dir = tempfile::TempDir::new().unwrap();
+        if let Some(text) = settings {
+            std::fs::write(dir.path().join("settings.toml"), text).unwrap();
+        }
+        lock_methods(Some(dir.path()))
+    }
+
+    #[test]
+    fn the_locks_methods_come_from_the_settings_and_a_bad_table_leaves_the_password() {
+        let password = vec![atria_lock::MethodSpec::password()];
+        assert_eq!(methods_in(None), password);
+        assert_eq!(methods_in(Some("terminal = \"foot\"\n")), password);
+        let two = methods_in(Some(
+            "[atria.lock.methods.password]\n[atria.lock.methods.fingerprint]\npassive = true\n",
+        ));
+        let ids: Vec<_> = two.iter().map(|spec| spec.id.as_str()).collect();
+        assert_eq!(ids, ["fingerprint", "password"]);
+        // no typed method: a lock that only a reader unlocks could not be unlocked when it fails
+        assert_eq!(
+            methods_in(Some("[atria.lock.methods.fingerprint]\npassive = true\n")),
+            password
+        );
+        // a file that doesn't parse has its problem reported where the settings load
+        assert_eq!(methods_in(Some("[lock\n")), password);
+    }
+
+    #[test]
+    fn the_shell_registers_the_lock_service() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            "[atria.lock.methods.password]\n[atria.lock.methods.face]\npassive = true\n",
+        )
+        .unwrap();
+        let shell = Shell::builder().config_dir(dir.path()).build().unwrap();
+        assert!(shell.registry.index("lock").is_some());
+    }
+}

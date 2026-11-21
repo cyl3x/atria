@@ -1,0 +1,299 @@
+// The screen-share chooser: xdg-desktop-portal-wlr runs `atria msg call screencast-chooser`
+// when an application asks to share the screen, and reads the choice from its stdout (see
+// docs/architecture.md, "Screen-share chooser"). The handler defers the call and shows live
+// previews of every output and window; a click answers `Monitor: <output>` or `Window: <id>`
+// (what xdpw's `simple` chooser type takes), Escape or Cancel answers nothing, which declines.
+// Nothing is selected when it opens, and it takes no answer until half a second after its first
+// frame (`Armed`): it is the only consent for a screencast, and a key or click meant for another
+// window can land in it as it appears.
+// Test hook: the `armed` text (`ready` once it takes an answer), which the end-to-end tests wait
+// for instead of a fixed time; it has no size, so it draws nothing and takes no room.
+//
+// In sway's config nothing is needed; in the portal's config:
+//   [screencast]
+//   chooser_type=simple
+//   chooser_cmd=atria msg call screencast-chooser
+// (NixOS: `programs.atria.screencastChooser.enable`.)
+
+import { Armed, Ipc, KeyboardFocus, Layer, PointerInput, Surface } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Outputs } from "@atria/outputs.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Caption, Label, PanelFrame, ShellWindow, Title } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+component Tile inherits Rectangle {
+    in property <CaptureTarget> target;
+    // whether the picture refreshes, which costs a capture every interval
+    in property <bool> live;
+    in property <string> title;
+    in property <string> caption;
+    in property <bool> selected;
+    callback chosen();
+    // the pointer moved over the tile
+    callback hovered();
+    callback hover-changed(bool);
+    property <image> image: root.live ? Capture.preview-every(root.target, 160pt, 90pt, 500ms) : Capture.preview(root.target, 160pt, 90pt);
+    background: root.selected ? Theme.selection : transparent;
+    border-radius: Theme.radius / 2;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.chosen(); }
+
+    VerticalLayout {
+        padding: Theme.spacing;
+        spacing: Theme.spacing / 2;
+        // the box is there from the start: the tile's size doesn't change when the frame arrives
+        Rectangle {
+            width: 160pt;
+            height: 90pt;
+            Rectangle {
+                background: Theme.raised;
+                border-radius: Theme.radius / 2;
+            }
+            Image {
+                source: root.image;
+                width: 100%;
+                height: 100%;
+                image-fit: contain;
+                opacity: root.image.width > 0 ? 1 : 0;
+                animate opacity { duration: Theme.animation-duration; }
+            }
+        }
+        Label { text: root.title; overflow: elide; width: 160pt; }
+        Caption { text: root.caption; overflow: elide; width: 160pt; }
+    }
+    area := TouchArea {
+        // the pointer entered or left the tile
+        changed has-hover => { root.hover-changed(self.has-hover); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move { root.hovered(); }
+        }
+        clicked => { root.chosen(); }
+    }
+}
+
+// a thin bar beside the tiles, only while they overflow; it follows the view and can be dragged
+component Scrollbar inherits Rectangle {
+    in property <length> content-y;
+    in property <length> content-height;
+    callback scrolled(length);
+
+    property <length> range: max(0pt, root.content-height - root.height);
+    property <length> thumb: root.content-height > 0pt ? max(16pt, root.height * root.height / root.content-height) : root.height;
+    property <length> grabbed;
+
+    width: 3pt;
+    background: Theme.raised;
+    border-radius: self.width / 2;
+    visible: root.range > 0pt;
+    accessible-role: none;
+
+    Rectangle {
+        y: root.range > 0pt ? -root.content-y / root.range * (root.height - root.thumb) : 0pt;
+        height: root.thumb;
+        background: area.pressed || area.has-hover ? Theme.accent : Theme.border;
+        border-radius: root.border-radius;
+    }
+    area := TouchArea {
+        // a wider target than the bar
+        x: -3pt;
+        width: parent.width + 6pt;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.grabbed = root.content-y; }
+        }
+        moved => {
+            if root.height > root.thumb {
+                root.scrolled(root.grabbed - (self.mouse-y - self.pressed-y) * root.range / (root.height - root.thumb));
+            }
+        }
+    }
+}
+
+export component Chooser inherits ShellWindow {
+    namespace: "atria-chooser";
+    layer: Layer.overlay;
+    // top and bottom only: horizontally centred, and as tall as the output minus what others reserve
+    anchors: { top: true, bottom: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: keys;
+    escape-hides: true;
+    // the transparent rest of the column takes no clicks
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height }];
+
+    // the id of the waiting call, 0 while none waits
+    property <int> call;
+    // the tile the keyboard or the pointer is on; -1 until one is
+    property <int> selected: -1;
+    // whether the keyboard moved the selection since the pointer last moved
+    property <bool> keyboard-moved;
+    // how many tiles the pointer is over: a tile's touch area is in front of the frame's
+    property <int> hovered-tiles;
+    property <bool> pointer-in-frame: root.hovered-tiles > 0 || hover.has-hover;
+    property <int> count: Outputs.heads.length + Toplevels.toplevels.length;
+    // a single row while the tiles fit in it
+    property <int> columns: clamp(root.count, 1, 4);
+    property <length> tile-width: 172pt;
+    property <length> tile-height: 136pt;
+    property <length> screen-margin: 2 * Theme.spacing;
+    property <int> rows: max(1, ceil(root.count / root.columns));
+    // the tiles get what is left of the window, in whole rows, and at least one
+    property <length> chrome: 2 * Theme.padding + 2 * Theme.spacing + title.preferred-height + footer.preferred-height;
+    property <int> rows-fitting: max(1, floor((root.height - 2 * root.screen-margin - root.chrome) / root.tile-height));
+    property <bool> overflows: root.rows > root.rows-fitting;
+    property <length> area-height: min(root.rows, root.rows-fitting) * root.tile-height;
+    // not in a layout: a layout would make the window's height depend on its content, and the
+    // tiles' height on the window's
+    property <length> frame-width: root.columns * root.tile-width + 2 * Theme.padding + (root.overflows ? Theme.spacing + 3pt : 0pt);
+    preferred-width: root.frame-width;
+
+    // a new request disarms it again
+    armed := Armed { key: "\{root.call}"; }
+
+    // IPC handler: what xdg-desktop-portal-wlr's `chooser_cmd` calls
+    callback screencast-chooser() -> string;
+    screencast-chooser => {
+        // a second request while one is open declines the first
+        root.answer("");
+        root.call = Ipc.defer();
+        root.selected = -1;
+        root.keyboard-moved = false;
+        root.hovered-tiles = 0;
+        tiles.content-y = 0pt;
+        if root.call != 0 { Surface.show(); }
+        return "";
+    }
+
+    // a dismissed chooser declines
+    callback hidden();
+    hidden => {
+        if root.call != 0 {
+            Ipc.reply(root.call, "");
+            root.call = 0;
+        }
+    }
+
+    function answer(choice: string) {
+        if root.call != 0 {
+            Ipc.reply(root.call, choice);
+            root.call = 0;
+        }
+        Surface.hide();
+    }
+
+    function choose(index: int) {
+        if !armed.armed || index < 0 || index >= root.count { return; }
+        let outputs = Outputs.heads.length;
+        root.answer(index < outputs ? "Monitor: " + Outputs.heads[index].id : "Window: " + Toplevels.toplevels[index - outputs].id);
+    }
+
+    // moves the selection with the keyboard and scrolls it into view; a hovered tile never scrolls
+    function step(by: int) {
+        if root.count == 0 { return; }
+        root.selected = root.selected < 0 ? 0 : Math.clamp(root.selected + by, 0, root.count - 1);
+        root.keyboard-moved = true;
+        let top = floor(root.selected / root.columns) * root.tile-height;
+        if top < -tiles.content-y {
+            tiles.content-y = -top;
+        } else if top + root.tile-height > -tiles.content-y + tiles.height {
+            tiles.content-y = -(top + root.tile-height - tiles.height);
+        }
+    }
+
+    // only the selected tile is kept live, and only while someone is looking at it: the pointer is
+    // over the frame, or the keyboard moved the selection since the pointer last moved
+    property <bool> watching: root.pointer-in-frame || root.keyboard-moved;
+
+    Text {
+        width: 0;
+        height: 0;
+        text: armed.armed ? "ready" : "not yet";
+        accessible-role: text;
+        accessible-id: "armed";
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { if !event.repeat { root.choose(root.selected); } return accept; }
+            if event.text == Key.RightArrow || event.text == Key.Tab { root.step(1); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab { root.step(-1); return accept; }
+            if event.text == Key.DownArrow { root.step(root.columns); return accept; }
+            if event.text == Key.UpArrow { root.step(-root.columns); return accept; }
+            reject
+        }
+        // holds the frame, so that it is hovered while the pointer is over the frame or a tile
+        hover := TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move { root.keyboard-moved = false; }
+            }
+
+            frame := PanelFrame {
+                y: (root.height - self.height) / 2;
+                width: root.frame-width;
+                height: root.area-height + root.chrome;
+                title := Title { text: @tr("Share your screen"); }
+                if !Capture.available: Caption {
+                    text: @tr("no previews");
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    height: root.area-height;
+                    tiles := Flickable {
+                        width: root.columns * root.tile-width;
+                        content-width: self.width;
+                        content-height: root.rows * root.tile-height;
+                        for output[index] in Outputs.heads: Tile {
+                            x: Math.mod(index, root.columns) * root.tile-width;
+                            y: floor(index / root.columns) * root.tile-height;
+                            width: root.tile-width;
+                            height: root.tile-height;
+                            target: { kind: CaptureKind.output, id: output.id };
+                            live: index == root.selected && root.watching;
+                            selected: index == root.selected;
+                            title: output.id;
+                            caption: @tr("screen");
+                            hovered => {
+                                root.selected = index;
+                                root.keyboard-moved = false;
+                            }
+                            hover-changed(over) => { root.hovered-tiles = max(0, root.hovered-tiles + (over ? 1 : -1)); }
+                            chosen => { root.choose(index); }
+                        }
+                        for window[window-index] in Toplevels.toplevels: Tile {
+                            property <int> index: Outputs.heads.length + window-index;
+                            x: Math.mod(self.index, root.columns) * root.tile-width;
+                            y: floor(self.index / root.columns) * root.tile-height;
+                            width: root.tile-width;
+                            height: root.tile-height;
+                            target: { kind: CaptureKind.toplevel, id: window.id };
+                            live: self.index == root.selected && root.watching;
+                            selected: self.index == root.selected;
+                            title: window.title;
+                            caption: window.app-id;
+                            hovered => {
+                                root.selected = self.index;
+                                root.keyboard-moved = false;
+                            }
+                            hover-changed(over) => { root.hovered-tiles = max(0, root.hovered-tiles + (over ? 1 : -1)); }
+                            chosen => { root.choose(self.index); }
+                        }
+                    }
+                    if root.overflows: Scrollbar {
+                        content-y: tiles.content-y;
+                        content-height: tiles.content-height;
+                        scrolled(y) => { tiles.content-y = Math.clamp(y, -(tiles.content-height - tiles.height), 0pt); }
+                    }
+                }
+                footer := Caption {
+                    text: @tr("Escape declines");
+                    accessible-role: button;
+                    accessible-label: "cancel";
+                    accessible-action-default => { root.answer(""); }
+                    TouchArea { clicked => { root.answer(""); } }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+// The lint `size-animated`: an allow on a component's declaration covers every animated size
+// inside it, so a component that animates several does not repeat it.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+// atria: allow(size-animated)
+component Drawer inherits VerticalLayout {
+    Rectangle {
+        width: 10px;
+        animate width { duration: 100ms; }
+    }
+    Rectangle {
+        width: 20px;
+        animate width { duration: 100ms; }
+    }
+}
+
+export component Covered inherits LayerWindow {
+    Drawer { }
+}

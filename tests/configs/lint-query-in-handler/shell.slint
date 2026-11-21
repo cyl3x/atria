@@ -1,0 +1,24 @@
+// The lint `query-in-handler`: a query in a handler, a `changed` handler or `init` answers once,
+// with its pending value at first. A binding that calls it, a function (`Clock.format` answers at
+// once) and the silenced query are fine.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Network } from "@atria/network.slint";
+
+export component Asks inherits LayerWindow {
+    property <float> received: Network.traffic("wlan0").rx-bytes-per-second;
+    property <string> shown;
+    property <bool> waiting;
+    TouchArea {
+        clicked => {
+            root.shown = Network.traffic("wlan0").rx-bytes-per-second;
+            root.shown = Clock.format(Clock.now, "%H:%M");
+            // atria: allow(query-in-handler)
+            root.shown = Network.traffic("eth0").rx-bytes-per-second;
+        }
+    }
+    changed shown => {
+        root.waiting = Network.traffic("lo").rx-bytes-per-second > 0;
+    }
+}

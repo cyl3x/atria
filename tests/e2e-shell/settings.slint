@@ -1,0 +1,22 @@
+// The example shell's settings: what `settings.toml` fills (docs/guide, "Settings"). The `[theme]`
+// table fills the `Theme` global (theme.slint) the same way.
+
+/// The dock (dock.slint): `[dock]` in settings.toml.
+export struct DockSettings {
+    /// The app ids of the pinned applications, in order, as their windows report them.
+    pinned: [string],
+    /// Slides the dock away while a window covers the bottom of the screen; the pointer at the
+    /// bottom edge brings it back.
+    autohide: bool,
+}
+
+export global Settings {
+    /// Where screenshots are saved, without a trailing slash; a leading `~/` is the home
+    /// directory, and the directory has to exist.
+    in property <string> directory: "~/Pictures";
+    /// The dock.
+    in property <DockSettings> dock: { pinned: ["foot", "firefox"], autohide: true };
+    /// Seconds the session menu counts down while it is shown before it powers off; 0 for no
+    /// countdown. (The tests of session.slint's countdown set it.)
+    in property <int> power-countdown: 0;
+}

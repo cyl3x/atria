@@ -1,0 +1,27 @@
+// The lint `lock-transparent`: a lock window's `background` stays opaque. `Faded` and `Clear` are
+// not; `Opaque` and `Default` are, `Bound` isn't a constant, and `Allowed` is silenced.
+
+import { LockWindow } from "@atria/lib.slint";
+
+export component Opaque inherits LockWindow {
+    background: #202020;
+}
+
+export component Default inherits LockWindow { }
+
+export component Faded inherits LockWindow {
+    background: #20202080;
+}
+
+export component Clear inherits LockWindow {
+    background: transparent;
+}
+
+export component Bound inherits LockWindow {
+    background: self.width > 0px ? #202020 : #20202080;
+}
+
+export component Allowed inherits LockWindow {
+    // atria: allow(lock-transparent)
+    background: #20202080;
+}

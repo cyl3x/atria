@@ -1,0 +1,71 @@
+// The OSD: the volume or the brightness for a moment after it changes, whatever changed it (keys,
+// a mixer, another program), at the bottom of the focused output.
+
+import { Layer, PointerInput, Surface } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Caption, Label, PanelFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component Osd inherits ShellWindow {
+    namespace: "atria-osd";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    starts-hidden: true;
+    hide-after: 1500ms;
+    pointer-input: PointerInput.none;
+
+    // what the last change was about
+    property <bool> showing-volume: true;
+
+    callback audio-sink-changed(volume: float, muted: bool);
+    audio-sink-changed(volume, muted) => {
+        root.showing-volume = true;
+        Surface.show();
+    }
+
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => {
+        root.showing-volume = false;
+        Surface.show();
+    }
+
+    property <float> level: root.showing-volume ? Audio.sink.volume : Backlight.screen.brightness;
+
+    VerticalLayout {
+        // off the bottom edge
+        padding-bottom: 48pt;
+        PanelFrame {
+            width: 220pt;
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                Label {
+                    width: 64pt;
+                    text: root.showing-volume ? (Audio.sink.muted ? "muted" : "volume") : "brightness";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Rectangle {
+                        height: 6pt;
+                        border-radius: 3pt;
+                        background: Theme.border;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(root.level, 0, 1);
+                            border-radius: 3pt;
+                            background: root.showing-volume && Audio.sink.muted ? Theme.muted : Theme.accent;
+                        }
+                    }
+                }
+                Caption {
+                    // the test a_change_from_the_panels_slider_shows_the_osd_too
+                    accessible-id: "osd-level";
+                    width: 32pt;
+                    horizontal-alignment: right;
+                    text: round(100 * root.level) + "%";
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,181 @@
+// The controller's wheel: a ring of actions opened by holding a controller's PS or guide button,
+// chosen with the left stick. Cross (A) or letting the stick go back to the centre opens the
+// pointed one, circle (B) closes the wheel. The controllers are grabbed while it's open, so a game
+// doesn't get the presses too. Desktop mode, which turns the sticks into a pointer, is a slice.
+//
+// While the wheel is shown it takes desktop mode's D-pad (`PadKeysToShell`), as the on-screen keyboard does.
+//
+// The window is click-through. Only the window on the output with the focus gets `pad-wheel`, so
+// only its ring is drawn; every window follows `Pad.wheel-open` to hide again.
+
+import { Layer, Lists, PointerInput, Shell, Surface } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Pad, PadDesktop, PadKey, PadLayout, PadKeysToShell } from "@atria/pad.slint";
+import { Sway } from "@atria/sway.slint";
+import { Caption, Label, PanelFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+import { State } from "state.slint";
+
+enum Action { none, fullscreen, scratchpad, close }
+
+struct Slice {
+    label: string,
+    /// A command line for `Exec.shell`, on any compositor.
+    exec: string,
+    /// What to do instead: the fullscreen and close slices act on the focused window through
+    /// `Compositor`, which every compositor has; the scratchpad is sway's own, through `Sway.run`.
+    /// With no `exec` and no action, desktop mode's switch.
+    action: Action,
+}
+
+export component Wheel inherits ShellWindow {
+    namespace: "atria-wheel";
+    layer: Layer.overlay;
+    pointer-input: PointerInput.none;
+    starts-hidden: true;
+    per-output: true;
+    preferred-width: 2 * ring + tile-width + 2 * margin;
+    preferred-height: 2 * ring + tile-height + 2 * margin;
+
+    property <[Slice]> slices: [
+        { label: "Terminal", exec: "foot" },
+        { label: "Browser", exec: "firefox" },
+        { label: "Files", exec: "thunar" },
+        { label: "Fullscreen", action: Action.fullscreen },
+        { label: "Scratchpad", action: Action.scratchpad },
+        { label: "Desktop mode" },
+        { label: "Close window", action: Action.close },
+    ];
+    property <length> ring: 92pt;
+    property <length> tile-width: 66pt;
+    property <length> tile-height: 34pt;
+    property <length> margin: 14pt;
+    property <bool> shown;
+    // the slice the stick pointed at last, which letting go of the stick opens
+    property <int> armed: -1;
+    // the window with the focus, which the fullscreen and close slices act on
+    property <int> focused-window: Lists.find-compositor-window(Compositor.windows, [Lists.equals("focused", "true")]);
+
+    // the stick is out far enough to mean a direction; slices run clockwise from the top
+    property <bool> pushed: Math.sqrt(Pad.stick-x * Pad.stick-x + Pad.stick-y * Pad.stick-y) >= 0.5;
+    property <int> pointed: root.pushed ? Math.mod(
+        Math.round(Math.mod(Math.atan2(Pad.stick-x, -Pad.stick-y) / 1deg + 360, 360) / 360 * root.slices.length),
+        root.slices.length) : -1;
+
+    // while the wheel is shown, desktop mode sends the D-pad to it, not to the applications
+    PadKeysToShell { }
+
+    // IPC-style handlers the runtime calls for the controllers
+    callback pad-key-pressed(/* key */ PadKey);
+    callback pad-wheel-changed(/* open */ bool);
+    pad-wheel-changed(open) => {
+        if open {
+            root.armed = -1;
+            root.shown = true;
+            Pad.set-grabbed(true);
+            Shell.show(root.namespace);
+        }
+    }
+    pad-key-pressed(key) => {
+        if !root.shown { return; }
+        if key == PadKey.confirm {
+            root.open(root.pointed);
+        } else if key == PadKey.back {
+            Pad.close-wheel();
+        }
+    }
+
+    // however the wheel closed (a pick, circle, its controller leaving), every window ends with it
+    property <bool> wheel-open: Pad.wheel-open;
+    changed wheel-open => {
+        if !root.wheel-open {
+            root.shown = false;
+            Pad.set-grabbed(false);
+            Surface.hide();
+        }
+    }
+
+    // letting go of the stick opens the slice it last pointed at
+    changed pointed => {
+        if !root.shown { return; }
+        if root.pointed >= 0 {
+            root.armed = root.pointed;
+        } else if root.armed >= 0 {
+            root.open(root.armed);
+        }
+    }
+
+    function open(index: int) {
+        if index < 0 || index >= root.slices.length { return; }
+        if root.slices[index].exec != "" {
+            Exec.shell(root.slices[index].exec);
+        } else if root.slices[index].action == Action.fullscreen {
+            if root.focused-window >= 0 {
+                Compositor.set-fullscreen(Compositor.windows[root.focused-window].id, !Compositor.windows[root.focused-window].fullscreen);
+            }
+        } else if root.slices[index].action == Action.scratchpad {
+            Sway.run("scratchpad show");
+        } else if root.slices[index].action == Action.close {
+            if root.focused-window >= 0 {
+                Compositor.close(Compositor.windows[root.focused-window].id);
+            }
+        } else {
+            State.pad-desktop = !State.pad-desktop;
+        }
+        Pad.close-wheel();
+    }
+
+    if root.shown && Pad.wheel-open: Rectangle {
+        for slice[index] in root.slices: Rectangle {
+            property <angle> angle: index / root.slices.length * 360deg;
+            x: (root.width - self.width) / 2 + root.ring * Math.sin(self.angle);
+            y: (root.height - self.height) / 2 - root.ring * Math.cos(self.angle);
+            width: root.tile-width;
+            height: root.tile-height;
+            border-radius: Theme.radius / 2;
+            border-width: Theme.border-width;
+            border-color: index == root.pointed ? Theme.accent : Theme.border;
+            background: index == root.pointed ? Theme.accent
+                : slice.exec == "" && slice.action == Action.none && Pad.desktop == PadDesktop.on ? Theme.warning : Theme.surface;
+            animate background { duration: Theme.animation-duration; }
+            Label {
+                text: slice.label;
+                color: index == root.pointed || (slice.exec == "" && slice.action == Action.none && Pad.desktop == PadDesktop.on) ? Theme.background : Theme.foreground;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        PanelFrame {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: 84pt;
+            height: 66pt;
+            Label {
+                text: root.pointed >= 0 ? root.slices[root.pointed].label : @tr("Point the stick");
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Caption {
+                text: Pad.layout == PadLayout.xbox
+                    ? @tr("A open · B close")
+                    : @tr("× open · ○ close");
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 22pt;
+                border-width: Theme.border-width;
+                border-color: Theme.border;
+                Rectangle {
+                    width: 4pt;
+                    height: 4pt;
+                    border-radius: 2pt;
+                    background: root.pushed ? Theme.accent : Theme.foreground;
+                    x: (parent.width - self.width) / 2 + Pad.stick-x * (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2 + Pad.stick-y * (parent.height - self.height) / 2;
+                }
+            }
+        }
+    }
+}

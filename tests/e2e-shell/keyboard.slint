@@ -1,0 +1,149 @@
+// The on-screen keyboard: a layer window at the bottom of the screen that never takes the keyboard,
+// and the `OnScreenKeyboard` component it holds, which the lock screen shows too. The keys are
+// `KeyGrid` in keys.slint, which the greeter shows as well; this file styles it with `Theme` and
+// routes what it types.
+//
+// It shows itself while the user touches a text field of the shell (`Keyboard.touch-typing`, even
+// with a hardware keyboard connected) or while `State.keyboard-open` is set by hand
+// (`atria msg call toggle-keyboard`, for the fields of other applications). It goes when the user
+// goes back to the hardware keyboard or the mouse (`touch-typing` ends), when its hide key is
+// pressed (`Keyboard.dismiss()`: a tap on the field shows it again), or when `toggle-keyboard`
+// closes it.
+//
+// Where a key goes (`mode`):
+//   - a field of the shell has the touch (`Keyboard.touch-typing`), and always in the lock
+//     screen: `Keyboard.send` types into the window that has the keyboard;
+//   - else a field of another application is active (`InputMethod.active`): characters are
+//     committed with `InputMethod.commit`, Backspace, Enter and the arrows are keys;
+//   - else, opened by hand where `InputMethod.available`: every key is a key (terminals, Xwayland);
+//   - else `Keyboard.send`.
+// The input method needs the user's grant (`ATRIA_INPUT_METHOD`, docs/guide/how-to/touch.md).
+//
+// A tap types when the finger lifts, so a long press can open the accents (`ä à á â` on `a`): slide
+// to one and lift. Backspace and the arrows type on the touch and repeat while it lasts. Shift
+// latches for one character and locks with a second tap soon after (Caps); `?123` is the page of
+// digits and symbols. The letters come from `Compositor.keyboard-layout.id` (`us` and `de`, `us`
+// for any other); a number pad replaces them for a number field.
+//
+// A controller drives it too: the D-pad moves a highlight over the keys, cross presses the
+// highlighted one, circle hides the keyboard, L1 is Backspace and R1 is space. The highlight shows
+// from the first controller key and goes at the next tap. While it is shown the window takes the
+// controller's keys (`pad-key-pressed` answers `accept`), and `PadKeysToShell` makes desktop mode
+// send the D-pad to the shell.
+//
+// The window reserves no space while it types into the shell's own fields, which sit in overlay
+// windows, so tiled windows don't jump when it shows; opened by hand it reserves its height, so
+// the application's field isn't covered.
+
+import { ExclusiveZone, Keyboard, Layer, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { PadKey, PadKeysToShell } from "@atria/pad.slint";
+import { InputMethod, InputMethodPurpose } from "@atria/inputmethod.slint";
+import { KeyGrid } from "keys.slint";
+import { ShellWindow } from "widgets.slint";
+import { State } from "state.slint";
+import { Theme } from "theme.slint";
+
+/// The keyboard itself, to put in any window: the `KeyGrid` styled by `Theme` and routed by `mode`.
+/// `shell-only` types with `Keyboard.send` and never with the input method (the lock screen); `hide` is
+/// called by the key that hides it, which `can-hide` removes.
+export component OnScreenKeyboard inherits KeyGrid {
+    in property <bool> shell-only;
+    layout: Compositor.has-keyboard-layout ? Compositor.keyboard-layout.id : "us";
+    style: {
+        surface: Theme.surface,
+        raised: Theme.raised,
+        border: Theme.border,
+        accent: Theme.accent,
+        selection: Theme.selection,
+        background: Theme.background,
+        foreground: Theme.foreground,
+        radius: Theme.radius,
+        spacing: Theme.spacing,
+        border-width: Theme.border-width,
+        control-height: Theme.control-height,
+        font-size: Theme.font-size,
+    };
+
+    // where a key goes: 0 `Keyboard.send`, 1 text committed to another application, 2 keys to it
+    property <int> mode: root.shell-only || Keyboard.touch-typing ? 0
+        : InputMethod.active ? 1
+        : State.keyboard-open && InputMethod.available ? 2
+        : 0;
+
+    numeric: root.shell-only || Keyboard.touch-typing
+        ? Keyboard.input-type == InputType.number || Keyboard.input-type == InputType.decimal
+        : InputMethod.active && (InputMethod.purpose == InputMethodPurpose.digits || InputMethod.purpose == InputMethodPurpose.number || InputMethod.purpose == InputMethodPurpose.pin);
+
+    character(text) => {
+        if root.mode == 1 {
+            InputMethod.commit(text);
+        } else if root.mode == 2 {
+            InputMethod.press(text);
+            InputMethod.release(text);
+        } else {
+            Keyboard.send(text, {});
+        }
+    }
+
+    // Backspace, Enter and the arrows are keys wherever they go
+    key(key) => {
+        if root.mode == 0 {
+            Keyboard.send(key, {});
+        } else {
+            InputMethod.press(key);
+            InputMethod.release(key);
+        }
+    }
+}
+
+export component OnScreenKeyboardWindow inherits ShellWindow {
+    namespace: "keyboard";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    exclusive-zone: State.keyboard-open ? ExclusiveZone.auto : ExclusiveZone.respect;
+    starts-hidden: true;
+    shown-while: Keyboard.touch-typing || State.keyboard-open;
+
+    // `atria msg call toggle-keyboard`: the keyboard by hand, for another application's field
+    callback toggle-keyboard();
+    toggle-keyboard => {
+        State.keyboard-open = !State.keyboard-open;
+        if !State.keyboard-open { Keyboard.dismiss(); }
+    }
+
+    // a controller's keys while the keyboard is shown, which take them from the window with the
+    // text field: `back` hides it, the others go to the keyboard
+    callback pad-key-pressed(/* key */ PadKey) -> EventResult;
+    property <string> pad-name;
+    property <int> pad-count;
+    pad-key-pressed(key) => {
+        if !Surface.shown { return EventResult.reject; }
+        if key == PadKey.back {
+            State.keyboard-open = false;
+            Keyboard.dismiss();
+        } else {
+            root.pad-name = key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
+                : key == PadKey.confirm ? "confirm" : key == PadKey.next ? "next" : "prev";
+            root.pad-count += 1;
+        }
+        return EventResult.accept;
+    }
+
+    // while it is shown, desktop mode sends the D-pad here, not to the applications
+    PadKeysToShell { }
+
+    // made at each show and dropped at each hide: hidden, the window costs no keys, and every
+    // show starts on the letters with Shift off
+    HorizontalLayout {
+        if Surface.shown: OnScreenKeyboard {
+            pad-name: root.pad-name;
+            pad-count: root.pad-count;
+            hide => {
+                State.keyboard-open = false;
+                Keyboard.dismiss();
+            }
+        }
+    }
+}
+

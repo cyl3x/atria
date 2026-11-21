@@ -1,0 +1,208 @@
+// The panel's power, system, display and clipboard tabs.
+
+import { AttemptStatus } from "@atria/lib.slint";
+import { Appearance } from "@atria/appearance.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Clipboard, ClipboardKind } from "@atria/clipboard.slint";
+import { Gamma } from "@atria/gamma.slint";
+import { Icons } from "@atria/icons.slint";
+import { Idle } from "@atria/idle.slint";
+import { Outputs, OutputStatus } from "@atria/outputs.slint";
+import { Power, PowerChargeState } from "@atria/power.slint";
+import { Session } from "@atria/session.slint";
+import { Source, Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { System, SystemSignal } from "@atria/system.slint";
+import { Caption, Heading, Label, Slider, TextButton } from "widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export component PowerSection inherits VerticalLayout {
+    spacing: Theme.spacing;
+    callback session-menu();
+
+    pure function hours(time: duration) -> string {
+        let minutes = floor(time / 60s);
+        return floor(minutes / 60) + " h " + mod(minutes, 60) + " min";
+    }
+
+    if !Power.available: Caption { text: "no UPower or power profiles"; }
+    if Power.has-summary: HorizontalLayout {
+        spacing: Theme.spacing;
+        Image {
+            source: Icons.icon(Power.summary.icon-name, 16pt);
+            width: 16pt;
+            height: 16pt;
+            colorize: Theme.foreground;
+        }
+        Label {
+            text: round(Power.summary.level * 100) + "%, "
+                + (Power.summary.state == PowerChargeState.charging ? "charging" : Power.summary.state == PowerChargeState.full ? "full" : "discharging")
+                + (Power.summary.has-time-to-empty ? ", " + root.hours(Power.summary.time-to-empty) + " left" : "")
+                + (Power.summary.has-time-to-full ? ", full in " + root.hours(Power.summary.time-to-full) : "");
+        }
+    }
+    if Power.upower-available && !Power.has-summary: Caption { text: "no battery powers this computer"; }
+    for device in Power.devices: Caption {
+        text: (device.model != "" ? device.model : device.id) + ": " + round(device.charge.level * 100) + "%";
+    }
+
+    Heading { text: "Profile"; }
+    if !Power.profiles-available: Caption { text: "no power profiles daemon"; }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        alignment: start;
+        for profile in Power.profiles: TextButton {
+            id: "power/profile/" + profile;
+            text: profile;
+            active: profile == Power.profile;
+            // the test the_panels_power_tab_sets_the_profile_the_daemon_reports
+            accessible-description: profile == Power.profile ? "selected" : "";
+            clicked => { Power.set-profile(profile); }
+        }
+    }
+    if Power.has-performance-degraded: Caption { text: "performance degraded: " + Power.performance-degraded; color: Theme.warning; }
+
+    Heading { text: "Session"; }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        alignment: start;
+        TextButton { id: "power/session"; text: "lock, suspend, power off…"; enabled: Session.available; clicked => { root.session-menu(); } }
+    }
+    if Appearance.available: Caption { text: Appearance.dark ? "the desktop prefers a dark style" : "the desktop doesn't ask for a dark style"; }
+}
+
+export component SystemSection inherits VerticalLayout {
+    // read once, while this tab is drawn: the call is the request
+    property <Source> kernel: { command: "uname -sr" };
+    spacing: Theme.spacing;
+
+    Label {
+        text: System.has-cpu ? "CPU " + round(System.cpu.total * 100) + "% over " + System.cpu.cores.length + " cores" : "CPU: after the first interval";
+    }
+    if System.has-cpu: HorizontalLayout {
+        height: 24pt;
+        spacing: 1px;
+        alignment: start;
+        for sample in System.cpu.history: VerticalLayout {
+            alignment: end;
+            Rectangle { width: 3px; height: max(1px, 24pt * sample); background: Theme.accent; }
+        }
+    }
+    if System.has-memory: Label {
+        text: "memory " + Strings.bytes(System.memory.total - System.memory.available) + " of " + Strings.bytes(System.memory.total);
+    }
+    if System.has-load: Caption {
+        text: "load " + Strings.number(System.load.one, 2) + " " + Strings.number(System.load.five, 2) + " " + Strings.number(System.load.fifteen, 2)
+            + (System.has-uptime ? ", up " + floor(System.uptime / 3600000ms) + " h " + mod(floor(System.uptime / 60000ms), 60) + " min" : "")
+            + " · " + Sources.output(root.kernel).text;
+    }
+    for sensor in System.sensors("cpu"): Caption { text: sensor.label + ": " + round(sensor.value) + " °C"; }
+    for sensor in System.sensors("nvme"): Caption { text: sensor.label + ": " + round(sensor.value) + " °C"; }
+
+    Heading { text: "Busiest processes"; }
+    if System.processes.length == 0: Caption { text: "after the second read"; }
+    for process in System.processes: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption {
+            horizontal-stretch: 1;
+            overflow: elide;
+            text: process.name + ": " + round(process.cpu * 100) + "%, " + Strings.bytes(process.memory);
+        }
+        if process.signalable: TextButton { id: "system/term/" + process.id; text: "term"; clicked => { System.signal(process.id, SystemSignal.term); } }
+    }
+}
+
+export component DisplaySection inherits VerticalLayout {
+    spacing: Theme.spacing;
+
+    Heading { text: "Brightness"; }
+    if !Backlight.available: Caption { text: "no backlight"; }
+    if Backlight.available: Slider {
+        id: "display/brightness";
+        label: "brightness";
+        value: Backlight.screen.brightness;
+        moved(value) => { Backlight.set-brightness(Backlight.screen.id, max(value, 0.05)); }
+    }
+
+    Heading { text: "Night light"; }
+    if !Gamma.available: Caption { text: "no gamma control"; }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        alignment: start;
+        TextButton { id: "display/warm"; text: "warm"; enabled: Gamma.available; clicked => { Gamma.set-all(3500, 1.0); } }
+        TextButton { id: "display/gamma-off"; text: "off"; enabled: Gamma.available; clicked => { Gamma.reset-all(); } }
+    }
+
+    Heading { text: "Outputs"; }
+    if !Outputs.available: Caption { text: "no output management"; }
+    for head in Outputs.heads: VerticalLayout {
+        spacing: Theme.spacing / 2;
+        Caption {
+            text: head.id + (head.enabled ? ": " + head.width + "x" + head.height + ", scale " + head.scale : " (off)");
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: start;
+            TextButton { id: "display/" + head.id + "/scale-1"; text: "1"; active: head.scale == 1; clicked => { Outputs.set-scale(head.id, 1); } }
+            TextButton { id: "display/" + head.id + "/scale-1.5"; text: "1.5"; active: head.scale == 1.5; clicked => { Outputs.set-scale(head.id, 1.5); } }
+            TextButton { id: "display/" + head.id + "/scale-2"; text: "2"; active: head.scale == 2; clicked => { Outputs.set-scale(head.id, 2); } }
+        }
+    }
+    if Outputs.staged || Outputs.status == OutputStatus.confirming: HorizontalLayout {
+        spacing: Theme.spacing;
+        alignment: start;
+        if Outputs.status == OutputStatus.confirming: Caption { text: "keep these settings?"; }
+        if Outputs.status == OutputStatus.confirming: TextButton { id: "display/keep"; text: "keep"; clicked => { Outputs.confirm(); } }
+        if Outputs.status == OutputStatus.confirming: TextButton { id: "display/revert"; text: "revert"; clicked => { Outputs.revert(); } }
+        if Outputs.staged && Outputs.status != OutputStatus.confirming: TextButton { id: "display/apply"; text: "apply"; clicked => { Outputs.apply(10s); } }
+        if Outputs.staged && Outputs.status != OutputStatus.confirming: TextButton { id: "display/discard"; text: "discard"; clicked => { Outputs.discard(); } }
+    }
+    if Outputs.apply-attempt().status == AttemptStatus.failed: Caption { text: Outputs.apply-attempt().failure.detail; color: Theme.warning; }
+
+    Heading { text: "Idle"; }
+    Caption {
+        text: Idle.available
+            ? "dims after 2 minutes, locks after 10"
+            + (Idle.idle-for(120s) ? " (dimmed now)" : "")
+            : "no idle notifications";
+    }
+}
+
+export component ClipboardSection inherits VerticalLayout {
+    spacing: Theme.spacing;
+
+    property <length> row-height: Theme.icon-size + Theme.spacing;
+
+    pure function kind-name(kind: ClipboardKind) -> string {
+        kind == ClipboardKind.text ? "text" : kind == ClipboardKind.image ? "image" : kind == ClipboardKind.secret ? "secret" : "other"
+    }
+
+    if !Clipboard.available: Caption { text: "no clipboard"; }
+    if Clipboard.history.length == 0: Caption { text: "nothing copied yet"; }
+    // the history can hold hundreds of entries: a list of six rows that scrolls inside builds only
+    // the rows in view
+    ListView {
+        height: min(Clipboard.history.length, 6) * root.row-height;
+        for entry in Clipboard.history: HorizontalLayout {
+            height: root.row-height;
+            spacing: Theme.spacing;
+            // clear of the list's scroll bar
+            padding-right: Theme.spacing;
+            Caption {
+                horizontal-stretch: 1;
+                overflow: elide;
+                text: (entry.pinned ? "[pinned] " : "")
+                    + (entry.kind == ClipboardKind.text ? entry.text : root.kind-name(entry.kind) + ", " + Strings.bytes(entry.size));
+            }
+            TextButton { id: "clipboard/copy/" + entry.id; text: "copy"; clicked => { Clipboard.copy(entry.id); } }
+            TextButton { id: "clipboard/pin/" + entry.id; text: entry.pinned ? "unpin" : "pin"; clicked => { Clipboard.set-pinned(entry.id, !entry.pinned); } }
+            TextButton { id: "clipboard/drop/" + entry.id; text: "drop"; clicked => { Clipboard.remove(entry.id); } }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        TextButton { id: "clipboard/clear"; text: "clear history"; clicked => { Clipboard.clear-history(); } }
+    }
+}

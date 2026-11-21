@@ -1,0 +1,49 @@
+// The lint `timer-restarted-while-stopped`: `restart()` does nothing on a timer that isn't running. One that
+// begins stopped (`running: false`, or stopped by the config) and is never started is flagged; a
+// timer that something starts, one that runs, one bound to a condition and the silenced one are fine.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Restarted inherits LayerWindow {
+    namespace: "test-lint-timer-restarted-while-stopped";
+    property <bool> busy;
+    never := Timer {
+        interval: 1s;
+        running: false;
+        triggered => { root.busy = false; }
+    }
+    stopped-by-itself := Timer {
+        interval: 1s;
+        triggered => { self.running = false; }
+    }
+    started := Timer {
+        interval: 1s;
+        running: false;
+        triggered => { root.busy = false; }
+    }
+    running := Timer {
+        interval: 1s;
+        triggered => { root.busy = false; }
+    }
+    bound := Timer {
+        interval: 1s;
+        running: root.busy;
+        triggered => { root.busy = false; }
+    }
+    silenced := Timer {
+        interval: 1s;
+        running: false;
+        triggered => { root.busy = false; }
+    }
+    TouchArea {
+        clicked => {
+            never.restart();
+            stopped-by-itself.restart();
+            if started.running { started.restart(); } else { started.start(); }
+            running.restart();
+            bound.restart();
+            // atria: allow(timer-restarted-while-stopped)
+            silenced.restart();
+        }
+    }
+}

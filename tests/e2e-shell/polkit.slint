@@ -1,0 +1,90 @@
+// The polkit authentication agent's dialog: shown while a program asks for authorisation
+// (`pkexec true` from a terminal), with the password field, the identities to authenticate as, and
+// PAM's notices. Escape or the button cancels. The dialog is an `on-request` overlay with the
+// keyboard and shows itself while `Polkit.has-request`; the agent that receives requests is placed in
+// watchers.slint (a request nobody answers is cancelled after five seconds).
+// Test hooks: the `message`, `prompt` and `answer` texts, which the end-to-end tests read.
+
+import { Armed, AttemptStatus, KeyboardFocus, Layer } from "@atria/lib.slint";
+import { Polkit, PolkitFailureReason } from "@atria/polkit.slint";
+import { Caption, Label, PanelFrame, ShellWindow, TextButton, Title } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component PolkitDialog inherits ShellWindow {
+    namespace: "atria-polkit";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: answer;
+    shown-while: Polkit.has-request;
+
+    // Escape and the button cancel the request, as polkit-gnome's dialog does; not `hidden`, which
+    // a reload runs too while the request goes on
+
+    // the answer's attempt: busy while PAM checks, failed (`wrong-secret`, `ended`) until the next answer
+    property <AttemptStatus> attempt: Polkit.answer-attempt(Polkit.request.id).status;
+    property <bool> failed: root.attempt == AttemptStatus.failed;
+
+    // what the field holds was typed for one request: polkitd may replace it meanwhile
+    property <string> request-id: Polkit.request.id;
+    changed request-id => { answer.text = ""; }
+    // Return answers only once the dialog has been on screen for a moment and the request is new
+    // to the user: keys typed for another window as it appears are dropped
+    armed := Armed { key: Polkit.request.id; }
+
+    HorizontalLayout {
+        PanelFrame {
+            width: 320pt;
+            Title { text: "Authentication required"; }
+            Label { text: Polkit.request.message; wrap: word-wrap; accessible-role: text; accessible-id: "message"; }
+            // what the user decides on: the program and its command line, for `pkexec`
+            for detail in Polkit.request.details: VerticalLayout {
+                if detail.key == "program": Caption { text: @tr("Program: {}", detail.value); wrap: word-wrap; }
+                if detail.key == "command_line": Caption { text: @tr("Command: {}", detail.value); wrap: word-wrap; }
+            }
+            for identity in Polkit.request.identities: Caption {
+                text: (identity.id == Polkit.request.identity-id ? "> " : "  ") + identity.name;
+            }
+            Caption { text: Polkit.request.prompt; accessible-role: text; accessible-id: "prompt"; }
+            Rectangle {
+                height: Theme.control-height;
+                background: Theme.background;
+                border-color: root.failed ? Theme.critical : Theme.border;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                answer := TextInput {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    input-type: Polkit.request.prompt-secret ? InputType.password : InputType.text;
+                    accessible-label: "answer";
+                    accepted => {
+                        if armed.armed { Polkit.answer(Polkit.request.id, self.text); }
+                        self.text = "";
+                    }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape { Polkit.cancel(Polkit.request.id); return accept; }
+                        reject
+                    }
+                }
+            }
+            // the newest notice PAM's modules gave, such as a failed attempt
+            property <int> notice-count: Polkit.request.notices.length;
+            Caption {
+                text: notice-count > 0 ? Polkit.request.notices[notice-count - 1].text : "";
+                color: notice-count > 0 && Polkit.request.notices[notice-count - 1].error ? Theme.critical : Theme.muted;
+            }
+            Caption {
+                text: root.attempt == AttemptStatus.busy ? "checking…"
+                    : root.failed ? (Polkit.answer-attempt(Polkit.request.id).failure.reason == PolkitFailureReason.wrong-secret ? "refused" : "ended")
+                    : "";
+                color: root.failed ? Theme.critical : Theme.muted;
+                accessible-role: text;
+                accessible-id: "answer";
+            }
+            TextButton { text: "cancel"; clicked => { Polkit.cancel(Polkit.request.id); } }
+        }
+    }
+}

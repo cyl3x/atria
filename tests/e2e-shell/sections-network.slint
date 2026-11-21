@@ -1,0 +1,201 @@
+// The panel's network and Bluetooth tabs. Reading `Network.access-points` asks for Wi-Fi
+// scans and calling `Network.traffic(device.id)` for the rates, and the panel's `BluetoothDiscovery`
+// for Bluetooth discovery, while these tabs are open and for nothing otherwise.
+
+import { Bluetooth, BluetoothFailureReason, BluetoothRequestKind } from "@atria/bluetooth.slint";
+import { Armed, AttemptStatus, SecretField, Surface } from "@atria/lib.slint";
+import { Network, NetworkDeviceState, NetworkGlobalState } from "@atria/network.slint";
+import { Strings } from "@atria/strings.slint";
+import { Caption, Heading, Label, Switch, TextButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// The look of a `SecretField`, which clears itself (docs/guide/how-to/wifi.md): the frame around it.
+component SecretBox inherits Rectangle {
+    in property <string> label;
+    in property <string> key;
+    in-out property <string> text <=> input.text;
+
+    public function clear() { input.clear(); }
+
+    height: Theme.control-height;
+    background: Theme.background;
+    border-radius: Theme.radius / 2;
+    input := SecretField {
+        x: Theme.spacing;
+        width: parent.width - 2 * Theme.spacing;
+        color: Theme.foreground;
+        font-size: Theme.caption-size;
+        vertical-alignment: center;
+        accessible-label: root.label;
+        key: root.key;
+    }
+}
+
+export component NetworkSection inherits VerticalLayout {
+    spacing: Theme.spacing;
+
+    pure function state-text() -> string {
+        if !Network.available { return "no NetworkManager"; }
+        if Network.state == NetworkGlobalState.connected-global { return "online"; }
+        if Network.state == NetworkGlobalState.connecting { return "connecting"; }
+        if Network.state == NetworkGlobalState.asleep { return "networking off"; }
+        return "offline";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Label { text: root.state-text() + (Network.has-primary ? " via " + Network.primary.name : ""); horizontal-stretch: 1; overflow: elide; }
+        Switch {
+            id: "network/wifi";
+            text: "Wi-Fi";
+            action: Network.wireless-enabled ? "Wi-Fi off" : "Wi-Fi on";
+            checked: Network.wireless-enabled;
+            clicked => { Network.set-wireless-enabled(!Network.wireless-enabled); }
+        }
+        TextButton { id: "network/rescan"; text: "rescan"; clicked => { Network.rescan(); } }
+    }
+
+    for device in Network.devices: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption {
+            horizontal-stretch: 1;
+            overflow: elide;
+            text: device.id
+                + (device.state == NetworkDeviceState.connected ? ": " + (device.has-connection ? device.connection.name : "connected") : ": not connected")
+                + (Network.traffic(device.id).known ? ", ↓ " + Strings.bytes(Network.traffic(device.id).rx-bytes-per-second) + "/s ↑ " + Strings.bytes(Network.traffic(device.id).tx-bytes-per-second) + "/s" : "");
+        }
+        if device.state == NetworkDeviceState.connected: TextButton {
+            min-width: 64pt;
+            id: "network/disconnect/" + device.id;
+            text: "disconnect";
+            clicked => { Network.disconnect-device(device.id); }
+        }
+    }
+
+    Heading { text: "Wi-Fi networks"; }
+    if Network.access-points.length == 0: Caption { text: "none in range"; }
+    for ap in Network.access-points: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption {
+            horizontal-stretch: 1;
+            overflow: elide;
+            text: ap.ssid + " " + round(ap.strength * 100) + "%" + (ap.active ? ", connected" : ap.saved ? ", saved" : "");
+        }
+        if !ap.active: TextButton {
+            min-width: 64pt;
+            id: "network/join/" + ap.device-id + "/" + ap.ssid;
+            text: "join";
+            clicked => {
+                Network.connect-access-point(ap.device-id, ap.ssid, ap.security, password.text);
+                password.clear();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption { text: "password"; }
+        password := SecretBox {
+            horizontal-stretch: 1;
+            label: "Wi-Fi password";
+        }
+    }
+
+    Heading { text: "Saved"; }
+    for saved in Network.saved-connections: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption { text: saved.name; horizontal-stretch: 1; overflow: elide; }
+        TextButton { min-width: 64pt; id: "network/activate/" + saved.id; text: "activate"; clicked => { Network.set-active(saved.id, true); } }
+    }
+}
+
+export component BluetoothSection inherits VerticalLayout {
+    spacing: Theme.spacing;
+    if !Bluetooth.available: Caption { text: "no BlueZ or no adapter"; }
+    for adapter in Bluetooth.adapters: HorizontalLayout {
+        spacing: Theme.spacing;
+        Label {
+            horizontal-stretch: 1;
+            overflow: elide;
+            text: adapter.alias + (adapter.powered ? ", on" : ", off") + (adapter.discovering ? ", discovering" : "");
+        }
+        Switch {
+            id: "bluetooth/power/" + adapter.id;
+            text: "power";
+            action: adapter.powered ? "turn off" : "turn on";
+            checked: adapter.powered;
+            clicked => { Bluetooth.set-powered(adapter.id, !adapter.powered); }
+        }
+    }
+
+    Heading { text: "Devices"; }
+    if Bluetooth.devices.length == 0: Caption { text: "none yet"; }
+    for device in Bluetooth.devices: HorizontalLayout {
+        spacing: Theme.spacing;
+        Caption {
+            horizontal-stretch: 1;
+            overflow: elide;
+            accessible-role: text;
+            accessible-id: "bluetooth/state/" + device.id;
+            text: device.alias + (device.connected ? ", connected" : device.paired ? ", paired" : "")
+                + (device.has-battery ? ", " + round(device.battery * 100) + "%" : "")
+                + (Bluetooth.set-connected-attempt(device.id).status == AttemptStatus.busy ? ", connecting…" : "")
+                + (Bluetooth.set-connected-attempt(device.id).status == AttemptStatus.failed
+                    ? (Bluetooth.set-connected-attempt(device.id).failure.reason == BluetoothFailureReason.unreachable ? ", out of reach" : ", failed") : "");
+        }
+        if !device.paired: TextButton { min-width: 64pt; id: "bluetooth/pair/" + device.id; text: "pair"; clicked => { Bluetooth.pair(device.id); } }
+        if device.paired && !device.connected: TextButton { min-width: 64pt; id: "bluetooth/connect/" + device.id; text: "connect"; clicked => { Bluetooth.set-connected(device.id, true); } }
+        if device.connected: TextButton { min-width: 64pt; id: "bluetooth/disconnect/" + device.id; text: "disconnect"; clicked => { Bluetooth.set-connected(device.id, false); } }
+        if device.paired: TextButton { min-width: 64pt; id: "bluetooth/forget/" + device.id; text: "forget"; clicked => { Bluetooth.forget(device.id); } }
+    }
+
+    if Bluetooth.has-request: VerticalLayout {
+        spacing: Theme.spacing;
+        // accepting pairs a device, and a click meant for another window can land on a request that appears under the pointer
+        armed := Armed { key: Bluetooth.request.id; }
+        Heading { text: "Pairing " + Bluetooth.request.alias; }
+        Caption {
+            text: Bluetooth.request.kind == BluetoothRequestKind.confirm ? "does the device show " + Bluetooth.request.passkey + "?"
+                : Bluetooth.request.kind == BluetoothRequestKind.display-passkey ? "type " + Bluetooth.request.passkey + " on the device"
+                : Bluetooth.request.kind == BluetoothRequestKind.display-pin-code ? "type " + Bluetooth.request.pin-code + " on the device"
+                : Bluetooth.request.kind == BluetoothRequestKind.enter-passkey ? "enter the passkey the device shows"
+                : Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code ? "enter the device's PIN code"
+                : "allow it?";
+        }
+        if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey || Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code: VerticalLayout {
+            spacing: Theme.spacing;
+            passkey := SecretBox {
+                label: "passkey or PIN";
+                key: Bluetooth.request.id;
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                alignment: start;
+                TextButton {
+                    id: "bluetooth/send";
+                    text: "send";
+                    enabled: armed.armed;
+                    clicked => {
+                        if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey {
+                            Bluetooth.enter-passkey(Bluetooth.request.id, passkey.text);
+                        } else {
+                            Bluetooth.enter-pin-code(Bluetooth.request.id, passkey.text);
+                        }
+                        passkey.clear();
+                    }
+                }
+                TextButton { id: "bluetooth/reject"; text: "reject"; clicked => { Bluetooth.reject(Bluetooth.request.id); } }
+            }
+        }
+        if Bluetooth.request.kind != BluetoothRequestKind.enter-passkey && Bluetooth.request.kind != BluetoothRequestKind.enter-pin-code: HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: start;
+            TextButton {
+                id: "bluetooth/accept";
+                text: "accept";
+                enabled: armed.armed;
+                clicked => { Bluetooth.accept(Bluetooth.request.id); }
+            }
+            TextButton { id: "bluetooth/reject"; text: "reject"; clicked => { Bluetooth.reject(Bluetooth.request.id); } }
+        }
+    }
+}

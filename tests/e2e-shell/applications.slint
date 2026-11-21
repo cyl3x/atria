@@ -1,0 +1,115 @@
+// The application picker: type to search the installed applications (fuzzy, what you launch often
+// ranks higher), the arrow keys move, Enter launches, Escape closes. `atria msg call
+// applications` opens it (bind it to a key). The applications are read only while it is shown.
+
+import { KeyboardFocus, Layer, Surface } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Icons } from "@atria/icons.slint";
+import { Caption, PanelFrame, ShellWindow, TextButton, Title } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component ApplicationPicker inherits ShellWindow {
+    namespace: "atria-applications";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    linger: 150ms;
+    forward-focus: search;
+    escape-hides: true;
+
+    // the result the arrow keys point at
+    property <int> selected;
+
+    // IPC handler
+    callback applications();
+    applications => { Surface.show(); }
+
+    callback shown();
+    shown => {
+        root.selected = 0;
+        search.text = "";
+    }
+
+    property <[ApplicationEntry]> found: Applications.search(search.text, 8);
+
+    function launch(index: int) {
+        if index >= 0 && index < root.found.length {
+            Applications.launch(root.found[index].id, "");
+            Surface.hide();
+        }
+    }
+
+    HorizontalLayout {
+        PanelFrame {
+            width: 360pt;
+            opacity: Surface.visible ? 1 : 0;
+            animate opacity { duration: root.linger; }
+            Title { text: "Applications"; }
+            Rectangle {
+                height: Theme.control-height;
+                background: Theme.background;
+                border-color: Theme.accent;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                search := TextInput {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    accessible-id: "search";
+                    accessible-label: "search applications";
+                    edited => { root.selected = 0; }
+                    accepted => { root.launch(root.selected); }
+                    // on the field itself: a single-line field takes the arrows for its cursor before anything around it
+                    key-pressed(event) => {
+                        if event.text == Key.DownArrow {
+                            root.selected = max(min(root.selected + 1, root.found.length - 1), 0);
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow {
+                            root.selected = max(root.selected - 1, 0);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            if root.found.length == 0: Caption { text: Applications.applications.length == 0 ? "no applications" : "no match"; }
+            VerticalLayout {
+                spacing: Theme.spacing / 2;
+                for entry[row] in root.found: Rectangle {
+                    background: row == root.selected ? Theme.selection : touch.has-hover ? Theme.highlight : transparent;
+                    border-radius: Theme.radius / 2;
+                    accessible-role: button;
+                    accessible-id: "application-" + entry.id;
+                    accessible-label: entry.name;
+                    accessible-description: row == root.selected ? "selected" : "";
+                    accessible-action-default => { root.launch(row); }
+                    HorizontalLayout {
+                        padding: Theme.spacing / 2;
+                        spacing: Theme.spacing;
+                        Image {
+                            source: Icons.app-icon(entry.id, 24px);
+                            width: 24px;
+                            height: 24px;
+                        }
+                        Text {
+                            text: entry.name;
+                            color: Theme.foreground;
+                            font-size: Theme.font-size;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Caption { text: entry.generic-name; overflow: elide; horizontal-alignment: right; }
+                    }
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.launch(row); }
+                    }
+                }
+            }
+        }
+    }
+}

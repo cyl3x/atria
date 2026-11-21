@@ -1,0 +1,164 @@
+// The window switcher: windows in most-recently-used order, each with its workspace drawn as boxes.
+//
+// In sway's config:
+//   bindsym Alt+Tab nop atria call switcher-next
+//   bindsym Alt+Shift+Tab nop atria call switcher-prev
+//   bindsym Mod4+w nop atria call switcher-show
+//
+// Alt-held: releasing Alt focuses the selected window. Sticky (switcher-show): stays open until
+// Enter, a click, or Escape.
+
+import { Keyboard, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
+import { Caption, Label, PanelFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// a workspace as boxes; the shown window's box, or its tab group, in the accent colour
+component Miniature inherits Rectangle {
+    in property <CompositorWorkspace> workspace;
+    in property <CompositorWindow> window;
+    width: 120pt;
+    height: self.width * workspace.height / max(workspace.width, 1);
+    background: Theme.background;
+    border-radius: 3pt;
+    clip: true;
+    for other in Compositor.windows-of(workspace.id): Rectangle {
+        visible: other.visible;
+        x: other.x / max(workspace.width, 1) * parent.width;
+        y: other.y / max(workspace.height, 1) * parent.height;
+        width: other.width / max(workspace.width, 1) * parent.width;
+        height: other.height / max(workspace.height, 1) * parent.height;
+        z: other.z;
+        border-width: 1px;
+        border-color: Theme.background;
+        background: other.id == window.id || other.group == window.group ? Theme.accent : Theme.border;
+    }
+}
+
+component Entry inherits Rectangle {
+    in property <CompositorWindow> window;
+    in property <bool> selected;
+    callback chosen();
+    background: selected ? Theme.selection : transparent;
+    border-radius: Theme.radius / 2;
+    accessible-role: button;
+    accessible-label: window.title;
+    accessible-description: selected ? "selected" : "";
+    accessible-action-default => { root.chosen(); }
+
+    VerticalLayout {
+        padding: Theme.spacing;
+        spacing: Theme.spacing / 2;
+        if window.has-workspace-index: Miniature {
+            workspace: Compositor.workspaces[window.workspace-index];
+            window: root.window;
+        }
+        Label { text: window.title; overflow: elide; width: 120pt; }
+        Caption { text: window.app-id + " · " + window.workspace-id; overflow: elide; width: 120pt; }
+    }
+    TouchArea { clicked => { root.chosen(); } }
+}
+
+export component Switcher inherits ShellWindow {
+    namespace: "atria-switcher";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: keys;
+    // the tests the_switcher_goes_back_with_shift_tab_and_escape_closes_it_keeping_the_focus
+    escape-hides: true;
+
+    // the shell's own windows (a config's NormalWindow) aren't offered
+    property <[int]> all-windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false")]);
+    // the application whose windows alone are offered (Alt+grave), empty for all of them
+    property <string> only-app;
+    property <[int]> windows: root.only-app == "" ? root.all-windows : Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.equals("app-id", root.only-app)]);
+    property <int> count: root.windows.length;
+    property <int> selected;
+    property <bool> open;
+    property <bool> sticky;
+
+    // IPC handlers: what the sway bindings above call
+    callback switcher-next();
+    callback switcher-prev();
+    callback switcher-show();
+    // the test alt_grave_cycles_the_windows_of_the_focused_application_only
+    callback switcher-window-next();
+    switcher-window-next => {
+        if !root.open && root.all-windows.length > 0 {
+            root.only-app = Compositor.windows[root.all-windows[0]].app-id;
+        }
+        root.step(1);
+    }
+    switcher-next => { root.step(1); }
+    switcher-prev => { root.step(-1); }
+    switcher-show => {
+        if root.open { root.dismiss(); } else { root.start(1, true); }
+    }
+
+    // the window before the focused one is 1, the least recent is count - 1
+    function start(index: int, sticky: bool) {
+        if root.count == 0 { return; }
+        root.selected = Math.mod(index + root.count, root.count);
+        root.sticky = sticky;
+        root.open = true;
+        Surface.show();
+    }
+
+    function step(by: int) {
+        if !root.open {
+            root.start(by > 0 ? 1 : -1, false);
+        } else if root.count > 0 {
+            root.selected = Math.mod(root.selected + by + root.count, root.count);
+        }
+    }
+
+    function activate() {
+        if root.selected < root.count {
+            Compositor.activate(Compositor.windows[root.windows[root.selected]].id);
+        }
+        root.dismiss();
+    }
+
+    callback hidden();
+    hidden => {
+        root.open = false;
+        root.only-app = "";
+    }
+
+    function dismiss() { Surface.hide(); }
+
+    // Alt up when the window gets the keyboard: its release came before the window could see it
+    property <bool> released: root.open && Surface.keyboard-focused && !Keyboard.modifiers.alt && !root.sticky;
+    changed released => {
+        if root.released { root.activate(); }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Tab { root.step(1); return accept; }
+            if event.text == Key.Backtab { root.step(-1); return accept; }
+            if event.text == Key.Return { root.activate(); return accept; }
+            reject
+        }
+        key-released(event) => {
+            if !root.sticky && event.text == Key.Alt { root.activate(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            PanelFrame {
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    for window-index[index] in root.windows: Entry {
+                        window: Compositor.windows[window-index];
+                        selected: index == root.selected;
+                        chosen => {
+                            root.selected = index;
+                            root.activate();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

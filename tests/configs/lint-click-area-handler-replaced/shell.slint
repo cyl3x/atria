@@ -1,0 +1,39 @@
+// The lint `click-area-handler-replaced`: a `ClickArea` makes its callbacks through its own
+// `pointer-event` and `scroll-event` handlers. `Replaced` writes both, `Inherited` writes one on a
+// component of its own, `Fine` writes them on a `TouchArea` and uses the callbacks on a
+// `ClickArea`, and `Allowed` is silenced.
+
+import { LayerWindow, ClickArea } from "@atria/lib.slint";
+
+component Mine inherits ClickArea { }
+
+export component Replaced inherits LayerWindow {
+    ClickArea {
+        pointer-event(event) => { }
+        scroll-event(event) => { return EventResult.reject; }
+    }
+}
+
+export component Inherited inherits LayerWindow {
+    Mine {
+        pointer-event(event) => { }
+    }
+}
+
+export component Fine inherits LayerWindow {
+    TouchArea {
+        pointer-event(event) => { }
+        scroll-event(event) => { return EventResult.reject; }
+    }
+    ClickArea {
+        clicked-with(button) => { }
+        stepped(steps) => { }
+    }
+}
+
+export component Allowed inherits LayerWindow {
+    ClickArea {
+        // atria: allow(click-area-handler-replaced)
+        pointer-event(event) => { }
+    }
+}

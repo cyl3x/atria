@@ -1,0 +1,88 @@
+// The overview: a box for every window the compositor has, and a search over the applications.
+// `atria msg call toggle-overview` opens and closes it (bind it to a key). Return launches the first
+// match, a click on a box focuses its window, Escape closes it. A fixture for the tests in
+// crates/runtime/atria/tests/e2e/overview.rs: what the compositor's windows and the applications
+// look like in one window that takes the keyboard.
+
+import { KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Caption, Label, PanelFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component Overview inherits ShellWindow {
+    namespace: "atria-overview";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: search;
+    escape-hides: true;
+
+    // IPC handler: `atria msg call toggle-overview`
+    callback toggle-overview();
+    toggle-overview => {
+        if Surface.visible { Surface.hide(); } else { Surface.show(); }
+    }
+
+    callback shown();
+    shown => { search.text = ""; }
+
+    // the shell's own windows aren't offered
+    property <[int]> windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false")]);
+    property <[ApplicationEntry]> found: Applications.search(search.text, 8);
+
+    function launch(index: int) {
+        if index >= 0 && index < root.found.length {
+            Applications.launch(root.found[index].id, "");
+            Surface.hide();
+        }
+    }
+
+    HorizontalLayout {
+        PanelFrame {
+            width: 480pt;
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                for index in root.windows: Rectangle {
+                    width: 96pt;
+                    height: 60pt;
+                    background: Compositor.windows[index].focused ? Theme.selection : Theme.raised;
+                    border-radius: Theme.radius / 2;
+                    accessible-role: button;
+                    accessible-label: Compositor.windows[index].title;
+                    accessible-action-default => { root.focus-window(index); }
+                    Label { text: Compositor.windows[index].title; overflow: elide; }
+                    TouchArea { clicked => { root.focus-window(index); } }
+                }
+            }
+            Rectangle {
+                height: Theme.control-height;
+                background: Theme.background;
+                border-color: Theme.accent;
+                border-width: Theme.border-width;
+                border-radius: Theme.radius / 2;
+                search := TextInput {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    color: Theme.foreground;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    accessible-id: "search";
+                    accessible-label: "search";
+                    accepted => { root.launch(0); }
+                }
+            }
+            for entry in root.found: Caption {
+                text: entry.name;
+                accessible-role: button;
+                accessible-id: "result/" + entry.id;
+                accessible-label: entry.name;
+            }
+        }
+    }
+
+    function focus-window(index: int) {
+        Compositor.activate(Compositor.windows[index].id);
+        Surface.hide();
+    }
+}
