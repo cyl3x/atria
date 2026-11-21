@@ -106,6 +106,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-bluetooth"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-headless-fakes",
+ "atria-test-support",
+ "futures-core",
+ "rustix",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "atria-calculator"
 version = "0.1.0"
 dependencies = [
