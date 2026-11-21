@@ -224,6 +224,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-inhibit"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-headless-fakes",
+ "atria-test-support",
+ "futures-core",
+ "rustix",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zbus_systemd",
+]
+
+[[package]]
 name = "atria-ipc"
 version = "0.1.0"
 dependencies = [
