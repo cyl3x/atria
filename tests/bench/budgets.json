@@ -1,0 +1,33 @@
+{
+  "_comment": "What each gate measures and why its limit is where it is: docs/performance.md, \"The benchmark\" and \"The gates\". owned_heap is the compile's heap (after_trim minus before_compile) plus the windows' creation heap without the first row (the GL setup); heap_in_use is the whole [heap], a backstop 10 % over the local reading. Inputs are pinned (LP_NUM_THREADS=4, MALLOC_ARENA_MAX=2).",
+  "common": {
+    "idle_wakeups_max": 0,
+    "threads_ours_max": 6,
+    "growth_heap_kb_per_round_max": 512,
+    "growth_rss_anon_kb_per_round_max": 4096,
+    "reload_growth_heap_kb_per_reload_max": 512,
+    "reload_growth_rss_anon_kb_per_reload_max": 4096,
+    "hidden_demand_max": 0,
+    "open_panel_wakeups_per_s_max": 300,
+    "open_panel_cpu_ms_per_s_max": 60,
+    "after_panel_wakeups_max": 0,
+    "two_outputs_idle_wakeups_max": 0,
+    "helper_pinentry_mb_max": 2.0,
+    "helper_lock_auth_mb_max": 1.8
+  },
+  "llvmpipe": {
+    "pss_own_mb_max": 135,
+    "owned_heap_mb_max": 55,
+    "heap_in_use_mb_max": 95,
+    "two_outputs_pss_own_mb_max": 140,
+    "two_outputs_owned_heap_mb_max": 63,
+    "two_outputs_heap_mb_max": 102,
+    "binary_mb_max": 64
+  },
+  "gpu": {
+    "pss_own_mb_max": 100,
+    "heap_in_use_mb_max": 46,
+    "gpu_growth_after_opens_mb_max": 8,
+    "binary_mb_max": 64
+  }
+}
