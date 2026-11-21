@@ -1,0 +1,155 @@
+// The control center's Network tab: Wi-Fi on and off, the connections that are up, the networks in range with a
+// password prompt for a secured one, and the saved VPNs.
+import { Lists, SecretField } from "@atria/lib.slint";
+import { Network, NetworkAccessPoint, NetworkConnectionKind, NetworkSecurity } from "@atria/network.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Toggle } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, IconButton, Row, Scroller } from "../widgets/parts.slint";
+
+export component NetworkTab inherits Scroller {
+    // the network that waits for a password
+    property <NetworkAccessPoint> joining;
+    property <bool> has-joining;
+    property <[int]> vpns: Lists.filter-network-saved-connection(Network.saved-connections, [Lists.one-of("kind", ["vpn", "wireguard"])]);
+
+    pure function signal(strength: float) -> string {
+        return strength >= 0.75 ? "wifi" : strength >= 0.5 ? "wifi-2" : strength >= 0.25 ? "wifi-1" : "wifi-0";
+    }
+
+    spacing: Theme.space-md;
+    gutter: Theme.space-sm;
+
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                Icon { name: Network.wireless-enabled ? "wifi" : "wifi-off"; y: (parent.height - self.height) / 2; }
+                Text { text: @tr("Wi-Fi"); color: Theme.on-surface; font-size: Theme.text-body; vertical-alignment: center; horizontal-stretch: 1; }
+                Toggle {
+                    checked: Network.wireless-enabled;
+                    label: @tr("Wi-Fi");
+                    id: "network/wifi";
+                    y: (parent.height - self.height) / 2;
+                    toggled => { Network.set-wireless-enabled(!Network.wireless-enabled); }
+                }
+            }
+            Text {
+                text: Network.has-primary ? @tr("Connected to {}", Network.primary.name) : @tr("Not connected");
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                overflow: elide;
+            }
+        }
+    }
+    if Network.active-connections.length > 0: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Connections"); }
+            for c in Network.active-connections: Row {
+                icon: c.kind == NetworkConnectionKind.wifi ? "wifi" : c.kind == NetworkConnectionKind.ethernet ? "network" : "shield-check";
+                title: c.name;
+                subtitle: c.default-route ? @tr("Default route") : "";
+                clickable: false;
+                id: "network/active/" + c.id;
+                IconButton {
+                    icon: "x";
+                    framed: false;
+                    size: 28px * Settings.scale;
+                    id: "network/active/" + c.id + "/disconnect";
+                    label: @tr("Disconnect");
+                    clicked => { Network.set-active(c.id, false); }
+                }
+            }
+        }
+    }
+    if Network.wireless-enabled: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            HorizontalLayout {
+                Caption { text: @tr("Networks"); horizontal-stretch: 1; }
+                IconButton {
+                    icon: "refresh";
+                    framed: false;
+                    size: 24px * Settings.scale;
+                    id: "network/rescan";
+                    label: @tr("Scan");
+                    clicked => { Network.rescan(); }
+                }
+            }
+            for ap in Network.access-points: Row {
+                icon: root.signal(ap.strength);
+                title: ap.ssid;
+                subtitle: ap.active ? @tr("Connected") : ap.saved ? @tr("Saved") : ap.security == NetworkSecurity.open ? @tr("Open") : "";
+                selected: ap.active;
+                id: "network/ap/" + ap.ssid;
+                clicked => {
+                    if ap.active {
+                        Network.disconnect-device(ap.device-id);
+                    } else if ap.saved || ap.security == NetworkSecurity.open || ap.security == NetworkSecurity.enhanced-open {
+                        Network.connect-access-point(ap.device-id, ap.ssid, ap.security, "");
+                    } else {
+                        root.joining = ap;
+                        root.has-joining = true;
+                    }
+                }
+                if ap.security != NetworkSecurity.open: Icon {
+                    name: "lock";
+                    size: 14px * Settings.scale;
+                    tint: ap.active ? Theme.on-primary : Theme.on-surface-variant;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            if root.has-joining: Rectangle {
+                height: Theme.control;
+                background: Theme.surface;
+                border-radius: Theme.radius-md;
+                border-width: Theme.focus-ring;
+                border-color: Theme.primary;
+                accessible-role: text-input;
+                accessible-label: @tr("Password for {}", root.joining.ssid);
+                HorizontalLayout {
+                    padding-left: Theme.space-md;
+                    padding-right: Theme.space-md;
+                    password := SecretField {
+                        color: Theme.on-surface;
+                        font-size: Theme.text-body;
+                        vertical-alignment: center;
+                        autofocus: true;
+                        key: root.joining.id;
+                        accessible-role: none;
+                        submitted(secret) => {
+                            Network.connect-access-point(root.joining.device-id, root.joining.ssid, root.joining.security, secret);
+                            root.has-joining = false;
+                        }
+                    }
+                }
+            }
+            if root.has-joining: Text {
+                text: @tr("Password for {}, Return to join", root.joining.ssid);
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-mini;
+            }
+        }
+    }
+    if root.vpns.length > 0: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("VPN"); }
+            for i in root.vpns: Row {
+                property <int> up: Lists.find-network-active-connection(Network.active-connections, [Lists.equals("id", Network.saved-connections[i].id)]);
+                icon: "shield-check";
+                title: Network.saved-connections[i].name;
+                subtitle: self.up >= 0 ? @tr("Connected") : "";
+                selected: self.up >= 0;
+                id: "network/vpn/" + Network.saved-connections[i].id;
+                clicked => {
+                    Network.set-active(Network.saved-connections[i].id, self.up < 0);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,102 @@
+// Tabler icons (MIT, see icons/LICENSE), recoloured with `tint`. An icon is a file in icons/ named
+// as in Tabler, plus a line in the list below; the list is sorted.
+import { Theme } from "../theme.slint";
+
+global IconFiles {
+    public pure function image(name: string) -> image {
+        return
+        name == "adjustments-horizontal" ? @image-url("../icons/adjustments-horizontal.svg") :
+        name == "app-window" ? @image-url("../icons/app-window.svg") :
+        name == "apps" ? @image-url("../icons/apps.svg") :
+        name == "arrows-shuffle" ? @image-url("../icons/arrows-shuffle.svg") :
+        name == "battery" ? @image-url("../icons/battery.svg") :
+        name == "battery-1" ? @image-url("../icons/battery-1.svg") :
+        name == "battery-2" ? @image-url("../icons/battery-2.svg") :
+        name == "battery-3" ? @image-url("../icons/battery-3.svg") :
+        name == "battery-4" ? @image-url("../icons/battery-4.svg") :
+        name == "battery-charging-2" ? @image-url("../icons/battery-charging-2.svg") :
+        name == "bell" ? @image-url("../icons/bell.svg") :
+        name == "bell-off" ? @image-url("../icons/bell-off.svg") :
+        name == "bluetooth" ? @image-url("../icons/bluetooth.svg") :
+        name == "bluetooth-connected" ? @image-url("../icons/bluetooth-connected.svg") :
+        name == "bluetooth-off" ? @image-url("../icons/bluetooth-off.svg") :
+        name == "bolt-filled" ? @image-url("../icons/bolt-filled.svg") :
+        name == "brightness-down-filled" ? @image-url("../icons/brightness-down-filled.svg") :
+        name == "brightness-up-filled" ? @image-url("../icons/brightness-up-filled.svg") :
+        name == "calculator" ? @image-url("../icons/calculator.svg") :
+        name == "calendar-event" ? @image-url("../icons/calendar-event.svg") :
+        name == "check" ? @image-url("../icons/check.svg") :
+        name == "chevron-down" ? @image-url("../icons/chevron-down.svg") :
+        name == "chevron-left" ? @image-url("../icons/chevron-left.svg") :
+        name == "chevron-right" ? @image-url("../icons/chevron-right.svg") :
+        name == "chevron-up" ? @image-url("../icons/chevron-up.svg") :
+        name == "circle-filled" ? @image-url("../icons/circle-filled.svg") :
+        name == "clipboard" ? @image-url("../icons/clipboard.svg") :
+        name == "clock" ? @image-url("../icons/clock.svg") :
+        name == "coffee" ? @image-url("../icons/coffee.svg") :
+        name == "cpu" ? @image-url("../icons/cpu.svg") :
+        name == "device-desktop" ? @image-url("../icons/device-desktop.svg") :
+        name == "device-laptop" ? @image-url("../icons/device-laptop.svg") :
+        name == "device-speaker" ? @image-url("../icons/device-speaker.svg") :
+        name == "disc" ? @image-url("../icons/disc.svg") :
+        name == "eye" ? @image-url("../icons/eye.svg") :
+        name == "headphones" ? @image-url("../icons/headphones.svg") :
+        name == "history" ? @image-url("../icons/history.svg") :
+        name == "home" ? @image-url("../icons/home.svg") :
+        name == "hourglass" ? @image-url("../icons/hourglass.svg") :
+        name == "keyboard" ? @image-url("../icons/keyboard.svg") :
+        name == "layout-dashboard" ? @image-url("../icons/layout-dashboard.svg") :
+        name == "layout-grid" ? @image-url("../icons/layout-grid.svg") :
+        name == "library-photo" ? @image-url("../icons/library-photo.svg") :
+        name == "list" ? @image-url("../icons/list.svg") :
+        name == "lock" ? @image-url("../icons/lock.svg") :
+        name == "logout" ? @image-url("../icons/logout.svg") :
+        name == "microphone" ? @image-url("../icons/microphone.svg") :
+        name == "microphone-off" ? @image-url("../icons/microphone-off.svg") :
+        name == "mood-smile" ? @image-url("../icons/mood-smile.svg") :
+        name == "moon" ? @image-url("../icons/moon.svg") :
+        name == "music" ? @image-url("../icons/music.svg") :
+        name == "network" ? @image-url("../icons/network.svg") :
+        name == "network-off" ? @image-url("../icons/network-off.svg") :
+        name == "photo" ? @image-url("../icons/photo.svg") :
+        name == "pin" ? @image-url("../icons/pin.svg") :
+        name == "pinned" ? @image-url("../icons/pinned.svg") :
+        name == "player-pause-filled" ? @image-url("../icons/player-pause-filled.svg") :
+        name == "player-play-filled" ? @image-url("../icons/player-play-filled.svg") :
+        name == "player-skip-back-filled" ? @image-url("../icons/player-skip-back-filled.svg") :
+        name == "player-skip-forward-filled" ? @image-url("../icons/player-skip-forward-filled.svg") :
+        name == "plug-connected" ? @image-url("../icons/plug-connected.svg") :
+        name == "power" ? @image-url("../icons/power.svg") :
+        name == "refresh" ? @image-url("../icons/refresh.svg") :
+        name == "repeat" ? @image-url("../icons/repeat.svg") :
+        name == "scale" ? @image-url("../icons/scale.svg") :
+        name == "search" ? @image-url("../icons/search.svg") :
+        name == "settings" ? @image-url("../icons/settings.svg") :
+        name == "shield-check" ? @image-url("../icons/shield-check.svg") :
+        name == "sun-off" ? @image-url("../icons/sun-off.svg") :
+        name == "trash" ? @image-url("../icons/trash.svg") :
+        name == "volume" ? @image-url("../icons/volume.svg") :
+        name == "volume-2" ? @image-url("../icons/volume-2.svg") :
+        name == "volume-off" ? @image-url("../icons/volume-off.svg") :
+        name == "wifi" ? @image-url("../icons/wifi.svg") :
+        name == "wifi-0" ? @image-url("../icons/wifi-0.svg") :
+        name == "wifi-1" ? @image-url("../icons/wifi-1.svg") :
+        name == "wifi-2" ? @image-url("../icons/wifi-2.svg") :
+        name == "wifi-off" ? @image-url("../icons/wifi-off.svg") :
+        name == "x" ? @image-url("../icons/x.svg") :
+        name == "zzz" ? @image-url("../icons/zzz.svg") :
+        @image-url("../icons/x.svg");
+    }
+}
+
+export component Icon inherits Image {
+    in property <string> name;
+    in property <color> tint: Theme.on-surface;
+    in property <length> size: Theme.glyph;
+
+    width: root.size;
+    height: root.size;
+    source: IconFiles.image(root.name);
+    colorize: root.tint;
+    image-fit: contain;
+}

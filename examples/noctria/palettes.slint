@@ -1,0 +1,355 @@
+// The ten built-in palettes of Noctalia 5.6.0 (MIT, Copyright (c) 2026 noctalia-dev), dark and light, each as the
+// 28 roles the shell reads. The 16 inputs are the palette's own; the rest are derived the way Noctalia does:
+// a container is the accent mixed 30 % into the surface, its on-colour the accent made 4.5:1 against it,
+// `surface-container-low` is the surface and container halfway, `-high` and `-highest` are the container's
+// lightness moved 4 and 8 points. The `black` variants of the dark palettes (`Settings.pure-black`) shift the
+// surface ramp down by the surface's own lightness, so the surface is black.
+
+export struct Palette {
+    primary: color,
+    on-primary: color,
+    primary-container: color,
+    on-primary-container: color,
+    secondary: color,
+    on-secondary: color,
+    secondary-container: color,
+    on-secondary-container: color,
+    tertiary: color,
+    on-tertiary: color,
+    tertiary-container: color,
+    on-tertiary-container: color,
+    error: color,
+    on-error: color,
+    error-container: color,
+    on-error-container: color,
+    surface: color,
+    on-surface: color,
+    on-surface-variant: color,
+    surface-container-low: color,
+    surface-container: color,
+    surface-container-high: color,
+    surface-container-highest: color,
+    outline-variant: color,
+    shadow: color,
+    hover: color,
+    on-hover: color,
+    scrim: color,
+}
+
+export global Palettes {
+    out property <[string]> names: ["Ayu", "Catppuccin", "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord", "Rosé Pine", "Tokyo-Night"];
+
+    // the palette of this name in this mode; an unknown name is Noctalia
+    public pure function pick(name: string, dark: bool, black: bool) -> Palette {
+        if name == "Ayu" { return dark ? (black ? root.ayu-black : root.ayu-dark) : root.ayu-light; }
+        if name == "Catppuccin" { return dark ? (black ? root.catppuccin-black : root.catppuccin-dark) : root.catppuccin-light; }
+        if name == "Dracula" { return dark ? (black ? root.dracula-black : root.dracula-dark) : root.dracula-light; }
+        if name == "Eldritch" { return dark ? (black ? root.eldritch-black : root.eldritch-dark) : root.eldritch-light; }
+        if name == "Gruvbox" { return dark ? (black ? root.gruvbox-black : root.gruvbox-dark) : root.gruvbox-light; }
+        if name == "Kanagawa" { return dark ? (black ? root.kanagawa-black : root.kanagawa-dark) : root.kanagawa-light; }
+        if name == "Nord" { return dark ? (black ? root.nord-black : root.nord-dark) : root.nord-light; }
+        if name == "Rosé Pine" { return dark ? (black ? root.rose-pine-black : root.rose-pine-dark) : root.rose-pine-light; }
+        if name == "Tokyo-Night" { return dark ? (black ? root.tokyo-night-black : root.tokyo-night-dark) : root.tokyo-night-light; }
+        return dark ? (black ? root.noctalia-black : root.noctalia-dark) : root.noctalia-light;
+    }
+
+    out property <Palette> ayu-dark: {
+        primary: #e6b450, on-primary: #0b0e14, primary-container: #4c3f26, on-primary-container: #e6b450,
+        secondary: #aad94c, on-secondary: #0b0e14, secondary-container: #3a4a24, on-secondary-container: #aad94c,
+        tertiary: #39bae6, on-tertiary: #0b0e14, tertiary-container: #184153, on-tertiary-container: #39bae6,
+        error: #d95757, on-error: #0b0e14, error-container: #482328, on-error-container: #ef6b69,
+        surface: #0b0e14, on-surface: #d1d1c7, on-surface-variant: #8e959e, surface-container-low: #14181f,
+        surface-container: #1e222a, surface-container-high: #262c36, surface-container-highest: #2f3542, outline-variant: #565b66,
+        shadow: #000000, hover: #39bae6, on-hover: #0b0e14, scrim: #000000,
+    };
+
+    out property <Palette> ayu-black: {
+        primary: #e6b450, on-primary: #0b0e14, primary-container: #4c3f26, on-primary-container: #e6b450,
+        secondary: #aad94c, on-secondary: #0b0e14, secondary-container: #3a4a24, on-secondary-container: #aad94c,
+        tertiary: #39bae6, on-tertiary: #0b0e14, tertiary-container: #184153, on-tertiary-container: #39bae6,
+        error: #d95757, on-error: #0b0e14, error-container: #482328, on-error-container: #ef6b69,
+        surface: #000000, on-surface: #d1d1c7, on-surface-variant: #8e959e, surface-container-low: #0c0f14,
+        surface-container: #171a21, surface-container-high: #1f242c, surface-container-highest: #272c38, outline-variant: #565b66,
+        shadow: #000000, hover: #39bae6, on-hover: #0b0e14, scrim: #000000,
+    };
+
+    out property <Palette> ayu-light: {
+        primary: #ff8f40, on-primary: #f8f9fa, primary-container: #fad9c2, on-primary-container: #9e4c00,
+        secondary: #86b300, on-secondary: #f8f9fa, secondary-container: #d5e4af, on-secondary-container: #4f6b00,
+        tertiary: #55b4d4, on-tertiary: #f8f9fa, tertiary-container: #c7e4ee, on-tertiary-container: #006c88,
+        error: #e65050, on-error: #f8f9fa, error-container: #f2c6c7, on-error-container: #b21625,
+        surface: #f8f9fa, on-surface: #42474c, on-surface-variant: #6e757c, surface-container-low: #eeeff1,
+        surface-container: #e4e6e9, surface-container-high: #d9dce0, surface-container-highest: #ced1d7, outline-variant: #8a9199,
+        shadow: #f8f9fa, hover: #55b4d4, on-hover: #f8f9fa, scrim: #000000,
+    };
+
+    out property <Palette> catppuccin-dark: {
+        primary: #cba6f7, on-primary: #11111b, primary-container: #51466a, on-primary-container: #d1abfd,
+        secondary: #fab387, on-secondary: #11111b, secondary-container: #604a48, on-secondary-container: #fab387,
+        tertiary: #94e2d5, on-tertiary: #11111b, tertiary-container: #415860, on-tertiary-container: #94e2d5,
+        error: #f38ba8, on-error: #11111b, error-container: #5d3e52, on-error-container: #ff96b2,
+        surface: #1e1e2e, on-surface: #cdd6f4, on-surface-variant: #a3b4eb, surface-container-low: #272839,
+        surface-container: #313244, surface-container-high: #3a3b50, surface-container-highest: #42435c, outline-variant: #4c4f69,
+        shadow: #11111b, hover: #94e2d5, on-hover: #11111b, scrim: #000000,
+    };
+
+    out property <Palette> catppuccin-black: {
+        primary: #cba6f7, on-primary: #11111b, primary-container: #51466a, on-primary-container: #d1abfd,
+        secondary: #fab387, on-secondary: #11111b, secondary-container: #604a48, on-secondary-container: #fab387,
+        tertiary: #94e2d5, on-tertiary: #11111b, tertiary-container: #415860, on-tertiary-container: #94e2d5,
+        error: #f38ba8, on-error: #11111b, error-container: #5d3e52, on-error-container: #ff96b2,
+        surface: #000000, on-surface: #cdd6f4, on-surface-variant: #a3b4eb, surface-container-low: #0f0f19,
+        surface-container: #191a25, surface-container-high: #21222f, surface-container-highest: #28293a, outline-variant: #4c4f69,
+        shadow: #11111b, hover: #94e2d5, on-hover: #11111b, scrim: #000000,
+    };
+
+    out property <Palette> catppuccin-light: {
+        primary: #8839ef, on-primary: #eff1f5, primary-container: #d0b9f3, on-primary-container: #7008d1,
+        secondary: #fe640b, on-secondary: #eff1f5, secondary-container: #f3c6ae, on-secondary-container: #9c3900,
+        tertiary: #40a02b, on-tertiary: #eff1f5, tertiary-container: #bad8b8, on-tertiary-container: #196800,
+        error: #d20f39, on-error: #dce0e8, error-container: #e6adbc, on-error-container: #9c0026,
+        surface: #eff1f5, on-surface: #4c4f69, on-surface-variant: #6c6f85, surface-container-low: #dde0e7,
+        surface-container: #ccd0da, surface-container-high: #c0c5d1, surface-container-highest: #b4bac9, outline-variant: #a5adcb,
+        shadow: #dce0e8, hover: #40a02b, on-hover: #eff1f5, scrim: #000000,
+    };
+
+    out property <Palette> dracula-dark: {
+        primary: #bd93f9, on-primary: #282a36, primary-container: #544970, on-primary-container: #d0b3ff,
+        secondary: #ff79c6, on-secondary: #4e1d32, secondary-container: #684161, on-secondary-container: #ffa2d4,
+        tertiary: #8be9fd, on-tertiary: #003543, tertiary-container: #456371, on-tertiary-container: #8be9fd,
+        error: #ff5555, on-error: #282a36, error-container: #68363f, on-error-container: #ff948d,
+        surface: #282a36, on-surface: #f8f8f2, on-surface-variant: #d6d8e0, surface-container-low: #363848,
+        surface-container: #44475a, surface-container-high: #4d5066, surface-container-highest: #565971, outline-variant: #5a5e77,
+        shadow: #282a36, hover: #8be9fd, on-hover: #003543, scrim: #000000,
+    };
+
+    out property <Palette> dracula-black: {
+        primary: #bd93f9, on-primary: #282a36, primary-container: #544970, on-primary-container: #d0b3ff,
+        secondary: #ff79c6, on-secondary: #4e1d32, secondary-container: #684161, on-secondary-container: #ffa2d4,
+        tertiary: #8be9fd, on-tertiary: #003543, tertiary-container: #456371, on-tertiary-container: #8be9fd,
+        error: #ff5555, on-error: #282a36, error-container: #68363f, on-error-container: #ff948d,
+        surface: #000000, on-surface: #f8f8f2, on-surface-variant: #d6d8e0, surface-container-low: #13141c,
+        surface-container: #20212c, surface-container-high: #282a37, surface-container-highest: #303241, outline-variant: #5a5e77,
+        shadow: #282a36, hover: #8be9fd, on-hover: #003543, scrim: #000000,
+    };
+
+    out property <Palette> dracula-light: {
+        primary: #8332f4, on-primary: #ffffff, primary-container: #d4bcf2, on-primary-container: #7003db,
+        secondary: #ff1399, on-secondary: #ffffff, secondary-container: #fab3d7, on-secondary-container: #a50061,
+        tertiary: #0398b9, on-tertiary: #ffffff, tertiary-container: #aedbe0, on-tertiary-container: #00647b,
+        error: #ff5555, on-error: #282a36, error-container: #fac7c2, on-error-container: #ba001f,
+        surface: #f8f8f2, on-surface: #282a36, on-surface-variant: #44475a, surface-container-low: #efefee,
+        surface-container: #e6e6ea, surface-container-high: #dbdbe1, surface-container-highest: #d0d0d7, outline-variant: #cacad3,
+        shadow: #d6d8e0, hover: #0398b9, on-hover: #ffffff, scrim: #000000,
+    };
+
+    out property <Palette> eldritch-dark: {
+        primary: #37f499, on-primary: #171928, primary-container: #276154, on-primary-container: #37f499,
+        secondary: #04d1f9, on-secondary: #171928, secondary-container: #185771, on-secondary-container: #15d5fd,
+        tertiary: #a48cf2, on-tertiary: #171928, tertiary-container: #48426f, on-tertiary-container: #bcaaff,
+        error: #f16c75, on-error: #171928, error-container: #5f3849, on-error-container: #ff9094,
+        surface: #212337, on-surface: #ebfafa, on-surface-variant: #abb4da, surface-container-low: #25283c,
+        surface-container: #292e42, surface-container-high: #31374f, surface-container-highest: #39405b, outline-variant: #3b4261,
+        shadow: #414868, hover: #a48cf2, on-hover: #171928, scrim: #000000,
+    };
+
+    out property <Palette> eldritch-black: {
+        primary: #37f499, on-primary: #171928, primary-container: #276154, on-primary-container: #37f499,
+        secondary: #04d1f9, on-secondary: #171928, secondary-container: #185771, on-secondary-container: #15d5fd,
+        tertiary: #a48cf2, on-tertiary: #171928, tertiary-container: #48426f, on-tertiary-container: #bcaaff,
+        error: #f16c75, on-error: #171928, error-container: #5f3849, on-error-container: #ff9094,
+        surface: #000000, on-surface: #ebfafa, on-surface-variant: #abb4da, surface-container-low: #070810,
+        surface-container: #0e101a, surface-container-high: #161927, surface-container-highest: #1d2132, outline-variant: #3b4261,
+        shadow: #414868, hover: #a48cf2, on-hover: #171928, scrim: #000000,
+    };
+
+    out property <Palette> eldritch-light: {
+        primary: #fb5bb6, on-primary: #1e2029, primary-container: #f3c5e1, on-primary-container: #af0076,
+        secondary: #0ad6ff, on-secondary: #1e2029, secondary-container: #abeaf7, on-secondary-container: #006d84,
+        tertiary: #8a69f7, on-tertiary: #1e2029, tertiary-container: #d1c9f4, on-tertiary-container: #633bc6,
+        error: #fb5b66, on-error: #1e2029, error-container: #f3c5c9, on-error-container: #b5062e,
+        surface: #f0f3f4, on-surface: #1e2029, on-surface-variant: #1e2029, surface-container-low: #e2e6e7,
+        surface-container: #d5d9db, surface-container-high: #cacfd2, surface-container-highest: #bfc5c8, outline-variant: #c9cbcd,
+        shadow: #e2e6e8, hover: #8a69f7, on-hover: #1e2029, scrim: #000000,
+    };
+
+    out property <Palette> gruvbox-dark: {
+        primary: #b8bb26, on-primary: #282828, primary-container: #535427, on-primary-container: #c7cb3c,
+        secondary: #fabd2f, on-secondary: #282828, secondary-container: #67542a, on-secondary-container: #ffc236,
+        tertiary: #83a598, on-tertiary: #282828, tertiary-container: #434d49, on-tertiary-container: #9fc2b4,
+        error: #fb4934, on-error: #282828, error-container: #67312b, on-error-container: #ff8c79,
+        surface: #282828, on-surface: #fbf1c7, on-surface-variant: #ebdbb2, surface-container-low: #32302f,
+        surface-container: #3c3836, surface-container-high: #474240, surface-container-highest: #514c49, outline-variant: #57514e,
+        shadow: #282828, hover: #83a598, on-hover: #282828, scrim: #000000,
+    };
+
+    out property <Palette> gruvbox-black: {
+        primary: #b8bb26, on-primary: #282828, primary-container: #535427, on-primary-container: #c7cb3c,
+        secondary: #fabd2f, on-secondary: #282828, secondary-container: #67542a, on-secondary-container: #ffc236,
+        tertiary: #83a598, on-tertiary: #282828, tertiary-container: #434d49, on-tertiary-container: #9fc2b4,
+        error: #fb4934, on-error: #282828, error-container: #67312b, on-error-container: #ff8c79,
+        surface: #000000, on-surface: #fbf1c7, on-surface-variant: #ebdbb2, surface-container-low: #0f0e0d,
+        surface-container: #191716, surface-container-high: #22201e, surface-container-highest: #2b2827, outline-variant: #57514e,
+        shadow: #282828, hover: #83a598, on-hover: #282828, scrim: #000000,
+    };
+
+    out property <Palette> gruvbox-light: {
+        primary: #98971a, on-primary: #fbf1c7, primary-container: #ddd693, on-primary-container: #605f00,
+        secondary: #d79921, on-secondary: #fbf1c7, secondary-container: #f0d695, on-secondary-container: #7f5700,
+        tertiary: #458588, on-tertiary: #fbf1c7, tertiary-container: #c4d0b4, on-tertiary-container: #1c5f63,
+        error: #cc241d, on-error: #fbf1c7, error-container: #ecb394, on-error-container: #a20004,
+        surface: #fbf1c7, on-surface: #3c3836, on-surface-variant: #7c6f64, surface-container-low: #f3e6bc,
+        surface-container: #ebdbb2, surface-container-high: #e7d3a2, surface-container-highest: #e3cc92, outline-variant: #bdae93,
+        shadow: #d5c4a1, hover: #458588, on-hover: #fbf1c7, scrim: #000000,
+    };
+
+    out property <Palette> kanagawa-dark: {
+        primary: #76946a, on-primary: #1f1f28, primary-container: #39423b, on-primary-container: #94b488,
+        secondary: #c0a36e, on-secondary: #1f1f28, secondary-container: #4f463d, on-secondary-container: #cfb27c,
+        tertiary: #7e9cd8, on-tertiary: #1f1f28, tertiary-container: #3b445c, on-tertiary-container: #92b1ef,
+        error: #c34043, on-error: #1f1f28, error-container: #502830, on-error-container: #f9716f,
+        surface: #1f1f28, on-surface: #c8c093, on-surface-variant: #717c7c, surface-container-low: #24242f,
+        surface-container: #2a2a37, surface-container-high: #333343, surface-container-highest: #3c3c4e, outline-variant: #363646,
+        shadow: #1f1f28, hover: #7e9cd8, on-hover: #1f1f28, scrim: #000000,
+    };
+
+    out property <Palette> kanagawa-black: {
+        primary: #76946a, on-primary: #1f1f28, primary-container: #39423b, on-primary-container: #94b488,
+        secondary: #c0a36e, on-secondary: #1f1f28, secondary-container: #4f463d, on-secondary-container: #cfb27c,
+        tertiary: #7e9cd8, on-tertiary: #1f1f28, tertiary-container: #3b445c, on-tertiary-container: #92b1ef,
+        error: #c34043, on-error: #1f1f28, error-container: #502830, on-error-container: #f9716f,
+        surface: #000000, on-surface: #c8c093, on-surface-variant: #717c7c, surface-container-low: #09090e,
+        surface-container: #111119, surface-container-high: #1a1a24, surface-container-highest: #22222e, outline-variant: #363646,
+        shadow: #1f1f28, hover: #7e9cd8, on-hover: #1f1f28, scrim: #000000,
+    };
+
+    out property <Palette> kanagawa-light: {
+        primary: #6f894e, on-primary: #f2ecbc, primary-container: #cace9b, on-primary-container: #455d23,
+        secondary: #77713f, on-secondary: #f2ecbc, secondary-container: #cdc796, on-secondary-container: #5a5321,
+        tertiary: #4d699b, on-tertiary: #f2ecbc, tertiary-container: #c0c4b2, on-tertiary-container: #365080,
+        error: #c84053, on-error: #f2ecbc, error-container: #e5b89c, on-error-container: #9e1032,
+        surface: #f2ecbc, on-surface: #545464, on-surface-variant: #8a8980, surface-container-low: #ebe4b6,
+        surface-container: #e5ddb0, surface-container-high: #e0d6a1, surface-container-highest: #dbd091, outline-variant: #cfc49c,
+        shadow: #f2ecbc, hover: #4d699b, on-hover: #f2ecbc, scrim: #000000,
+    };
+
+    out property <Palette> noctalia-dark: {
+        primary: #f7e9a8, on-primary: #302c1e, primary-container: #585552, on-primary-container: #f7e9a8,
+        secondary: #b3b8ed, on-secondary: #252740, secondary-container: #444667, on-secondary-container: #b3b8ed,
+        tertiary: #a0ddc0, on-tertiary: #1d3029, tertiary-container: #3e5159, on-tertiary-container: #a0ddc0,
+        error: #ed8296, on-error: #3b2029, error-container: #55364d, on-error-container: #f68b9e,
+        surface: #15162e, on-surface: #ece9f4, on-surface-variant: #a5a7c6, surface-container-low: #1a1b35,
+        surface-container: #20213d, surface-container-high: #27284a, surface-container-highest: #2e2f58, outline-variant: #3e4166,
+        shadow: #0b0c1b, hover: #a0ddc0, on-hover: #1d3029, scrim: #000000,
+    };
+
+    out property <Palette> noctalia-black: {
+        primary: #f7e9a8, on-primary: #302c1e, primary-container: #585552, on-primary-container: #f7e9a8,
+        secondary: #b3b8ed, on-secondary: #252740, secondary-container: #444667, on-secondary-container: #b3b8ed,
+        tertiary: #a0ddc0, on-tertiary: #1d3029, tertiary-container: #3e5159, on-tertiary-container: #a0ddc0,
+        error: #ed8296, on-error: #3b2029, error-container: #55364d, on-error-container: #f68b9e,
+        surface: #000000, on-surface: #ece9f4, on-surface-variant: #a5a7c6, surface-container-low: #080816,
+        surface-container: #101123, surface-container-high: #17182f, surface-container-highest: #1e1e3c, outline-variant: #3e4166,
+        shadow: #0b0c1b, hover: #a0ddc0, on-hover: #1d3029, scrim: #000000,
+    };
+
+    out property <Palette> noctalia-light: {
+        primary: #5058b1, on-primary: #f0eff7, primary-container: #b2b5d8, on-primary-container: #3b3f95,
+        secondary: #555e88, on-secondary: #f0eff7, secondary-container: #b3b6cc, on-secondary-container: #3e466f,
+        tertiary: #3b4168, on-tertiary: #fff0bd, tertiary-container: #abaec3, on-tertiary-container: #3b4067,
+        error: #a53c59, on-error: #f0eff7, error-container: #cbacbe, on-error-container: #861d3f,
+        surface: #dcddea, on-surface: #292b45, on-surface-variant: #414765, surface-container-low: #d5d7e7,
+        surface-container: #cfd2e4, surface-container-high: #c2c6dd, surface-container-highest: #b5bad5, outline-variant: #a4aac9,
+        shadow: #333652, hover: #3b4168, on-hover: #fff0bd, scrim: #000000,
+    };
+
+    out property <Palette> nord-dark: {
+        primary: #8fbcbb, on-primary: #2e3440, primary-container: #4b5c64, on-primary-container: #abd9d7,
+        secondary: #88c0d0, on-secondary: #2e3440, secondary-container: #495e6b, on-secondary-container: #a3dcec,
+        tertiary: #5e81ac, on-tertiary: #2e3440, tertiary-container: #3c4b60, on-tertiary-container: #96bce9,
+        error: #bf616a, on-error: #2e3440, error-container: #59414c, on-error-container: #fe99a1,
+        surface: #2e3440, on-surface: #eceff4, on-surface-variant: #d8dee9, surface-container-low: #343b49,
+        surface-container: #3b4252, surface-container-high: #444c5e, surface-container-highest: #4c556a, outline-variant: #505a70,
+        shadow: #2e3440, hover: #5e81ac, on-hover: #2e3440, scrim: #000000,
+    };
+
+    out property <Palette> nord-black: {
+        primary: #8fbcbb, on-primary: #2e3440, primary-container: #4b5c64, on-primary-container: #abd9d7,
+        secondary: #88c0d0, on-secondary: #2e3440, secondary-container: #495e6b, on-secondary-container: #a3dcec,
+        tertiary: #5e81ac, on-tertiary: #2e3440, tertiary-container: #3c4b60, on-tertiary-container: #96bce9,
+        error: #bf616a, on-error: #2e3440, error-container: #59414c, on-error-container: #fe99a1,
+        surface: #000000, on-surface: #eceff4, on-surface-variant: #d8dee9, surface-container-low: #090c10,
+        surface-container: #11141b, surface-container-high: #191d25, surface-container-highest: #20252f, outline-variant: #505a70,
+        shadow: #2e3440, hover: #5e81ac, on-hover: #2e3440, scrim: #000000,
+    };
+
+    out property <Palette> nord-light: {
+        primary: #5e81ac, on-primary: #eceff4, primary-container: #c1cede, on-primary-container: #385982,
+        secondary: #64adc2, on-secondary: #eceff4, secondary-container: #c3dbe5, on-secondary-container: #15667a,
+        tertiary: #6fa9a8, on-tertiary: #eceff4, tertiary-container: #c6dadd, on-tertiary-container: #2c6666,
+        error: #bf616a, on-error: #eceff4, error-container: #dec4ca, on-error-container: #913844,
+        surface: #eceff4, on-surface: #2e3440, on-surface-variant: #4c566a, surface-container-low: #e8ecf2,
+        surface-container: #e5e9f0, surface-container-high: #d8dee9, surface-container-highest: #cbd3e1, outline-variant: #c5cedd,
+        shadow: #d8dee9, hover: #6fa9a8, on-hover: #eceff4, scrim: #000000,
+    };
+
+    out property <Palette> rose-pine-dark: {
+        primary: #ebbcba, on-primary: #191724, primary-container: #584851, on-primary-container: #ebbcba,
+        secondary: #9ccfd8, on-secondary: #191724, secondary-container: #404e5a, on-secondary-container: #9ccfd8,
+        tertiary: #31748f, on-tertiary: #e0def4, tertiary-container: #203244, on-tertiary-container: #5ea0bc,
+        error: #eb6f92, on-error: #191724, error-container: #583145, on-error-container: #fd7fa2,
+        surface: #191724, on-surface: #e0def4, on-surface-variant: #908caa, surface-container-low: #1f1d2f,
+        surface-container: #26233a, surface-container-high: #2e2b47, surface-container-highest: #373253, outline-variant: #403d52,
+        shadow: #191724, hover: #524f67, on-hover: #e0def4, scrim: #000000,
+    };
+
+    out property <Palette> rose-pine-black: {
+        primary: #ebbcba, on-primary: #191724, primary-container: #584851, on-primary-container: #ebbcba,
+        secondary: #9ccfd8, on-secondary: #191724, secondary-container: #404e5a, on-secondary-container: #9ccfd8,
+        tertiary: #31748f, on-tertiary: #e0def4, tertiary-container: #203244, on-tertiary-container: #5ea0bc,
+        error: #eb6f92, on-error: #191724, error-container: #583145, on-error-container: #fd7fa2,
+        surface: #000000, on-surface: #e0def4, on-surface-variant: #908caa, surface-container-low: #0c0b15,
+        surface-container: #151322, surface-container-high: #1c1a2e, surface-container-highest: #252139, outline-variant: #403d52,
+        shadow: #191724, hover: #524f67, on-hover: #e0def4, scrim: #000000,
+    };
+
+    out property <Palette> rose-pine-light: {
+        primary: #d7827e, on-primary: #faf4ed, primary-container: #f3d6cf, on-primary-container: #984948,
+        secondary: #56949f, on-secondary: #faf4ed, secondary-container: #ccdbd9, on-secondary-container: #276771,
+        tertiary: #286983, on-tertiary: #faf4ed, tertiary-container: #beced1, on-tertiary-container: #195d77,
+        error: #b4637a, on-error: #faf4ed, error-container: #e8ccce, on-error-container: #8f425a,
+        surface: #fffaf3, on-surface: #575279, on-surface-variant: #797593, surface-container-low: #f8f1ea,
+        surface-container: #f2e9e1, surface-container-high: #ecdfd3, surface-container-highest: #e6d4c5, outline-variant: #dfdad9,
+        shadow: #faf4ed, hover: #cecacd, on-hover: #575279, scrim: #000000,
+    };
+
+    out property <Palette> tokyo-night-dark: {
+        primary: #7aa2f7, on-primary: #16161e, primary-container: #364364, on-primary-container: #8aafff,
+        secondary: #bb9af7, on-secondary: #16161e, secondary-container: #4a4164, on-secondary-container: #c4a4ff,
+        tertiary: #9ece6a, on-tertiary: #16161e, tertiary-container: #41503a, on-tertiary-container: #9ece6a,
+        error: #f7768e, on-error: #16161e, error-container: #5c3645, on-error-container: #ff899d,
+        surface: #1a1b26, on-surface: #c0caf5, on-surface-variant: #9aa5ce, surface-container-low: #1f2130,
+        surface-container: #24283b, surface-container-high: #2c3148, surface-container-highest: #333954, outline-variant: #353d57,
+        shadow: #15161e, hover: #9ece6a, on-hover: #16161e, scrim: #000000,
+    };
+
+    out property <Palette> tokyo-night-black: {
+        primary: #7aa2f7, on-primary: #16161e, primary-container: #364364, on-primary-container: #8aafff,
+        secondary: #bb9af7, on-secondary: #16161e, secondary-container: #4a4164, on-secondary-container: #c4a4ff,
+        tertiary: #9ece6a, on-tertiary: #16161e, tertiary-container: #41503a, on-tertiary-container: #9ece6a,
+        error: #f7768e, on-error: #16161e, error-container: #5c3645, on-error-container: #ff899d,
+        surface: #000000, on-surface: #c0caf5, on-surface-variant: #9aa5ce, surface-container-low: #0a0b12,
+        surface-container: #11141f, surface-container-high: #191c2c, surface-container-highest: #1f2436, outline-variant: #353d57,
+        shadow: #15161e, hover: #9ece6a, on-hover: #16161e, scrim: #000000,
+    };
+
+    out property <Palette> tokyo-night-light: {
+        primary: #2e7de9, on-primary: #e1e2e7, primary-container: #abc3e7, on-primary-container: #004ca6,
+        secondary: #9854f1, on-secondary: #e1e2e7, secondary-container: #cbb7ea, on-secondary-container: #6d1bbe,
+        tertiary: #587539, on-tertiary: #e1e2e7, tertiary-container: #b7c1b2, on-tertiary-container: #3a5519,
+        error: #f52a65, on-error: #e1e2e7, error-container: #e7aac0, on-error-container: #990038,
+        surface: #e1e2e7, on-surface: #3760bf, on-surface-variant: #6172b0, surface-container-low: #d8dbe5,
+        surface-container: #d0d5e3, surface-container-high: #c3cadb, surface-container-highest: #b6bed4, outline-variant: #b4b5b9,
+        shadow: #a8aecb, hover: #587539, on-hover: #e1e2e7, scrim: #000000,
+    };
+}

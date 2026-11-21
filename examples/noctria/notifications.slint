@@ -1,0 +1,248 @@
+// Notification toasts: a stack of cards at a corner of the focused output, each with its icon, summary, body,
+// actions and a progress bar that runs out with the timeout. A toast stays while the pointer is on it; do-not-
+// disturb holds toasts back in the service. The history is the control center's.
+import { Layer, Lists, Surface } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Notification, NotificationHold, NotificationLinger, Notifications, NotificationUrgency } from "@atria/notifications.slint";
+import { Corner, Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+import { ShellWindow } from "widgets/base.slint";
+import { Button, TextField } from "widgets/controls.slint";
+import { Shadowed } from "widgets/frames.slint";
+import { Icon } from "widgets/icon.slint";
+
+// The service ends a banner by its own timer; the bar only shows how long that is, six seconds unless the
+// application asked for another, which the library doesn't pass on.
+component Toast inherits Rectangle {
+    in property <Notification> notification;
+    callback clicked();
+    callback closed();
+    callback action(id: string);
+    callback replied(text: string);
+
+    property <bool> armed;
+    property <bool> shown: root.armed && !root.notification.leaving && Surface.visible;
+    property <bool> critical: root.notification.urgency == NotificationUrgency.critical;
+    property <duration> timeout: 6s;
+    property <duration> elapsed;
+    out property <bool> hovered: area.has-hover;
+
+    width: Settings.notification-width * 1px * Settings.scale;
+    height: card.height + (8px * Settings.scale);
+    clip: false;
+
+    Timer {
+        interval: 1ms;
+        running: !root.armed;
+        triggered => { root.armed = true; }
+    }
+    // the bar runs linearly and stops while the pointer is on the toast
+    Timer {
+        interval: 50ms;
+        running: root.shown && !root.hovered && !root.critical;
+        triggered => { root.elapsed = min(root.timeout, root.elapsed + 50ms); }
+    }
+    if root.hovered: NotificationHold { }
+
+    card := Rectangle {
+        width: parent.width;
+        height: content.preferred-height + 2 * 12px * Settings.scale;
+        y: root.shown ? 0px : 12px;
+        opacity: root.shown ? 1 : 0;
+        background: Theme.surface.with-alpha(Settings.notification-opacity);
+        border-radius: Theme.radius-xl;
+        border-width: Theme.border;
+        border-color: root.critical ? Theme.error : Theme.outline-variant;
+        clip: true;
+        accessible-role: button;
+        accessible-label: root.notification.summary;
+        accessible-id: "toast/\{root.notification.id}";
+        accessible-description: root.notification.body;
+        accessible-action-default => { root.clicked(); }
+        states [
+            shown when root.shown: {
+                y: 0px;
+                opacity: 1;
+                in { animate y, opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); } }
+            }
+            hidden when !root.shown: {
+                y: 12px;
+                opacity: 0;
+                in { animate y, opacity { duration: Theme.normal; easing: cubic-bezier(0.455, 0.03, 0.515, 0.955); } }
+            }
+        ]
+
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+        // 3 px, inset 12
+        Rectangle {
+            x: 12px * Settings.scale;
+            y: 0;
+            width: parent.width - 24px * Settings.scale;
+            height: 3px;
+            clip: true;
+            visible: !root.critical;
+            Rectangle {
+                x: -parent.width * root.elapsed / root.timeout;
+                background: root.notification.urgency == NotificationUrgency.low ? Theme.on-surface.with-alpha(0.9) : Theme.primary;
+            }
+        }
+        content := VerticalLayout {
+            x: 12px * Settings.scale;
+            y: 12px * Settings.scale;
+            width: parent.width - 24px * Settings.scale;
+            spacing: 8px * Settings.scale;
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                Rectangle {
+                    width: 45px * Settings.scale;
+                    height: 45px * Settings.scale;
+                    y: 0;
+                    picture := Image {
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: contain;
+                        source: root.notification.image.width > 0
+                            ? root.notification.image
+                            : Icons.notification-icon(root.notification.image-icon, root.notification.icon, root.notification.desktop-entry, 45px * Settings.scale);
+                    }
+                    if picture.source.width == 0: Icon {
+                        name: "bell";
+                        size: 24px * Settings.scale;
+                        tint: Theme.on-surface-variant;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        Text {
+                            text: root.notification.app-name;
+                            color: Theme.on-surface-variant;
+                            font-size: Theme.text-mini;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 20px * Settings.scale;
+                            height: 20px * Settings.scale;
+                            border-radius: Theme.pill;
+                            background: close-area.has-hover ? Theme.hover : transparent;
+                            accessible-role: button;
+                            accessible-label: @tr("Dismiss");
+                            accessible-id: "toast/\{root.notification.id}/close";
+                            accessible-action-default => { root.closed(); }
+                            Icon {
+                                name: "x";
+                                size: 12px * Settings.scale;
+                                tint: close-area.has-hover ? Theme.on-hover : Theme.on-surface-variant;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            close-area := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.closed(); }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.notification.summary;
+                        color: Theme.on-surface;
+                        font-size: Theme.text-title;
+                        font-weight: Theme.weight-medium;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 2 * Theme.text-title * 1.3;
+                    }
+                    if root.notification.body != "": Text {
+                        text: root.notification.body;
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.text-body;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 3 * Theme.text-body * 1.3;
+                    }
+                }
+            }
+            if Settings.show-actions && root.notification.actions.length > 0: HorizontalLayout {
+                spacing: Theme.space-sm;
+                alignment: end;
+                for item in root.notification.actions: Button {
+                    text: item.label;
+                    id: "toast/\{root.notification.id}/\{item.id}";
+                    size: Theme.control-sm;
+                    text-size: Theme.text-caption;
+                    clicked => { root.action(item.id); }
+                }
+            }
+            if root.notification.reply-accepted: HorizontalLayout {
+                spacing: Theme.space-sm;
+                reply := TextField {
+                    placeholder: root.notification.reply-placeholder;
+                    height: Theme.control-sm;
+                    horizontal-stretch: 1;
+                    accepted(text) => { root.replied(text); }
+                }
+                Button {
+                    text: root.notification.reply-label;
+                    size: Theme.control-sm;
+                    text-size: Theme.text-caption;
+                    clicked => { root.replied(reply.text); }
+                }
+            }
+        }
+    }
+}
+
+export component NotificationPopups inherits ShellWindow {
+    namespace: "noctria-notifications";
+    layer: Layer.top;
+    starts-hidden: true;
+    shown-while: Notifications.banners.length > 0;
+    linger: Theme.normal;
+
+    property <length> bleed: Theme.shadow-bleed;
+    property <length> off-x: Settings.notification-offset-x * 1px * Settings.scale;
+    property <length> off-y: Settings.notification-offset-y * 1px * Settings.scale;
+    property <bool> at-top: Settings.notification-position == Corner.top-left || Settings.notification-position == Corner.top-center || Settings.notification-position == Corner.top-right;
+    property <bool> at-left: Settings.notification-position == Corner.top-left || Settings.notification-position == Corner.bottom-left;
+    property <bool> at-right: Settings.notification-position == Corner.top-right || Settings.notification-position == Corner.bottom-right;
+    property <int> count: Notifications.banners.length;
+
+    anchors: { top: self.at-top, bottom: !self.at-top, left: self.at-left, right: self.at-right };
+    margins: {
+        top: self.at-top ? max(0px, self.off-y - self.bleed) : 0px,
+        bottom: self.at-top ? 0px : max(0px, self.off-y - self.bleed),
+        left: self.at-left ? max(0px, self.off-x - self.bleed) : 0px,
+        right: self.at-right ? max(0px, self.off-x - self.bleed) : 0px,
+    };
+
+    // the newest toast is the farthest from the edge it is anchored to
+    pure function slot(index: int) -> int {
+        return root.at-top ? root.count - 1 - index : index;
+    }
+
+    // a hover or a hold keeps toasts; one that left stays for its fade
+    NotificationLinger { duration: Theme.normal; }
+
+    VerticalLayout {
+        padding: root.bleed;
+        for index in root.count: VerticalLayout {
+            property <Notification> notification: Notifications.banners[root.slot(index)];
+            if Settings.max-visible == 0 || index < Settings.max-visible: Toast {
+                notification: parent.notification;
+                clicked => {
+                    Notifications.invoke(self.notification.id, "default");
+                    Notifications.dismiss(self.notification.id);
+                }
+                closed => { Notifications.dismiss(self.notification.id); }
+                action(id) => { Notifications.invoke(self.notification.id, id); }
+                replied(text) => { Notifications.reply(self.notification.id, text); }
+            }
+        }
+    }
+}

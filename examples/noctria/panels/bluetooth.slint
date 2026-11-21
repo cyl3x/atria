@@ -1,0 +1,125 @@
+// The control center's Bluetooth tab: the adapter's power and visibility, and the devices it knows or finds.
+import { AttemptStatus, Lists } from "@atria/lib.slint";
+import { Bluetooth, BluetoothDeviceKind, BluetoothDiscovery, BluetoothFailureReason } from "@atria/bluetooth.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Toggle } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, IconButton, Row, Scroller } from "../widgets/parts.slint";
+
+component Switch inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> icon;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> id;
+    callback toggled();
+
+    spacing: Theme.space-sm;
+    Icon { name: root.icon; y: (parent.height - self.height) / 2; }
+    Text { text: root.name; color: Theme.on-surface; font-size: Theme.text-body; vertical-alignment: center; horizontal-stretch: 1; }
+    Toggle { checked: root.checked; label: root.name; id: root.id; y: (parent.height - self.height) / 2; toggled => { if root.enabled { root.toggled(); } } }
+}
+
+export component BluetoothTab inherits Rectangle {
+    property <[int]> paired: Lists.filter-bluetooth-device(Bluetooth.devices, [Lists.equals("paired", "true")]);
+    property <[int]> found: Lists.filter-bluetooth-device(Bluetooth.devices, [Lists.equals("paired", "false"), Lists.equals("has-name", "true")]);
+
+    // a device's state line while it connects, and why the last try failed
+    pure function attempt-text(id: string) -> string {
+        return Bluetooth.set-connected-attempt(id).status == AttemptStatus.busy ? @tr("Connecting")
+            : Bluetooth.set-connected-attempt(id).status == AttemptStatus.failed
+                ? (Bluetooth.set-connected-attempt(id).failure.reason == BluetoothFailureReason.unreachable ? @tr("Out of reach") : @tr("Couldn't connect"))
+            : "";
+    }
+
+    pure function glyph(kind: BluetoothDeviceKind, connected: bool) -> string {
+        if kind == BluetoothDeviceKind.headphones || kind == BluetoothDeviceKind.headset { return "headphones"; }
+        if kind == BluetoothDeviceKind.speaker { return "device-speaker"; }
+        if kind == BluetoothDeviceKind.keyboard { return "keyboard"; }
+        if kind == BluetoothDeviceKind.computer { return "device-laptop"; }
+        return connected ? "bluetooth-connected" : "bluetooth";
+    }
+
+    // looks for devices while the tab is open and the adapter is on
+    if Bluetooth.has-adapter && Bluetooth.adapter.powered: BluetoothDiscovery { }
+
+    Scroller {
+    x: 0;
+    y: 0;
+    width: parent.width;
+    height: parent.height;
+    spacing: Theme.space-md;
+    gutter: Theme.space-sm;
+
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Switch {
+                name: Bluetooth.has-adapter ? Bluetooth.adapter.alias : @tr("Bluetooth");
+                icon: Bluetooth.has-adapter && Bluetooth.adapter.powered ? "bluetooth" : "bluetooth-off";
+                checked: Bluetooth.has-adapter && Bluetooth.adapter.powered;
+                enabled: Bluetooth.has-adapter;
+                id: "bluetooth/power";
+                toggled => { Bluetooth.set-powered(Bluetooth.adapter.id, !Bluetooth.adapter.powered); }
+            }
+            if Bluetooth.has-adapter && Bluetooth.adapter.powered: Switch {
+                name: @tr("Visible to other devices");
+                icon: "eye";
+                checked: Bluetooth.adapter.discoverable;
+                id: "bluetooth/discoverable";
+                toggled => { Bluetooth.set-discoverable(Bluetooth.adapter.id, !Bluetooth.adapter.discoverable); }
+            }
+            if !Bluetooth.available: Text { text: @tr("Bluetooth unavailable"); color: Theme.on-surface-variant; font-size: Theme.text-caption; }
+        }
+    }
+    if root.paired.length > 0: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Devices"); }
+            for i in root.paired: Row {
+                icon: root.glyph(Bluetooth.devices[i].kind, Bluetooth.devices[i].connected);
+                title: Bluetooth.devices[i].alias;
+                subtitle: Bluetooth.devices[i].connected
+                    ? (Bluetooth.devices[i].has-battery ? @tr("Connected, {}%", round(Bluetooth.devices[i].battery * 100)) : @tr("Connected"))
+                    : root.attempt-text(Bluetooth.devices[i].id) != "" ? root.attempt-text(Bluetooth.devices[i].id) : @tr("Paired");
+                selected: Bluetooth.devices[i].connected;
+                id: "bluetooth/device/" + Bluetooth.devices[i].address;
+                clicked => {
+                    Bluetooth.set-connected(Bluetooth.devices[i].id, !Bluetooth.devices[i].connected);
+                }
+                IconButton {
+                    icon: "trash";
+                    framed: false;
+                    size: 28px * Settings.scale;
+                    tone: Bluetooth.devices[i].connected ? Theme.on-primary : Theme.on-surface;
+                    id: "bluetooth/device/" + Bluetooth.devices[i].address + "/forget";
+                    label: @tr("Forget");
+                    clicked => { Bluetooth.forget(Bluetooth.devices[i].id); }
+                }
+            }
+        }
+    }
+    if Bluetooth.has-adapter && Bluetooth.adapter.powered: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: Bluetooth.discovering ? @tr("Available, searching") : @tr("Available"); }
+            for i in root.found: Row {
+                icon: root.glyph(Bluetooth.devices[i].kind, false);
+                title: Bluetooth.devices[i].alias;
+                subtitle: Bluetooth.pair-attempt(Bluetooth.devices[i].id).status == AttemptStatus.busy ? @tr("Pairing")
+                    : Bluetooth.pair-attempt(Bluetooth.devices[i].id).status == AttemptStatus.failed && Bluetooth.pair-attempt(Bluetooth.devices[i].id).failure.reason != BluetoothFailureReason.cancelled ? @tr("Pairing failed")
+                    : "";
+                id: "bluetooth/found/" + Bluetooth.devices[i].address;
+                clicked => { Bluetooth.pair(Bluetooth.devices[i].id); }
+            }
+            if root.found.length == 0: Text {
+                text: @tr("No devices nearby");
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+            }
+        }
+    }
+    }
+}

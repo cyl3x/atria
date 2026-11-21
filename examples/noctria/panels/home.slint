@@ -1,0 +1,257 @@
+// The control center's Home tab: the user card, the media card, the date and time card and the shortcut tiles.
+import { Lists } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Clock } from "@atria/clock.slint";
+import { Gamma } from "@atria/gamma.slint";
+import { Images } from "@atria/images.slint";
+import { Media, MediaPlaybackStatus } from "@atria/media.slint";
+import { Network } from "@atria/network.slint";
+import { Notifications } from "@atria/notifications.slint";
+import { Power } from "@atria/power.slint";
+import { Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { System } from "@atria/system.slint";
+import { Actions } from "../actions.slint";
+import { Saved, State } from "../state.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Avatar, IconButton, Tile } from "../widgets/parts.slint";
+
+// One tile by its name in `Settings.cc-shortcuts`.
+component ShortcutTile inherits Tile {
+    in property <string> name;
+
+    property <string> profile: Power.profile;
+    property <bool> tinted: Gamma.outputs.length > 0 && Gamma.outputs[0].active;
+
+    icon: self.name == "wifi" ? (Network.wireless-enabled ? "wifi" : "wifi-off")
+        : self.name == "bluetooth" ? (Bluetooth.has-adapter && Bluetooth.adapter.powered ? "bluetooth" : "bluetooth-off")
+        : self.name == "caffeine" ? "coffee"
+        : self.name == "nightlight" ? "moon"
+        : self.name == "notification" ? (Notifications.do-not-disturb ? "bell-off" : "bell")
+        : self.name == "power-profile" ? "scale"
+        : self.name == "audio" ? (Audio.sink.muted ? "volume-off" : "volume")
+        : self.name == "mic-mute" ? (Audio.source.muted ? "microphone-off" : "microphone")
+        : self.name == "media" ? "music"
+        : self.name == "wallpaper" ? "library-photo"
+        : self.name == "clipboard" ? "clipboard"
+        : "power";
+    label: self.name == "wifi" ? @tr("Wi-Fi")
+        : self.name == "bluetooth" ? @tr("Bluetooth")
+        : self.name == "caffeine" ? @tr("Caffeine")
+        : self.name == "nightlight" ? @tr("Night Light")
+        : self.name == "notification" ? @tr("DND")
+        : self.name == "power-profile" ? (self.profile == "power-saver" ? @tr("Saver") : self.profile == "performance" ? @tr("Performance") : @tr("Balanced"))
+        : self.name == "audio" ? @tr("Audio")
+        : self.name == "mic-mute" ? @tr("Microphone")
+        : self.name == "media" ? @tr("Media")
+        : self.name == "wallpaper" ? @tr("Wallpaper")
+        : self.name == "clipboard" ? @tr("Clipboard")
+        : @tr("Session");
+    active: self.name == "wifi" ? Network.wireless-enabled
+        : self.name == "bluetooth" ? Bluetooth.has-adapter && Bluetooth.adapter.powered
+        : self.name == "caffeine" ? State.caffeine
+        : self.name == "nightlight" ? self.tinted
+        : self.name == "notification" ? Notifications.do-not-disturb
+        : self.name == "power-profile" ? self.profile == "performance"
+        : self.name == "audio" ? !Audio.sink.muted
+        : self.name == "mic-mute" ? Audio.source.muted
+        : self.name == "media" ? Media.has-active && Media.active.status == MediaPlaybackStatus.playing
+        : false;
+    id: "home/tile/" + self.name;
+
+    clicked => {
+        if self.name == "wifi" { Network.set-wireless-enabled(!Network.wireless-enabled); }
+        if self.name == "bluetooth" && Bluetooth.has-adapter { Bluetooth.set-powered(Bluetooth.adapter.id, !Bluetooth.adapter.powered); }
+        if self.name == "caffeine" { State.caffeine = !State.caffeine; }
+        if self.name == "nightlight" {
+            if self.tinted { Gamma.reset-all(); } else { Gamma.set-all(Settings.night-temperature, 1); }
+        }
+        if self.name == "notification" { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+        if self.name == "power-profile" && Power.profiles.length > 0 {
+            Power.set-profile(Power.profiles[Math.mod(Lists.index-of(Power.profiles, Power.profile) + 1, Power.profiles.length)]);
+        }
+        if self.name == "audio" { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+        if self.name == "mic-mute" { Audio.set-muted(Audio.source.id, !Audio.source.muted); }
+        if self.name == "media" && Media.has-active { Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+        if self.name == "wallpaper" { Actions.wallpaper(); }
+        if self.name == "clipboard" { Actions.clipboard(); }
+        if self.name == "session" { Actions.session(); }
+    }
+    secondary => {
+        if self.name == "wifi" { Actions.control-center("network"); }
+        if self.name == "bluetooth" { Actions.control-center("bluetooth"); }
+        if self.name == "notification" { Actions.control-center("notifications"); }
+        if self.name == "power-profile" { Actions.control-center("power"); }
+        if self.name == "audio" || self.name == "mic-mute" { Actions.control-center("audio"); }
+        if self.name == "media" { Actions.control-center("media"); }
+    }
+}
+
+// The user: a picture with an accent ring, the name, `user@host`, the uptime, over the chosen wallpaper.
+component UserCard inherits Rectangle {
+    // the name, the login and the host, one per line
+    property <[string]> who: Strings.split(Sources.output({
+        command: "u=$(id -un); n=$(getent passwd \"$u\" | cut -d: -f5 | cut -d, -f1); printf '%s\\n%s\\n%s\\n' \"${n:-$u}\" \"$u\" \"$(cat /proc/sys/kernel/hostname)\"",
+    }).text, "\n");
+    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : "~/.face";
+    property <string> name: Settings.display-name != "" ? Settings.display-name : root.who.length > 0 ? root.who[0] : "";
+
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    clip: true;
+
+    if Saved.wallpaper != "": Image {
+        source: Images.cover(Saved.wallpaper, 600px * Settings.scale, 200px * Settings.scale);
+        image-fit: cover;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        opacity: 0.55;
+    }
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-lg;
+        alignment: start;
+        Avatar {
+            diameter: 104px * Settings.scale;
+            picture: Images.cover(root.picture, 112px * Settings.scale, 112px * Settings.scale);
+            initial: Strings.upper(root.name.character-count > 0 ? Strings.capture("^(.)", root.name) : "?");
+            circular: Settings.circular-avatar;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.name; color: Theme.on-surface; font-size: Theme.text-title; font-weight: 700; overflow: elide; }
+            Text {
+                text: Settings.display-name == "" && Settings.show-host && root.who.length > 2 ? root.who[1] + "@" + root.who[2] : "";
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                overflow: elide;
+            }
+            Text {
+                text: @tr("Uptime - {}", Strings.duration(System.uptime-every(60s)));
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+            }
+            Text { text: "noctria"; color: Theme.on-surface-variant; font-size: Theme.text-caption; }
+        }
+    }
+}
+
+// What plays: its art, title and artist with the controls, or "Nothing playing".
+component MediaCard inherits Rectangle {
+    property <bool> has: Media.has-active;
+    property <bool> playing: self.has && Media.active.status == MediaPlaybackStatus.playing;
+
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-md;
+        Rectangle {
+            width: 56px * Settings.scale;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.pill;
+            background: root.has && Media.active.track.art.width > 0 ? transparent : Theme.on-surface-variant.with-alpha(0.3);
+            clip: true;
+            if root.has && Media.active.track.art.width > 0: Image { source: Media.active.track.art; image-fit: cover; x: 0; y: 0; width: parent.width; height: parent.height; }
+            if !root.has || Media.active.track.art.width == 0: Icon {
+                name: "disc";
+                size: parent.width * 0.6;
+                tint: Theme.on-surface;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.has ? Media.active.track.title : @tr("Nothing playing");
+                color: Theme.on-surface;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            Text {
+                text: !root.has ? @tr("Idle")
+                    : Media.active.track.artists.length > 0 ? Media.active.track.artists[0] : Media.active.identity;
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                overflow: elide;
+            }
+            if root.has: HorizontalLayout {
+                spacing: Theme.space-xs;
+                alignment: start;
+                padding-top: Theme.space-xs;
+                IconButton { icon: "player-skip-back-filled"; size: 28px * Settings.scale; framed: false; id: "home/media/previous"; clicked => { Media.previous(Media.active.id); } }
+                IconButton { icon: root.playing ? "player-pause-filled" : "player-play-filled"; size: 28px * Settings.scale; framed: false; id: "home/media/play"; clicked => { Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); } }
+                IconButton { icon: "player-skip-forward-filled"; size: 28px * Settings.scale; framed: false; id: "home/media/next"; clicked => { Media.next(Media.active.id); } }
+            }
+        }
+    }
+}
+
+// The time large in `primary`, and the date.
+export component DateCard inherits Rectangle {
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    accessible-role: text;
+    accessible-label: Clock.format(Clock.now, Settings.date-format);
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-md;
+        alignment: center;
+        Text {
+            text: Clock.format(Clock.now, Settings.time-format);
+            color: Theme.primary;
+            font-size: 30px * Theme.text-scale;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Clock.format(Clock.now, Settings.date-format);
+            color: Theme.on-surface;
+            font-size: Theme.text-caption;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Placed by size, since the cards must not make the tab's own size: Noctalia's flex ratios give the left column
+// 1.66 to the tiles' 1, and the media card 1.4 to the date card's 1.
+export component HomeTab inherits Rectangle {
+    property <length> gap: Theme.space-md;
+    property <length> bottom: (self.height - self.gap) * 0.605;
+    property <length> left: (self.width - self.gap) * 1.66 / 2.66;
+    property <length> tile-width: (self.width - self.left - 2 * self.gap) / 2;
+    property <length> tile-height: (self.bottom - 2 * self.gap) / 3;
+    property <length> media: (self.bottom - self.gap) * 1.4 / 2.4;
+
+    UserCard { x: 0; y: 0; width: root.width; height: root.height - root.bottom - root.gap; }
+    MediaCard { x: 0; y: root.height - root.bottom; width: root.left; height: root.media; }
+    DateCard { x: 0; y: root.height - root.bottom + root.media + root.gap; width: root.left; height: root.bottom - root.media - root.gap; }
+    for at in Settings.cc-shortcuts.length: ShortcutTile {
+        name: Settings.cc-shortcuts[at];
+        x: root.left + root.gap + Math.mod(at, 2) * (root.tile-width + root.gap);
+        y: root.height - root.bottom + floor(at / 2) * (root.tile-height + root.gap);
+        width: root.tile-width;
+        height: root.tile-height;
+    }
+}

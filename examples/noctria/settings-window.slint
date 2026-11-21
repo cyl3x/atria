@@ -1,0 +1,275 @@
+// The settings window: the choices a user changes often, applied at once and kept across restarts in `Saved`,
+// where they win over `settings.toml`. "Reset to settings.toml" gives the file back its say.
+import { Decorations, Surface } from "@atria/lib.slint";
+import { Palettes } from "palettes.slint";
+import { Pref, Settings } from "settings.slint";
+import { Saved } from "state.slint";
+import { Theme } from "theme.slint";
+import { ShellNormalWindow } from "widgets/base.slint";
+import { Button, ButtonVariant, Segmented, Slide, TextField, Toggle } from "widgets/controls.slint";
+import { Card } from "widgets/frames.slint";
+import { TabButton, Scroller } from "widgets/parts.slint";
+
+// A setting: its name and what it does on the left, its control at the right end.
+component Item inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+
+    min-height: Theme.control;
+    spacing: Theme.space-md;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text { text: root.label; color: Theme.on-surface; font-size: Theme.text-body; }
+        if root.hint != "": Text { text: root.hint; color: Theme.on-surface-variant; font-size: Theme.text-caption; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+// The wallpaper folder, which follows the setting when a reset changes it.
+component FolderField inherits TextField {
+    property <string> folder: Pref.wallpaper-dir;
+    init => { self.text = self.folder; }
+    changed folder => { self.text = self.folder; }
+}
+
+export component SettingsWindow inherits ShellNormalWindow {
+    namespace: "noctria-settings";
+    title: @tr("Settings");
+    floating: true;
+    decorations: Decorations.server;
+    starts-hidden: true;
+    escape-hides: true;
+    preferred-width: 900px * Settings.scale;
+    preferred-height: 560px * Settings.scale;
+    background: Theme.surface;
+
+    property <int> section;
+    property <[string]> sections: [@tr("Appearance"), @tr("Bar"), @tr("Wallpaper"), @tr("Control center"), @tr("Dock")];
+    property <[string]> icons: ["adjustments-horizontal", "layout-dashboard", "photo", "home", "app-window"];
+    property <[float]> font-scales: [0.9, 1, 1.15, 1.3];
+    property <[float]> speeds: [0, 0.5, 1, 2];
+
+    // the preset of a segmented control that a stored value is nearest to
+    pure function font-index(value: float) -> int { value < 0.95 ? 0 : value < 1.075 ? 1 : value < 1.225 ? 2 : 3 }
+    pure function speed-index(value: float) -> int { value <= 0 ? 0 : value < 0.75 ? 1 : value < 1.5 ? 2 : 3 }
+
+    function reset() {
+        Saved.palette = "";
+        Saved.mode = "";
+        Saved.pure-black = -1;
+        Saved.radius-scale = -1;
+        Saved.font-scale = -1;
+        Saved.animation-speed = -1;
+        Saved.bar-position = "";
+        Saved.bar-auto-hide = -1;
+        Saved.bar-capsule = -1;
+        Saved.wallpaper-dir = "";
+        Saved.wallpaper-fill = "";
+        Saved.wallpaper-transition-ms = -1;
+        Saved.cc-sidebar = "";
+        Saved.dock = -1;
+        Saved.dock-position = "";
+    }
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.pad;
+
+        VerticalLayout {
+            width: 180px * Settings.scale;
+            spacing: Theme.space-xs;
+            for name[index] in root.sections: TabButton {
+                icon: root.icons[index];
+                label: name;
+                id: "settings/section/" + index;
+                full: true;
+                selected: index == root.section;
+                clicked => { root.section = index; }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Button {
+                text: @tr("Reset to settings.toml");
+                id: "settings/reset";
+                variant: ButtonVariant.outline;
+                clicked => { root.reset(); }
+            }
+        }
+
+        Scroller {
+            horizontal-stretch: 1;
+            gutter: Theme.space-md;
+
+            if root.section == 0: Card {
+                VerticalLayout {
+                    spacing: Theme.space-md;
+                    Item {
+                        label: @tr("Palette");
+                        VerticalLayout {
+                            spacing: Theme.space-xs;
+                            for row in 2: HorizontalLayout {
+                                spacing: Theme.space-xs;
+                                for column in 5: Button {
+                                    property <string> name: Palettes.names[row * 5 + column];
+                                    text: self.name;
+                                    id: "settings/palette/" + self.name;
+                                    size: Theme.control-sm;
+                                    text-size: Theme.text-caption;
+                                    selected: Pref.palette == self.name;
+                                    clicked => { Saved.palette = self.name; }
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        label: @tr("Mode");
+                        Segmented {
+                            width: 240px * Settings.scale;
+                            items: [@tr("Dark"), @tr("Light"), @tr("Auto")];
+                            selected: Pref.mode == "light" ? 1 : Pref.mode == "auto" ? 2 : 0;
+                            id: "settings/mode";
+                            activated(i) => { Saved.mode = i == 1 ? "light" : i == 2 ? "auto" : "dark"; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Pure black");
+                        hint: @tr("A black surface in the dark palettes");
+                        Toggle { checked: Pref.pure-black; id: "settings/pure-black"; label: @tr("Pure black"); toggled => { Saved.pure-black = Pref.pure-black ? 0 : 1; } }
+                    }
+                    Item {
+                        label: @tr("Corner radius");
+                        Slide {
+                            width: 240px * Settings.scale;
+                            value: Pref.radius-scale;
+                            maximum: 2;
+                            step: 0.1;
+                            id: "settings/radius";
+                            label: @tr("Corner radius");
+                            moved(v) => { Saved.radius-scale = v; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Text size");
+                        Segmented {
+                            width: 320px * Settings.scale;
+                            items: ["90%", "100%", "115%", "130%"];
+                            selected: root.font-index(Pref.font-scale);
+                            id: "settings/font-scale";
+                            activated(i) => { Saved.font-scale = root.font-scales[i]; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Animation speed");
+                        Segmented {
+                            width: 320px * Settings.scale;
+                            items: [@tr("Off"), "0.5x", "1x", "2x"];
+                            selected: root.speed-index(Pref.animation-speed);
+                            id: "settings/speed";
+                            activated(i) => { Saved.animation-speed = root.speeds[i]; }
+                        }
+                    }
+                }
+            }
+            if root.section == 1: Card {
+                VerticalLayout {
+                    spacing: Theme.space-md;
+                    Item {
+                        label: @tr("Position");
+                        Segmented {
+                            width: 200px * Settings.scale;
+                            items: [@tr("Top"), @tr("Bottom")];
+                            selected: Pref.bar-position == "bottom" ? 1 : 0;
+                            id: "settings/bar-position";
+                            activated(i) => { Saved.bar-position = i == 1 ? "bottom" : "top"; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Auto-hide");
+                        hint: @tr("Slides out until the pointer reaches the edge");
+                        Toggle { checked: Pref.bar-auto-hide; id: "settings/bar-auto-hide"; label: @tr("Auto-hide"); toggled => { Saved.bar-auto-hide = Pref.bar-auto-hide ? 0 : 1; } }
+                    }
+                    Item {
+                        label: @tr("Capsules");
+                        hint: @tr("Each widget in a pill of its own");
+                        Toggle { checked: Pref.bar-capsule; id: "settings/bar-capsule"; label: @tr("Capsules"); toggled => { Saved.bar-capsule = Pref.bar-capsule ? 0 : 1; } }
+                    }
+                }
+            }
+            if root.section == 2: Card {
+                VerticalLayout {
+                    spacing: Theme.space-md;
+                    Item {
+                        label: @tr("Folder");
+                        hint: @tr("Empty is the Wallpapers folder of the pictures directory");
+                        FolderField {
+                            width: 280px * Settings.scale;
+                            placeholder: "~/Pictures/Wallpapers";
+                            id: "settings/wallpaper-dir";
+                            accepted(text) => { Saved.wallpaper-dir = text; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Fill");
+                        Segmented {
+                            width: 280px * Settings.scale;
+                            items: [@tr("Crop"), @tr("Fit"), @tr("Stretch")];
+                            selected: Pref.wallpaper-fill == "fit" ? 1 : Pref.wallpaper-fill == "stretch" ? 2 : 0;
+                            id: "settings/wallpaper-fill";
+                            activated(i) => { Saved.wallpaper-fill = i == 1 ? "fit" : i == 2 ? "stretch" : "crop"; }
+                        }
+                    }
+                    Item {
+                        label: @tr("Transition");
+                        hint: @tr("How long a new picture fades in, in milliseconds");
+                        Slide {
+                            width: 240px * Settings.scale;
+                            value: Pref.wallpaper-transition-ms;
+                            maximum: 3000;
+                            step: 100;
+                            id: "settings/wallpaper-transition";
+                            label: @tr("Transition");
+                            moved(v) => { Saved.wallpaper-transition-ms = round(v); }
+                        }
+                    }
+                }
+            }
+            if root.section == 3: Card {
+                VerticalLayout {
+                    Item {
+                        label: @tr("Sidebar");
+                        Segmented {
+                            width: 280px * Settings.scale;
+                            items: [@tr("Compact"), @tr("Full"), @tr("None")];
+                            selected: Pref.cc-sidebar == "full" ? 1 : Pref.cc-sidebar == "none" ? 2 : 0;
+                            id: "settings/cc-sidebar";
+                            activated(i) => { Saved.cc-sidebar = i == 1 ? "full" : i == 2 ? "none" : "compact"; }
+                        }
+                    }
+                }
+            }
+            if root.section == 4: Card {
+                VerticalLayout {
+                    spacing: Theme.space-md;
+                    Item {
+                        label: @tr("Dock");
+                        hint: @tr("Pinned and running applications");
+                        Toggle { checked: Pref.dock; id: "settings/dock"; label: @tr("Dock"); toggled => { Saved.dock = Pref.dock ? 0 : 1; } }
+                    }
+                    Item {
+                        label: @tr("Position");
+                        Segmented {
+                            width: 200px * Settings.scale;
+                            items: [@tr("Bottom"), @tr("Top")];
+                            selected: Pref.dock-position == "top" ? 1 : 0;
+                            id: "settings/dock-position";
+                            activated(i) => { Saved.dock-position = i == 1 ? "top" : "bottom"; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

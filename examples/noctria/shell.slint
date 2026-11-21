@@ -1,0 +1,44 @@
+// noctria: a shell that follows the look and behaviour of Noctalia 5.6.0 (MIT, Copyright (c) 2026
+// noctalia-dev), written against the @atria library only: the theme, the shared controls, the bar, the surfaces
+// that are always there, and the panels the bar opens.
+import { Logic } from "@atria/lib.slint";
+import { BluetoothPairingAgent } from "@atria/bluetooth.slint";
+import { ClipboardHistory } from "@atria/clipboard.slint";
+import { NotificationServer } from "@atria/notifications.slint";
+import { PolkitAgent } from "@atria/polkit.slint";
+import { Sway } from "@atria/sway.slint";
+import { TrayWatcher } from "@atria/tray.slint";
+import { ScreenOff } from "compositor.slint";
+import { IdleLock } from "idle.slint";
+import { Settings } from "settings.slint";
+import { WallpaperDriver } from "wallpaper.slint";
+
+// The shell is the notification server, the tray's host, the clipboard's keeper, the authentication and pairing
+// agent, and what picks the wallpaper and acts on idleness, while this window exists, shown or not.
+export component Agents inherits Logic {
+    NotificationServer { }
+    TrayWatcher { }
+    ClipboardHistory { quota: Settings.clipboard-quota; }
+    PolkitAgent { }
+    BluetoothPairingAgent { }
+    WallpaperDriver { }
+    IdleLock { }
+    if Sway.available: ScreenOff { }
+}
+
+export { Settings } from "settings.slint";
+export { Saved, State } from "state.slint";
+export { Bar } from "bar.slint";
+export { Osd } from "osd.slint";
+export { NotificationPopups } from "notifications.slint";
+export { ControlCenter } from "panels/control-center.slint";
+export { Launcher } from "panels/launcher.slint";
+export { ClipboardPanel } from "panels/clipboard.slint";
+export { SessionPanel } from "panels/session.slint";
+export { WallpaperPanel } from "panels/wallpaper.slint";
+export { Wallpaper } from "wallpaper.slint";
+export { Locker } from "lock.slint";
+export { Dock } from "dock.slint";
+export { Switcher } from "switcher.slint";
+export { PairingDialog, PolkitDialog } from "dialogs.slint";
+export { SettingsWindow } from "settings-window.slint";

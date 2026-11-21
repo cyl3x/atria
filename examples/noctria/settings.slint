@@ -1,0 +1,190 @@
+// What `settings.toml` fills, grouped as Noctalia's own settings are; the defaults make the config work
+// without the file. Sizes are numbers of logical pixels (a `length` here would be points).
+
+import { Saved } from "state.slint";
+
+/// Where a stack or an overlay sits on the output.
+export enum Corner { top-left, top-center, top-right, bottom-left, bottom-center, bottom-right }
+
+export global Settings {
+    // [theme]
+    // "dark", "light" or "auto", which follows the desktop's colour scheme
+    in property <string> mode: "dark";
+    // one of Palettes.names
+    in property <string> palette: "Noctalia";
+    // dark palettes only: the surface is black
+    in property <bool> pure-black;
+
+    // [accessibility] and [shell]
+    // multiplies every size
+    in property <float> scale: 1;
+    // multiplies the text on top of `scale`
+    in property <float> font-scale: 1;
+    // 0 is square, 2 extra rounded
+    in property <float> radius-scale: 1;
+    // a family name; empty is the system font
+    in property <string> font;
+    // 0 turns every transition off; 2 runs them twice as fast
+    in property <float> animation-speed: 1;
+    // the opacity of the shadows' black
+    in property <float> shadow-alpha: 0.55;
+    // down, up, left or right
+    in property <string> shadow-direction: "down";
+    // solid, soft or glass: how much of the panels' colour shows what is behind them
+    in property <string> transparency: "solid";
+    // a 1 px outline around panels and cards
+    in property <bool> panel-borders: true;
+
+    // [bar]
+    // top or bottom
+    in property <string> bar-position: "top";
+    in property <float> bar-thickness: 34;
+    in property <float> bar-opacity: 1;
+    in property <float> bar-radius: 12;
+    // the distance from each end of the output; the bar floats as a pill between them
+    in property <float> bar-margin-ends: 180;
+    // the distance from the output's edge
+    in property <float> bar-margin-edge: 10;
+    in property <float> bar-padding: 14;
+    in property <float> bar-widget-spacing: 6;
+    in property <bool> bar-shadow: true;
+    // slides out until the pointer reaches the output's edge
+    in property <bool> bar-auto-hide;
+    // keeps windows out of the bar's space
+    in property <bool> bar-reserve-space: true;
+    // each widget in a pill of its own
+    in property <bool> bar-capsule: true;
+    in property <[string]> bar-start: ["launcher", "wallpaper", "workspaces"];
+    in property <[string]> bar-center: ["clock"];
+    in property <[string]> bar-end: ["media", "tray", "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session"];
+
+    // [widget.*]
+    // a strftime pattern
+    in property <string> clock-format: "%H:%M";
+    // regular shows the names in the pills, minimal only the dots
+    in property <string> workspace-style: "regular";
+    // the tray's icons behind one button
+    in property <bool> tray-drawer;
+    // glyph or graphic, a drawn battery
+    in property <string> battery-mode: "glyph";
+    in property <bool> show-volume-label: true;
+    // strftime patterns for the time and the date of the control center's cards
+    in property <string> time-format: "%H:%M";
+    in property <string> date-format: "%A, %x";
+
+    // [notification]
+    in property <Corner> notification-position: Corner.top-right;
+    in property <float> notification-width: 360;
+    in property <float> notification-opacity: 0.97;
+    in property <float> notification-offset-x: 20;
+    in property <float> notification-offset-y: 8;
+    // 0 shows as many as arrive
+    in property <int> max-visible;
+    in property <bool> show-actions: true;
+
+    // [osd]
+    in property <Corner> osd-position: Corner.top-right;
+    // horizontal or vertical
+    in property <string> osd-orientation: "horizontal";
+    in property <int> osd-hide-ms: 1400;
+    // volume, microphone, brightness, keyboard-layout, caps-lock
+    in property <[string]> osd-kinds: ["volume", "microphone", "brightness", "keyboard-layout", "caps-lock"];
+
+    // [avatar]
+    // a picture for the user card; empty is ~/.face, and the initial without one
+    in property <string> avatar-path;
+    in property <bool> circular-avatar: true;
+    // the name on the user card; empty is the system's name for the user
+    in property <string> display-name;
+    // the `user@host` line under the name; a `display-name` replaces the name and hides the line
+    in property <bool> show-host: true;
+
+    // [control-center]
+    // compact (icons), full (icons and names) or none
+    in property <string> cc-sidebar: "compact";
+    // up to six tiles of the Home tab: wifi, bluetooth, caffeine, nightlight, notification, power-profile,
+    // audio, mic-mute, media, wallpaper, clipboard, session
+    in property <[string]> cc-shortcuts: ["wifi", "bluetooth", "caffeine", "nightlight", "notification", "power-profile"];
+    // the colour temperature of the night light tile
+    in property <int> night-temperature: 4000;
+
+    // [launcher]
+    // full or simple
+    in property <string> launcher-layout: "full";
+    in property <float> launcher-width: 760;
+    // recent, pinned, all, categories or providers
+    in property <string> launcher-view: "recent";
+    // applications as a grid instead of rows
+    in property <bool> launcher-grid;
+    // smaller icons and rows
+    in property <bool> launcher-compact;
+    // desktop file ids
+    in property <[string]> launcher-pinned;
+    // the Recent view and the order of a list follow how often applications were started
+    in property <bool> track-usage: true;
+
+    // [clipboard]
+    // the bytes of text the history keeps
+    in property <float> clipboard-quota: 1048576;
+
+    // [session]
+    // lock, logout, lock-and-suspend, suspend, hibernate, reboot, shutdown
+    in property <[string]> session-actions: ["lock", "logout", "lock-and-suspend", "reboot", "shutdown"];
+    in property <bool> session-grid;
+    in property <int> session-columns: 3;
+    // seconds a logout, reboot or shutdown waits for a second press; 0 runs it at once
+    in property <int> session-countdown: 5;
+
+    // [wallpaper]
+    // empty is the Wallpapers folder of the pictures directory
+    in property <string> wallpaper-dir;
+    // crop, fit or stretch
+    in property <string> wallpaper-fill: "crop";
+    // how long a new wallpaper cross-fades in
+    in property <int> wallpaper-transition-ms: 1500;
+    // 0 keeps the picked one; else the next picture of the folder every so many seconds
+    in property <int> wallpaper-rotate-seconds;
+
+    // [lock]
+    // empty is the current wallpaper
+    in property <string> lock-wallpaper;
+    // seconds without input until the session locks; 0 is off
+    in property <int> idle-lock-seconds;
+    // seconds without input until the outputs turn off (sway); 0 is off
+    in property <int> idle-screen-off-seconds;
+
+    // [dock]
+    in property <bool> dock;
+    // bottom or top
+    in property <string> dock-position: "bottom";
+    // application ids, as a window reports them, shown before the running applications
+    in property <[string]> dock-pinned;
+    in property <float> dock-icon-size: 48;
+    // icons grow towards the pointer
+    in property <bool> dock-magnification: true;
+    // slides out until the pointer reaches the output's edge
+    in property <bool> dock-auto-hide;
+
+    // [switcher]
+    // carousel (a card per window) or icons (a tile per window)
+    in property <string> switcher-style: "carousel";
+}
+
+// What the shell reads for the settings the settings window changes: its choice, else `settings.toml`.
+export global Pref {
+    out property <string> mode: Saved.mode != "" ? Saved.mode : Settings.mode;
+    out property <string> palette: Saved.palette != "" ? Saved.palette : Settings.palette;
+    out property <bool> pure-black: Saved.pure-black >= 0 ? Saved.pure-black == 1 : Settings.pure-black;
+    out property <float> radius-scale: Saved.radius-scale >= 0 ? Saved.radius-scale : Settings.radius-scale;
+    out property <float> font-scale: Saved.font-scale >= 0 ? Saved.font-scale : Settings.font-scale;
+    out property <float> animation-speed: Saved.animation-speed >= 0 ? Saved.animation-speed : Settings.animation-speed;
+    out property <string> bar-position: Saved.bar-position != "" ? Saved.bar-position : Settings.bar-position;
+    out property <bool> bar-auto-hide: Saved.bar-auto-hide >= 0 ? Saved.bar-auto-hide == 1 : Settings.bar-auto-hide;
+    out property <bool> bar-capsule: Saved.bar-capsule >= 0 ? Saved.bar-capsule == 1 : Settings.bar-capsule;
+    out property <string> wallpaper-dir: Saved.wallpaper-dir != "" ? Saved.wallpaper-dir : Settings.wallpaper-dir;
+    out property <string> wallpaper-fill: Saved.wallpaper-fill != "" ? Saved.wallpaper-fill : Settings.wallpaper-fill;
+    out property <int> wallpaper-transition-ms: Saved.wallpaper-transition-ms >= 0 ? Saved.wallpaper-transition-ms : Settings.wallpaper-transition-ms;
+    out property <string> cc-sidebar: Saved.cc-sidebar != "" ? Saved.cc-sidebar : Settings.cc-sidebar;
+    out property <bool> dock: Saved.dock >= 0 ? Saved.dock == 1 : Settings.dock;
+    out property <string> dock-position: Saved.dock-position != "" ? Saved.dock-position : Settings.dock-position;
+}

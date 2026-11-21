@@ -1,0 +1,54 @@
+// What every window of noctria inherits: the font, and the cross-fade of the palette.
+import { LayerWindow, NormalWindow } from "@atria/lib.slint";
+import { Palette } from "../palettes.slint";
+import { Theme } from "../theme.slint";
+
+// Drives `Theme.fade` of its window: a global can't animate, so a change of the target palette
+// flips between two slots and the flag's animated number carries the fade.
+export component ThemeFade inherits Rectangle {
+    property <Palette> target: Theme.target;
+    property <Palette> a;
+    property <Palette> b;
+    property <bool> flip;
+    property <float> progress: root.flip ? 1 : 0;
+
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    animate progress { duration: Theme.slow; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+
+    init => {
+        root.a = root.target;
+        root.b = root.target;
+        Theme.from = root.target;
+        Theme.to = root.target;
+    }
+    changed target => {
+        if root.flip {
+            root.a = root.target;
+            Theme.from = root.a;
+            root.flip = false;
+        } else {
+            root.b = root.target;
+            Theme.to = root.b;
+            root.flip = true;
+        }
+    }
+    changed progress => { Theme.fade = root.progress; }
+}
+
+export component ShellWindow inherits LayerWindow {
+    default-font-family: Theme.font;
+    default-font-size: Theme.text-body;
+
+    ThemeFade { }
+}
+
+// The same for a window the compositor manages.
+export component ShellNormalWindow inherits NormalWindow {
+    default-font-family: Theme.font;
+    default-font-size: Theme.text-body;
+
+    ThemeFade { }
+}

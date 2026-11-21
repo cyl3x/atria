@@ -1,0 +1,479 @@
+// The launcher: a floating panel with a search field over the applications, in the full layout (a toolbar with the
+// views Recent, Pinned, All, Categories and Providers) or the simple one (a field, category chips and the results).
+// What the text asks for:
+//   plain text    applications, and a calculator row first when the text is an expression with a digit
+//   = or /calc    the calculator alone; Return copies the answer
+//   /emo          emoji, Return copies one
+//   /pan          the panels and the control center's tabs
+//   /session      the session actions
+//   /win          the windows, Return focuses one
+//   /             the providers
+// `atria msg call dmenu "$lines"` shows the lines (one per line of the argument) as the choice and answers the
+// caller with the picked one.
+import { AttemptStatus, Ipc, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Icons } from "@atria/icons.slint";
+import { Images } from "@atria/images.slint";
+import { LaunchSearch, LaunchSearchItem } from "@atria/launchsearch.slint";
+import { Strings } from "@atria/strings.slint";
+import { ListView } from "std-widgets.slint";
+import { Actions } from "../actions.slint";
+import { Panel } from "../panel.slint";
+import { Saved } from "../state.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { TextField } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Avatar, IconButton, Row } from "../widgets/parts.slint";
+import { Emoji } from "emoji.slint";
+import { Sessions } from "session-actions.slint";
+import { ListCondition } from "@atria/lists.slint";
+
+// A row of the results, whichever source it came from.
+struct Result {
+    // app, calc, emoji, panel, session, window, provider or dmenu
+    kind: string,
+    id: string,
+    title: string,
+    detail: string,
+    // a Tabler glyph, until or instead of the application's own icon
+    glyph: string,
+    // what `Icons.app-icon` takes: an application's or a window's id
+    app: string,
+    // an emoji
+    mark: string,
+}
+
+// The panels and the control center's tabs as items of the `/pan` provider.
+global PanelItems {
+    out property <[LaunchSearchItem]> all: [
+        { source: "panel", id: "cc:home", title: @tr("Home"), detail: @tr("Control center"), icon: "home" },
+        { source: "panel", id: "cc:media", title: @tr("Media"), detail: @tr("Control center"), icon: "disc" },
+        { source: "panel", id: "cc:audio", title: @tr("Audio"), detail: @tr("Control center"), icon: "volume" },
+        { source: "panel", id: "cc:monitor", title: @tr("Monitor"), detail: @tr("Control center"), icon: "device-desktop" },
+        { source: "panel", id: "cc:power", title: @tr("Power"), detail: @tr("Control center"), icon: "battery-charging-2" },
+        { source: "panel", id: "cc:network", title: @tr("Network"), detail: @tr("Control center"), icon: "wifi" },
+        { source: "panel", id: "cc:bluetooth", title: @tr("Bluetooth"), detail: @tr("Control center"), icon: "bluetooth" },
+        { source: "panel", id: "cc:calendar", title: @tr("Calendar"), detail: @tr("Control center"), icon: "calendar-event" },
+        { source: "panel", id: "cc:notifications", title: @tr("Notifications"), detail: @tr("Control center"), icon: "bell" },
+        { source: "panel", id: "clipboard", title: @tr("Clipboard"), detail: @tr("History of what was copied"), icon: "clipboard" },
+        { source: "panel", id: "wallpaper", title: @tr("Wallpaper"), detail: @tr("Pick a picture"), icon: "library-photo" },
+        { source: "panel", id: "session", title: @tr("Session"), detail: @tr("Lock, log out, power off"), icon: "power" },
+    ];
+}
+
+// A button of the toolbar's view tabs, or a category chip.
+component Tab inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> labelled: true;
+    in property <string> id;
+    in property <bool> chip;
+    callback clicked();
+
+    property <bool> flip: area.has-hover && !root.selected;
+
+    height: root.chip ? 28px * Settings.scale : Theme.control-sm;
+    min-width: root.chip ? self.preferred-width : Theme.control-sm;
+    border-radius: root.chip ? Theme.pill : Theme.radius-md;
+    background: root.selected ? Theme.primary : root.flip ? Theme.hover : root.chip ? Theme.surface-container-high : transparent;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-id: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: root.labelled || root.chip ? Theme.space-md : 0px;
+        padding-right: root.labelled || root.chip ? Theme.space-md : 0px;
+        spacing: Theme.space-sm;
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            tint: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.labelled && root.text != "": Text {
+            text: root.text;
+            color: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+            font-size: root.chip ? Theme.text-caption : Theme.text-body;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One cell of the application grid: the icon over the name.
+component Cell inherits Rectangle {
+    in property <Result> result;
+    in property <bool> selected;
+    in property <length> icon-size: 40px;
+    callback clicked();
+
+    property <bool> flip: area.has-hover && !root.selected;
+    property <color> ink: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+
+    border-radius: Theme.radius-lg;
+    background: root.selected ? Theme.primary : root.flip ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.result.title;
+    accessible-action-default => { root.clicked(); }
+
+    VerticalLayout {
+        padding: Theme.space-sm;
+        spacing: Theme.space-xs;
+        alignment: center;
+        Rectangle {
+            height: root.icon-size;
+            property <image> picture: root.result.app != "" ? Icons.app-icon(root.result.app, root.icon-size) : @image-url("");
+            if root.result.mark != "": Text {
+                text: root.result.mark;
+                color: root.ink;
+                font-size: root.icon-size * 0.8;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.result.mark == "" && self.picture.width > 0: Image { source: parent.picture; image-fit: contain; x: 0; y: 0; width: parent.width; height: parent.height; }
+            if root.result.mark == "" && self.picture.width == 0: Icon {
+                name: root.result.glyph != "" ? root.result.glyph : "app-window";
+                tint: root.ink;
+                size: root.icon-size * 0.7;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.result.mark != "" ? "" : root.result.title;
+            color: root.ink;
+            font-size: Theme.text-caption;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Launcher inherits Panel {
+    namespace: "noctria-launcher";
+    attached: false;
+    property <bool> simple: Settings.launcher-layout == "simple";
+    panel-width: (self.simple ? 560 : Settings.launcher-width) * 1px * Settings.scale;
+    panel-height: (self.simple ? 500 : 620) * 1px * Settings.scale;
+    forward-focus: field;
+
+    // the view of the toolbar, the category the chips picked, the grid toggle, and the row the keys are on
+    property <string> view: "recent";
+    property <string> category;
+    property <bool> grid: false;
+    property <int> selected;
+    property <length> glyph: Settings.launcher-compact ? 28px * Settings.scale : 40px * Settings.scale;
+    property <length> pitch: self.glyph + 12px * Settings.scale;
+    property <int> columns: 5;
+    // the grid, but for the calculator's single row
+    property <bool> cells: self.grid && !self.calculating;
+    property <int> per-row: self.cells ? self.columns : 1;
+
+    // the dmenu call that waits for a choice, and its lines
+    property <int> waiting;
+    property <string> lines;
+    property <bool> choosing: self.waiting != 0;
+
+    // what the text asks for
+    property <string> text: field.text;
+    property <bool> slash: self.text.starts-with("/");
+    // 0 calc, 1 emo, 2 pan, 3 session, 4 win; -1 for none of them
+    property <int> provider: self.slash ? Strings.first-match(["^/calc(\\s|$)", "^/emo(\\s|$)", "^/pan(\\s|$)", "^/session(\\s|$)", "^/win(\\s|$)"], self.text) : -1;
+    property <bool> overview: !self.choosing && ((self.slash && self.provider < 0) || (self.view == "providers" && self.text == ""));
+    property <bool> calculating: !self.choosing && (self.text.starts-with("=") || self.provider == 0);
+    property <string> needle: self.slash ? Strings.replace("^/\\w*\\s?", self.text, "") : self.text;
+    property <string> expression: self.calculating ? Strings.replace("^(=|/calc)\\s*", self.text, "") : self.text;
+    property <bool> evaluates: !self.choosing && (self.calculating || (!self.slash && Strings.matches("[0-9]", self.text)));
+    property <CalculatorResult> asked: self.evaluates ? Calculator.result(self.expression) : { };
+    // alone the calculator shows a failure too; among applications only a value the text doesn't show already
+    property <CalculatorAttempt> attempt: self.evaluates ? Calculator.result-attempt(self.expression) : { };
+    property <bool> failed: self.attempt.status == AttemptStatus.failed;
+    property <bool> answered: self.evaluates && (self.attempt.status == AttemptStatus.done || self.failed) && self.expression != ""
+        && (self.asked.has-value || (self.calculating && self.failed));
+    property <bool> calc-row: self.answered && (self.calculating || self.asked.value != Strings.trim(self.expression));
+    property <int> first: self.calc-row ? 1 : 0;
+
+    // applications, emoji, panels and session actions rank together, then the kind and the view pick
+    property <[LaunchSearchItem]> items: self.provider == 1 ? Emoji.all : self.provider == 2 ? PanelItems.all : self.provider == 3 ? Sessions.items : [];
+    property <bool> ranked: !self.choosing && !self.calculating && !self.overview && (!self.slash || (self.provider >= 1 && self.provider <= 3));
+    property <[LaunchSearchItem]> found: self.ranked ? LaunchSearch.search(self.needle, self.items, 0) : [];
+    property <bool> browsing: !self.slash && self.text == "";
+    property <ListCondition> by-view: self.browsing && self.view == "recent" ? Lists.at-least("launches", "1") : Lists.differs("id", "");
+    property <ListCondition> pinned-settings: self.browsing && self.view == "pinned" ? Lists.either(1, Lists.one-of("id", Settings.launcher-pinned)) : Lists.differs("id", "");
+    property <ListCondition> pinned-saved: self.browsing && self.view == "pinned" ? Lists.either(1, Lists.one-of("id", Saved.pins)) : Lists.differs("id", "");
+    property <ListCondition> by-category: (self.simple || self.view == "categories") && self.category != "" ? Lists.equals("detail", self.category) : Lists.differs("id", "");
+    property <[int]> listed: self.provider == 1 ? Lists.filter-launch-search-item(self.found, [Lists.equals("source", "emoji")])
+        : self.provider == 2 ? Lists.filter-launch-search-item(self.found, [Lists.equals("source", "panel")])
+        : self.provider == 3 ? Lists.filter-launch-search-item(self.found, [Lists.equals("source", "session"), Lists.one-of("id", Settings.session-actions)])
+        : Settings.track-usage || !self.browsing
+            ? Lists.filter-launch-search-item(self.found, [Lists.equals("source", "applications"), self.by-view, self.pinned-settings, self.pinned-saved, self.by-category])
+            : Lists.sort-launch-search-item(self.found, [Lists.equals("source", "applications"), self.by-view, self.pinned-settings, self.pinned-saved, self.by-category], "title", false);
+    // /win: the windows whose title or application holds the text
+    property <[int]> windows: self.provider == 4 && !self.choosing
+        ? Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.either(1, Lists.contains("title", self.needle)), Lists.either(1, Lists.contains("app-id", self.needle))])
+        : [];
+    // dmenu: the lines the text matches, as the launcher matches
+    property <[string]> choices: self.choosing ? Strings.filter(Strings.split(self.lines, "\n"), self.text) : [];
+    property <int> listed-count: self.choosing ? self.choices.length : self.overview ? 5 : self.provider == 4 ? self.windows.length : self.listed.length;
+    property <int> count: self.first + (self.calculating ? 0 : self.listed-count);
+    property <int> cursor: max(0, min(self.selected, self.count - 1));
+    property <[string]> categories: Lists.sorted(Lists.distinct-application-entry(Applications.applications, [Lists.differs("generic-name", "")], "generic-name"));
+
+    pure function provider-row(index: int) -> Result {
+        if index == 0 { return { kind: "provider", id: "/calc ", title: @tr("Calculator"), detail: "/calc", glyph: "calculator" }; }
+        if index == 1 { return { kind: "provider", id: "/emo ", title: @tr("Emoji"), detail: "/emo", glyph: "mood-smile" }; }
+        if index == 2 { return { kind: "provider", id: "/pan ", title: @tr("Panels"), detail: "/pan", glyph: "layout-dashboard" }; }
+        if index == 3 { return { kind: "provider", id: "/session ", title: @tr("Session"), detail: "/session", glyph: "power" }; }
+        return { kind: "provider", id: "/win ", title: @tr("Windows"), detail: "/win", glyph: "app-window" };
+    }
+    pure function result-at(index: int) -> Result {
+        if self.calc-row && index == 0 {
+            return { kind: "calc", id: self.asked.value, title: self.asked.has-value ? self.asked.value : self.attempt.failure.detail, detail: self.expression, glyph: "calculator" };
+        }
+        let i = index - self.first;
+        if self.choosing { return { kind: "dmenu", id: self.choices[i], title: self.choices[i] }; }
+        if self.overview { return self.provider-row(i); }
+        if self.provider == 4 {
+            let w = Compositor.windows[self.windows[i]];
+            return { kind: "window", id: w.id, title: w.title != "" ? w.title : w.app-id, detail: w.app-id, glyph: "app-window", app: w.app-id };
+        }
+        let item = self.found[self.listed[i]];
+        if item.source == "emoji" { return { kind: "emoji", id: item.id, title: item.title, detail: item.detail, mark: item.id }; }
+        if item.source == "applications" { return { kind: "app", id: item.id, title: item.title, detail: item.detail, glyph: "app-window", app: item.id }; }
+        return { kind: item.source, id: item.id, title: item.title, detail: item.detail, glyph: item.icon };
+    }
+
+    function reveal() {
+        let top = floor(self.cursor / self.per-row) * (self.cells ? 88px * Settings.scale : self.pitch);
+        if top < -list.content-y { list.content-y = -top; }
+        if top + self.pitch > -list.content-y + list.visible-height { list.content-y = -(top + self.pitch - list.visible-height); }
+    }
+    function move(by: int) {
+        if self.count == 0 { return; }
+        self.selected = Math.mod(self.cursor + by + self.count, self.count);
+        self.reveal();
+    }
+    function act(index: int) {
+        if index < 0 || index >= self.count { return; }
+        let r = self.result-at(index);
+        if r.kind == "dmenu" {
+            Ipc.reply(self.waiting, r.id);
+            self.waiting = 0;
+            Surface.hide();
+        } else if r.kind == "provider" {
+            field.text = r.id;
+            self.selected = 0;
+        } else if r.kind == "calc" || r.kind == "emoji" {
+            Clipboard.set-text(r.id);
+            Surface.hide();
+        } else if r.kind == "app" {
+            Applications.launch(r.id, "");
+            Surface.hide();
+        } else if r.kind == "window" {
+            Compositor.activate(r.id);
+            Surface.hide();
+        } else if r.kind == "session" {
+            LaunchSearch.record-launch("session", r.id);
+            Surface.hide();
+            Sessions.run(r.id);
+        } else if r.kind == "panel" {
+            LaunchSearch.record-launch("panel", r.id);
+            if r.id.starts-with("cc:") {
+                Actions.control-center(Strings.replace("^cc:", r.id, ""));
+            } else if r.id == "clipboard" {
+                Actions.clipboard();
+            } else if r.id == "wallpaper" {
+                Actions.wallpaper();
+            } else {
+                Actions.session();
+            }
+        }
+    }
+    function pin(index: int) {
+        let r = self.result-at(index);
+        if r.kind == "app" {
+            Saved.pins = Lists.index-of(Saved.pins, r.id) >= 0 ? Lists.without(Saved.pins, r.id) : Lists.with(Saved.pins, r.id);
+        }
+    }
+
+    // what `atria msg call dmenu` reaches: the lines are the choice, and the call waits for the pick
+    callback dmenu(items: string) -> string;
+    dmenu(items) => {
+        self.waiting = Ipc.defer();
+        self.lines = items;
+        field.text = "";
+        self.selected = 0;
+        Shell.show("noctria-launcher");
+        return "";
+    }
+    callback shown();
+    shown => {
+        if !self.choosing {
+            self.view = Settings.track-usage || Settings.launcher-view != "recent" ? Settings.launcher-view : "all";
+            self.grid = Settings.launcher-grid;
+            self.category = "";
+        }
+        self.selected = 0;
+        field.focus-input();
+    }
+    // a fresh visit each time; a dmenu call nobody picked from is cancelled
+    callback hidden();
+    hidden => {
+        if self.waiting != 0 {
+            Ipc.fail(self.waiting, "cancelled");
+            self.waiting = 0;
+        }
+        self.lines = "";
+        field.text = "";
+        self.selected = 0;
+    }
+    property <bool> has-keyboard: Surface.keyboard-focused;
+    changed has-keyboard => { if self.has-keyboard { field.focus-input(); } }
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-md;
+
+        // the toolbar: a card with the user, the field, the views and the toggles
+        Rectangle {
+            height: (root.simple ? 60 : 72) * 1px * Settings.scale;
+            background: Theme.surface-container.with-alpha(Theme.card-opacity);
+            border-radius: Theme.radius-xl;
+            border-width: Settings.panel-borders ? Theme.border : 0px;
+            border-color: Theme.outline-variant;
+            HorizontalLayout {
+                padding: Theme.space-md;
+                spacing: Theme.space-md;
+                if !root.simple: Avatar {
+                    diameter: 44px * Settings.scale;
+                    picture: Images.cover(Settings.avatar-path != "" ? Settings.avatar-path : "~/.face", 44px * Settings.scale, 44px * Settings.scale);
+                    initial: Settings.display-name != "" ? Strings.upper(Strings.capture("^(.)", Settings.display-name)) : "?";
+                    circular: Settings.circular-avatar;
+                    y: (parent.height - self.height) / 2;
+                }
+                field := TextField {
+                    horizontal-stretch: 1;
+                    min-width: 120px * Settings.scale;
+                    y: (parent.height - self.height) / 2;
+                    placeholder: root.choosing ? @tr("Choose") : @tr("Search");
+                    id: "launcher/field";
+                    edited(text) => { root.selected = 0; list.content-y = 0px; }
+                    accepted(text) => { root.act(root.cursor); }
+                    key(event) => {
+                        if event.text == Key.Return && event.modifiers.shift { root.pin(root.cursor); return accept; }
+                        if event.text == Key.DownArrow { root.move(root.grid ? root.columns : 1); return accept; }
+                        if event.text == Key.UpArrow { root.move(root.grid ? -root.columns : -1); return accept; }
+                        if event.text == Key.Tab { root.move(1); return accept; }
+                        if event.text == Key.Backtab { root.move(-1); return accept; }
+                        if root.grid && event.text == Key.RightArrow && field.text == "" { root.move(1); return accept; }
+                        if root.grid && event.text == Key.LeftArrow && field.text == "" { root.move(-1); return accept; }
+                        if event.text == Key.PageDown { root.move(8); return accept; }
+                        if event.text == Key.PageUp { root.move(-8); return accept; }
+                        reject
+                    }
+                }
+                if !root.simple && !root.choosing: HorizontalLayout {
+                    spacing: 2px;
+                    height: Theme.control-sm;
+                    y: (parent.height - self.height) / 2;
+                    Tab { icon: "history"; text: @tr("Recent"); labelled: self.selected; selected: root.view == "recent"; id: "launcher/view/recent"; clicked => { root.view = "recent"; root.selected = 0; } }
+                    Tab { icon: "pinned"; text: @tr("Pinned"); labelled: self.selected; selected: root.view == "pinned"; id: "launcher/view/pinned"; clicked => { root.view = "pinned"; root.selected = 0; } }
+                    Tab { icon: "apps"; text: @tr("All"); labelled: self.selected; selected: root.view == "all"; id: "launcher/view/all"; clicked => { root.view = "all"; root.selected = 0; } }
+                    Tab { icon: "list"; text: @tr("Categories"); labelled: self.selected; selected: root.view == "categories"; id: "launcher/view/categories"; clicked => { root.view = "categories"; root.selected = 0; } }
+                    Tab { icon: "layout-dashboard"; text: @tr("Providers"); labelled: self.selected; selected: root.view == "providers"; id: "launcher/view/providers"; clicked => { root.view = "providers"; root.selected = 0; } }
+                }
+                if !root.simple && !root.choosing: HorizontalLayout {
+                    spacing: Theme.space-xs;
+                    height: Theme.control-sm;
+                    y: (parent.height - self.height) / 2;
+                    IconButton { icon: root.grid ? "list" : "layout-grid"; framed: false; id: "launcher/grid"; label: @tr("Grid"); clicked => { root.grid = !root.grid; root.selected = 0; } }
+                    IconButton { icon: "settings"; framed: false; id: "launcher/settings"; label: @tr("Settings"); clicked => { Actions.settings(); } }
+                    IconButton { icon: "power"; framed: false; id: "launcher/session"; label: @tr("Session"); clicked => { Actions.session(); } }
+                }
+            }
+        }
+
+        // category chips: the simple layout's, and the Categories view's
+        if (root.simple || root.view == "categories") && root.categories.length > 0 && !root.slash: Rectangle {
+            height: 28px * Settings.scale;
+            clip: true;
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                alignment: start;
+                Tab { chip: true; text: @tr("All"); selected: root.category == ""; id: "launcher/category/all"; clicked => { root.category = ""; root.selected = 0; } }
+                for c in root.categories: Tab {
+                    chip: true;
+                    text: c;
+                    selected: root.category == c;
+                    id: "launcher/category/" + c;
+                    clicked => { root.category = c; root.selected = 0; }
+                }
+            }
+        }
+
+        // the results
+        Rectangle {
+            vertical-stretch: 1;
+            list := ListView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                // a row of the list is one result, a row of the grid is `columns` of them
+                for row in ceil(root.count / root.per-row): HorizontalLayout {
+                    height: root.cells ? 88px * Settings.scale : root.pitch;
+                    for column in root.per-row: Rectangle {
+                        property <int> index: row * root.per-row + column;
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        if self.index < root.count && !root.cells: Row {
+                            property <Result> result: root.result-at(parent.index);
+                            y: 2px;
+                            height: root.pitch - 4px;
+                            icon: self.result.glyph;
+                            mark: self.result.mark;
+                            picture: self.result.app != "" ? Icons.app-icon(self.result.app, root.glyph) : @image-url("");
+                            icon-size: root.glyph;
+                            title: self.result.title;
+                            subtitle: self.result.detail;
+                            selected: parent.index == root.cursor;
+                            id: "launcher/result/" + parent.index;
+                            clicked => { root.selected = parent.index; root.act(parent.index); }
+                        }
+                        if self.index < root.count && root.cells: Cell {
+                            result: root.result-at(parent.index);
+                            selected: parent.index == root.cursor;
+                            icon-size: root.glyph;
+                            clicked => { root.selected = parent.index; root.act(parent.index); }
+                        }
+                    }
+                }
+            }
+            if root.count == 0: Text {
+                text: root.choosing ? @tr("No match") : root.view == "recent" && root.browsing ? @tr("Nothing launched yet") : @tr("No results");
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

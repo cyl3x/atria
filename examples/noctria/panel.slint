@@ -1,0 +1,88 @@
+// The panel framework: the window every panel inherits, with the shared frame. A panel is
+//
+//     export component MyPanel inherits Panel {
+//         namespace: "noctria-my";      // what `Shell.toggle` and `atria msg toggle` name
+//         panel-width: 400px;            // the frame's size without the shadow's margin
+//         panel-height: 300px;
+//         attached: true;                // slides out of the bar (true), or floats (false)
+//         align: PanelAlign.right;       // where along the bar an attached panel sits; a floating one is centred
+//         // the content goes in the frame; `Surface.argument` is what `Shell.show-with` passed
+//         VerticalLayout { padding: Theme.pad; Text { text: "…"; } }
+//     }
+//
+// An attached panel keeps the bar's edge: it slides out of the bar's far side in 200 ms (ease-out-cubic in,
+// ease-in-out-quad out), clipped by the window, so it grows out of the bar. A floating one fades and rises 12 px.
+// Both take the keyboard while shown, close on Escape and when the keyboard goes elsewhere, and hide each other
+// (the `group`). Open one with `Shell.toggle("noctria-my")`, which a widget does through `Actions`.
+import { ExclusiveZone, KeyboardFocus, Layer, Shell, Surface } from "@atria/lib.slint";
+import { Pref, Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+import { ShellWindow } from "widgets/base.slint";
+import { PanelFrame } from "widgets/frames.slint";
+
+export enum PanelAlign { left, center, right }
+
+export component Panel inherits ShellWindow {
+    in property <length> panel-width: 400px;
+    in property <length> panel-height: 300px;
+    in property <bool> attached: true;
+    in property <PanelAlign> align: PanelAlign.center;
+
+    property <bool> top: Pref.bar-position != "bottom";
+    property <length> bleed: Theme.shadow-bleed;
+    property <length> ends: Settings.bar-margin-ends * 1px * Settings.scale;
+    // where an attached panel starts: past the bar, which covers its edge margin and its thickness
+    property <length> seam: (Settings.bar-margin-edge + Settings.bar-thickness) * 1px * Settings.scale - 1px;
+    property <bool> slid: Surface.visible;
+
+    layer: Layer.top;
+    starts-hidden: true;
+    escape-hides: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    group: "noctria-panels";
+    linger: Theme.normal;
+    exclusive-zone: ExclusiveZone.ignore;
+    anchors: self.attached
+        ? { top: self.top, bottom: !self.top, left: self.align == PanelAlign.left, right: self.align == PanelAlign.right }
+        : { };
+    margins: self.attached
+        ? { top: self.top ? self.seam : 0px, bottom: self.top ? 0px : self.seam,
+            left: self.align == PanelAlign.left ? self.ends - self.bleed : 0px,
+            right: self.align == PanelAlign.right ? self.ends - self.bleed : 0px }
+        : { };
+
+    property <bool> focused: Surface.keyboard-focused;
+    changed focused => { if !root.focused { Surface.hide(); } }
+
+    VerticalLayout {
+        Rectangle {
+            width: root.panel-width + 2 * root.bleed;
+            height: root.panel-height + 2 * root.bleed;
+            clip: root.attached;
+
+            frame := PanelFrame {
+                x: root.bleed;
+                y: root.home;
+                width: root.panel-width;
+                height: root.panel-height;
+                @children
+            }
+        }
+    }
+
+    // the frame's place, and where it waits: out of the bar's edge, or 12 px low for a floating one
+    property <length> home: root.attached ? (root.top ? 0px : 2 * root.bleed) : root.bleed;
+    property <length> away: root.attached ? root.home + (root.top ? -1 : 1) * (root.panel-height + root.bleed) : root.home + 12px;
+    states [
+        shown when root.slid: {
+            frame.y: root.home;
+            frame.opacity: 1;
+            in { animate frame.y, frame.opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); } }
+        }
+        hidden when !root.slid: {
+            frame.y: root.away;
+            frame.opacity: root.attached ? 1 : 0;
+            in { animate frame.y, frame.opacity { duration: Theme.normal; easing: cubic-bezier(0.455, 0.03, 0.515, 0.955); } }
+        }
+    ]
+}

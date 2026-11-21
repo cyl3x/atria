@@ -1,0 +1,210 @@
+// The session menu: a panel attached to the bar with a button for each of `session-actions`, in one row (it wraps
+// after five) or a grid. A logout, reboot or shutdown arms a countdown ring over a scrim: pressing the action again
+// runs it at once, Escape cancels. The keys 1 to 9 press the buttons in order, the arrows and Return work too.
+import { Lists, Surface } from "@atria/lib.slint";
+import { PanelAlign, Panel } from "../panel.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Sessions } from "session-actions.slint";
+
+// One action: its glyph over its name, a shortcut badge in the corner, `error` fill for the destructive one.
+component SessionButton inherits Rectangle {
+    in property <string> name;
+    in property <int> number;
+    in property <bool> focused;
+    callback clicked();
+
+    property <bool> allowed: Sessions.allowed(self.name);
+    property <bool> destructive: Sessions.destructive(self.name);
+    property <bool> flip: area.has-hover && self.allowed;
+    property <color> fill: self.flip ? Theme.hover : self.destructive ? Theme.error : Theme.surface-container.with-alpha(Theme.card-opacity);
+    property <color> ink: self.flip ? Theme.on-hover : self.destructive ? Theme.on-error : Theme.on-surface;
+
+    width: 152px * Settings.scale;
+    height: 112px * Settings.scale;
+    border-radius: Theme.radius-lg;
+    background: self.fill;
+    opacity: self.allowed ? 1 : Theme.disabled-alpha;
+    border-width: self.focused ? Theme.focus-ring : Settings.panel-borders && !self.destructive ? Theme.border : 0px;
+    border-color: self.focused ? Theme.primary : Theme.outline-variant;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: Sessions.label(root.name);
+    accessible-id: "session/" + root.name;
+    accessible-action-default => { if root.allowed { root.clicked(); } }
+
+    VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-sm;
+        alignment: center;
+        Icon { name: Sessions.icon(root.name); size: 28px * Settings.scale; tint: root.ink; x: (parent.width - self.width) / 2; }
+        Text {
+            text: Sessions.label(root.name);
+            color: root.ink;
+            font-size: Theme.text-body;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    Text {
+        x: parent.width - self.width - Theme.space-sm;
+        y: Theme.space-xs;
+        text: "\{root.number}";
+        color: root.ink.with-alpha(0.7);
+        font-size: Theme.text-mini;
+    }
+    area := TouchArea {
+        enabled: root.allowed;
+        mouse-cursor: root.allowed ? pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SessionPanel inherits Panel {
+    namespace: "noctria-session";
+    attached: true;
+    align: PanelAlign.center;
+    property <int> count: Settings.session-actions.length;
+    property <int> columns: max(1, Settings.session-grid ? min(Settings.session-columns, self.count) : min(self.count, 5));
+    property <int> rows: max(1, ceil(self.count / self.columns));
+    panel-width: (2 * 14 + self.columns * 152 + (self.columns - 1) * 12) * 1px * Settings.scale;
+    panel-height: (2 * 14 + self.rows * 112 + (self.rows - 1) * 12) * 1px * Settings.scale;
+    forward-focus: keys;
+
+    // the action that waits out its countdown, by name; how long it still has
+    property <string> armed;
+    property <duration> left;
+    property <duration> total: Settings.session-countdown * 1s;
+    property <int> cursor;
+
+    // the ring's open end, clockwise from the top
+    property <float> fraction: self.total > 0ms ? max(0.001, min(0.999, self.left / self.total)) : 0.001;
+    property <angle> sweep: self.fraction * 360deg;
+
+    function run(name: string) {
+        self.armed = "";
+        Surface.hide();
+        Sessions.run(name);
+    }
+    function press(name: string) {
+        if !Sessions.allowed(name) { return; }
+        if self.armed == name {
+            self.run(name);
+        } else if Sessions.counts-down(name) && Settings.session-countdown > 0 {
+            self.armed = name;
+            self.left = self.total;
+        } else {
+            self.run(name);
+        }
+    }
+
+    Timer {
+        interval: 100ms;
+        running: root.armed != "";
+        triggered => {
+            root.left = max(0ms, root.left - 100ms);
+            if root.left <= 0ms { root.run(root.armed); }
+        }
+    }
+    callback hidden();
+    hidden => {
+        root.armed = "";
+        root.cursor = 0;
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.armed != "" { root.armed = ""; return accept; }
+            if event.text == Key.RightArrow || event.text == Key.Tab { root.cursor = Math.mod(root.cursor + 1, root.count); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab { root.cursor = Math.mod(root.cursor + root.count - 1, root.count); return accept; }
+            if event.text == Key.DownArrow { root.cursor = min(root.cursor + root.columns, root.count - 1); return accept; }
+            if event.text == Key.UpArrow { root.cursor = max(root.cursor - root.columns, 0); return accept; }
+            if event.text == Key.Return || event.text == " " { root.press(Settings.session-actions[root.cursor]); return accept; }
+            let digit = Lists.index-of(["1", "2", "3", "4", "5", "6", "7", "8", "9"], event.text);
+            if digit >= 0 && digit < root.count { root.press(Settings.session-actions[digit]); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 14px * Settings.scale;
+            spacing: 12px * Settings.scale;
+            alignment: start;
+            for row in root.rows: HorizontalLayout {
+                spacing: 12px * Settings.scale;
+                alignment: start;
+                for column in root.columns: Rectangle {
+                    property <int> index: row * root.columns + column;
+                    width: 152px * Settings.scale;
+                    height: 112px * Settings.scale;
+                    if self.index < root.count: SessionButton {
+                        name: Settings.session-actions[parent.index];
+                        number: parent.index + 1;
+                        focused: parent.index == root.cursor;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => { root.cursor = parent.index; root.press(self.name); }
+                    }
+                }
+            }
+        }
+    }
+
+    // the countdown: the rest of the panel dims, and a click or the same key runs the action now
+    if root.armed != "": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.panel-width;
+        height: root.panel-height;
+        accessible-role: text;
+        accessible-label: @tr("{} in {} seconds", Sessions.label(root.armed), ceil(root.left / 1s));
+        background: Theme.scrim.with-alpha(0.58);
+        border-radius: Theme.radius-xl;
+
+        ring := Rectangle {
+            width: 64px * Settings.scale;
+            height: 64px * Settings.scale;
+            x: (root.panel-width - self.width) / 2;
+            y: (root.panel-height - self.height) / 2 - Theme.space-md;
+            Rectangle {
+                x: 0;
+                y: 0;
+                border-radius: self.width / 2;
+                border-width: 4px * Settings.scale;
+                border-color: Theme.outline-variant;
+            }
+            Path {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 64;
+                viewbox-height: 64;
+                stroke: Theme.primary;
+                stroke-width: 4px * Settings.scale;
+                commands: "M 32 4 A 28 28 0 \{root.fraction > 0.5 ? 1 : 0} 1 \{32 + 28 * sin(root.sweep)} \{32 - 28 * cos(root.sweep)}";
+            }
+            Text {
+                text: "\{ceil(root.left / 1s)}";
+                color: Theme.on-surface;
+                font-size: Theme.text-header;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 0;
+            y: ring.y + ring.height + Theme.space-sm;
+            width: root.panel-width;
+            text: @tr("{} - press again to run now, Escape to cancel", Sessions.label(root.armed));
+            color: Theme.on-surface;
+            font-size: Theme.text-caption;
+            horizontal-alignment: center;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.run(root.armed); }
+        }
+    }
+}

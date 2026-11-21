@@ -1,0 +1,166 @@
+// The control center's Notifications tab: the history grouped by application, with do-not-disturb and clear.
+import { Lists } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Icons } from "@atria/icons.slint";
+import { Notification, NotificationUrgency, Notifications } from "@atria/notifications.slint";
+import { Strings } from "@atria/strings.slint";
+import { ListView } from "std-widgets.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Button, Toggle } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, IconButton } from "../widgets/parts.slint";
+
+// One notification of the history: its picture, summary, body and age, its actions, and a button to dismiss it.
+component Entry inherits Rectangle {
+    in property <Notification> n;
+    property <bool> critical: root.n.urgency == NotificationUrgency.critical;
+    property <int> default-action: Lists.find-notification-action(root.n.actions, [Lists.equals("id", "default")]);
+
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: root.critical ? Theme.error : Theme.outline-variant;
+    accessible-role: button;
+    accessible-label: root.n.summary;
+    accessible-id: "notifications/" + root.n.id;
+    accessible-action-default => { if root.default-action >= 0 { Notifications.invoke(root.n.id, "default"); } }
+
+    TouchArea {
+        enabled: root.default-action >= 0;
+        mouse-cursor: pointer;
+        clicked => { Notifications.invoke(root.n.id, "default"); }
+    }
+    VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-sm;
+        HorizontalLayout {
+            spacing: Theme.space-md;
+            Rectangle {
+                width: 32px * Settings.scale;
+                height: 32px * Settings.scale;
+                y: 0;
+                property <image> picture: root.n.image.width > 0 ? root.n.image : Icons.notification-icon(root.n.image-icon, root.n.icon, root.n.desktop-entry, 32px * Settings.scale);
+                if self.picture.width > 0: Image { source: parent.picture; image-fit: contain; x: 0; y: 0; width: parent.width; height: parent.height; }
+                if self.picture.width == 0: Icon {
+                    name: "bell";
+                    tint: Theme.on-surface-variant;
+                    size: 24px * Settings.scale;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: root.n.summary; color: root.critical ? Theme.error : Theme.on-surface; font-size: Theme.text-body; font-weight: Theme.weight-medium; overflow: elide; }
+                if root.n.body != "": Text {
+                    text: root.n.body;
+                    color: Theme.on-surface-variant;
+                    font-size: Theme.text-caption;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 3 * Theme.text-caption * 1.35;
+                }
+                Text {
+                    text: Clock.now - root.n.time < 60 ? @tr("now") : @tr("{} ago", Strings.duration((Clock.now - root.n.time) * 1s));
+                    color: Theme.on-surface-variant.with-alpha(0.7);
+                    font-size: Theme.text-mini;
+                }
+            }
+            IconButton {
+                icon: "x";
+                framed: false;
+                size: 24px * Settings.scale;
+                y: 0;
+                id: "notifications/" + root.n.id + "/dismiss";
+                label: @tr("Dismiss");
+                clicked => { Notifications.dismiss(root.n.id); }
+            }
+        }
+        if root.n.actions.length > 0: HorizontalLayout {
+            spacing: Theme.space-sm;
+            alignment: start;
+            for a in root.n.actions: Rectangle {
+                if a.id != "default": Button {
+                    text: a.label;
+                    size: Theme.control-sm;
+                    id: "notifications/" + root.n.id + "/" + a.id;
+                    clicked => { Notifications.invoke(root.n.id, a.id); }
+                }
+            }
+        }
+    }
+}
+
+// An application's notifications under its name, drawn by the row of its newest one; the others are no rows.
+component Group inherits Rectangle {
+    in property <Notification> first;
+    property <bool> head: root.first.group-index == 0;
+    property <[int]> members: Lists.filter-notification(Notifications.notifications, [Lists.equals("app-name", root.first.app-name)]);
+
+    height: root.head ? column.preferred-height + Theme.space-sm : 0px;
+    clip: true;
+
+    column := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width - Theme.space-sm;
+        spacing: Theme.space-sm;
+        if root.head: HorizontalLayout {
+            Caption { text: root.first.app-name; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+            Text { text: "\{root.first.group-size}"; color: Theme.on-surface-variant; font-size: Theme.text-caption; vertical-alignment: center; }
+            IconButton {
+                icon: "trash";
+                framed: false;
+                size: 24px * Settings.scale;
+                id: "notifications/group/" + root.first.id + "/clear";
+                label: @tr("Clear");
+                clicked => { Notifications.dismiss-group(root.first.id); }
+            }
+        }
+        if root.head: VerticalLayout {
+            spacing: Theme.space-sm;
+            for i in root.members: Entry { n: Notifications.notifications[i]; }
+        }
+    }
+}
+
+export component NotificationsTab inherits VerticalLayout {
+    spacing: Theme.space-md;
+
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        Icon { name: Notifications.do-not-disturb ? "bell-off" : "bell"; y: (parent.height - self.height) / 2; }
+        Text { text: @tr("Do not disturb"); color: Theme.on-surface; font-size: Theme.text-body; vertical-alignment: center; horizontal-stretch: 1; }
+        Toggle {
+            checked: Notifications.do-not-disturb;
+            label: @tr("Do not disturb");
+            id: "notifications/dnd";
+            y: (parent.height - self.height) / 2;
+            toggled => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+        }
+        Button {
+            text: @tr("Clear");
+            icon: "trash";
+            enabled: Notifications.notifications.length > 0;
+            id: "notifications/clear";
+            clicked => { Notifications.dismiss-all(); }
+        }
+    }
+    if Notifications.notifications.length == 0: Rectangle {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-md;
+            Icon { name: "bell-off"; size: 40px * Settings.scale; tint: Theme.on-surface-variant; x: (parent.width - self.width) / 2; }
+            Text { text: @tr("No notifications"); color: Theme.on-surface-variant; font-size: Theme.text-body; horizontal-alignment: center; }
+        }
+    }
+    if Notifications.notifications.length > 0: ListView {
+        vertical-stretch: 1;
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        for first in Notifications.notifications: Group { first: first; }
+    }
+}

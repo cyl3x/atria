@@ -1,0 +1,90 @@
+// The control center's Power tab: the battery, the power profile and the batteries of other devices.
+import { Lists } from "@atria/lib.slint";
+import { Power, PowerChargeState, PowerDeviceKind } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Button, ButtonVariant, Progress } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, Row, Scroller } from "../widgets/parts.slint";
+
+component Line inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+
+    Text { text: root.name; color: Theme.on-surface-variant; font-size: Theme.text-caption; horizontal-stretch: 1; }
+    Text { text: root.value; color: Theme.on-surface; font-size: Theme.text-caption; horizontal-alignment: right; }
+}
+
+export component PowerTab inherits Scroller {
+    property <bool> charging: Power.summary.state == PowerChargeState.charging;
+    property <[int]> others: Lists.filter-power-device(Power.devices, [Lists.differs("kind", "battery")]);
+
+    pure function profile-name(profile: string) -> string {
+        if profile == "power-saver" { return @tr("Power saver"); }
+        if profile == "performance" { return @tr("Performance"); }
+        return @tr("Balanced");
+    }
+
+    spacing: Theme.space-md;
+    gutter: Theme.space-sm;
+
+    if Power.has-summary: Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                Icon { name: root.charging ? "bolt-filled" : "battery-4"; size: 28px * Settings.scale; tint: Theme.primary; y: (parent.height - self.height) / 2; }
+                Text { text: round(Power.summary.level * 100) + "%"; color: Theme.primary; font-size: Theme.text-header; font-weight: 700; vertical-alignment: center; }
+                Text {
+                    text: root.charging ? @tr("Charging") : Power.summary.state == PowerChargeState.full ? @tr("Fully charged") : @tr("On battery");
+                    color: Theme.on-surface-variant;
+                    font-size: Theme.text-caption;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            Progress { track: Theme.surface-container-high; value: Power.summary.level; fill: Power.summary.level <= 0.15 && !root.charging ? Theme.error : Theme.primary; }
+            if Power.summary.has-time-to-empty: Line { name: @tr("Time left"); value: Strings.duration(Power.summary.time-to-empty); }
+            if Power.summary.has-time-to-full: Line { name: @tr("Time to full"); value: Strings.duration(Power.summary.time-to-full); }
+            if Power.summary.energy-rate > 0: Line { name: @tr("Power draw"); value: Strings.number(Power.summary.energy-rate, 1) + " W"; }
+            if Power.summary.health > 0: Line { name: @tr("Health"); value: round(Power.summary.health * 100) + "%"; }
+        }
+    }
+    if Power.profiles-available: Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("Power profile"); }
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                for p in Power.profiles: Button {
+                    text: root.profile-name(p);
+                    variant: ButtonVariant.default;
+                    selected: p == Power.profile;
+                    id: "power/profile/" + p;
+                    horizontal-stretch: 1;
+                    clicked => { Power.set-profile(p); }
+                }
+            }
+            if Power.has-performance-degraded: Text {
+                text: @tr("Performance is limited: {}", Power.performance-degraded);
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.others.length > 0: Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Devices"); }
+            for i in root.others: Row {
+                icon: Power.devices[i].kind == PowerDeviceKind.keyboard ? "keyboard" : "device-laptop";
+                title: Power.devices[i].model != "" ? Power.devices[i].model : @tr("Device");
+                subtitle: round(Power.devices[i].charge.level * 100) + "%";
+                clickable: false;
+            }
+        }
+    }
+}

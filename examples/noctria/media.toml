@@ -1,0 +1,208 @@
+# The README media (cargo run -p atria-e2e --example media -- examples/noctria OUT). Each capture's crop and steps are described in
+# crates/testing/e2e/examples/media/flow.rs; every one is checked for placement before it is taken.
+
+# the icons of the applications, in the GTK setting the shell reads
+icon-theme = "Papirus"
+
+# sway as the shell is meant to run: tiled windows with a gap and a border, the wallpaper showing between them
+sway = [
+    "gaps inner all set 10",
+    "gaps outer all set 10",
+    "default_border pixel 2",
+    "for_window [app_id=\".*\"] border pixel 2",
+    "[app_id=\".*\"] border pixel 2",
+    "client.focused #f7e9a8 #15162e #ece9f4 #f7e9a8 #f7e9a8",
+    "client.unfocused #3e4166 #15162e #a5a7c6 #3e4166 #3e4166",
+]
+
+# panels and windows go away between captures
+between = [
+    "hide noctria-launcher",
+    "hide noctria-control-center",
+    "hide noctria-wallpaper",
+    "hide noctria-session",
+    "hide noctria-settings",
+    "hide noctria-clipboard",
+    "hide noctria-switcher",
+    "hide noctria-dock",
+    "key Escape",
+    "settle",
+]
+
+# a name for the user card, and the folder the runner's wallpaper lives in; the dock slides in for its own still only
+[settings]
+display-name = "Alex Example"
+wallpaper-dir = "~/Pictures"
+launcher-view = "all"
+launcher-grid = true
+dock = true
+dock-auto-hide = true
+dock-pinned = ["firefox", "org.gnome.Geary", "org.gnome.Calendar", "music"]
+
+# the terminals' colours: Noctalia's dark palette
+[terminal]
+background = "#15162e"
+foreground = "#ece9f4"
+regular = ["#20213d", "#ed8296", "#a0ddc0", "#f7e9a8", "#b3b8ed", "#a5a7c6", "#a0ddc0", "#ece9f4"]
+bright = ["#3e4166", "#ed8296", "#a0ddc0", "#f7e9a8", "#b3b8ed", "#c3c5e0", "#a0ddc0", "#ffffff"]
+
+# every still is the whole output with the three demo windows behind its panel
+
+[[capture]]
+name = "hero"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-control-center home", "wait 1500", "settle"]
+
+[[capture]]
+name = "cc-audio"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-control-center audio", "wait 1500", "settle"]
+
+[[capture]]
+name = "cc-network"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-control-center network", "wait 1500", "settle"]
+
+[[capture]]
+name = "cc-bluetooth"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-control-center bluetooth", "wait 1500", "settle"]
+
+[[capture]]
+name = "cc-calendar"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-control-center calendar", "wait 1500", "settle"]
+
+[[capture]]
+name = "launcher"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-launcher", "wait 1500", "settle"]
+
+[[capture]]
+name = "clipboard"
+kind = "shot"
+crop = "full"
+steps = [
+    "copy git rebase --onto main feature~3 feature", "wait 500",
+    "copy Meeting notes: ship the media kit on Friday", "wait 500",
+    "copy https://example.org/docs/guide", "wait 500",
+    "call toggle-clipboard", "wait 1500", "settle",
+]
+
+[[capture]]
+name = "session"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-session", "wait 1200", "settle"]
+
+[[capture]]
+name = "wallpapers"
+kind = "shot"
+crop = "full"
+steps = [
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x6a5acd:c1=0xffb199:c2=0x1f3b73:nb_colors=3:type=linear:speed=0:seed=3:d=1 -frames:v 1 ~/Pictures/dunes.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x0f2a2a:c1=0x2e8b73:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=7:d=1 -frames:v 1 ~/Pictures/forest.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0xff6a88:c1=0x3a2d63:c2=0x234e6b:nb_colors=3:type=linear:speed=0:seed=9:d=1 -frames:v 1 ~/Pictures/dusk.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x1b2a49:c1=0x8fa8d8:c2=0xe6e9f5:nb_colors=3:type=linear:speed=0:seed=5:d=1 -frames:v 1 ~/Pictures/tide.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2b3a4a:c1=0xb9c6d8:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=11:d=1 -frames:v 1 ~/Pictures/mist.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2a0f1a:c1=0xff8c42:c2=0x1f3b73:nb_colors=3:type=linear:speed=0:seed=13:d=1 -frames:v 1 ~/Pictures/embers.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x0b2a4a:c1=0x9fe3ff:c2=0xe6e9f5:nb_colors=3:type=linear:speed=0:seed=15:d=1 -frames:v 1 ~/Pictures/glacier.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x16261a:c1=0x7fae5a:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=17:d=1 -frames:v 1 ~/Pictures/moss.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2d1b4a:c1=0xd18bf0:c2=0xffb199:nb_colors=3:type=linear:speed=0:seed=19:d=1 -frames:v 1 ~/Pictures/orchid.png",
+    "wait 2500",
+    "call toggle-wallpaper", "wait 1800", "settle",
+]
+
+[[capture]]
+name = "settings"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-settings", "wait 1500", "settle"]
+
+[[capture]]
+name = "tray-menu"
+kind = "shot"
+crop = "full"
+steps = ["rightclick noctria-bar \"label=Chat\"", "wait 1200", "settle"]
+
+[[capture]]
+name = "switcher"
+kind = "shot"
+crop = "full"
+steps = ["call switcher-show", "wait 1200", "settle"]
+
+[[capture]]
+name = "dock"
+kind = "shot"
+crop = "full"
+steps = ["show noctria-dock", "wait 1200", "settle"]
+
+[[capture]]
+name = "lock"
+kind = "shot"
+shell = "lock-shell"
+crop = "full"
+steps = ["fakes logind lock", "wait 5000", "settle"]
+
+[[capture]]
+name = "osd"
+kind = "shot"
+crop = "full"
+steps = ["call osd volume 0.62 false \"\"", "wait 450"]
+
+# the notifications come last: they stay in the history the other panels read
+[[capture]]
+name = "toast"
+kind = "shot"
+crop = "full"
+steps = [
+    "notify Firefox \"Download finished\" \"ubuntu-24.04.iso (5.8 GiB) was saved to Downloads\" firefox open=Open dismiss=Dismiss",
+    "wait 900", "settle",
+]
+
+[[capture]]
+name = "cc-notifications"
+kind = "shot"
+crop = "full"
+steps = [
+    "notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 400",
+    "notify Geary \"Weekly digest\" \"3 new messages from the team\" org.gnome.Geary", "wait 400",
+    "call toggle-control-center notifications", "wait 1500", "settle",
+]
+
+# the showcase: the control center opens, then the palette changes with its 400 ms cross-fade. It comes last,
+# after the notifications are cleared, and runs on a 1280x720 output, which keeps the frames of 17 s in the
+# session's tmpfs. The pointer rests on the bar at both ends, so the loop's first and last frames match.
+[[capture]]
+name = "showcase"
+kind = "gif"
+fps = 30
+budget = 8000000
+mp4 = true
+crop = "full"
+steps = [
+    "call toggle-control-center notifications", "wait 1200",
+    "click noctria-control-center notifications/clear", "wait 600",
+    "hide noctria-control-center", "wait 600",
+    "sway output * resolution 1280x720", "wait 800", "settle",
+    "hover noctria-bar bar/workspaces", "wait 1500",
+    "record", "wait 1000",
+    "call toggle-launcher", "wait 700", "type f", "wait 250", "type i", "wait 250", "type r", "wait 900",
+    "call toggle-launcher", "wait 1000",
+    "sway workspace 2", "wait 1000", "sway workspace 1", "wait 1000",
+    "call toggle-control-center home", "wait 2200",
+    "click noctria-control-center cc/settings", "wait 1500",
+    "click noctria-settings settings/palette/Dracula", "wait 1200",
+    "click noctria-settings settings/palette/Nord", "wait 1200",
+    "click noctria-settings settings/palette/Noctalia", "wait 1200",
+    "call toggle-settings", "wait 1000",
+    "hover noctria-bar bar/workspaces", "wait 1200",
+    "stop",
+    "sway output * resolution 1920x1080", "wait 800", "settle",
+]

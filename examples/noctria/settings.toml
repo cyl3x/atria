@@ -1,0 +1,165 @@
+# Every setting of noctria with its default, grouped as Noctalia's are (settings.slint declares them);
+# delete a line to get the default back. `atria msg reload` applies a change. Sizes are logical pixels.
+
+# --- theme ---
+# "dark", "light" or "auto" (follows the desktop's colour scheme)
+mode = "dark"
+# Ayu, Catppuccin, Dracula, Eldritch, Gruvbox, Kanagawa, Noctalia, Nord, Rosé Pine or Tokyo-Night
+palette = "Noctalia"
+# dark palettes only: a black surface
+pure-black = false
+
+# --- appearance ---
+# empty is the system font
+font = ""
+# multiplies every size
+scale = 1.0
+# multiplies the text on top of scale
+font-scale = 1.0
+# 0 is square, 2 extra rounded
+radius-scale = 1.0
+# 0 turns every transition off
+animation-speed = 1.0
+# the opacity of the shadows' black
+shadow-alpha = 0.55
+# down, up, left or right
+shadow-direction = "down"
+# solid, soft or glass
+transparency = "solid"
+# a 1 px outline around panels and cards
+panel-borders = true
+
+# --- bar ---
+# top or bottom
+bar-position = "top"
+bar-thickness = 34
+bar-opacity = 1.0
+bar-radius = 12
+# the distance from each end of the output, and from its edge: the bar floats as a pill
+bar-margin-ends = 180
+bar-margin-edge = 10
+bar-padding = 14
+bar-widget-spacing = 6
+bar-shadow = true
+# slides out until the pointer reaches the output's edge
+bar-auto-hide = false
+# keeps windows out of the bar's space
+bar-reserve-space = true
+# each widget in a pill of its own
+bar-capsule = true
+# launcher, wallpaper, workspaces, clock, media, tray, notifications, clipboard, network, bluetooth,
+# volume, brightness, battery, control-center, session
+bar-start = ["launcher", "wallpaper", "workspaces"]
+bar-center = ["clock"]
+bar-end = ["media", "tray", "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session"]
+
+# --- widgets ---
+# a strftime pattern
+clock-format = "%H:%M"
+# regular (names in the pills) or minimal (dots)
+workspace-style = "regular"
+# the tray's icons behind one button
+tray-drawer = false
+# glyph or graphic (a drawn battery)
+battery-mode = "glyph"
+show-volume-label = true
+
+# --- notifications ---
+# top-left, top-center, top-right, bottom-left, bottom-center or bottom-right
+notification-position = "top-right"
+notification-width = 360
+notification-opacity = 0.97
+notification-offset-x = 20
+notification-offset-y = 8
+# 0 shows as many as arrive
+max-visible = 0
+show-actions = true
+
+# --- osd ---
+osd-position = "top-right"
+# horizontal or vertical
+osd-orientation = "horizontal"
+osd-hide-ms = 1400
+# volume, microphone, brightness, keyboard-layout, caps-lock
+osd-kinds = ["volume", "microphone", "brightness", "keyboard-layout", "caps-lock"]
+
+# --- clock ---
+# strftime patterns of the control center's time and date cards
+time-format = "%H:%M"
+date-format = "%A, %x"
+
+# --- avatar ---
+# a picture for the user card; empty is ~/.face
+avatar-path = ""
+circular-avatar = true
+# the name on the user card; empty is the system's name for the user
+display-name = ""
+# the user@host line under the name (hidden while display-name is set)
+show-host = true
+
+# --- control center ---
+# compact (icons), full (icons and names) or none
+cc-sidebar = "compact"
+# up to six tiles: wifi, bluetooth, caffeine, nightlight, notification, power-profile, audio, mic-mute, media,
+# wallpaper, clipboard, session
+cc-shortcuts = ["wifi", "bluetooth", "caffeine", "nightlight", "notification", "power-profile"]
+# kelvin of the night light tile
+night-temperature = 4000
+
+# --- launcher ---
+# full or simple
+launcher-layout = "full"
+launcher-width = 760
+# recent, pinned, all, categories or providers
+launcher-view = "recent"
+launcher-grid = false
+launcher-compact = false
+# desktop file ids
+launcher-pinned = []
+# the Recent view and the order of a list follow how often applications were started
+track-usage = true
+
+# --- clipboard ---
+# bytes of text the history keeps
+clipboard-quota = 1048576
+
+# --- session ---
+# lock, logout, lock-and-suspend, suspend, hibernate, reboot, shutdown
+session-actions = ["lock", "logout", "lock-and-suspend", "reboot", "shutdown"]
+session-grid = false
+session-columns = 3
+# seconds a logout, reboot or shutdown waits for a second press; 0 runs it at once
+session-countdown = 5
+
+# --- wallpaper ---
+# empty is the Wallpapers folder of the pictures directory
+wallpaper-dir = ""
+# crop, fit or stretch
+wallpaper-fill = "crop"
+# milliseconds a new picture takes to fade in
+wallpaper-transition-ms = 1500
+# 0 keeps the picked picture; else the next one of the folder every so many seconds
+wallpaper-rotate-seconds = 0
+
+# --- lock ---
+# empty is the current wallpaper
+lock-wallpaper = ""
+# seconds without input until the session locks, and until the outputs turn off (sway); 0 is off
+idle-lock-seconds = 0
+idle-screen-off-seconds = 0
+
+# --- dock ---
+dock = false
+# bottom or top
+dock-position = "bottom"
+# application ids as a window reports them, such as "foot" or "org.mozilla.firefox"
+dock-pinned = []
+dock-icon-size = 48
+# icons grow towards the pointer
+dock-magnification = true
+# slides out until the pointer reaches the output's edge
+dock-auto-hide = false
+
+# --- switcher ---
+# carousel (a card per window) or icons (a tile per window)
+switcher-style = "carousel"

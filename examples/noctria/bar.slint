@@ -1,0 +1,167 @@
+// The bar: a floating pill of capsules on every output, at the top or the bottom. The start widgets sit
+// at the left end, the centre ones in the middle and the end ones at the right end; `Settings.bar-*`
+// names them, so a widget is added, dropped or moved from `settings.toml`.
+import { ExclusiveZone, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Lock } from "@atria/lock.slint";
+import { Media } from "@atria/media.slint";
+import { Power } from "@atria/power.slint";
+import { Tray } from "@atria/tray.slint";
+import { Actions } from "actions.slint";
+import { Pref, Settings } from "settings.slint";
+import { State } from "state.slint";
+import { Theme } from "theme.slint";
+import { TrayWidget } from "tray.slint";
+import { ShellWindow } from "widgets/base.slint";
+import { Shadowed } from "widgets/frames.slint";
+import { BatteryWidget, BluetoothWidget, BrightnessWidget, ClipboardWidget, ClockWidget, ControlCenterWidget, LauncherWidget, MediaWidget, NetworkWidget, NotificationsWidget, SessionWidget, VolumeWidget, WallpaperWidget, WorkspacesWidget } from "widgets/status.slint";
+
+// One widget by name, with the gap after it; a widget that has nothing to show (no backlight, no battery,
+// no player, no tray item) takes no room. When the bar is crowded the media widget gives way first: its title
+// elides, then it goes. The others go in the order of `need`, the least needed first.
+component BarItem inherits Rectangle {
+    in property <string> name;
+    // the room the end row has, which the widgets of the end row have to fit in
+    in property <length> room: 100000px;
+    // the room, in logical pixels, a widget needs at its end of the bar to stay: the widths of it and of every
+    // widget that outlasts it, as drawn with the default settings. The bell, the network, the volume, the
+    // control center and the session menu stay at any width. Order: tray (a status, rarely
+    // the thing wanted), brightness (a key does it), clipboard (a key opens it), Bluetooth (the control center
+    // has it), battery (it matters most on a laptop, so it is the last of the optional ones).
+    pure function need(name: string) -> float {
+        if name == "battery" { return 352; }
+        if name == "bluetooth" { return 390; }
+        if name == "clipboard" { return 428; }
+        if name == "brightness" { return 503; }
+        if name == "tray" { return 574; }
+        if name == "media" { return 622; }
+        return 0;
+    }
+    // the name while the widget fits, nothing once it goes
+    property <string> which: self.room / (1px * Settings.scale) >= need(self.name) ? self.name : "";
+    property <bool> tray: Lists.count-tray-item(Tray.items, [Lists.differs("status", "passive")]) > 0;
+    property <length> gap: Settings.bar-widget-spacing * 1px * Settings.scale;
+    property <length> natural: inner.preferred-width > 0 ? inner.preferred-width + self.gap : 0px;
+
+    preferred-width: self.natural;
+    max-width: self.natural;
+    min-width: self.name == "media" ? min(self.natural, 48px * Settings.scale) : self.natural;
+
+    // centred in the bar, whatever the widget's own height
+    inner := HorizontalLayout {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        height: min(self.preferred-height, parent.height);
+        width: max(0px, root.width - root.gap);
+        if root.which == "launcher": LauncherWidget { }
+        if root.which == "wallpaper": WallpaperWidget { }
+        if root.which == "workspaces": WorkspacesWidget { }
+        if root.which == "clock": ClockWidget { }
+        if root.which == "media" && Media.has-active: MediaWidget { }
+        if root.which == "tray" && root.tray: TrayWidget { }
+        if root.which == "notifications": NotificationsWidget { }
+        if root.which == "clipboard": ClipboardWidget { }
+        if root.which == "network": NetworkWidget { }
+        if root.which == "bluetooth": BluetoothWidget { }
+        if root.which == "volume": VolumeWidget { }
+        if root.which == "brightness" && Backlight.has-screen: BrightnessWidget { }
+        if root.which == "battery" && Power.has-summary: BatteryWidget { }
+        if root.which == "control-center": ControlCenterWidget { }
+        if root.which == "session": SessionWidget { }
+    }
+}
+
+export component Bar inherits ShellWindow {
+    namespace: "noctria-bar";
+    per-output: true;
+    layer: Layer.top;
+    starts-hidden: Pref.bar-auto-hide;
+    shown-while: !Pref.bar-auto-hide || Surface.pointer-over;
+    reveal-edge: Pref.bar-auto-hide ? 3px : 0px;
+    linger: Theme.normal;
+
+    property <bool> top: Pref.bar-position != "bottom";
+    // the room the shadow needs on each side, as far as the margins leave it
+    property <length> ends: Settings.bar-margin-ends * 1px * Settings.scale;
+    property <length> edge: Settings.bar-margin-edge * 1px * Settings.scale;
+    property <length> bleed: Settings.bar-shadow ? Theme.shadow-bleed : 0px;
+    property <length> pad-ends: min(self.ends, self.bleed);
+    property <length> pad-edge: min(self.edge, self.bleed);
+    property <length> thickness: Settings.bar-thickness * 1px * Settings.scale;
+
+    anchors: { top: self.top, bottom: !self.top, left: true, right: true };
+    margins: {
+        top: self.top ? self.edge - self.pad-edge : 0px,
+        bottom: self.top ? 0px : self.edge - self.pad-edge,
+        left: self.ends - self.pad-ends,
+        right: self.ends - self.pad-ends,
+    };
+    exclusive-zone: Pref.bar-auto-hide || !Settings.bar-reserve-space ? ExclusiveZone.ignore : ExclusiveZone.reserve;
+    exclusive-size: self.pad-edge + self.thickness;
+    inhibit-idle: State.caffeine;
+
+    // what `atria msg call` and the keys of the compositor reach
+    callback toggle-launcher();
+    toggle-launcher => { Actions.launcher(); }
+    callback toggle-wallpaper();
+    toggle-wallpaper => { Actions.wallpaper(); }
+    callback toggle-clipboard();
+    toggle-clipboard => { Actions.clipboard(); }
+    callback toggle-control-center(tab: string);
+    toggle-control-center(tab) => { Actions.control-center(tab); }
+    callback toggle-session();
+    toggle-session => { Actions.session(); }
+    callback toggle-settings();
+    toggle-settings => { Actions.settings(); }
+    callback lock();
+    lock => { Lock.lock(); }
+
+    VerticalLayout {
+        padding-left: root.pad-ends;
+        padding-right: root.pad-ends;
+        padding-top: root.top ? root.pad-edge : root.bleed;
+        padding-bottom: root.top ? root.bleed : root.pad-edge;
+
+        Rectangle {
+            height: root.thickness;
+            pill := Shadowed {
+                y: Surface.visible ? 0px : (root.top ? -1 : 1) * (root.thickness + root.edge);
+                animate y { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+                shadow: Settings.bar-shadow;
+                shadow-opacity: Settings.bar-opacity;
+                background: Theme.surface.with-alpha(Settings.bar-opacity);
+                border-radius: Settings.bar-radius * 1px * Theme.radius-factor;
+                border-width: Settings.panel-borders ? Theme.border : 0px;
+                border-color: Theme.outline-variant;
+                accessible-role: tab-panel;
+                accessible-label: @tr("Bar");
+                accessible-id: "bar";
+
+                // the sections never meet: each gets what is left beside the centre, and the centre stays where it is
+                property <length> side: Settings.bar-padding * 1px * Settings.scale;
+                // the last widget's gap is empty space at the end of a row, which no edge or centre counts
+                property <length> gap: Settings.bar-widget-spacing * 1px * Settings.scale;
+                property <length> centre-shown: centre-row.preferred-width > 0 ? centre-row.preferred-width - self.gap : 0px;
+                property <length> room: max(0px, (self.width - self.centre-shown) / 2 - self.side);
+
+                start-row := HorizontalLayout {
+                    x: parent.side;
+                    width: min(self.preferred-width, parent.room);
+                    alignment: start;
+                    for name in Settings.bar-start: BarItem { name: name; }
+                }
+                end-row := HorizontalLayout {
+                    x: parent.width - parent.side - self.width + (self.width > 0 ? parent.gap : 0px);
+                    width: min(self.preferred-width, parent.room + parent.gap);
+                    alignment: end;
+                    for name in Settings.bar-end: BarItem { name: name; room: pill.room; }
+                }
+                centre-row := HorizontalLayout {
+                    x: (parent.width - parent.centre-shown) / 2;
+                    width: self.preferred-width;
+                    for name in Settings.bar-center: BarItem { name: name; }
+                }
+            }
+        }
+    }
+}

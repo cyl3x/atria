@@ -1,0 +1,69 @@
+// The compositor's state as the bar shows it. Everything here reads `Compositor`, which every compositor the
+// runtime supports fills; what only sway has is gated on `Sway.available` and lives here too.
+import { Lists, Screen } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Idle } from "@atria/idle.slint";
+import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { Sway } from "@atria/sway.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// The workspaces of this output as pills: the focused one 2.2 times as wide, `primary`; the others `secondary`,
+// the empty ones dimmed, an urgent one `error`; a hovered pill flips to `hover`.
+export component WorkspacePills inherits HorizontalLayout {
+    property <[int]> here: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    property <length> unit: 16px * Settings.scale;
+
+    spacing: 4px * Settings.scale;
+    alignment: center;
+    for index in root.here: pill := Rectangle {
+        property <bool> focused: Compositor.workspaces[index].visible;
+        property <bool> occupied: Compositor.windows-of(Compositor.workspaces[index].id).length > 0;
+        property <bool> urgent: Compositor.workspaces[index].urgent;
+        property <bool> hovered: area.has-hover;
+        property <color> fill: self.hovered ? Theme.hover
+            : self.urgent ? Theme.error
+            : self.focused ? Theme.primary
+            : self.occupied ? Theme.secondary
+            : Theme.secondary.with-alpha(0.55);
+        property <color> ink: self.hovered ? Theme.on-hover
+            : self.urgent ? Theme.on-error
+            : self.focused ? Theme.on-primary
+            : Theme.on-secondary;
+        property <string> name: Compositor.workspaces[index].has-number ? "\{Compositor.workspaces[index].number}" : Compositor.workspaces[index].name;
+
+        width: self.focused ? root.unit * 2.2 : root.unit;
+        height: root.unit;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.pill;
+        background: self.fill;
+        // the pill grows in 200 ms inside a layout of a handful of pills; Noctalia animates the width too
+        animate width { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); } // atria: allow(size-animated)
+        animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+        accessible-role: button;
+        accessible-label: "Workspace " + self.name;
+        accessible-id: "workspace/" + Compositor.workspaces[index].name;
+        accessible-action-default => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
+
+        if Settings.workspace-style != "minimal": Text {
+            text: pill.name;
+            color: pill.ink;
+            font-size: 11px * Theme.text-scale;
+            font-weight: Theme.weight-medium;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
+        }
+    }
+}
+
+// Turns the outputs off after `idle-screen-off-seconds` without input and on again with the next one; sway's
+// `output * power` does it, so this is shown only while sway is there.
+export component ScreenOff inherits Rectangle {
+    property <bool> off: Settings.idle-screen-off-seconds > 0 && Idle.idle-for(Settings.idle-screen-off-seconds * 1s) && !IdleInhibitors.inhibited;
+
+    changed off => { Sway.run(root.off ? "output * power off" : "output * power on"); }
+}

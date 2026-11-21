@@ -1,0 +1,261 @@
+// The lock screen, one window per output: the wallpaper tinted with the surface colour, the time and the date, and
+// a login box at the bottom with the user, what plays, the password field and the chips for Caps Lock and the
+// keyboard layout. A window can't read what is under it, so the picture is tinted, not blurred.
+import { AttemptStatus, LockWindow, Screen, SecretField, Surface } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Images } from "@atria/images.slint";
+import { Keyboard } from "@atria/lib.slint";
+import { Lock, LockFailureReason, LockMethod, LockMethodState, LockNotice, LockPhase } from "@atria/lock.slint";
+import { Media, MediaPlaybackStatus } from "@atria/media.slint";
+import { Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { Settings } from "settings.slint";
+import { State } from "state.slint";
+import { Theme } from "theme.slint";
+import { Picture } from "wallpaper.slint";
+import { ThemeFade } from "widgets/base.slint";
+import { Icon } from "widgets/icon.slint";
+import { PanelFrame } from "widgets/frames.slint";
+import { Avatar, IconButton } from "widgets/parts.slint";
+
+// A small rounded label: the state of a key or the layout in use.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> id;
+
+    height: 28px * Settings.scale;
+    max-width: 96px * Settings.scale + 28px * Settings.scale;
+    border-radius: Theme.pill;
+    background: Theme.surface-container-high;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-id: root.id;
+
+    HorizontalLayout {
+        padding-left: Theme.space-sm + 2px;
+        padding-right: Theme.space-sm + 2px;
+        spacing: Theme.space-xs;
+        if root.icon != "": Icon { name: root.icon; size: 14px * Settings.scale; tint: Theme.on-surface-variant; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.text;
+            color: Theme.on-surface;
+            font-size: Theme.text-mini;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Locker inherits LockWindow {
+    default-font-family: Theme.font;
+    default-font-size: Theme.text-body;
+    background: Theme.surface;
+
+    // the login, the name and the host, one per line, as the control center's user card reads them
+    property <[string]> who: Strings.split(Sources.output({
+        command: "u=$(id -un); n=$(getent passwd \"$u\" | cut -d: -f5 | cut -d, -f1); printf '%s\\n%s\\n%s\\n' \"${n:-$u}\" \"$u\" \"$(cat /proc/sys/kernel/hostname)\"",
+    }).text, "\n");
+    property <string> name: Settings.display-name != "" ? Settings.display-name : root.who.length > 0 ? root.who[0] : "";
+    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : "~/.face";
+    property <string> wallpaper: Settings.lock-wallpaper != "" ? Settings.lock-wallpaper : State.wall-now;
+    property <bool> playing: Media.has-active && Media.active.status == MediaPlaybackStatus.playing;
+
+    // a wrong password shakes the box: the offset alternates and shrinks every 45 ms
+    property <int> shake;
+    // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
+    property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
+    property <bool> wrong: root.failed && Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret;
+    changed wrong => {
+        if root.wrong { root.shake = 8; }
+    }
+    Timer {
+        interval: 45ms;
+        running: root.shake > 0 && Theme.speed > 0;
+        triggered => { root.shake -= 1; }
+    }
+
+    pure function status() -> string {
+        if Lock.keyboard-elsewhere { return @tr("Another program has the keyboard: don't type here"); }
+        if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {} s", Math.round(Lock.retry-in / 1s)); }
+        if Lock.checking { return @tr("Checking…"); }
+        if root.wrong { return @tr("Wrong password"); }
+        if root.failed { return @tr("The password couldn't be checked"); }
+        return "";
+    }
+    pure function method-hint(method: LockMethod) -> string {
+        method.has-message ? method.message.text
+            : method.state == LockMethodState.paused ? @tr("Touch a key to try again")
+            : method.state == LockMethodState.exhausted ? @tr("Too many tries: use the password")
+            : method.state == LockMethodState.unavailable ? @tr("Not available: use the password")
+            : @tr("or use your fingerprint")
+    }
+
+    ThemeFade { }
+    Picture {
+        path: root.wallpaper;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    Rectangle { background: Theme.surface.with-alpha(0.3); }
+
+    VerticalLayout {
+        y: parent.height * 0.18;
+        height: self.preferred-height;
+        spacing: Theme.space-sm;
+        Text {
+            text: Clock.format(Clock.now, Settings.time-format);
+            color: Theme.on-surface;
+            font-size: 96px * Theme.text-scale;
+            font-weight: 700;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+            accessible-id: "lock-clock";
+        }
+        Text {
+            text: Clock.format(Clock.now, Settings.date-format);
+            color: Theme.on-surface;
+            font-size: Theme.text-header;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+            accessible-id: "lock-date";
+        }
+    }
+
+    PanelFrame {
+        width: min(810px * Settings.scale, parent.width - 2 * Theme.pad);
+        height: box.preferred-height;
+        x: (parent.width - self.width) / 2 + (root.shake > 0 ? (Math.mod(root.shake, 2) == 0 ? -1px : 1px) * root.shake * 2 : 0px);
+        y: parent.height - self.height - 84px * Settings.scale;
+        border-color: root.failed ? Theme.error : Theme.outline-variant;
+        accessible-role: tab-panel;
+        accessible-label: @tr("Login");
+        accessible-id: "lock-box";
+
+        box := VerticalLayout {
+            padding: 16px * Settings.scale;
+            spacing: Theme.space-md;
+
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                Avatar {
+                    diameter: 56px * Settings.scale;
+                    picture: Images.cover(root.picture, 64px * Settings.scale, 64px * Settings.scale);
+                    initial: Strings.upper(root.name.character-count > 0 ? Strings.capture("^(.)", root.name) : "?");
+                    circular: Settings.circular-avatar;
+                    y: (parent.height - self.height) / 2;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: root.name; color: Theme.on-surface; font-size: Theme.text-body; font-weight: 700; overflow: elide; }
+                    Text {
+                        text: root.status() != "" ? root.status() : @tr("Locked");
+                        color: root.failed || Lock.keyboard-elsewhere ? Theme.error : Theme.on-surface-variant;
+                        font-size: Theme.text-caption;
+                        overflow: elide;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                        accessible-id: "lock-status";
+                    }
+                }
+                if root.playing: HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    max-width: 320px * Settings.scale;
+                    Rectangle {
+                        width: 44px * Settings.scale;
+                        height: self.width;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-md;
+                        background: Theme.surface-container-high;
+                        clip: true;
+                        if Media.active.track.art.width > 0: Image { source: Media.active.track.art; image-fit: cover; width: parent.width; height: parent.height; }
+                        if Media.active.track.art.width == 0: Icon { name: "music"; size: 22px * Settings.scale; tint: Theme.on-surface-variant; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        min-width: 80px * Settings.scale;
+                        Text { text: Media.active.track.title; color: Theme.on-surface; font-size: Theme.text-caption; font-weight: Theme.weight-medium; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-id: "lock-title"; }
+                        Text { text: Media.active.track.artists.length > 0 ? Media.active.track.artists[0] : Media.active.identity; color: Theme.on-surface-variant; font-size: Theme.text-mini; overflow: elide; }
+                    }
+                    IconButton { icon: "player-skip-back-filled"; framed: false; id: "lock/previous"; y: (parent.height - self.height) / 2; clicked => { Media.previous(Media.active.id); } }
+                    IconButton { icon: root.playing ? "player-pause-filled" : "player-play-filled"; framed: false; id: "lock/play"; y: (parent.height - self.height) / 2; clicked => { Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); } }
+                    IconButton { icon: "player-skip-forward-filled"; framed: false; id: "lock/next"; y: (parent.height - self.height) / 2; clicked => { Media.next(Media.active.id); } }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: Theme.control;
+                    border-radius: Theme.radius-md;
+                    background: password.has-focus ? Theme.surface : Theme.surface-container;
+                    border-width: password.has-focus ? Theme.focus-ring : Theme.border;
+                    border-color: root.failed ? Theme.error : password.has-focus ? Theme.primary : Theme.outline-variant;
+                    accessible-role: text-input;
+                    accessible-label: Lock.prompt != "" ? Lock.prompt : @tr("Password");
+                    accessible-id: "lock-password";
+
+                    HorizontalLayout {
+                        padding-left: Theme.space-md;
+                        padding-right: Theme.space-md;
+                        password := SecretField {
+                            color: Theme.on-surface;
+                            font-size: Theme.text-body;
+                            vertical-alignment: center;
+                            selection-background-color: Theme.primary;
+                            selection-foreground-color: Theme.on-primary;
+                            input-type: Lock.prompt-secret ? InputType.password : InputType.text;
+                            enabled: Lock.answerable || Lock.awaiting;
+                            autofocus: true;
+                            // the field clears when the phase leaves `locked`
+                            key: Lock.phase == LockPhase.locked ? "" : "away";
+                            accessible-role: none;
+                            submitted(secret) => {
+                                if secret != "" { Lock.answer(secret); }
+                            }
+                        }
+                    }
+                    if password.text == "": Text {
+                        x: Theme.space-md;
+                        text: Lock.prompt != "" ? Lock.prompt : @tr("Password");
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.text-body;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                }
+                if Keyboard.caps-lock: Chip { text: @tr("Caps Lock"); icon: "keyboard"; id: "lock-caps"; y: (parent.height - self.height) / 2; }
+                if Compositor.has-keyboard-layout && Compositor.keyboard-layouts.length > 1: Chip { text: Compositor.keyboard-layout.name; id: "lock-layout"; y: (parent.height - self.height) / 2; }
+            }
+
+            // what PAM's modules said, such as a locked account; the last three
+            for index in min(3, Lock.notices.length): Text {
+                property <LockNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
+                text: self.notice.text;
+                color: self.notice.error ? Theme.error : Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-id: "lock-notice/" + index;
+            }
+            // the passive methods beside the typed password
+            for method in Lock.methods: Text {
+                text: method.label + ": " + root.method-hint(method);
+                color: method.has-message && method.message.error ? Theme.error : Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-id: "lock-method/" + method.id;
+            }
+        }
+    }
+}

@@ -1,0 +1,180 @@
+// The clipboard panel: the history of what was copied, newest first, with a search field, and a preview of the
+// entry the keys or the pointer are on. Choosing an entry copies it again. Text only: an entry that is not text is
+// listed, but its picture is not kept.
+import { Lists, Surface } from "@atria/lib.slint";
+import { Clipboard, ClipboardEntry, ClipboardKind } from "@atria/clipboard.slint";
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
+import { ListView } from "std-widgets.slint";
+import { Panel } from "../panel.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Button, TextField } from "../widgets/controls.slint";
+import { Card } from "../widgets/frames.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, IconButton, Row } from "../widgets/parts.slint";
+
+export component ClipboardPanel inherits Panel {
+    namespace: "noctria-clipboard";
+    attached: false;
+    panel-width: 720px * Settings.scale;
+    panel-height: 560px * Settings.scale;
+    forward-focus: field;
+
+    property <string> needle: field.text;
+    property <[int]> entries: Lists.sort-clipboard-entry(Clipboard.history, self.needle == "" ? [] : [Lists.contains("text", self.needle)], "time", true);
+    property <int> selected;
+    property <int> cursor: max(0, min(self.selected, self.entries.length - 1));
+    property <ClipboardEntry> current: Clipboard.history[self.entries[self.cursor]];
+    property <length> pitch: 46px * Settings.scale;
+
+    pure function heading(entry: ClipboardEntry) -> string {
+        if entry.kind != ClipboardKind.text { return entry.kind == ClipboardKind.image ? @tr("Image") : @tr("Other"); }
+        return Strings.replace("\\n[\\s\\S]*$", Strings.trim(entry.text), "");
+    }
+    pure function summary(entry: ClipboardEntry) -> string {
+        let ago = Clock.now - entry.time < 60 ? @tr("now") : @tr("{} ago", Strings.duration((Clock.now - entry.time) * 1s));
+        if entry.kind != ClipboardKind.text { return ago + " · " + Strings.bytes(entry.size); }
+        let lines = Strings.replace("[^\n]", Strings.trim(entry.text), "").character-count + 1;
+        return lines > 1 ? ago + " · " + @tr("{} lines", lines) : ago;
+    }
+    function choose(index: int) {
+        if index < 0 || index >= self.entries.length { return; }
+        let entry = Clipboard.history[self.entries[index]];
+        if entry.kind == ClipboardKind.text {
+            Clipboard.copy(entry.id);
+            Surface.hide();
+        }
+    }
+    function reveal() {
+        let top = self.cursor * self.pitch;
+        if top < -list.content-y { list.content-y = -top; }
+        if top + self.pitch > -list.content-y + list.visible-height { list.content-y = -(top + self.pitch - list.visible-height); }
+    }
+    function move(by: int) {
+        if self.entries.length == 0 { return; }
+        self.selected = max(0, min(self.cursor + by, self.entries.length - 1));
+        self.reveal();
+    }
+
+    callback hidden();
+    hidden => {
+        field.text = "";
+        self.selected = 0;
+    }
+    property <bool> has-keyboard: Surface.keyboard-focused;
+    changed has-keyboard => { if self.has-keyboard { field.focus-input(); } }
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+            height: Theme.control;
+            field := TextField {
+                horizontal-stretch: 1;
+                placeholder: @tr("Search the history");
+                id: "clipboard/field";
+                edited(text) => { root.selected = 0; list.content-y = 0px; }
+                accepted(text) => { root.choose(root.cursor); }
+                key(event) => {
+                    if event.text == Key.DownArrow { root.move(1); return accept; }
+                    if event.text == Key.UpArrow { root.move(-1); return accept; }
+                    if event.text == Key.PageDown { root.move(8); return accept; }
+                    if event.text == Key.PageUp { root.move(-8); return accept; }
+                    reject
+                }
+            }
+            Button {
+                text: @tr("Clear");
+                icon: "trash";
+                enabled: Clipboard.history.length > 0;
+                id: "clipboard/clear";
+                clicked => { Clipboard.clear-history(); }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-md;
+            Rectangle {
+                horizontal-stretch: 1.4;
+                preferred-width: 0px;
+                if root.entries.length == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-md;
+                    Icon { name: "clipboard"; size: 40px * Settings.scale; tint: Theme.on-surface-variant; x: (parent.width - self.width) / 2; }
+                    Text {
+                        text: root.needle != "" ? @tr("No match") : @tr("Nothing copied yet");
+                        color: Theme.on-surface-variant;
+                        font-size: Theme.text-body;
+                        horizontal-alignment: center;
+                    }
+                }
+                list := ListView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    for index in root.entries.length: slot := Rectangle {
+                        property <ClipboardEntry> entry: Clipboard.history[root.entries[index]];
+                        height: root.pitch;
+                        Row {
+                            y: 2px;
+                            height: root.pitch - 4px;
+                            icon: slot.entry.kind == ClipboardKind.text ? "clipboard" : "photo";
+                            title: root.heading(slot.entry);
+                            subtitle: root.summary(slot.entry);
+                            selected: index == root.cursor;
+                            dimmed: slot.entry.kind != ClipboardKind.text;
+                            id: "clipboard/entry/" + slot.entry.id;
+                            moved => { root.selected = index; }
+                            clicked => { root.selected = index; root.choose(index); }
+                            IconButton {
+                                icon: slot.entry.pinned ? "pinned" : "pin";
+                                framed: false;
+                                size: 28px * Settings.scale;
+                                tone: index == root.cursor ? Theme.on-primary : Theme.on-surface;
+                                id: "clipboard/entry/" + slot.entry.id + "/pin";
+                                label: @tr("Pin");
+                                clicked => { Clipboard.set-pinned(slot.entry.id, !slot.entry.pinned); }
+                            }
+                            IconButton {
+                                icon: "trash";
+                                framed: false;
+                                size: 28px * Settings.scale;
+                                tone: index == root.cursor ? Theme.on-primary : Theme.on-surface;
+                                id: "clipboard/entry/" + slot.entry.id + "/delete";
+                                label: @tr("Delete");
+                                clicked => { Clipboard.remove(slot.entry.id); }
+                            }
+                        }
+                    }
+                }
+            }
+            Card {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Caption { text: @tr("Preview"); }
+                    if root.entries.length > 0 && root.current.kind == ClipboardKind.text: Text {
+                        text: Strings.capture("^([\\s\\S]{0,8000})", root.current.text);
+                        color: Theme.on-surface;
+                        font-size: Theme.text-caption;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        vertical-alignment: top;
+                        vertical-stretch: 1;
+                    }
+                    if root.entries.length > 0 && root.current.kind != ClipboardKind.text: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: Theme.space-sm;
+                        Icon { name: "photo"; size: 48px * Settings.scale; tint: Theme.on-surface-variant; x: (parent.width - self.width) / 2; }
+                        Text { text: Strings.bytes(root.current.size); color: Theme.on-surface-variant; font-size: Theme.text-caption; horizontal-alignment: center; }
+                        Text { text: @tr("Only text is kept"); color: Theme.on-surface-variant; font-size: Theme.text-caption; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}

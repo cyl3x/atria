@@ -1,0 +1,27 @@
+// What the bar's widgets (and its handlers) open. `tab` names a control-center tab: home, media, audio, monitor,
+// power, network, bluetooth, calendar, notifications.
+import { Shell } from "@atria/lib.slint";
+import { State } from "state.slint";
+
+export global Actions {
+    callback launcher();
+    callback wallpaper();
+    callback clipboard();
+    callback control-center(tab: string);
+    callback session();
+    callback settings();
+
+    launcher => { Shell.toggle("noctria-launcher"); }
+    wallpaper => { Shell.toggle("noctria-wallpaper"); }
+    clipboard => { Shell.toggle("noctria-clipboard"); }
+    // the open tab closes the panel; another tab, or a closed panel, opens it there
+    control-center(tab) => {
+        if State.cc-tab == tab { Shell.hide("noctria-control-center"); } else { Shell.show-with("noctria-control-center", tab); }
+    }
+    session => { Shell.toggle("noctria-session"); }
+    // the settings button of the control center closes it, as Noctalia's closes its panel
+    settings => {
+        Shell.hide("noctria-control-center");
+        Shell.toggle("noctria-settings");
+    }
+}

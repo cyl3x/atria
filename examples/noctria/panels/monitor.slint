@@ -1,0 +1,111 @@
+// The control center's Monitor tab: the brightness of each backlight and what the system service reads: CPU with its
+// last minute, memory, load, uptime and the busiest processes.
+import { Backlight } from "@atria/backlight.slint";
+import { Strings } from "@atria/strings.slint";
+import { System, SystemSensor } from "@atria/system.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Progress, Slide } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, Scroller } from "../widgets/parts.slint";
+
+// A line of a card: a name at the left and its value at the right.
+component Line inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+
+    Text { text: root.name; color: Theme.on-surface-variant; font-size: Theme.text-caption; horizontal-stretch: 1; overflow: elide; }
+    Text { text: root.value; color: Theme.on-surface; font-size: Theme.text-caption; horizontal-alignment: right; }
+}
+
+export component MonitorTab inherits Scroller {
+    property <float> total: System.memory.total;
+    property <float> used: System.memory.total - System.memory.available;
+    property <[float]> history: System.cpu.history;
+
+    spacing: Theme.space-md;
+    gutter: Theme.space-sm;
+
+    if Backlight.has-screen: Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("Brightness"); }
+            for device in Backlight.screens: HorizontalLayout {
+                spacing: Theme.space-sm;
+                Icon { name: device.brightness < 0.5 ? "brightness-down-filled" : "brightness-up-filled"; tint: Theme.on-surface-variant; y: (parent.height - self.height) / 2; }
+                Slide {
+                    horizontal-stretch: 1;
+                    value: device.brightness;
+                    step: 1 / device.steps;
+                    id: "monitor/brightness/" + device.id;
+                    label: device.id;
+                    moved(v) => { Backlight.set-brightness(device.id, v); }
+                }
+                Text { text: round(device.brightness * 100) + "%"; color: Theme.on-surface-variant; font-size: Theme.text-caption; vertical-alignment: center; min-width: 40px * Settings.scale; horizontal-alignment: right; }
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("CPU"); }
+            HorizontalLayout {
+                Text { text: round(System.cpu.total * 100) + "%"; color: Theme.primary; font-size: Theme.text-header; font-weight: 700; horizontal-stretch: 1; }
+                Text {
+                    property <[SystemSensor]> temperature: System.sensors("cpu");
+                    text: self.temperature.length > 0 ? round(self.temperature[0].value) + " °C" : "";
+                    color: Theme.on-surface-variant;
+                    font-size: Theme.text-caption;
+                    vertical-alignment: center;
+                }
+            }
+            // the last minute, a bar per sample
+            Rectangle {
+                height: 44px * Settings.scale;
+                background: Theme.surface;
+                border-radius: Theme.radius-md;
+                clip: true;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 1px;
+                    for v in root.history: Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        Rectangle {
+                            y: parent.height * (1 - max(0.02, min(1, v)));
+                            height: parent.height - self.y;
+                            background: Theme.primary.with-alpha(0.8);
+                        }
+                    }
+                }
+            }
+            Line { name: @tr("Load"); value: System.has-load ? Strings.number(System.load.one, 2) + "  " + Strings.number(System.load.five, 2) + "  " + Strings.number(System.load.fifteen, 2) : ""; }
+            Line { name: @tr("Uptime"); value: Strings.duration(System.uptime); }
+        }
+    }
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("Memory"); }
+            Progress { track: Theme.surface-container-high; value: root.total > 0 ? root.used / root.total : 0; }
+            Line { name: @tr("Used"); value: Strings.bytes(root.used) + " / " + Strings.bytes(root.total); }
+            if System.memory.swap-total > 0: Line {
+                name: @tr("Swap");
+                value: Strings.bytes(System.memory.swap-total - System.memory.swap-free) + " / " + Strings.bytes(System.memory.swap-total);
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Processes"); }
+            for p[i] in System.processes: Line {
+                visible: i < 5;
+                height: i < 5 ? self.preferred-height : 0px;
+                name: p.name;
+                value: round(p.cpu * 100) + "%  " + Strings.bytes(p.memory);
+            }
+        }
+    }
+}

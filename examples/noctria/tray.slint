@@ -1,0 +1,233 @@
+// The tray: the items' icons in a capsule, or behind one drawer button, and their menus. A menu is a popup
+// card 246 px wide, up to 20 rows then a scroll; a submenu replaces the rows, and a back row returns.
+import { ClickArea, Lists } from "@atria/lib.slint";
+import { Strings } from "@atria/strings.slint";
+import { Icons } from "@atria/icons.slint";
+import { Tray, TrayIcon, TrayMenuEntry, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
+import { Pref, Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+import { Capsule } from "widgets/capsule.slint";
+import { PopupFrame } from "widgets/frames.slint";
+import { Icon } from "widgets/icon.slint";
+
+// the theme's icon by name, else the application's pixels
+component ItemImage inherits Image {
+    in property <TrayIcon> icon;
+    property <image> named: Icons.icon(root.icon.name, 16px * Settings.scale);
+
+    width: 16px * Settings.scale;
+    height: 16px * Settings.scale;
+    source: root.named.width > 0 ? root.named : root.icon.pixels;
+}
+
+// one row of a menu
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <string> id;
+    in property <string> mark;
+    in property <bool> marked;
+    in property <bool> enabled: true;
+    in property <bool> submenu;
+    in property <bool> room;
+    in property <string> glyph;
+    callback clicked();
+
+    height: 28px * Settings.scale;
+    border-radius: Theme.radius-md;
+    background: area.has-hover && root.enabled ? Theme.hover : transparent;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-id: root.id;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    property <color> ink: !root.enabled ? Theme.on-surface-variant : area.has-hover ? Theme.on-hover : Theme.on-surface;
+
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+        spacing: Theme.space-sm;
+        if root.room || root.glyph != "": Rectangle {
+            width: Theme.glyph;
+            if root.glyph != "": Icon { name: root.glyph; tint: root.ink; y: (parent.height - self.height) / 2; }
+            if root.marked && root.mark == "check": Icon { name: "check"; tint: root.ink; y: (parent.height - self.height) / 2; }
+            if root.marked && root.mark == "radio": Icon { name: "circle-filled"; size: 8px * Settings.scale; tint: root.ink; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.text-body;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.submenu: Icon { name: "chevron-right"; tint: root.ink; y: (parent.height - self.height) / 2; }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The menu of the item `item`; reading it is the request, so the menu is open while this is shown.
+export component TrayMenuCard inherits PopupFrame {
+    in property <string> item;
+    callback done();
+
+    property <[TrayMenuEntry]> entries: Tray.menu(root.item).entries;
+    // trail[depth] is the entry whose submenu shows, 0 the menu itself
+    property <[int]> trail: [0, 0, 0, 0, 0, 0, 0, 0];
+    property <int> depth;
+    property <int> shown: root.trail[root.depth];
+    property <bool> toggles: Lists.count-tray-menu-entry(root.entries, [Lists.equals("parent-id", "\{root.shown}"), Lists.differs("toggle", "none")]) > 0;
+
+    pure function plain(text: string) -> string {
+        // a single underscore marks a mnemonic
+        return Strings.replace("_([^_])", text, "$1");
+    }
+
+    width: 246px * Settings.scale;
+    height: inner.preferred-height;
+    changed item => { root.depth = 0; }
+
+    inner := VerticalLayout {
+        padding: Theme.space-sm;
+        if root.depth > 0: MenuRow {
+            id: "tray-menu/back";
+            text: @tr("Back");
+            glyph: "chevron-down";
+            clicked => { root.depth -= 1; }
+        }
+        Flickable {
+            height: min(content.preferred-height, 20 * 28px * Settings.scale);
+            content-height: content.preferred-height;
+            interactive: false;
+            content := VerticalLayout {
+                for entry in root.entries: VerticalLayout {
+                    if entry.parent-id == root.shown && entry.kind == TrayMenuEntryKind.separator: Rectangle {
+                        height: 9px;
+                        Rectangle { y: 4px; height: 1px; background: Theme.outline-variant; }
+                    }
+                    if entry.parent-id == root.shown && entry.kind == TrayMenuEntryKind.standard: MenuRow {
+                        id: "tray-menu/\{entry.id}";
+                        text: root.plain(entry.label);
+                        mark: entry.toggle == TrayToggle.radio ? "radio" : entry.toggle == TrayToggle.checkmark ? "check" : "";
+                        marked: entry.toggle-state == TrayToggleState.on;
+                        room: root.toggles;
+                        enabled: entry.enabled;
+                        submenu: entry.submenu-offered;
+                        clicked => {
+                            if entry.submenu-offered {
+                                Tray.menu-about-to-show(root.item, entry.id);
+                                root.depth += 1;
+                                root.trail[root.depth] = entry.id;
+                            } else {
+                                Tray.menu-clicked(root.item, entry.id);
+                                root.done();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TrayWidget inherits Capsule {
+    // the item whose menu the popup shows; empty shows the drawer's icons
+    property <string> menu-item;
+    property <length> menu-x;
+    id: "bar/tray";
+    interactive: Settings.tray-drawer;
+    icon: Settings.tray-drawer ? (popup.is-open ? "chevron-up" : "chevron-down") : "";
+    tooltip: Settings.tray-drawer ? @tr("Tray") : "";
+    clicked => {
+        root.menu-item = "";
+        root.menu-x = 0;
+        popup.show();
+    }
+
+    // an item that only offers its menu, or has none to give, asks the window to show it
+    for item in Tray.items: Rectangle {
+        property <bool> shown: item.status != TrayStatus.passive && !Settings.tray-drawer;
+        width: self.shown ? Theme.glyph + 6px : 0px;
+        visible: self.shown;
+        background: tap.has-hover ? Theme.hover : transparent;
+        border-radius: Theme.pill;
+        accessible-role: button;
+        accessible-label: item.title;
+        accessible-id: "tray/" + item.id;
+        ItemImage {
+            icon: item.status == TrayStatus.needs-attention && item.has-attention-icon ? item.attention-icon : item.icon;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        tap := ClickArea {
+            mouse-cursor: pointer;
+            clicked-with(button) => {
+                if button == PointerEventButton.left { Tray.activate(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px); }
+                if button == PointerEventButton.middle { Tray.secondary-activate(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px); }
+                if button == PointerEventButton.right {
+                    if item.menu-offered {
+                        root.menu-x = parent.x - 123px * Settings.scale + parent.width / 2;
+                        root.menu-item = item.id;
+                        popup.show();
+                    } else {
+                        Tray.context-menu(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px);
+                    }
+                }
+            }
+            stepped(steps) => { Tray.scroll(item.id, steps, Orientation.vertical); }
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.menu-x;
+        y: Pref.bar-position == "top" ? root.height + 8px : -self.height - 8px;
+        width: self.menu-open ? menu.width : grid.width;
+        height: self.menu-open ? menu.height : grid.height;
+        close-policy: close-on-click-outside;
+
+        property <bool> menu-open: root.menu-item != "";
+
+        menu := TrayMenuCard {
+            visible: popup.menu-open;
+            item: root.menu-item;
+            done => { popup.close(); }
+        }
+        grid := PopupFrame {
+            property <int> rows: ceil(Tray.items.length / 3);
+            visible: !popup.menu-open;
+            width: (3 * 32px + 2 * 4px + 16px) * Settings.scale;
+            height: (self.rows * 32px + (self.rows - 1) * 4px + 16px) * Settings.scale;
+            VerticalLayout {
+                padding: Theme.space-sm;
+                spacing: Theme.space-xs;
+                for row in grid.rows: HorizontalLayout {
+                    spacing: Theme.space-xs;
+                    for col in 3: cell-box := Rectangle {
+                        property <int> index: row * 3 + col;
+                        width: 32px * Settings.scale;
+                        height: 32px * Settings.scale;
+                        visible: self.index < Tray.items.length;
+                        background: cell.has-hover ? Theme.hover : transparent;
+                        border-radius: Theme.radius-md;
+                        if cell-box.index < Tray.items.length: ItemImage {
+                            icon: Tray.items[cell-box.index].icon;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        cell := ClickArea {
+                            mouse-cursor: pointer;
+                            clicked-with(button) => {
+                                if button == PointerEventButton.left { Tray.activate(Tray.items[cell-box.index].id, 0, 0); popup.close(); }
+                                if button == PointerEventButton.right { Tray.context-menu(Tray.items[cell-box.index].id, 0, 0); popup.close(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

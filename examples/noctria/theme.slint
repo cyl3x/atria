@@ -1,0 +1,102 @@
+// The look of noctria: the 28 colour roles of the chosen palette, and the sizes, radii, type and motion
+// of Noctalia's design language. Sizes are logical pixels, which Noctalia's are, times `Settings.scale`.
+import { Appearance } from "@atria/appearance.slint";
+import { Palette, Palettes } from "palettes.slint";
+import { Pref, Settings } from "settings.slint";
+
+export global Theme {
+    // Whether the shell is dark: `Settings.mode`, else the desktop's colour scheme.
+    out property <bool> dark: Pref.mode == "dark" ? true : Pref.mode == "light" ? false : Appearance.dark;
+    // The palette the settings ask for.
+    out property <Palette> target: Palettes.pick(Pref.palette, root.dark, Pref.pure-black);
+
+    // A change of palette cross-fades from `from` to `to`; the `ThemeFade` of each window drives
+    // `fade` (0 is `from`, 1 is `to`), because a global can't animate.
+    in-out property <Palette> from;
+    in-out property <Palette> to;
+    in-out property <float> fade: 1;
+
+    // colours
+    out property <color> primary: root.from.primary.mix(root.to.primary, 1 - root.fade);
+    out property <color> on-primary: root.from.on-primary.mix(root.to.on-primary, 1 - root.fade);
+    out property <color> primary-container: root.from.primary-container.mix(root.to.primary-container, 1 - root.fade);
+    out property <color> on-primary-container: root.from.on-primary-container.mix(root.to.on-primary-container, 1 - root.fade);
+    out property <color> secondary: root.from.secondary.mix(root.to.secondary, 1 - root.fade);
+    out property <color> on-secondary: root.from.on-secondary.mix(root.to.on-secondary, 1 - root.fade);
+    out property <color> secondary-container: root.from.secondary-container.mix(root.to.secondary-container, 1 - root.fade);
+    out property <color> on-secondary-container: root.from.on-secondary-container.mix(root.to.on-secondary-container, 1 - root.fade);
+    out property <color> tertiary: root.from.tertiary.mix(root.to.tertiary, 1 - root.fade);
+    out property <color> on-tertiary: root.from.on-tertiary.mix(root.to.on-tertiary, 1 - root.fade);
+    out property <color> tertiary-container: root.from.tertiary-container.mix(root.to.tertiary-container, 1 - root.fade);
+    out property <color> on-tertiary-container: root.from.on-tertiary-container.mix(root.to.on-tertiary-container, 1 - root.fade);
+    out property <color> error: root.from.error.mix(root.to.error, 1 - root.fade);
+    out property <color> on-error: root.from.on-error.mix(root.to.on-error, 1 - root.fade);
+    out property <color> error-container: root.from.error-container.mix(root.to.error-container, 1 - root.fade);
+    out property <color> on-error-container: root.from.on-error-container.mix(root.to.on-error-container, 1 - root.fade);
+    out property <color> surface: root.from.surface.mix(root.to.surface, 1 - root.fade);
+    out property <color> on-surface: root.from.on-surface.mix(root.to.on-surface, 1 - root.fade);
+    out property <color> on-surface-variant: root.from.on-surface-variant.mix(root.to.on-surface-variant, 1 - root.fade);
+    out property <color> surface-container-low: root.from.surface-container-low.mix(root.to.surface-container-low, 1 - root.fade);
+    out property <color> surface-container: root.from.surface-container.mix(root.to.surface-container, 1 - root.fade);
+    out property <color> surface-container-high: root.from.surface-container-high.mix(root.to.surface-container-high, 1 - root.fade);
+    out property <color> surface-container-highest: root.from.surface-container-highest.mix(root.to.surface-container-highest, 1 - root.fade);
+    out property <color> outline-variant: root.from.outline-variant.mix(root.to.outline-variant, 1 - root.fade);
+    out property <color> shadow: root.from.shadow.mix(root.to.shadow, 1 - root.fade);
+    out property <color> hover: root.from.hover.mix(root.to.hover, 1 - root.fade);
+    out property <color> on-hover: root.from.on-hover.mix(root.to.on-hover, 1 - root.fade);
+    out property <color> scrim: root.from.scrim.mix(root.to.scrim, 1 - root.fade);
+
+    // radii
+    out property <float> radius-factor: Pref.radius-scale * Settings.scale;
+    out property <length> radius-sm: 3px * root.radius-factor;
+    out property <length> radius-md: 6px * root.radius-factor;
+    out property <length> radius-lg: 9px * root.radius-factor;
+    out property <length> radius-xl: 12px * root.radius-factor;
+    out property <length> pill: 999px;
+
+    // spacing and sizes
+    out property <length> space-xs: 4px * Settings.scale;
+    out property <length> space-sm: 8px * Settings.scale;
+    out property <length> space-md: 12px * Settings.scale;
+    out property <length> space-lg: 16px * Settings.scale;
+    out property <length> pad: 14px * Settings.scale;
+    out property <length> control-sm: 32px * Settings.scale;
+    out property <length> control: 38px * Settings.scale;
+    out property <length> control-lg: 44px * Settings.scale;
+    out property <length> border: 1px;
+    out property <length> focus-ring: 2px;
+    out property <length> glyph: 16px * Settings.scale;
+    out property <float> disabled-alpha: 0.55;
+
+    // type: the reference sizes are those of a 14 px body
+    out property <string> font: Settings.font;
+    out property <float> text-scale: Settings.scale * Pref.font-scale;
+    out property <length> text-mini: 11px * root.text-scale;
+    out property <length> text-caption: 13px * root.text-scale;
+    out property <length> text-body: 14px * root.text-scale;
+    out property <length> text-title: 16px * root.text-scale;
+    out property <length> text-header: 20px * root.text-scale;
+    out property <int> weight-medium: 500;
+
+    // motion: 100, 200 and 400 ms, shorter as `animation-speed` is higher and none at 0. The curves are
+    // written where they animate: ease-out-cubic is cubic-bezier(0.215, 0.61, 0.355, 1), ease-in-quad
+    // (0.11, 0, 0.5, 0), ease-in-out-quad (0.455, 0.03, 0.515, 0.955) and ease-out-quad
+    // (0.25, 0.46, 0.45, 0.94).
+    out property <float> speed: Pref.animation-speed <= 0 ? 0 : max(0.05, min(4, Pref.animation-speed));
+    out property <duration> fast: root.speed == 0 ? 0ms : 100ms / root.speed;
+    out property <duration> normal: root.speed == 0 ? 0ms : 200ms / root.speed;
+    out property <duration> slow: root.speed == 0 ? 0ms : 400ms / root.speed;
+
+    // shadows: black, drawn inside the window, so a surface keeps `shadow-bleed` free on every side
+    out property <length> shadow-blur: 12px * Settings.scale;
+    out property <length> shadow-offset: 2px * Settings.scale;
+    out property <length> shadow-bleed: root.shadow-blur + root.shadow-offset;
+    out property <length> shadow-x: Settings.shadow-direction == "left" ? -root.shadow-offset : Settings.shadow-direction == "right" ? root.shadow-offset : 0px;
+    out property <length> shadow-y: Settings.shadow-direction == "up" ? -root.shadow-offset : Settings.shadow-direction == "down" ? root.shadow-offset : 0px;
+    out property <color> shadow-color: #000000.with-alpha(Settings.shadow-alpha);
+
+    // transparency: how opaque panels and their cards are
+    out property <float> panel-opacity: Settings.transparency == "soft" ? 0.8 : Settings.transparency == "glass" ? 0.55 : 1;
+    out property <float> card-opacity: Settings.transparency == "soft" ? max(0.82, min(0.92, 0.8 + 0.08))
+        : Settings.transparency == "glass" ? max(0.62, min(0.75, 0.55 + 0.1)) : 1;
+}

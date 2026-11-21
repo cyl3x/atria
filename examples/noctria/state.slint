@@ -1,0 +1,35 @@
+// What the windows of noctria share: `State` lives while the shell runs, `Saved` also across restarts.
+export global State {
+    // the control-center tab that is open, empty while it is closed
+    in-out property <string> cc-tab;
+    // keeps the session awake: the bar holds the inhibit while this is set
+    in-out property <bool> caffeine;
+    // the picture the wallpaper window shows, and the one before it, which stays under it while it fades in
+    in-out property <string> wall-now;
+    in-out property <string> wall-before;
+}
+
+export global Saved {
+    // the wallpaper picked in the selector; empty until one is
+    in-out property <string> wallpaper;
+    // applications the launcher keeps in its Pinned view, beside those of `Settings.launcher-pinned`
+    in-out property <[string]> pins;
+
+    // What the settings window changed over `settings.toml`; an empty string, -1 or 0 for a flag says the file's value
+    // stands. Read through `Pref`.
+    in-out property <string> palette;
+    in-out property <string> mode;
+    in-out property <int> pure-black: -1;
+    in-out property <float> radius-scale: -1;
+    in-out property <float> font-scale: -1;
+    in-out property <float> animation-speed: -1;
+    in-out property <string> bar-position;
+    in-out property <int> bar-auto-hide: -1;
+    in-out property <int> bar-capsule: -1;
+    in-out property <string> wallpaper-dir;
+    in-out property <string> wallpaper-fill;
+    in-out property <int> wallpaper-transition-ms: -1;
+    in-out property <string> cc-sidebar;
+    in-out property <int> dock: -1;
+    in-out property <string> dock-position;
+}

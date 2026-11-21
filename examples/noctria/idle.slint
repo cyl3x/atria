@@ -1,0 +1,12 @@
+// What the session does when the user is away: locks after `idle-lock-seconds`. Both timeouts are 0, which is off.
+import { Lock } from "@atria/lock.slint";
+import { Idle } from "@atria/idle.slint";
+import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { Settings } from "settings.slint";
+
+export component IdleLock inherits Rectangle {
+    // the call comes first, so the timeout is watched while something inhibits idle
+    property <bool> away: Settings.idle-lock-seconds > 0 && Idle.idle-for(Settings.idle-lock-seconds * 1s) && !IdleInhibitors.inhibited;
+
+    changed away => { if root.away { Lock.lock(); } }
+}

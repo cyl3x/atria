@@ -1,0 +1,169 @@
+// The control center's Media tab: the player with its art, track, position and controls, and every other player.
+import { Media, MediaLoopStatus, MediaPlaybackStatus, MediaPlayer } from "@atria/media.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Button, ButtonVariant, Slide } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { Caption, IconButton, Row, Scroller } from "../widgets/parts.slint";
+
+export component MediaTab inherits VerticalLayout {
+    // the player the list picked; the first one, which plays or played last, until one is
+    property <int> picked;
+    property <int> index: max(0, min(self.picked, Media.players.length - 1));
+    property <MediaPlayer> player: Media.players[self.index];
+    property <bool> has: Media.players.length > 0;
+    property <bool> playing: self.has && self.player.status == MediaPlaybackStatus.playing;
+    property <duration> length: self.player.track.has-length ? self.player.track.length : 0ms;
+    // the active player ticks every second; another one is read where it was
+    property <duration> position: self.index == 0 ? Media.position-every(1s) : Media.position-of(self.player.id);
+
+    pure function clock(d: duration) -> string {
+        let s = floor(d / 1s);
+        return floor(s / 60) + ":" + (Math.mod(s, 60) < 10 ? "0" : "") + Math.mod(s, 60);
+    }
+
+    spacing: Theme.space-md;
+
+    if !root.has: Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-md;
+            Icon { name: "disc"; size: 48px * Settings.scale; tint: Theme.on-surface-variant; x: (parent.width - self.width) / 2; }
+            Text { text: @tr("Nothing playing"); color: Theme.on-surface; font-size: Theme.text-title; horizontal-alignment: center; }
+            Text { text: @tr("Start a player and it shows here"); color: Theme.on-surface-variant; font-size: Theme.text-caption; horizontal-alignment: center; }
+        }
+    }
+    if root.has: Card {
+        VerticalLayout {
+            spacing: Theme.space-md;
+            HorizontalLayout {
+                spacing: Theme.space-lg;
+                Rectangle {
+                    width: 132px * Settings.scale;
+                    height: self.width;
+                    border-radius: Theme.radius-xl;
+                    background: Theme.surface-container-high;
+                    clip: true;
+                    if root.player.track.art.width > 0: Image { source: root.player.track.art; image-fit: cover; x: 0; y: 0; width: parent.width; height: parent.height; }
+                    if root.player.track.art.width == 0: Icon {
+                        name: "disc";
+                        size: parent.width * 0.4;
+                        tint: Theme.on-surface-variant;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: root.player.track.title; color: Theme.on-surface; font-size: Theme.text-header; font-weight: 700; overflow: elide; }
+                    Text {
+                        text: root.player.track.artists.length > 0 ? root.player.track.artists[0] : root.player.identity;
+                        color: Theme.on-surface;
+                        font-size: Theme.text-body;
+                        overflow: elide;
+                    }
+                    Text { text: root.player.track.album; color: Theme.on-surface-variant; font-size: Theme.text-caption; overflow: elide; }
+                    Text { text: root.player.identity; color: Theme.on-surface-variant; font-size: Theme.text-mini; overflow: elide; }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                Text { text: root.clock(root.position); color: Theme.on-surface-variant; font-size: Theme.text-caption; vertical-alignment: center; }
+                Slide {
+                    horizontal-stretch: 1;
+                    value: root.length > 0ms ? root.position / root.length : 0;
+                    enabled: root.player.can.seek && root.length > 0ms;
+                    id: "media/position";
+                    label: @tr("Position");
+                    moved(v) => { Media.set-position(root.player.id, root.player.track.id, root.length * v); }
+                }
+                Text { text: root.clock(root.length); color: Theme.on-surface-variant; font-size: Theme.text-caption; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: Theme.space-md;
+                IconButton {
+                    icon: "arrows-shuffle";
+                    enabled: root.player.has-shuffle;
+                    selected: root.player.has-shuffle && root.player.shuffle;
+                    id: "media/shuffle";
+                    label: @tr("Shuffle");
+                    clicked => { Media.set-shuffle(root.player.id, !root.player.shuffle); }
+                }
+                IconButton {
+                    icon: "player-skip-back-filled";
+                    enabled: root.player.can.previous;
+                    id: "media/previous";
+                    label: @tr("Previous");
+                    clicked => { Media.previous(root.player.id); }
+                }
+                Button {
+                    icon: root.playing ? "player-pause-filled" : "player-play-filled";
+                    variant: ButtonVariant.primary;
+                    size: Theme.control-lg;
+                    id: "media/play";
+                    clicked => { Media.set-status(root.player.id, root.player.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+                }
+                IconButton {
+                    icon: "player-skip-forward-filled";
+                    enabled: root.player.can.next;
+                    id: "media/next";
+                    label: @tr("Next");
+                    clicked => { Media.next(root.player.id); }
+                }
+                IconButton {
+                    icon: "repeat";
+                    enabled: root.player.has-loop-status;
+                    selected: root.player.has-loop-status && root.player.loop-status != MediaLoopStatus.off;
+                    id: "media/loop";
+                    label: @tr("Repeat");
+                    clicked => {
+                        Media.set-loop-status(root.player.id, root.player.loop-status == MediaLoopStatus.off ? MediaLoopStatus.playlist
+                            : root.player.loop-status == MediaLoopStatus.playlist ? MediaLoopStatus.track : MediaLoopStatus.off);
+                    }
+                }
+            }
+            if root.player.has-volume: HorizontalLayout {
+                spacing: Theme.space-sm;
+                Icon { name: "volume"; size: Theme.glyph; tint: Theme.on-surface-variant; y: (parent.height - self.height) / 2; }
+                Slide {
+                    horizontal-stretch: 1;
+                    value: root.player.volume;
+                    id: "media/volume";
+                    label: @tr("Player volume");
+                    moved(v) => { Media.set-volume(root.player.id, v); }
+                }
+            }
+        }
+    }
+    if Media.players.length > 1: Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Players"); }
+            Scroller {
+                vertical-stretch: 1;
+                for p[i] in Media.players: Row {
+                    icon: "music";
+                    title: p.identity != "" ? p.identity : p.app;
+                    subtitle: p.track.title;
+                    selected: i == root.index;
+                    id: "media/player/" + i;
+                    clicked => { root.picked = i; }
+                    IconButton {
+                        icon: p.status == MediaPlaybackStatus.playing ? "player-pause-filled" : "player-play-filled";
+                        framed: false;
+                        size: 28px * Settings.scale;
+                        tone: i == root.index ? Theme.on-primary : Theme.on-surface;
+                        id: "media/player/" + i + "/play";
+                        clicked => { Media.set-status(p.id, p.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+                    }
+                }
+            }
+        }
+    }
+}

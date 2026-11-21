@@ -1,0 +1,61 @@
+// The session actions by name, shared by the session menu and the launcher's `/session` provider: lock, logout,
+// lock-and-suspend, suspend, hibernate, reboot and shutdown.
+import { Lists } from "@atria/lib.slint";
+import { LaunchSearchItem } from "@atria/launchsearch.slint";
+import { Lock } from "@atria/lock.slint";
+import { Session, SessionActionKind, SessionPermission } from "@atria/session.slint";
+
+export global Sessions {
+    out property <[LaunchSearchItem]> items: [
+        { source: "session", id: "lock", title: @tr("Lock"), detail: @tr("Lock the screen"), icon: "lock" },
+        { source: "session", id: "logout", title: @tr("Log out"), detail: @tr("End the session"), icon: "logout" },
+        { source: "session", id: "lock-and-suspend", title: @tr("Lock and suspend"), detail: @tr("Lock, then sleep"), icon: "zzz" },
+        { source: "session", id: "suspend", title: @tr("Suspend"), detail: @tr("Sleep"), icon: "zzz" },
+        { source: "session", id: "hibernate", title: @tr("Hibernate"), detail: @tr("Sleep to disk"), icon: "zzz" },
+        { source: "session", id: "reboot", title: @tr("Reboot"), detail: @tr("Restart the computer"), icon: "refresh" },
+        { source: "session", id: "shutdown", title: @tr("Shut down"), detail: @tr("Power off"), icon: "power" },
+    ];
+
+    public pure function label(name: string) -> string {
+        if name == "lock" { return @tr("Lock"); }
+        if name == "logout" { return @tr("Log out"); }
+        if name == "lock-and-suspend" { return @tr("Lock and suspend"); }
+        if name == "suspend" { return @tr("Suspend"); }
+        if name == "hibernate" { return @tr("Hibernate"); }
+        if name == "reboot" { return @tr("Reboot"); }
+        return @tr("Shut down");
+    }
+    public pure function icon(name: string) -> string {
+        if name == "lock" { return "lock"; }
+        if name == "logout" { return "logout"; }
+        if name == "reboot" { return "refresh"; }
+        if name == "shutdown" { return "power"; }
+        return "zzz";
+    }
+    // the ones that lose work wait for a second press, and the last one is drawn in the destructive colour
+    public pure function counts-down(name: string) -> bool {
+        return name == "logout" || name == "reboot" || name == "shutdown";
+    }
+    public pure function destructive(name: string) -> bool {
+        return name == "shutdown";
+    }
+    // whether the machine allows it: the lock needs its service, the rest logind's yes or a password
+    public pure function allowed(name: string) -> bool {
+        if name == "lock" { return Lock.available; }
+        if name == "logout" { return Session.action(SessionActionKind.log-out).permission != SessionPermission.no; }
+        if name == "reboot" { return Session.action(SessionActionKind.reboot).permission != SessionPermission.no; }
+        if name == "shutdown" { return Session.action(SessionActionKind.power-off).permission != SessionPermission.no; }
+        if name == "hibernate" { return Session.action(SessionActionKind.hibernate).permission != SessionPermission.no; }
+        if name == "lock-and-suspend" { return Lock.available && Session.action(SessionActionKind.suspend).permission != SessionPermission.no; }
+        return Session.action(SessionActionKind.suspend).permission != SessionPermission.no;
+    }
+    public function run(name: string) {
+        if name == "lock" { Lock.lock(); }
+        if name == "logout" { Session.perform(SessionActionKind.log-out); }
+        if name == "lock-and-suspend" { Lock.lock(); Session.perform(SessionActionKind.suspend); }
+        if name == "suspend" { Session.perform(SessionActionKind.suspend); }
+        if name == "hibernate" { Session.perform(SessionActionKind.hibernate); }
+        if name == "reboot" { Session.perform(SessionActionKind.reboot); }
+        if name == "shutdown" { Session.perform(SessionActionKind.power-off); }
+    }
+}

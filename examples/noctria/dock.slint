@@ -1,0 +1,157 @@
+// The dock: a floating capsule of the pinned applications and the running ones on every output, at the bottom or
+// the top. Icons grow towards the pointer, a dot marks a running application, and with `dock-auto-hide` it slides
+// out until the pointer reaches the output's edge. `dock = true` turns it on, and it is off by default.
+import { ExclusiveZone, Layer, Lists, PointerInput, Surface } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Icons } from "@atria/icons.slint";
+import { Pref, Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+import { ShellWindow } from "widgets/base.slint";
+import { Shadowed } from "widgets/frames.slint";
+
+// One application: its icon, smaller while it is not the focused one, grown by `near` (1 under the pointer, 0 out of
+// its reach), and a dot under it while it runs.
+component DockItem inherits Rectangle {
+    in property <string> app-id;
+    in property <length> icon;
+    in property <float> near;
+    in property <bool> top;
+    callback activated();
+
+    property <[int]> windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.app-id), Lists.equals("own", "false")]);
+    property <bool> running: root.windows.length > 0;
+    property <bool> focused: root.running && Compositor.windows[root.windows[0]].focused;
+    property <float> rest: root.focused ? 1 : 0.85;
+    property <float> grown: Settings.dock-magnification ? root.rest + (1.45 - root.rest) * root.near * root.near : root.rest;
+
+    width: root.icon;
+    height: root.icon;
+    accessible-role: button;
+    accessible-label: Applications.entry-for(root.app-id).name != "" ? Applications.entry-for(root.app-id).name : root.app-id;
+    accessible-id: "dock/" + root.app-id;
+    accessible-description: root.focused ? "focused" : root.running ? "running" : "";
+    accessible-action-default => { root.activated(); }
+
+    Image {
+        source: Icons.app-icon(root.app-id, root.icon * 1.5);
+        width: parent.width;
+        height: parent.height;
+        image-fit: contain;
+        opacity: root.focused ? 1 : 0.85;
+        transform-scale: root.grown;
+        transform-origin: { x: self.width / 2, y: root.top ? 0px : self.height };
+        animate transform-scale { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    }
+    if root.running: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.top ? -3px * Settings.scale - self.height : parent.height + 3px * Settings.scale;
+        width: max(4px, root.icon * 0.09);
+        height: self.width;
+        border-radius: Theme.pill;
+        background: Theme.on-surface;
+    }
+}
+
+export component Dock inherits ShellWindow {
+    namespace: "noctria-dock";
+    per-output: true;
+    layer: Layer.top;
+    starts-hidden: true;
+    shown-while: Pref.dock && (!Settings.dock-auto-hide || Surface.pointer-over);
+    reveal-edge: Settings.dock-auto-hide ? 3px : 0px;
+    linger: Theme.normal;
+
+    property <bool> top: Pref.dock-position == "top";
+    property <length> icon-size: Settings.dock-icon-size * 1px * Settings.scale;
+    property <length> gap: 6px * Settings.scale;
+    property <length> side: 16px * Settings.scale;
+    property <length> cross: 8px * Settings.scale;
+    property <length> pitch: self.icon-size + self.gap;
+    property <length> edge: 8px * Settings.scale;
+    // the room the shadow needs on each side, and the icons need to grow towards the open side
+    property <length> bleed: Theme.shadow-bleed;
+    property <length> pad-edge: min(self.edge, self.bleed);
+    property <length> open: max(self.bleed, Settings.dock-magnification ? 0.45 * self.icon-size + 3px * Settings.scale + self.cross : 0px);
+    property <length> cap-h: self.icon-size + 2 * self.cross;
+    property <length> cap-w: self.count * self.pitch - self.gap + 2 * self.side;
+
+    property <[string]> pins: Settings.dock-pinned;
+    // the running applications that aren't pinned, once each, by name
+    property <[string]> running-apps: Lists.sorted(Lists.distinct-compositor-window(Compositor.windows, [Lists.none-of("app-id", root.pins), Lists.greater("app-id", ""), Lists.equals("own", "false")], "app-id"));
+    property <int> count: max(1, root.pins.length + root.running-apps.length);
+
+    anchors: { top: self.top, bottom: !self.top };
+    margins: { top: self.top ? self.edge - self.pad-edge : 0px, bottom: self.top ? 0px : self.edge - self.pad-edge };
+    exclusive-zone: Settings.dock-auto-hide ? ExclusiveZone.ignore : ExclusiveZone.reserve;
+    exclusive-size: self.pad-edge + self.cap-h;
+    // only the capsule takes the pointer: the room above the icons is for them to grow into
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: root.bleed, y: root.top ? root.pad-edge : root.open, width: root.cap-w, height: root.cap-h }];
+
+    pure function app-at(index: int) -> string {
+        index < root.pins.length ? root.pins[index] : index - root.pins.length < root.running-apps.length ? root.running-apps[index - root.pins.length] : ""
+    }
+    // how close the pointer is to an icon: 1 on its centre, 0 beyond 2.25 icons
+    pure function near(index: int) -> float {
+        area.has-hover ? max(0, 1 - abs(area.mouse-x - (root.side + index * root.pitch + root.icon-size / 2)) / (2.25 * root.pitch)) : 0
+    }
+    function activate(app: string) {
+        if app == "" { return; }
+        let window = Lists.find-compositor-window(Compositor.windows, [Lists.equals("app-id", app), Lists.equals("own", "false")]);
+        if window >= 0 {
+            Compositor.activate(Compositor.windows[window].id);
+        } else {
+            Applications.launch(Applications.entry-for(app).id != "" ? Applications.entry-for(app).id : app + ".desktop", "");
+        }
+    }
+
+    VerticalLayout {
+        padding-left: root.bleed;
+        padding-right: root.bleed;
+        padding-top: root.top ? root.pad-edge : root.open;
+        padding-bottom: root.top ? root.open : root.pad-edge;
+        Rectangle {
+            width: root.cap-w;
+            height: root.cap-h;
+            capsule := Shadowed {
+                y: Surface.visible ? 0px : (root.top ? -1 : 1) * (root.cap-h + root.edge);
+                animate y { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+                shadow-opacity: 0.88;
+                background: Theme.surface.with-alpha(0.88);
+                border-radius: 16px * Theme.radius-factor;
+                border-width: Settings.panel-borders ? Theme.border : 0px;
+                border-color: Theme.outline-variant;
+                accessible-role: tab-panel;
+                accessible-label: @tr("Dock");
+                accessible-id: "dock";
+
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    padding-top: root.cross;
+                    padding-bottom: root.cross;
+                    spacing: root.gap;
+                    for app[index] in root.pins: DockItem {
+                        app-id: app;
+                        icon: root.icon-size;
+                        top: root.top;
+                        near: root.near(index);
+                        activated => { root.activate(app); }
+                    }
+                    for app[index] in root.running-apps: DockItem {
+                        app-id: app;
+                        icon: root.icon-size;
+                        top: root.top;
+                        near: root.near(root.pins.length + index);
+                        activated => { root.activate(app); }
+                    }
+                }
+                area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.activate(root.app-at(floor((self.mouse-x - root.side + root.gap / 2) / root.pitch))); }
+                }
+            }
+        }
+    }
+}

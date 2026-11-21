@@ -1,0 +1,196 @@
+// The bar's widgets, one component each; `bar.slint` picks them by name from `Settings.bar-*`.
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Clock } from "@atria/clock.slint";
+import { Media, MediaPlaybackStatus } from "@atria/media.slint";
+import { Network, NetworkConnectionKind } from "@atria/network.slint";
+import { Notifications } from "@atria/notifications.slint";
+import { Power, PowerChargeState } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { Actions } from "../actions.slint";
+import { WorkspacePills } from "../compositor.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Capsule } from "capsule.slint";
+import { Icon } from "icon.slint";
+
+export component LauncherWidget inherits Capsule {
+    icon: "search";
+    id: "bar/launcher";
+    tooltip: @tr("Launcher");
+    clicked => { Actions.launcher(); }
+}
+
+export component WallpaperWidget inherits Capsule {
+    icon: "library-photo";
+    id: "bar/wallpaper";
+    tooltip: @tr("Wallpaper");
+    clicked => { Actions.wallpaper(); }
+}
+
+export component WorkspacesWidget inherits Capsule {
+    id: "bar/workspaces";
+    interactive: false;
+    WorkspacePills { }
+}
+
+export component ClockWidget inherits Capsule {
+    label: Clock.format(Clock.now, Settings.clock-format);
+    id: "bar/clock";
+    tooltip: Clock.format(Clock.now, "%A, %-d %B %Y");
+    clicked => { Actions.control-center("calendar"); }
+}
+
+export component MediaWidget inherits Capsule {
+    property <string> title: Media.active.track.title;
+    property <string> artist: Media.active.track.artists.length > 0 ? Media.active.track.artists[0] : "";
+
+    id: "bar/media";
+    tooltip: Media.active.status == MediaPlaybackStatus.playing ? @tr("Pause") : @tr("Play");
+    clicked => { Actions.control-center("media"); }
+    secondary => { Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+
+    Rectangle {
+        width: 16px * Settings.scale;
+        height: 16px * Settings.scale;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.pill;
+        clip: true;
+        if Media.active.track.art.width > 0: Image { source: Media.active.track.art; image-fit: cover; }
+        if Media.active.track.art.width == 0: Icon { name: "music"; size: parent.width; tint: root.ink; }
+    }
+    Text {
+        text: root.artist != "" ? "\{root.title} - \{root.artist}" : root.title;
+        color: root.ink;
+        font-size: Theme.text-body;
+        font-weight: Theme.weight-medium;
+        overflow: elide;
+        vertical-alignment: center;
+        min-width: 0px;
+        max-width: 220px * Settings.scale;
+    }
+}
+
+export component NotificationsWidget inherits Capsule {
+    property <int> count: Notifications.notifications.length;
+
+    icon: Notifications.do-not-disturb ? "bell-off" : "bell";
+    label: self.count > 0 ? "\{self.count}" : "";
+    id: "bar/notifications";
+    tooltip: Notifications.do-not-disturb ? @tr("Do not disturb") : @tr("Notifications");
+    clicked => { Actions.control-center("notifications"); }
+    secondary => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+}
+
+export component ClipboardWidget inherits Capsule {
+    icon: "clipboard";
+    id: "bar/clipboard";
+    tooltip: @tr("Clipboard");
+    clicked => { Actions.clipboard(); }
+}
+
+export component NetworkWidget inherits Capsule {
+    property <bool> wifi: Network.has-primary && Network.primary.kind == NetworkConnectionKind.wifi && Network.primary.has-access-point;
+    property <float> strength: Network.primary.access-point.strength;
+
+    icon: !Network.wireless-enabled && !Network.has-primary ? "wifi-off"
+        : self.wifi ? (self.strength >= 0.75 ? "wifi" : self.strength >= 0.5 ? "wifi-2" : self.strength >= 0.25 ? "wifi-1" : "wifi-0")
+        : Network.has-primary && Network.primary.kind == NetworkConnectionKind.ethernet ? "network"
+        : Network.has-primary ? "shield-check" : "network-off";
+    label: self.wifi ? Network.primary.access-point.ssid : "";
+    id: "bar/network";
+    tooltip: Network.has-primary ? Network.primary.name : @tr("Not connected");
+    clicked => { Actions.control-center("network"); }
+    secondary => { Network.set-wireless-enabled(!Network.wireless-enabled); }
+}
+
+export component BluetoothWidget inherits Capsule {
+    icon: !Bluetooth.has-adapter || !Bluetooth.adapter.powered ? "bluetooth-off" : "bluetooth";
+    id: "bar/bluetooth";
+    tooltip: @tr("Bluetooth");
+    clicked => { Actions.control-center("bluetooth"); }
+    secondary => { if Bluetooth.has-adapter { Bluetooth.set-powered(Bluetooth.adapter.id, !Bluetooth.adapter.powered); } }
+}
+
+export component VolumeWidget inherits Capsule {
+    property <float> level: Audio.sink.volume;
+
+    icon: Audio.sink.muted || self.level <= 0.004 ? "volume-off" : self.level < 0.4 ? "volume-2" : "volume";
+    label: Settings.show-volume-label ? "\{round(self.level * 100)}%" : "";
+    tone: Audio.sink.muted ? Theme.error : Theme.on-surface;
+    id: "bar/volume";
+    tooltip: Audio.sink.description;
+    clicked => { Actions.control-center("audio"); }
+    secondary => { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+    stepped(steps) => { Audio.set-volume(Audio.sink.id, max(0, min(1.5, self.level + steps * 0.05))); }
+}
+
+export component BrightnessWidget inherits Capsule {
+    property <float> level: Backlight.screen.brightness;
+
+    icon: self.level < 0.5 ? "brightness-down-filled" : "brightness-up-filled";
+    label: "\{round(self.level * 100)}%";
+    id: "bar/brightness";
+    tooltip: @tr("Brightness");
+    clicked => { Actions.control-center("monitor"); }
+    stepped(steps) => { Backlight.step-brightness(Backlight.screen.id, steps); }
+}
+
+export component BatteryWidget inherits Capsule {
+    property <float> level: Power.summary.level;
+    property <bool> charging: Power.summary.state == PowerChargeState.charging;
+    property <bool> low: self.level <= 0.15 && !self.charging;
+
+    icon: Settings.battery-mode == "graphic" ? ""
+        : self.charging ? "bolt-filled"
+        : Power.summary.state == PowerChargeState.full ? "plug-connected"
+        : self.level > 0.875 ? "battery-4" : self.level > 0.625 ? "battery-3" : self.level > 0.375 ? "battery-2" : self.level > 0.125 ? "battery-1" : "battery";
+    label: "\{round(self.level * 100)}%";
+    tone: self.low ? Theme.error : Theme.on-surface;
+    id: "bar/battery";
+    tooltip: Power.summary.has-time-to-empty ? Strings.duration(Power.summary.time-to-empty) : Power.summary.has-time-to-full ? Strings.duration(Power.summary.time-to-full) : "";
+    clicked => { Actions.control-center("power"); }
+
+    // the drawn battery: a 22 x 14 body with a 2.5 x 7 terminal, radius 4
+    if Settings.battery-mode == "graphic": Rectangle {
+        width: 24.5px * Settings.scale;
+        height: 14px * Settings.scale;
+        y: (parent.height - self.height) / 2;
+        Rectangle {
+            x: 0;
+            width: 22px * Settings.scale;
+            border-radius: 4px * Settings.scale;
+            border-width: 1.5px;
+            border-color: root.ink;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.level;
+                background: root.ink.with-alpha(0.55);
+            }
+        }
+        Rectangle {
+            x: 22px * Settings.scale;
+            width: 2.5px * Settings.scale;
+            height: 7px * Settings.scale;
+            y: (parent.height - self.height) / 2;
+            background: root.ink;
+            border-radius: 1px;
+        }
+    }
+}
+
+export component ControlCenterWidget inherits Capsule {
+    icon: "adjustments-horizontal";
+    id: "bar/control-center";
+    tooltip: @tr("Control center");
+    clicked => { Actions.control-center("home"); }
+}
+
+export component SessionWidget inherits Capsule {
+    icon: "power";
+    id: "bar/session";
+    tooltip: @tr("Session");
+    clicked => { Actions.session(); }
+}

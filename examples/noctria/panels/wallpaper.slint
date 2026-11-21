@@ -1,0 +1,182 @@
+// The wallpaper selector: a panel attached to the bar with the pictures of the wallpaper folder as tiles. Picking
+// one records it in `Saved.wallpaper`, which the wallpaper window draws. The folder is `wallpaper-dir`, else the
+// Wallpapers folder of the pictures directory (`xdg-user-dir`, else ~/Pictures); PNG and JPEG are listed.
+import { Surface } from "@atria/lib.slint";
+import { Images } from "@atria/images.slint";
+import { Source, Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { ListView } from "std-widgets.slint";
+import { PanelAlign, Panel } from "../panel.slint";
+import { Saved } from "../state.slint";
+import { Pref, Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { TextField } from "../widgets/controls.slint";
+import { Icon } from "../widgets/icon.slint";
+import { IconButton } from "../widgets/parts.slint";
+
+// One picture: its thumbnail over its name, ringed in `primary` while it is the chosen one.
+component Tile inherits Rectangle {
+    in property <string> path;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    callback clicked();
+
+    property <bool> chosen: Saved.wallpaper == root.path;
+    property <bool> flip: area.has-hover && !root.chosen;
+
+    border-radius: Theme.radius-lg;
+    background: root.flip ? Theme.hover : Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-width: root.chosen ? Theme.focus-ring : Settings.panel-borders ? Theme.border : 0px;
+    border-color: root.chosen ? Theme.primary : Theme.outline-variant;
+    accessible-role: button;
+    accessible-label: Strings.capture("([^/]+)$", root.path);
+    accessible-id: "wallpaper/" + Strings.capture("([^/]+)$", root.path);
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.clicked(); }
+
+    VerticalLayout {
+        padding: 4px * Settings.scale;
+        spacing: 2px;
+        Rectangle {
+            border-radius: Theme.radius-md;
+            clip: true;
+            background: Theme.surface-container-high;
+            Image {
+                source: Images.cover(root.path, root.picture-width, root.picture-height);
+                image-fit: cover;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.chosen: Rectangle {
+                x: parent.width - self.width - Theme.space-sm;
+                y: Theme.space-sm;
+                width: 24px * Settings.scale;
+                height: self.width;
+                border-radius: Theme.pill;
+                background: Theme.primary;
+                Icon { name: "check"; tint: Theme.on-primary; size: 14px * Settings.scale; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            }
+        }
+        Text {
+            text: Strings.capture("([^/]+)$", root.path);
+            color: root.flip ? Theme.on-hover : Theme.on-surface;
+            font-size: Theme.text-caption;
+            horizontal-alignment: center;
+            overflow: elide;
+            height: 20px * Settings.scale;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component WallpaperPanel inherits Panel {
+    namespace: "noctria-wallpaper";
+    attached: true;
+    align: PanelAlign.center;
+    panel-width: 980px * Settings.scale;
+    panel-height: 700px * Settings.scale;
+    forward-focus: field;
+
+    property <int> columns: 5;
+    property <length> gap: Theme.space-sm;
+    property <length> tile-width: (self.panel-width - 2 * Theme.pad - (self.columns - 1) * self.gap - 8px) / self.columns;
+    property <length> tile-height: self.tile-width * 0.78;
+    // the filter, a moment after the last key
+    property <string> filter;
+    property <bool> typing;
+    // the folder on the first line and the pictures after it; the folder, the pictures directory and the filter go in through stdin
+    property <Source> listing: {
+        command: "read -r dir; read -r pictures; read -r q; [ -n \"$dir\" ] || dir=\"$pictures/Wallpapers\"; case \"$dir\" in \"~/\"*) dir=\"$HOME/${dir#\"~/\"}\";; esac; shown=\"$dir\"; case \"$dir\" in \"$HOME\"/*) shown=\"~/${dir#\"$HOME\"/}\";; esac; printf '%s\\n' \"$shown\"; find -L \"$dir\" -maxdepth 2 -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) 2>/dev/null | sort | grep -i -F -- \"$q\"",
+        input: Pref.wallpaper-dir + "\n" + Sources.user-dirs.pictures + "\n" + self.filter,
+    };
+    property <[string]> lines: Strings.split(Sources.output(self.listing).text, "\n");
+    property <int> count: max(0, self.lines.length - 1);
+
+    Timer {
+        interval: 120ms;
+        running: root.typing;
+        triggered => {
+            root.filter = field.text;
+            root.typing = false;
+        }
+    }
+    callback hidden();
+    hidden => {
+        field.text = "";
+        root.filter = "";
+        root.typing = false;
+    }
+    property <bool> has-keyboard: Surface.keyboard-focused;
+    changed has-keyboard => { if self.has-keyboard { field.focus-input(); } }
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            height: Theme.control;
+            spacing: Theme.space-md;
+            Text {
+                text: @tr("Wallpapers");
+                color: Theme.primary;
+                font-size: Theme.text-title;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.lines.length > 0 ? root.lines[0] : "";
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-caption;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            field := TextField {
+                width: 240px * Settings.scale;
+                placeholder: @tr("Filter");
+                id: "wallpaper/filter";
+                edited(text) => { root.typing = true; }
+            }
+            IconButton { icon: "refresh"; id: "wallpaper/refresh"; label: @tr("Scan again"); y: (parent.height - self.height) / 2; clicked => { Sources.refresh(root.listing); } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            ListView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                for row in ceil(root.count / root.columns): HorizontalLayout {
+                    height: root.tile-height + root.gap;
+                    spacing: root.gap;
+                    alignment: start;
+                    for column in root.columns: Rectangle {
+                        property <int> index: row * root.columns + column + 1;
+                        width: root.tile-width;
+                        height: root.tile-height;
+                        y: 0;
+                        if self.index <= root.count: Tile {
+                            path: root.lines[parent.index];
+                            picture-width: root.tile-width;
+                            picture-height: root.tile-height - 24px * Settings.scale;
+                            width: parent.width;
+                            height: parent.height;
+                            clicked => { Saved.wallpaper = root.lines[parent.index]; }
+                        }
+                    }
+                }
+            }
+            if root.count == 0: Text {
+                text: @tr("No pictures in this folder");
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

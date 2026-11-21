@@ -1,0 +1,50 @@
+// The frames of surfaces. A surface that casts a shadow sits in a window that keeps `Theme.shadow-bleed`
+// free around it, because the shadow is drawn inside the window; `Shadowed` draws it.
+import { Theme } from "../theme.slint";
+import { Settings } from "../settings.slint";
+
+// A rounded surface with the shared shadow, for the window's own outermost rectangle.
+export component Shadowed inherits Rectangle {
+    in property <bool> shadow: true;
+    // scales the shadow's black with the surface's own opacity
+    in property <float> shadow-opacity: 1;
+
+    drop-shadow-blur: root.shadow ? Theme.shadow-blur : 0px;
+    drop-shadow-offset-x: Theme.shadow-x;
+    drop-shadow-offset-y: Theme.shadow-y;
+    drop-shadow-color: root.shadow ? Theme.shadow-color.with-alpha(Settings.shadow-alpha * root.shadow-opacity) : transparent;
+}
+
+// A panel: the surface colour at the panel opacity, an outline, radius xl.
+export component PanelFrame inherits Shadowed {
+    shadow-opacity: Theme.panel-opacity;
+    background: Theme.surface.with-alpha(Theme.panel-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+}
+
+// A card: a section of a panel, in the container colour.
+export component Card inherits Rectangle {
+    in property <length> inset: Theme.pad;
+    in property <length> spacing: Theme.space-md;
+
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-xl;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+
+    VerticalLayout {
+        padding: root.inset;
+        spacing: root.spacing;
+        @children
+    }
+}
+
+// A popup, the card of menus and drop-downs: radius lg and a shadow.
+export component PopupFrame inherits Shadowed {
+    background: Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-radius: Theme.radius-lg;
+    border-width: Settings.panel-borders ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+}

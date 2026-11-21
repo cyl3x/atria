@@ -1,0 +1,138 @@
+// The control center: a panel attached to the bar with a sidebar of tabs and a header over the tab's content.
+// `atria msg call toggle-control-center <tab>` opens it at a tab: home, media, audio, monitor, power, network,
+// bluetooth, calendar or notifications.
+import { Surface } from "@atria/lib.slint";
+import { Power } from "@atria/power.slint";
+import { Actions } from "../actions.slint";
+import { PanelAlign, Panel } from "../panel.slint";
+import { State } from "../state.slint";
+import { Pref, Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { IconButton, TabButton } from "../widgets/parts.slint";
+import { AudioTab } from "audio.slint";
+import { HomeTab } from "home.slint";
+import { BluetoothTab } from "bluetooth.slint";
+import { CalendarTab } from "calendar.slint";
+import { MediaTab } from "media.slint";
+import { MonitorTab } from "monitor.slint";
+import { NetworkTab } from "network.slint";
+import { NotificationsTab } from "notifications.slint";
+import { PowerTab } from "power.slint";
+
+struct Tab { id: string, icon: string, label: string }
+
+export component ControlCenter inherits Panel {
+    namespace: "noctria-control-center";
+    attached: true;
+    align: PanelAlign.center;
+    panel-width: (Pref.cc-sidebar == "full" ? 700 : Pref.cc-sidebar == "none" ? 525 : 595) * 1px * Settings.scale;
+    panel-height: 520px * Settings.scale;
+
+    property <string> tab: "home";
+    property <bool> full: Pref.cc-sidebar == "full";
+    // the Power tab needs a battery or a power profiles daemon
+    property <bool> powered: Power.has-summary || Power.profiles-available;
+    property <[Tab]> tabs: self.powered ? [
+        { id: "home", icon: "home", label: @tr("Home") },
+        { id: "media", icon: "disc", label: @tr("Media") },
+        { id: "audio", icon: "volume", label: @tr("Audio") },
+        { id: "monitor", icon: "device-desktop", label: @tr("Monitor") },
+        { id: "power", icon: "battery-charging-2", label: @tr("Power") },
+        { id: "network", icon: "wifi", label: @tr("Network") },
+        { id: "bluetooth", icon: "bluetooth", label: @tr("Bluetooth") },
+        { id: "calendar", icon: "calendar-event", label: @tr("Calendar") },
+        { id: "notifications", icon: "bell", label: @tr("Notifications") },
+    ] : [
+        { id: "home", icon: "home", label: @tr("Home") },
+        { id: "media", icon: "disc", label: @tr("Media") },
+        { id: "audio", icon: "volume", label: @tr("Audio") },
+        { id: "monitor", icon: "device-desktop", label: @tr("Monitor") },
+        { id: "network", icon: "wifi", label: @tr("Network") },
+        { id: "bluetooth", icon: "bluetooth", label: @tr("Bluetooth") },
+        { id: "calendar", icon: "calendar-event", label: @tr("Calendar") },
+        { id: "notifications", icon: "bell", label: @tr("Notifications") },
+    ];
+
+    pure function title-of(id: string) -> string {
+        if id == "media" { return @tr("Media"); }
+        if id == "audio" { return @tr("Audio"); }
+        if id == "monitor" { return @tr("Monitor"); }
+        if id == "power" { return @tr("Power"); }
+        if id == "network" { return @tr("Network"); }
+        if id == "bluetooth" { return @tr("Bluetooth"); }
+        if id == "calendar" { return @tr("Calendar"); }
+        if id == "notifications" { return @tr("Notifications"); }
+        return @tr("Home");
+    }
+
+    // what the bar's widgets ask for goes through `State`, which says whether the panel is open on a tab
+    property <bool> open: Surface.visible;
+    property <string> argument: Surface.argument;
+    // a reload hides the panel again, and nothing is open
+    init => { State.cc-tab = ""; }
+    callback shown();
+    shown => { root.tab = root.argument == "" ? "home" : root.argument; }
+    changed argument => { root.tab = root.argument == "" ? "home" : root.argument; }
+    changed open => { State.cc-tab = root.open ? root.tab : ""; }
+    changed tab => { if root.open { State.cc-tab = root.tab; } }
+
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: Theme.pad;
+
+        if Pref.cc-sidebar != "none": Rectangle {
+            width: root.full ? 150px * Settings.scale : Theme.control-sm + 2 * Theme.space-sm;
+            background: Theme.surface-container.with-alpha(Theme.card-opacity);
+            border-radius: Theme.radius-xl;
+            border-width: Settings.panel-borders ? Theme.border : 0px;
+            border-color: Theme.outline-variant;
+            accessible-role: tab-panel;
+            accessible-label: @tr("Control center tabs");
+            VerticalLayout {
+                padding: Theme.space-sm;
+                spacing: Theme.space-xs;
+                alignment: start;
+                for t in root.tabs: TabButton {
+                    icon: t.icon;
+                    label: t.label;
+                    id: "cc/tab/" + t.id;
+                    full: root.full;
+                    selected: root.tab == t.id;
+                    clicked => { root.tab = t.id; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-md;
+            HorizontalLayout {
+                height: Theme.control-sm;
+                spacing: Theme.space-sm;
+                Text {
+                    text: root.title-of(root.tab);
+                    color: Theme.primary;
+                    font-size: Theme.text-title;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton { icon: "settings"; id: "cc/settings"; label: @tr("Settings"); clicked => { Actions.settings(); } }
+                IconButton { icon: "power"; id: "cc/session"; label: @tr("Session"); clicked => { Actions.session(); } }
+                IconButton { icon: "x"; id: "cc/close"; label: @tr("Close"); clicked => { Surface.hide(); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.tab == "home": HomeTab { width: parent.width; height: parent.height; }
+                if root.tab == "media": MediaTab { width: parent.width; height: parent.height; }
+                if root.tab == "audio": AudioTab { width: parent.width; height: parent.height; }
+                if root.tab == "monitor": MonitorTab { width: parent.width; height: parent.height; }
+                if root.tab == "network": NetworkTab { width: parent.width; height: parent.height; }
+                if root.tab == "calendar": CalendarTab { width: parent.width; height: parent.height; }
+                if root.tab == "power": PowerTab { width: parent.width; height: parent.height; }
+                if root.tab == "notifications": NotificationsTab { width: parent.width; height: parent.height; }
+                if root.tab == "bluetooth": BluetoothTab { width: parent.width; height: parent.height; }
+            }
+        }
+    }
+}

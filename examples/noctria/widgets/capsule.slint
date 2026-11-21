@@ -1,0 +1,62 @@
+// The pill every bar widget sits in: 0.76 of the bar's height, the container fill and an outline, or only the
+// hover fill without `Settings.bar-capsule`. A hovered widget turns to the `hover` fill and the `on-hover` ink.
+import { ClickArea } from "@atria/lib.slint";
+import { Pref, Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { HintBox } from "controls.slint";
+import { Icon } from "icon.slint";
+
+export component Capsule inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <string> tooltip;
+    // a widget whose parts take the pointer themselves, such as the tray
+    in property <bool> interactive: true;
+    // the ink the glyph and the label take while nothing flips; a muted volume is `error`
+    in property <color> tone: Theme.on-surface;
+    out property <bool> flip: area.has-hover && root.interactive;
+    out property <color> ink: root.flip ? Theme.on-hover : root.tone;
+    callback clicked();
+    callback secondary();
+    callback middle();
+    callback stepped(steps: int);
+
+    height: 0.76 * Settings.bar-thickness * 1px * Settings.scale;
+    border-radius: Theme.pill;
+    background: root.flip ? Theme.hover : Pref.bar-capsule ? Theme.surface-container : transparent;
+    border-width: Pref.bar-capsule && !root.flip ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.tooltip != "" ? root.tooltip : root.label;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 8px * Settings.scale;
+        padding-right: 8px * Settings.scale;
+        spacing: 5px * Settings.scale;
+        alignment: center;
+        if root.icon != "": Icon { name: root.icon; tint: root.ink; y: (parent.height - self.height) / 2; }
+        if root.label != "": Text {
+            text: root.label;
+            color: root.ink;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+        @children
+    }
+    area := ClickArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked-with(button) => {
+            if button == PointerEventButton.right { root.secondary(); }
+            if button == PointerEventButton.middle { root.middle(); }
+        }
+        clicked => { root.clicked(); }
+        stepped(steps) => { root.stepped(steps); }
+    }
+    if root.tooltip != "": Tooltip { HintBox { text: root.tooltip; } }
+}

@@ -1,0 +1,68 @@
+// The wallpaper: a background-layer window on every output that shows `State.wall-now` over the one before it,
+// and the driver that decides which picture that is. The picture is `Saved.wallpaper` (the selector's pick), else
+// the first one of the wallpaper folder, else the surface colour.
+import { ExclusiveZone, Layer, Lists, Logic, Screen } from "@atria/lib.slint";
+import { Images } from "@atria/images.slint";
+import { Source, Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { Pref, Settings } from "settings.slint";
+import { Saved, State } from "state.slint";
+import { Theme } from "theme.slint";
+import { ShellWindow } from "widgets/base.slint";
+
+// One picture at the size of the output, filled as `wallpaper-fill` says: crop covers the output, fit keeps the
+// whole picture, stretch ignores its proportions.
+export component Picture inherits Image {
+    in property <string> path;
+    in property <string> fill: Pref.wallpaper-fill;
+
+    source: root.fill == "crop" ? Images.cover(root.path, Screen.width, Screen.height) : Images.contain(root.path, Screen.width, Screen.height);
+    image-fit: root.fill == "fit" ? ImageFit.contain : ImageFit.fill;
+}
+
+// Keeps `State.wall-now` and `State.wall-before` and, with `wallpaper-rotate-seconds`, goes through the folder.
+export component WallpaperDriver inherits Rectangle {
+    // the folder's pictures, sorted; the folder is `wallpaper-dir`, else the Wallpapers folder of the pictures directory
+    property <Source> listing: {
+        command: "read -r dir; read -r pictures; [ -n \"$dir\" ] || dir=\"$pictures/Wallpapers\"; case \"$dir\" in \"~/\"*) dir=\"$HOME/${dir#\"~/\"}\";; esac; find -L \"$dir\" -maxdepth 2 -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) 2>/dev/null | sort",
+        input: Pref.wallpaper-dir + "\n" + Sources.user-dirs.pictures,
+    };
+    property <[string]> files: Strings.split(Sources.output(self.listing).text, "\n");
+    property <string> target: Saved.wallpaper != "" ? Saved.wallpaper : self.files.length > 0 ? self.files[0] : "";
+
+    init => { State.wall-now = root.target; }
+    changed target => {
+        State.wall-before = State.wall-now;
+        State.wall-now = root.target;
+    }
+
+    Timer {
+        interval: Settings.wallpaper-rotate-seconds * 1s;
+        running: Settings.wallpaper-rotate-seconds > 0 && root.files.length > 1;
+        triggered => { Saved.wallpaper = root.files[Math.mod(Lists.index-of(root.files, root.target) + 1, root.files.length)]; }
+    }
+}
+
+export component Wallpaper inherits ShellWindow {
+    namespace: "noctria-desktop";
+    per-output: true;
+    layer: Layer.background;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    background: Theme.surface;
+
+    // the picture before stays under the new one, which is empty until its file has loaded: its opacity then
+    // rises from 0 over the old one, without a timer
+    Picture {
+        path: State.wall-before;
+        width: parent.width;
+        height: parent.height;
+    }
+    Picture {
+        path: State.wall-now;
+        width: parent.width;
+        height: parent.height;
+        opacity: self.source.width > 0 ? 1 : 0;
+        animate opacity { duration: Theme.speed == 0 ? 0ms : Pref.wallpaper-transition-ms * 1ms; }
+    }
+}

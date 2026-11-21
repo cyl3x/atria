@@ -1,0 +1,287 @@
+// The smaller parts the panels are built from: icon buttons, sidebar tabs, tiles, list rows, the avatar and a
+// scrolling column. A hovered part turns to the `hover` fill with the `on-hover` ink, as the controls do.
+import { ClickArea } from "@atria/lib.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// A square button with a glyph: the header's settings, session and close buttons.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> id;
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <bool> framed: true;
+    in property <length> size: Theme.control-sm;
+    in property <color> tone: Theme.on-surface;
+    callback clicked();
+
+    property <bool> flip: area.has-hover && root.enabled;
+    property <color> fill: root.selected ? Theme.primary : root.flip ? Theme.hover : root.framed ? Theme.surface-container : transparent;
+    property <color> ink: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : root.tone;
+
+    width: root.size;
+    height: root.size;
+    border-radius: Theme.radius-md;
+    background: root.fill;
+    opacity: root.enabled ? 1 : Theme.disabled-alpha;
+    border-width: root.framed && !root.selected ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.id;
+    accessible-id: root.id;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Icon { name: root.icon; tint: root.ink; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A tab of the control center's sidebar: the glyph alone, or with its name.
+export component TabButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <bool> selected;
+    in property <bool> full;
+    callback clicked();
+
+    property <bool> flip: area.has-hover && !root.selected;
+    property <color> ink: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+
+    height: Theme.control-sm;
+    border-radius: Theme.radius-lg;
+    background: root.selected ? Theme.primary : root.flip ? Theme.hover : transparent;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: root.full ? Theme.space-sm + 2px : 0px;
+        padding-right: root.full ? Theme.space-sm : 0px;
+        spacing: Theme.space-sm;
+        alignment: root.full ? start : center;
+        Icon { name: root.icon; tint: root.ink; size: 21px * Settings.scale; y: (parent.height - self.height) / 2; }
+        if root.full: Text {
+            text: root.label;
+            color: root.ink;
+            font-size: Theme.text-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A shortcut of the Home tab: a glyph over its name, filled with `primary` while its function is on; a right click
+// opens the tab of the thing it switches.
+export component Tile inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <bool> active;
+    callback clicked();
+    callback secondary();
+
+    property <bool> flip: area.has-hover && !root.active;
+    property <color> ink: root.active ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+
+    border-radius: Theme.radius-xl;
+    background: root.active ? Theme.primary : root.flip ? Theme.hover : Theme.surface-container.with-alpha(Theme.card-opacity);
+    border-width: Settings.panel-borders && !root.active ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-sm;
+        Icon { name: root.icon; tint: root.ink; size: 20px * Settings.scale; x: (parent.width - self.width) / 2; }
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: Theme.text-mini;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := ClickArea {
+        mouse-cursor: pointer;
+        clicked-with(button) => { if button == PointerEventButton.right { root.secondary(); } }
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row of a list: a glyph or a picture, a title and a line under it, the selected one in `primary`; what the row
+// is given as children sits at its right end.
+export component Row inherits Rectangle {
+    in property <string> icon;
+    in property <image> picture;
+    // a character shown large where the glyph would be: an emoji
+    in property <string> mark;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> id;
+    in property <bool> selected;
+    in property <bool> dimmed;
+    in property <bool> clickable: true;
+    in property <length> icon-size: 24px * Settings.scale;
+    callback clicked();
+    // the pointer moved over the row, for a preview that follows it
+    callback moved();
+
+    property <bool> flip: area.has-hover && !root.selected && root.clickable;
+    property <color> ink: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface;
+    property <color> ink-soft: root.selected ? Theme.on-primary : root.flip ? Theme.on-hover : Theme.on-surface-variant;
+
+    min-height: (root.subtitle != "" ? 44px : 36px) * Settings.scale;
+    border-radius: Theme.radius-lg;
+    background: root.selected ? Theme.primary : root.flip ? Theme.hover : transparent;
+    opacity: root.dimmed ? Theme.disabled-alpha : 1;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    area := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+        moved => { root.moved(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        spacing: Theme.space-md;
+        if root.mark == "" && root.picture.width > 0: Image {
+            source: root.picture;
+            width: root.icon-size;
+            height: root.icon-size;
+            image-fit: contain;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.mark != "": Text {
+            text: root.mark;
+            color: root.ink;
+            font-size: root.icon-size * 0.8;
+            width: root.icon-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.mark == "" && root.picture.width == 0 && root.icon != "": Icon {
+            name: root.icon;
+            tint: root.ink;
+            size: root.icon-size * 0.75;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: root.ink;
+                font-size: Theme.text-body;
+                overflow: elide;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: root.ink-soft;
+                font-size: Theme.text-caption;
+                overflow: elide;
+            }
+        }
+        @children
+    }
+}
+
+// The user's picture: round with an accent ring, or rounded square; the initial stands in without a picture.
+export component Avatar inherits Rectangle {
+    in property <image> picture;
+    in property <string> initial;
+    in property <bool> circular: true;
+    in property <bool> ring: true;
+    in property <length> diameter: 72px * Settings.scale;
+
+    width: root.diameter;
+    height: root.diameter;
+    border-radius: root.circular ? root.diameter / 2 : Theme.radius-lg;
+    border-width: root.ring ? 2px : 0px;
+    border-color: Theme.primary;
+    background: Theme.primary-container;
+    clip: true;
+    accessible-role: image;
+    accessible-label: @tr("Avatar");
+
+    if root.picture.width > 0: Image {
+        source: root.picture;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    if root.picture.width == 0: Text {
+        text: root.initial;
+        color: Theme.on-primary-container;
+        font-size: root.diameter * 0.45;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The title of a part of a tab.
+export component Caption inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Theme.text-caption;
+    font-weight: Theme.weight-medium;
+}
+
+// A column that scrolls: the wheel moves it and a thin thumb shows where it is, 3 px at rest and 8 px under the
+// pointer, over the content as libadwaita draws it.
+export component Scroller inherits Rectangle {
+    in property <length> spacing: Theme.space-sm;
+    in property <length> gutter: 0px;
+    out property <length> offset: -flick.content-y;
+
+    clip: true;
+    flick := Flickable {
+        interactive: false;
+        VerticalLayout {
+            spacing: root.spacing;
+            padding-right: root.gutter;
+            alignment: start;
+            @children
+        }
+    }
+    if flick.content-height > flick.height: Rectangle {
+        x: parent.width - self.width - 1px;
+        y: (parent.height - self.height) * max(0, min(1, -flick.content-y / max(1px, flick.content-height - flick.height)));
+        width: bar.has-hover ? 8px : 3px;
+        height: max(32px, parent.height * parent.height / flick.content-height);
+        border-radius: self.width / 2;
+        background: Theme.outline-variant;
+        animate width { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+        bar := TouchArea { }
+    }
+}

@@ -1,0 +1,127 @@
+// The control center's Audio tab: the volume of the default output and input, the devices to choose from and the
+// applications that play or record.
+import { Lists } from "@atria/lib.slint";
+import { Audio, AudioDeviceKind, AudioDirection } from "@atria/audio.slint";
+import { Settings } from "../settings.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../widgets/frames.slint";
+import { Slide } from "../widgets/controls.slint";
+import { Caption, IconButton, Row, Scroller } from "../widgets/parts.slint";
+
+// A device's volume: its mute button, the slider and the percentage.
+component Level inherits HorizontalLayout {
+    in property <string> id;
+    in property <string> name;
+    in property <string> icon;
+    in property <string> icon-muted;
+    in property <float> volume;
+    in property <bool> muted;
+    in property <string> key;
+
+    spacing: Theme.space-sm;
+    IconButton {
+        icon: root.muted ? root.icon-muted : root.icon;
+        selected: root.muted;
+        id: root.key + "/mute";
+        label: root.name;
+        clicked => { Audio.set-muted(root.id, !root.muted); }
+    }
+    Slide {
+        horizontal-stretch: 1;
+        value: root.volume;
+        maximum: 1;
+        id: root.key + "/volume";
+        label: root.name;
+        moved(v) => { Audio.set-volume(root.id, v); }
+    }
+    Text {
+        text: round(root.volume * 100) + "%";
+        color: Theme.on-surface-variant;
+        font-size: Theme.text-caption;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        min-width: 40px * Settings.scale;
+    }
+}
+
+export component AudioTab inherits Scroller {
+    property <[int]> outputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")]);
+    property <[int]> inputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "input")]);
+
+    pure function glyph(kind: AudioDeviceKind) -> string {
+        if kind == AudioDeviceKind.headphones || kind == AudioDeviceKind.headset { return "headphones"; }
+        if kind == AudioDeviceKind.hdmi { return "device-desktop"; }
+        if kind == AudioDeviceKind.microphone { return "microphone"; }
+        return "device-speaker";
+    }
+
+    spacing: Theme.space-md;
+    gutter: Theme.space-sm;
+
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("Output"); }
+            if Audio.has-sink: Level {
+                id: Audio.sink.id;
+                name: Audio.sink.description;
+                icon: "volume";
+                icon-muted: "volume-off";
+                volume: Audio.sink.volume;
+                muted: Audio.sink.muted;
+                key: "audio/output";
+            }
+            Caption { text: @tr("Input"); }
+            if Audio.has-source: Level {
+                id: Audio.source.id;
+                name: Audio.source.description;
+                icon: "microphone";
+                icon-muted: "microphone-off";
+                volume: Audio.source.volume;
+                muted: Audio.source.muted;
+                key: "audio/input";
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Caption { text: @tr("Output devices"); }
+            for i in root.outputs: Row {
+                icon: root.glyph(Audio.devices[i].kind);
+                title: Audio.devices[i].description;
+                subtitle: Audio.devices[i].profile;
+                selected: Audio.devices[i].default;
+                id: "audio/device/" + Audio.devices[i].id;
+                clicked => { Audio.set-default(Audio.devices[i].id); }
+            }
+            Caption { text: @tr("Input devices"); }
+            for i in root.inputs: Row {
+                icon: root.glyph(Audio.devices[i].kind);
+                title: Audio.devices[i].description;
+                subtitle: Audio.devices[i].profile;
+                selected: Audio.devices[i].default;
+                id: "audio/device/" + Audio.devices[i].id;
+                clicked => { Audio.set-default(Audio.devices[i].id); }
+            }
+        }
+    }
+    if Audio.streams.length > 0: Card {
+        VerticalLayout {
+            spacing: Theme.space-sm;
+            Caption { text: @tr("Applications"); }
+            for s in Audio.streams: VerticalLayout {
+                Text { text: s.media != "" ? s.app + " - " + s.media : s.app; color: Theme.on-surface; font-size: Theme.text-caption; overflow: elide; }
+                Level {
+                    id: s.id;
+                    name: s.app;
+                    icon: s.direction == AudioDirection.input ? "microphone" : "volume";
+                    icon-muted: s.direction == AudioDirection.input ? "microphone-off" : "volume-off";
+                    volume: s.volume;
+                    muted: s.muted;
+                    key: "audio/stream/" + s.id;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,264 @@
+// The two questions the system asks the user: polkit's authentication and Bluetooth's pairing. Each is a card in
+// the middle of the output over the other windows, holding the keyboard while it asks; the agents that take the
+// requests live in `Agents`.
+import { Armed, Keyboard, KeyboardFocus, Layer, SecretField, Surface } from "@atria/lib.slint";
+import { Bluetooth, BluetoothRequestKind } from "@atria/bluetooth.slint";
+import { Polkit, PolkitPhase } from "@atria/polkit.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+import { ShellWindow } from "widgets/base.slint";
+import { Button, ButtonVariant, TextField } from "widgets/controls.slint";
+import { PanelFrame } from "widgets/frames.slint";
+import { Icon } from "widgets/icon.slint";
+
+// The head of a dialog: a round glyph, a title and what it is about.
+component Head inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    in property <string> id;
+
+    spacing: Theme.space-md;
+    Rectangle {
+        width: 44px * Settings.scale;
+        height: self.width;
+        y: 0;
+        border-radius: Theme.pill;
+        background: Theme.primary-container;
+        Icon { name: root.icon; size: 24px * Settings.scale; tint: Theme.on-primary-container; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.title; color: Theme.on-surface; font-size: Theme.text-title; font-weight: 700; wrap: word-wrap; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-id: root.id + "/title"; }
+        Text { text: root.text; color: Theme.on-surface-variant; font-size: Theme.text-caption; wrap: word-wrap; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-id: root.id + "/text"; }
+    }
+}
+
+// A line of what a request carries: a name over its value, in the container colour.
+component Detail inherits Rectangle {
+    in property <string> name;
+    in property <string> value;
+
+    height: col.preferred-height;
+    border-radius: Theme.radius-md;
+    background: Theme.surface-container;
+    col := VerticalLayout {
+        padding: Theme.space-sm;
+        Text { text: root.name; color: Theme.on-surface-variant; font-size: Theme.text-mini; }
+        Text { text: root.value; color: Theme.on-surface; font-size: Theme.text-caption; wrap: word-wrap; accessible-role: AccessibleRole.text; accessible-label: self.text; accessible-id: "detail/" + root.name; }
+    }
+}
+
+export component PolkitDialog inherits ShellWindow {
+    namespace: "noctria-polkit";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Polkit.has-request;
+    linger: Theme.normal;
+
+    // what the field holds was typed for one request: polkitd may replace it meanwhile
+    property <string> request: Polkit.request.id;
+    changed request => { password.clear(); }
+    // Return answers only once the dialog has been on screen for a moment and the request is new
+    armed := Armed { key: Polkit.request.id; }
+
+    // polkit's helper says nothing about a refused answer: the notice is ours
+    // what PAM or the agent said last is a problem: it is the note, and a refusal has no words of its own
+    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
+    property <bool> refused: Polkit.request.failures > 0 && !root.problem && Polkit.request.phase != PolkitPhase.checking;
+    property <bool> checking: Polkit.request.phase == PolkitPhase.checking;
+    property <string> note: self.refused ? @tr("Authentication failed, try again")
+        : Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+
+    function answer() {
+        if armed.armed && password.text != "" { Polkit.answer(Polkit.request.id, password.text); password.clear(); }
+    }
+
+    forward-focus: scope;
+    scope := FocusScope {
+        // Escape cancels, as in polkit-gnome's dialog; the field doesn't take the key
+        key-pressed(event) => {
+            if event.text == Key.Escape && !event.repeat {
+                Polkit.cancel(Polkit.request.id);
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: Theme.shadow-bleed;
+            opacity: Surface.visible ? 1 : 0;
+            animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+            PanelFrame {
+                width: 440px * Settings.scale;
+                height: col.preferred-height;
+                accessible-role: tab-panel;
+                accessible-label: @tr("Authentication required");
+                accessible-id: "polkit";
+
+                col := VerticalLayout {
+                    padding: 20px * Settings.scale;
+                    spacing: Theme.space-md;
+                    Head {
+                        icon: "shield-check";
+                        title: @tr("Authentication required");
+                        text: Polkit.request.message;
+                        id: "polkit";
+                    }
+                    // what the user decides on: the program and its command line, for `pkexec`
+                    for detail in Polkit.request.details: VerticalLayout {
+                        if detail.key == "program" || detail.key == "command_line": Detail { name: detail.key; value: detail.value; }
+                    }
+                    if Polkit.request.identities.length > 1: HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        for identity in Polkit.request.identities: Button {
+                            text: identity.name;
+                            id: "polkit/identity/" + identity.id;
+                            size: Theme.control-sm;
+                            selected: identity.id == Polkit.request.identity-id;
+                            clicked => { Polkit.select-identity(Polkit.request.id, identity.id); }
+                        }
+                    }
+                    Rectangle {
+                        height: Theme.control;
+                        border-radius: Theme.radius-md;
+                        background: password.has-focus ? Theme.surface : Theme.surface-container;
+                        border-width: password.has-focus ? Theme.focus-ring : Theme.border;
+                        border-color: root.refused || root.problem ? Theme.error : password.has-focus ? Theme.primary : Theme.outline-variant;
+                        accessible-role: text-input;
+                        accessible-label: Polkit.request.prompt != "" ? Polkit.request.prompt : @tr("Password");
+                        accessible-id: "polkit/password";
+                        HorizontalLayout {
+                            padding-left: Theme.space-md;
+                            padding-right: Theme.space-md;
+                            password := SecretField {
+                                color: Theme.on-surface;
+                                font-size: Theme.text-body;
+                                vertical-alignment: center;
+                                selection-background-color: Theme.primary;
+                                selection-foreground-color: Theme.on-primary;
+                                input-type: Polkit.request.prompt-secret ? InputType.password : InputType.text;
+                                enabled: Polkit.request.phase == PolkitPhase.prompt;
+                                autofocus: true;
+                                accessible-role: none;
+                                submitted(secret) => { if armed.armed && secret != "" { Polkit.answer(Polkit.request.id, secret); } }
+                            }
+                        }
+                        if password.text == "": Text {
+                            x: Theme.space-md;
+                            text: Polkit.request.prompt != "" ? Polkit.request.prompt : @tr("Password");
+                            color: Theme.on-surface-variant;
+                            font-size: Theme.text-body;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+                    }
+                    if root.note != "" || Keyboard.caps-lock: Text {
+                        text: root.note != "" ? root.note : @tr("Caps Lock is on");
+                        color: root.refused || root.problem ? Theme.error : Theme.on-surface-variant;
+                        font-size: Theme.text-caption;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                        accessible-id: "polkit/note";
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        alignment: end;
+                        Button { text: @tr("Cancel"); variant: ButtonVariant.outline; id: "polkit/cancel"; clicked => { Polkit.cancel(Polkit.request.id); } }
+                        Button { text: @tr("Authenticate"); variant: ButtonVariant.primary; id: "polkit/authenticate"; enabled: !root.checking; clicked => { root.answer(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PairingDialog inherits ShellWindow {
+    namespace: "noctria-pairing";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Bluetooth.has-request;
+    linger: Theme.normal;
+
+    property <BluetoothRequestKind> kind: Bluetooth.request.kind;
+    property <bool> typed: self.kind == BluetoothRequestKind.enter-passkey || self.kind == BluetoothRequestKind.enter-pin-code;
+    property <bool> shows: self.kind == BluetoothRequestKind.display-passkey || self.kind == BluetoothRequestKind.display-pin-code;
+    property <string> text: self.kind == BluetoothRequestKind.confirm ? @tr("Does {} show this code?", Bluetooth.request.alias)
+        : self.kind == BluetoothRequestKind.authorize ? @tr("Allow {} to pair?", Bluetooth.request.alias)
+        : self.kind == BluetoothRequestKind.authorize-service ? @tr("Allow {} to use the service {}?", Bluetooth.request.alias, Bluetooth.request.uuid)
+        : self.kind == BluetoothRequestKind.enter-passkey ? @tr("Enter the passkey {} shows", Bluetooth.request.alias)
+        : self.kind == BluetoothRequestKind.enter-pin-code ? @tr("Enter the PIN code of {}", Bluetooth.request.alias)
+        : @tr("Type this code on {}", Bluetooth.request.alias);
+    property <string> code: self.kind == BluetoothRequestKind.display-pin-code ? Bluetooth.request.pin-code : Bluetooth.request.passkey;
+    // armed as for polkit: a key meant for another window must not accept a pairing
+    armed := Armed { key: Bluetooth.request.id; }
+
+    function allow() {
+        if armed.armed { Bluetooth.accept(Bluetooth.request.id); }
+    }
+    function send(text: string) {
+        if !armed.armed { return; }
+        if root.kind == BluetoothRequestKind.enter-passkey { Bluetooth.enter-passkey(Bluetooth.request.id, text); }
+        else { Bluetooth.enter-pin-code(Bluetooth.request.id, text); }
+    }
+
+    forward-focus: scope;
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.repeat { return reject; }
+            if event.text == Key.Escape { Bluetooth.reject(Bluetooth.request.id); return accept; }
+            if event.text == Key.Return && !root.typed && !root.shows { root.allow(); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: Theme.shadow-bleed;
+            opacity: Surface.visible ? 1 : 0;
+            animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+            PanelFrame {
+                width: 400px * Settings.scale;
+                height: col.preferred-height;
+                accessible-role: tab-panel;
+                accessible-label: @tr("Bluetooth pairing");
+                accessible-id: "pairing";
+
+                col := VerticalLayout {
+                    padding: 20px * Settings.scale;
+                    spacing: Theme.space-md;
+                    Head { icon: "bluetooth"; title: @tr("Pair with {}", Bluetooth.request.alias); text: root.text; id: "pairing"; }
+                    if root.kind == BluetoothRequestKind.confirm || root.shows: Text {
+                        text: root.code;
+                        color: Theme.primary;
+                        font-size: 32px * Theme.text-scale;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                        accessible-id: "pairing/code";
+                    }
+                    if root.typed: HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        field := TextField {
+                            horizontal-stretch: 1;
+                            placeholder: root.kind == BluetoothRequestKind.enter-passkey ? @tr("Passkey") : @tr("PIN code");
+                            id: "pairing/field";
+                            accepted(text) => { root.send(text); }
+                            init => { self.focus-input(); }
+                        }
+                        Button { text: @tr("Pair"); variant: ButtonVariant.primary; id: "pairing/send"; clicked => { root.send(field.text); } }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        alignment: end;
+                        Button { text: root.shows ? @tr("Cancel") : @tr("Reject"); variant: ButtonVariant.outline; id: "pairing/reject"; clicked => { Bluetooth.reject(Bluetooth.request.id); } }
+                        if !root.typed && !root.shows: Button { text: @tr("Accept"); variant: ButtonVariant.primary; id: "pairing/accept"; clicked => { root.allow(); } }
+                    }
+                }
+            }
+        }
+    }
+}

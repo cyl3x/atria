@@ -1,0 +1,292 @@
+// The controls of noctria. A hovered control turns to the `hover` fill with the `on-hover` text, not to a
+// tint; the services' values are shown, and a change is a callback the parent answers.
+import { SliderArea } from "@atria/lib.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export enum ButtonVariant { default, primary, destructive, outline, ghost }
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> id;
+    in property <ButtonVariant> variant: ButtonVariant.default;
+    // the active tab or a pressed toggle
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <length> size: Theme.control;
+    in property <length> text-size: Theme.text-body;
+    callback clicked();
+
+    property <bool> flip: area.has-hover && root.enabled;
+    property <bool> down: area.pressed && root.enabled;
+    property <color> fill: root.variant == ButtonVariant.primary ? (root.flip ? Theme.hover : Theme.primary)
+        : root.variant == ButtonVariant.destructive ? (root.flip ? Theme.hover : Theme.error)
+        : root.variant == ButtonVariant.outline ? (root.flip ? Theme.hover : Theme.surface)
+        : root.variant == ButtonVariant.ghost ? (root.selected ? Theme.primary : root.down ? Theme.surface-container : root.flip ? Theme.hover : transparent)
+        : (root.down || root.selected ? Theme.primary : root.flip ? Theme.hover : Theme.surface-container);
+    property <color> ink: root.fill == Theme.hover ? Theme.on-hover
+        : root.variant == ButtonVariant.destructive ? Theme.on-error
+        : root.variant == ButtonVariant.primary || root.fill == Theme.primary ? Theme.on-primary
+        : Theme.on-surface;
+
+    height: root.size;
+    min-width: root.size;
+    border-radius: Theme.radius-md;
+    background: root.fill;
+    opacity: root.enabled ? 1 : Theme.disabled-alpha;
+    border-width: root.variant == ButtonVariant.default || root.variant == ButtonVariant.outline ? Theme.border : 0px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: button;
+    accessible-label: root.text != "" ? root.text : root.id;
+    accessible-id: root.id;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-sm;
+        alignment: center;
+        if root.icon != "": Icon { name: root.icon; tint: root.ink; y: (parent.height - self.height) / 2; }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.ink;
+            font-size: root.text-size;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A switch of the service's state, medium size: thumb 18, inset 3, travel 16.
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> id;
+    in property <string> label;
+    callback toggled();
+
+    width: 40px;
+    height: 24px;
+    border-radius: Theme.pill;
+    background: root.checked ? Theme.primary : Theme.outline-variant;
+    border-width: Theme.border;
+    border-color: root.checked ? Theme.primary : area.has-hover ? Theme.hover : Theme.outline-variant;
+    animate background, border-color { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(); }
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        y: 3px - Theme.border;
+        x: (root.checked ? 19px : 3px) - Theme.border;
+        border-radius: Theme.pill;
+        background: Theme.on-primary;
+        animate x { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// A slider on `SliderArea`: track 8, thumb 18.
+export component Slide inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum: 1;
+    in property <float> step: 0.05;
+    in property <bool> enabled: true;
+    in property <string> id;
+    in property <string> label;
+    callback moved(value: float);
+
+    height: 18px;
+    min-width: 80px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-value: round(100 * root.value / root.maximum);
+
+    property <float> shown: area.shown-value / root.maximum;
+
+    Rectangle {
+        height: 8px;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.radius-sm;
+        background: Theme.outline-variant;
+        Rectangle {
+            x: 0;
+            width: parent.width * max(0, min(1, root.shown));
+            border-radius: Theme.radius-sm;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        x: (parent.width - self.width) * max(0, min(1, root.shown));
+        border-radius: Theme.pill;
+        background: Theme.on-primary;
+        border-width: Theme.border;
+        border-color: area.has-hover ? Theme.hover : Theme.outline-variant;
+    }
+    area := SliderArea {
+        value: root.value;
+        maximum: root.maximum;
+        step: root.step;
+        enabled: root.enabled;
+        moved(v) => { root.moved(v); }
+    }
+}
+
+export component Progress inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.primary;
+    in property <color> track: Theme.surface-container;
+
+    height: 6px;
+    border-radius: Theme.radius-sm;
+    background: root.track;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0, min(1, root.value));
+        background: root.fill;
+    }
+}
+
+// A text field: the container fill, `surface` while focused, a 2 px ring in `primary` when it has the focus.
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> invalid;
+    in property <string> id;
+    out property <bool> focused: input.has-focus;
+    callback accepted(text: string);
+    callback edited(text: string);
+    // a key the field's owner may take before the text does: arrows and Tab in a list's search field
+    callback key(event: KeyEvent) -> EventResult;
+    public function focus-input() { input.focus(); }
+
+    forward-focus: input;
+    height: Theme.control;
+    border-radius: Theme.radius-md;
+    background: input.has-focus ? Theme.surface : Theme.surface-container;
+    border-width: input.has-focus ? Theme.focus-ring : Theme.border;
+    border-color: root.invalid ? Theme.error : input.has-focus ? Theme.primary : area.has-hover ? Theme.hover : Theme.outline-variant;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+    accessible-id: root.id;
+
+    area := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        Rectangle {
+            input := TextInput {
+                accessible-role: none;
+                color: Theme.on-surface;
+                font-size: Theme.text-body;
+                vertical-alignment: center;
+                selection-background-color: Theme.primary;
+                selection-foreground-color: Theme.on-primary;
+                single-line: true;
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+                key-pressed(event) => { root.key(event) }
+            }
+            if input.text == "": Text {
+                accessible-role: none;
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.on-surface-variant;
+                font-size: Theme.text-body;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Buttons side by side with 1 px separators; one is selected.
+export component Segmented inherits Rectangle {
+    in property <[string]> items;
+    in property <int> selected;
+    in property <string> id;
+    callback activated(index: int);
+
+    height: Theme.control;
+    border-radius: Theme.radius-md;
+    border-width: Theme.border;
+    border-color: Theme.outline-variant;
+    clip: true;
+    accessible-role: list;
+    accessible-id: root.id;
+
+    HorizontalLayout {
+        for item[index] in root.items: Rectangle {
+            property <bool> on: index == root.selected;
+            background: on ? Theme.primary : area.has-hover ? Theme.hover : Theme.surface-container;
+            animate background { duration: Theme.fast; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+            accessible-role: button;
+            accessible-label: item;
+            accessible-id: root.id + "/" + index;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { root.activated(index); }
+            Text {
+                text: item;
+                color: on ? Theme.on-primary : area.has-hover ? Theme.on-hover : Theme.on-surface;
+                font-size: Theme.text-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if index > 0: Rectangle {
+                x: 0;
+                width: Theme.border;
+                background: Theme.outline-variant;
+            }
+            area := TouchArea { clicked => { root.activated(index); } }
+        }
+    }
+}
+
+// The content of a tooltip: `Tooltip { HintBox { text: "…"; } }` after the element's TouchArea.
+export component HintBox inherits Rectangle {
+    in property <string> text;
+
+    background: Theme.surface;
+    border-radius: Theme.radius-md;
+    border-width: Theme.border;
+    border-color: Theme.outline-variant;
+    max-width: 280px * Theme.text-scale;
+
+    VerticalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        padding-top: Theme.space-sm;
+        padding-bottom: Theme.space-sm;
+        Text {
+            text: root.text;
+            color: Theme.on-surface;
+            font-size: Theme.text-caption;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 3 * Theme.text-caption * 1.3;
+        }
+    }
+}
