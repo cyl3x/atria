@@ -1,0 +1,5 @@
+[atria.lock.methods.password]
+
+[atria.lock.methods.fingerprint]
+label = "Fingerprint"
+passive = true

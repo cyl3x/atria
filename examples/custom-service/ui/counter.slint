@@ -1,0 +1,17 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// A count that grows by one with each `bump`.
+export global Counter {
+    /// How often `bump` was called since the shell started.
+    in property <int> count;
+    /// Adds one to `count`.
+    ///
+    /// A command.
+    callback bump();
+}

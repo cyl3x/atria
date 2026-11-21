@@ -1,0 +1,401 @@
+// An example greeter for greetd: a full-screen window on every output with the users and sessions
+// to choose from, the last login's choice preselected, and a password field where Enter logs in and
+// starts the session. PAM's questions (a second factor) are answered in the same field, and its
+// notices and the failure show below it. Up and Down choose the user, Page Up and Page Down the
+// session, Escape cancels the login. The power actions show only when logind allows them, and
+// rebooting and powering off need a second press within 4 s. A touch on the password field shows
+// an on-screen keyboard below the form (`KeyGrid` of keys.slint), typed with `Keyboard.send` into
+// the field; its letters follow `Settings.keyboard-layout`, which settings.toml sets (`us` or `de`).
+// Run it as greetd's greeter, or outside greetd to look at it.
+
+import { AttemptStatus, Keyboard, KeyboardFocus, Layer, LayerWindow, Lists } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Greetd, GreetdAttempt, GreetdFailureReason, GreetdPhase } from "@atria/greetd.slint";
+import { Images } from "@atria/images.slint";
+import { Session, SessionActionKind, SessionPermission } from "@atria/session.slint";
+import { KeyGrid } from "keys.slint";
+
+// How the greeter styles itself, the pattern of the example configs (settings.slint, theme.slint,
+// widgets.slint) in one file: `Settings.theme` is what settings.toml's `[theme]` table fills, and
+// `Theme` is bound to it.
+
+/// The `[theme]` table of settings.toml. Sizes are numbers of points (4/3 px), as settings.toml
+/// writes them; `animation-duration` is milliseconds.
+export struct ThemeValues {
+    background: color,
+    surface: color,
+    raised: color,
+    highlight: color,
+    selection: color,
+    border: color,
+    foreground: color,
+    muted: color,
+    accent: color,
+    critical: color,
+    warning: color,
+    success: color,
+    font-family: string,
+    font-size: float,
+    caption-size: float,
+    title-size: float,
+    spacing: float,
+    padding: float,
+    radius: float,
+    border-width: float,
+    animation-duration: duration,
+}
+
+export global Settings {
+    /// The layout of the on-screen keyboard's letters: `de` for German, anything else is `us`.
+    in property <string> keyboard-layout: "us";
+    /// The colours, sizes and font of the greeter; settings.toml's `[theme]` table sets any of them.
+    in property <ThemeValues> theme: {
+        background: #1d2021,
+        surface: #282828,
+        raised: #32302f,
+        highlight: #3c3836,
+        selection: #3b4a4e,
+        border: #504945,
+        foreground: #ebdbb2,
+        muted: #a89984,
+        accent: #83a598,
+        critical: #fb4934,
+        warning: #fabd2f,
+        success: #b8bb26,
+        font-family: "",
+        font-size: 9,
+        caption-size: 7.5,
+        title-size: 13,
+        spacing: 6,
+        padding: 9,
+        radius: 9,
+        border-width: 0.75,
+        animation-duration: 120ms,
+    };
+}
+
+/// Colours, sizes, and fonts.
+export global Theme {
+    /// Bars and full-surface backgrounds.
+    out property <color> background: Settings.theme.background;
+    /// Panels and buttons.
+    out property <color> surface: Settings.theme.surface;
+    /// A raised surface, such as a card on a panel.
+    out property <color> raised: Settings.theme.raised;
+    /// What the pointer hovers over.
+    out property <color> highlight: Settings.theme.highlight;
+    /// The background of the selected row or item.
+    out property <color> selection: Settings.theme.selection;
+    /// Frames and separators.
+    out property <color> border: Settings.theme.border;
+    /// Text and icons.
+    out property <color> foreground: Settings.theme.foreground;
+    /// Secondary text, inactive icons.
+    out property <color> muted: Settings.theme.muted;
+    /// Focus, selection, highlights.
+    out property <color> accent: Settings.theme.accent;
+    /// Errors, urgent windows, low battery.
+    out property <color> critical: Settings.theme.critical;
+    /// Warnings.
+    out property <color> warning: Settings.theme.warning;
+    /// Success and "on" states.
+    out property <color> success: Settings.theme.success;
+
+    /// The font family; empty for the system's default.
+    out property <string> font-family: Settings.theme.font-family;
+    /// Body text.
+    out property <length> font-size: Settings.theme.font-size * 1pt;
+    /// Captions and secondary lines.
+    out property <length> caption-size: Settings.theme.caption-size * 1pt;
+    /// Panel titles.
+    out property <length> title-size: Settings.theme.title-size * 1pt;
+
+    /// Between elements in a row or column.
+    out property <length> spacing: Settings.theme.spacing * 1pt;
+    /// Inside frames.
+    out property <length> padding: Settings.theme.padding * 1pt;
+    /// Corner radius of frames.
+    out property <length> radius: Settings.theme.radius * 1pt;
+    /// Width of frame borders.
+    out property <length> border-width: Settings.theme.border-width * 1pt;
+
+    /// Length of state transitions.
+    out property <duration> animation-duration: Settings.theme.animation-duration;
+}
+
+/// Body text in the theme's foreground colour and font size.
+component Label inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.font-size;
+    vertical-alignment: center;
+}
+
+/// Secondary text: smaller, in the muted colour.
+component Caption inherits Text {
+    color: Theme.muted;
+    font-size: Theme.caption-size;
+    vertical-alignment: center;
+}
+
+/// A raised frame with rounded corners and a border, laying its children out in a padded column.
+component PanelFrame inherits Rectangle {
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: Theme.border-width;
+    border-radius: Theme.radius;
+
+    VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        @children
+    }
+}
+
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: Theme.radius / 2;
+    background: root.active ? Theme.accent : area.has-hover && root.enabled ? Theme.highlight : Theme.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        Caption { text: root.text; color: root.active ? Theme.background : Theme.foreground; }
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component Greeter inherits LayerWindow {
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-size;
+    namespace: "atria-greeter";
+    per-output: true;
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+
+    // what the user picked, by id; empty until they do
+    property <string> picked-user;
+    property <string> picked-session;
+    property <string> user-id: root.picked-user != "" ? root.picked-user
+        : Greetd.has-remembered-user-id ? Greetd.remembered-user-id
+        : Greetd.users.length > 0 ? Greetd.users[0].id : "";
+    // each user's own last session, so choosing another user shows theirs
+    property <string> session-id: root.picked-session != "" ? root.picked-session
+        : Greetd.users.length > 0 && Greetd.users[root.user-index].has-last-session-id ? Greetd.users[root.user-index].last-session-id
+        : Greetd.sessions.length > 0 ? Greetd.sessions[0].id : "";
+    // where keys step from; the first row while the chosen one is gone
+    property <int> user-index: Math.max(0, Lists.find-greetd-user(Greetd.users, [Lists.equals("id", root.user-id)]));
+    property <int> session-index: Math.max(0, Lists.find-greetd-session(Greetd.sessions, [Lists.equals("id", root.session-id)]));
+    // the action whose second press goes through, while `has-armed`
+    property <bool> has-armed;
+    property <SessionActionKind> armed;
+    // the login's attempt is the whole conversation's: busy while greetd works, failed with why;
+    // a login that was cancelled is no failure to show
+    property <GreetdAttempt> attempt: Greetd.login-attempt();
+    property <bool> busy: root.attempt.status == AttemptStatus.busy;
+    property <bool> has-failure: root.attempt.status == AttemptStatus.failed && root.attempt.failure.reason != GreetdFailureReason.cancelled;
+    property <bool> working: root.busy || Greetd.phase == GreetdPhase.started;
+
+    pure function status() -> string {
+        if !Greetd.available { return @tr("greetd isn't reached: logins do nothing"); }
+        if root.busy { return @tr("checking…"); }
+        if Greetd.phase == GreetdPhase.prompt { return Greetd.prompt; }
+        if Greetd.phase == GreetdPhase.authenticated { return @tr("authenticated"); }
+        if Greetd.phase == GreetdPhase.started { return @tr("starting the session…"); }
+        if root.has-failure { return root.attempt.failure.reason == GreetdFailureReason.wrong-secret ? @tr("wrong password") : root.attempt.failure.detail; }
+        return "";
+    }
+
+    function step(index: int, direction: int, count: int) -> int {
+        return count == 0 ? 0 : Math.mod(index + direction + count, count);
+    }
+
+    pure function action-text(action: SessionActionKind, armed: bool) -> string {
+        if action == SessionActionKind.power-off { return armed ? @tr("power off now") : @tr("power off"); }
+        if action == SessionActionKind.reboot { return armed ? @tr("reboot now") : @tr("reboot"); }
+        if action == SessionActionKind.suspend { return @tr("suspend"); }
+        return @tr("hibernate");
+    }
+
+    // rebooting and powering off need a second press; the rest go at once
+    function press(action: SessionActionKind) {
+        if action != SessionActionKind.power-off && action != SessionActionKind.reboot {
+            Session.perform(action);
+        } else if root.has-armed && root.armed == action {
+            root.has-armed = false;
+            Session.perform(action);
+        } else {
+            root.armed = action;
+            root.has-armed = true;
+        }
+    }
+
+    function submit() {
+        if Greetd.phase == GreetdPhase.prompt {
+            Greetd.answer(password.text);
+        } else if Greetd.users.length > 0 && Greetd.sessions.length > 0 {
+            Greetd.login(root.user-id, password.text);
+            Greetd.start(root.session-id, true);
+        }
+        password.text = "";
+    }
+
+    init => { password.focus(); }
+
+    Timer {
+        interval: 4s;
+        running: root.has-armed;
+        triggered => { root.has-armed = false; }
+    }
+
+    Rectangle {
+        background: Theme.background;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.spacing * 2;
+            Label {
+                horizontal-alignment: center;
+                text: Clock.format(Clock.now, "%H:%M");
+                font-size: Theme.title-size * 2;
+            }
+            Caption {
+                horizontal-alignment: center;
+                text: Clock.format(Clock.now, "%A, %-d. %B");
+            }
+            HorizontalLayout {
+                alignment: center;
+                PanelFrame {
+                    width: 300pt;
+
+                    Label { text: @tr("Log in"); font-size: Theme.title-size; }
+
+                    if Greetd.users.length == 0: Caption { text: @tr("no users"); }
+                    for user in Greetd.users: Action {
+                        text: user.name;
+                        active: user.id == root.user-id;
+                        enabled: Greetd.phase == GreetdPhase.idle && !root.busy;
+                        clicked => { root.picked-user = user.id; root.picked-session = ""; password.focus(); }
+                        if user.has-avatar: Image {
+                            x: parent.width - self.width - Theme.spacing;
+                            width: 16px;
+                            height: 16px;
+                            source: Images.contain(user.avatar, self.width, self.height);
+                        }
+                    }
+
+                    Rectangle {
+                        height: 24pt;
+                        background: Theme.surface;
+                        border-color: Theme.border;
+                        border-width: Theme.border-width;
+                        border-radius: Theme.radius / 2;
+                        password := TextInput {
+                            x: Theme.spacing;
+                            width: parent.width - 2 * Theme.spacing;
+                            color: Theme.foreground;
+                            font-size: Theme.font-size;
+                            vertical-alignment: center;
+                            enabled: !root.working;
+                            input-type: Greetd.phase == GreetdPhase.prompt && !Greetd.prompt-secret ? InputType.text : InputType.password;
+                            accessible-label: Greetd.phase == GreetdPhase.prompt ? Greetd.prompt : "password";
+                            accepted => { root.submit(); }
+                            key-pressed(event) => {
+                                if root.working { return reject; }
+                                if event.text == Key.UpArrow {
+                                    root.picked-user = Greetd.users[root.step(root.user-index, -1, Greetd.users.length)].id;
+                                    root.picked-session = "";
+                                } else if event.text == Key.DownArrow {
+                                    root.picked-user = Greetd.users[root.step(root.user-index, 1, Greetd.users.length)].id;
+                                    root.picked-session = "";
+                                } else if event.text == Key.PageUp {
+                                    root.picked-session = Greetd.sessions[root.step(root.session-index, -1, Greetd.sessions.length)].id;
+                                } else if event.text == Key.PageDown {
+                                    root.picked-session = Greetd.sessions[root.step(root.session-index, 1, Greetd.sessions.length)].id;
+                                } else if event.text == Key.Escape {
+                                    Greetd.cancel();
+                                } else {
+                                    return reject;
+                                }
+                                return accept;
+                            }
+                        }
+                    }
+
+                    Caption {
+                        text: root.status();
+                        color: root.has-failure ? Theme.critical : Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    for notice in Greetd.notices: Caption {
+                        text: notice.text;
+                        color: notice.error ? Theme.critical : Theme.foreground;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.spacing;
+                        alignment: start;
+                        for session in Greetd.sessions: Action {
+                            text: session.name;
+                            active: session.id == root.session-id;
+                            clicked => { root.picked-session = session.id; password.focus(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        if root.busy || Greetd.phase == GreetdPhase.prompt: Action {
+                            text: @tr("cancel");
+                            clicked => { Greetd.cancel(); password.focus(); }
+                        }
+                        // a refused action leaves no gap: the layout's own spacing would
+                        for state in Session.actions: HorizontalLayout {
+                            padding-left: state.permission != SessionPermission.no && state.id != SessionActionKind.log-out ? Theme.spacing : 0;
+                            if state.permission != SessionPermission.no && state.id != SessionActionKind.log-out: Action {
+                                property <bool> armed: root.has-armed && root.armed == state.id;
+                                text: root.action-text(state.id, self.armed);
+                                active: self.armed;
+                                clicked => { root.press(state.id); }
+                            }
+                        }
+                    }
+                }
+            }
+            // typed with `Keyboard.send` only, into the field, which keeps the focus
+            if Keyboard.touch-typing: HorizontalLayout {
+                alignment: center;
+                KeyGrid {
+                    layout: Settings.keyboard-layout;
+                    can-hide: false;
+                    // sized as the shell's keyboard is: a key is 1.6 times a 22pt control
+                    style: {
+                        surface: Theme.surface,
+                        raised: Theme.raised,
+                        border: Theme.border,
+                        accent: Theme.accent,
+                        selection: Theme.selection,
+                        background: Theme.background,
+                        foreground: Theme.foreground,
+                        radius: Theme.radius,
+                        spacing: Theme.spacing,
+                        border-width: Theme.border-width,
+                        control-height: 22pt,
+                        font-size: Theme.font-size,
+                    };
+                    character(text) => { Keyboard.send(text, {}); }
+                    key(key) => { Keyboard.send(key, {}); }
+                }
+            }
+        }
+    }
+}

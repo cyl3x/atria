@@ -1,0 +1,34 @@
+// Test config for the example's own `Counter` global: a button that bumps it and shows the count.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Counter } from "@atria/counter.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "custom-service";
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "count: \{Counter.count}"; color: Palette.foreground; vertical-alignment: center; }
+                Rectangle {
+                    height: 20pt;
+                    border-radius: 9pt / 2;
+                    background: area.has-hover ? Palette.border : Palette.background;
+                    accessible-role: button;
+                    accessible-label: "bump";
+                    accessible-action-default => { Counter.bump(); }
+                    Text { text: "bump"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    area := TouchArea { clicked => { Counter.bump(); } }
+                }
+            }
+        }
+    }
+}

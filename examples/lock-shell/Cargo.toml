@@ -1,0 +1,40 @@
+[package]
+name = "lock-shell"
+description = "Test shell: the atria runtime with a PAM stack that accepts a fixed lock password and a fake polkit helper, to walk lock screens and polkit dialogs in the headless session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "lock-shell"
+path = "src/main.rs"
+
+[[bin]]
+name = "headless-grab"
+path = "src/bin/headless-grab.rs"
+
+[[bin]]
+name = "headless-polkit-helper"
+path = "src/bin/headless-polkit-helper.rs"
+
+[dependencies]
+atria.workspace = true
+atria-core.workspace = true
+atria-e2e.workspace = true
+atria-headless-input.workspace = true
+atria-framework.workspace = true
+atria-lock.workspace = true
+atria-polkit.workspace = true
+nix = { workspace = true, features = ["user"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt"] }
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+atria-ipc.workspace = true
+tempfile.workspace = true

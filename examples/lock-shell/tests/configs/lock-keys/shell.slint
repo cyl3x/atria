@@ -1,0 +1,259 @@
+// A window that takes the keyboard and a lock window, for the lock-keys tests in
+// examples/lock-shell/tests/headless.rs: while the session is locked, only the lock window gets
+// keys. `test-lock-keys` is `on-request` with exclusive keyboard focus; its `field` and the lock
+// window's `password` (the lock window of examples/features/lock, without the status texts) show
+// where typed text arrived. The `lock` callback locks the session.
+//
+// `Bar` (`test-lock-bar`) is a window of the shell's own beside them: its `open` button opens a
+// dismissable popup, which takes a grab, and its `clicks` text counts the clicks of its `count`
+// button, for the tests that the lock takes the keyboard and the pointer from them. `Lights`
+// (`test-lock-backlight`) counts brightness events, as the lock window's `lights` text does.
+
+import { KeyboardFocus, LayerWindow, LockWindow, NormalWindow } from "@atria/lib.slint";
+import { Lock, LockPhase } from "@atria/lock.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Pad, PadButton } from "@atria/pad.slint";
+
+export component Dialog inherits LayerWindow {
+    namespace: "test-lock-keys";
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: field;
+    background: white;
+
+    callback lock();
+    lock => { Lock.lock(); }
+
+    field := TextInput {
+        width: 200px;
+        height: 20px;
+        accessible-role: text-input;
+        accessible-id: "field";
+    }
+}
+
+// The same as a normal window (`test-lock-normal`, floating, on-request): the compositor gives it
+// the keyboard when it maps, and during the lock gives it none.
+export component NormalDialog inherits NormalWindow {
+    namespace: "test-lock-normal";
+    title: "Lock normal";
+    floating: true;
+    starts-hidden: true;
+    forward-focus: field;
+    background: white;
+    preferred-width: 200px;
+    preferred-height: 20px;
+
+    field := TextInput {
+        accessible-role: text-input;
+        accessible-id: "field";
+    }
+}
+
+// A window of the shell's own with no keyboard until its `grab` handler turns its focus exclusive,
+// for the test that a window turning exclusive closes the shell's grabbing popups.
+export component Switch inherits LayerWindow {
+    namespace: "test-lock-switch";
+    anchors: { bottom: true, right: true };
+    width: 200px;
+    height: 20px;
+    background: #203020;
+    keyboard-focus: grabbing ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    forward-focus: field;
+
+    property <bool> grabbing: false;
+    callback grab();
+    grab => { root.grabbing = true; }
+
+    field := TextInput {
+        width: 200px;
+        height: 20px;
+        color: white;
+        accessible-role: text-input;
+        accessible-id: "field";
+    }
+}
+
+// A window of the shell's own that counts the brightness events the backlight service sends.
+export component Lights inherits LayerWindow {
+    namespace: "test-lock-backlight";
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 40px;
+    background: #202020;
+
+    property <int> lights: 0;
+    callback backlight-screen-changed(/* id */ string, /* brightness */ float);
+    backlight-screen-changed(id, brightness) => { root.lights += 1; }
+
+    VerticalLayout {
+        Text { text: "\{root.lights}"; color: white; accessible-role: text; accessible-id: "lights"; }
+        Text { text: "\{Backlight.screens.length}"; color: white; accessible-role: text; accessible-id: "devices"; }
+    }
+}
+
+// A window of the shell's own that takes the drops of other programs, for the test that a drag
+// hovering it when the lock starts ends, and that none is taken during the lock: `state` says
+// whether a drag hovers it, `asks` counts the hovers it was asked about.
+export component Drops inherits LayerWindow {
+    namespace: "test-lock-drop";
+    anchors: { bottom: true, right: true };
+    width: 200px;
+    height: 100px;
+    background: #203020;
+
+    property <int> asks: 0;
+
+    area := DropArea {
+        can-drop(event) => {
+            root.asks += 1;
+            return event.proposed-action;
+        }
+        dropped(event) => { return event.proposed-action; }
+    }
+    VerticalLayout {
+        Text { text: area.has-drag ? "over" : "away"; color: white; accessible-role: text; accessible-id: "state"; }
+        Text { text: "asks \{root.asks}"; color: white; accessible-role: text; accessible-id: "asks"; }
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-lock-bar";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 200px;
+    background: #202020;
+    keyboard-focus: KeyboardFocus.on-click;
+
+    property <int> clicked: 0;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #404040;
+        accessible-role: button;
+        accessible-id: "open";
+        accessible-label: "open";
+        accessible-action-default => { menu.show(); }
+        TouchArea {
+            clicked => { menu.show(); }
+        }
+    }
+
+    Rectangle {
+        x: 150px;
+        y: 0px;
+        width: 100px;
+        height: 40px;
+        background: #306030;
+        accessible-role: button;
+        accessible-id: "count";
+        accessible-label: "count";
+        accessible-action-default => { root.clicked += 1; }
+        TouchArea {
+            clicked => { root.clicked += 1; }
+        }
+    }
+
+    Text {
+        x: 0px;
+        y: 120px;
+        text: "\{root.clicked}";
+        color: white;
+        accessible-role: text;
+        accessible-id: "clicks";
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 50px;
+        Rectangle {
+            background: #606060;
+            accessible-role: text;
+            accessible-id: "popup";
+            accessible-label: "popup";
+        }
+    }
+}
+
+// A window of the shell's own that counts what a controller does: the handlers the runtime calls
+// for its buttons and its wheel, and what the `Pad` global shows.
+export component PadCounter inherits LayerWindow {
+    namespace: "test-lock-pad";
+    anchors: { bottom: true, left: true };
+    width: 300px;
+    height: 100px;
+    background: #202020;
+
+    property <int> buttons: 0;
+    property <int> wheels: 0;
+
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    callback pad-wheel-changed(/* open */ bool);
+    pad-button-changed(button, pressed) => { root.buttons += 1; }
+    pad-wheel-changed(open) => { root.wheels += 1; }
+
+    VerticalLayout {
+        Text { text: "\{Pad.controllers.length}"; color: white; accessible-role: text; accessible-id: "controllers"; }
+        Text { text: "\{root.buttons}"; color: white; accessible-role: text; accessible-id: "buttons"; }
+        Text { text: "\{root.wheels}"; color: white; accessible-role: text; accessible-id: "wheels"; }
+        Text { text: Pad.wheel-open ? "open" : "closed"; color: white; accessible-role: text; accessible-id: "wheel"; }
+    }
+}
+
+export component Locker inherits LockWindow {
+    background: black;
+
+    password := TextInput {
+        width: 200px;
+        height: 20px;
+        color: white;
+        input-type: InputType.password;
+        accessible-role: text-input;
+        accessible-id: "password";
+        accepted => {
+            Lock.answer(self.text);
+            self.text = "";
+        }
+        edited => { unsent.restart(); }
+    }
+
+    // an unsent password goes after 10 s without an edit and when the phase leaves `locked`
+    unsent := Timer {
+        interval: 10s;
+        running: password.text != "";
+        triggered => { password.text = ""; }
+    }
+    property <LockPhase> phase: Lock.phase;
+    changed phase => {
+        if (root.phase != LockPhase.locked) { password.text = ""; }
+    }
+
+    property <int> lights: 0;
+    callback backlight-screen-changed(/* id */ string, /* brightness */ float);
+    backlight-screen-changed(id, brightness) => { root.lights += 1; }
+    Text {
+        y: 60px;
+        text: "\{root.lights}";
+        color: white;
+        accessible-role: text;
+        accessible-id: "lights";
+    }
+
+    property <int> pad-presses: 0;
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    pad-button-changed(button, pressed) => { root.pad-presses += 1; }
+    Text {
+        y: 40px;
+        text: "\{root.pad-presses}";
+        color: white;
+        accessible-role: text;
+        accessible-id: "pad-presses";
+    }
+
+    init => { password.focus(); }
+}

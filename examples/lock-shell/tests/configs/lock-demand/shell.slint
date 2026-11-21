@@ -1,0 +1,79 @@
+// A bar with a clock, a `Logic` window and a lock window that each count the events the lock
+// leaves to some windows, for the lock-and-unlock test in examples/lock-shell/tests/headless.rs.
+// While the session is locked the bar counts and asks nothing, a service event reaches the lock
+// window and the `Logic` window, and a controller's event only the lock window. Test hooks: the
+// `test-lock-demand-bar` namespace and the `accessible-id`s `seconds`, `lights`, `pads`,
+// `logic-lights`, `logic-pads` and `controllers`; the lock window's `lock-lights`, `lock-pads` and
+// `password`.
+
+import { LayerWindow, LockWindow, Logic } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Clock } from "@atria/clock.slint";
+import { Pad, PadButton } from "@atria/pad.slint";
+
+export global State {
+    in-out property <int> logic-lights: 0;
+    in-out property <int> logic-pads: 0;
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-lock-demand-bar";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 120px;
+    background: #204060;
+
+    property <int> lights: 0;
+    property <int> pads: 0;
+    callback lock();
+    lock => { Lock.lock(); }
+    callback backlight-screen-changed(/* id */ string, /* brightness */ float);
+    backlight-screen-changed(id, brightness) => { root.lights += 1; }
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    pad-button-changed(button, pressed) => { root.pads += 1; }
+
+    VerticalLayout {
+        Text { text: Clock.format(Clock.now-every(1s), "%S"); color: white; accessible-role: text; accessible-id: "seconds"; }
+        Text { text: "\{root.lights}"; color: white; accessible-role: text; accessible-id: "lights"; }
+        Text { text: "\{root.pads}"; color: white; accessible-role: text; accessible-id: "pads"; }
+        Text { text: "\{State.logic-lights}"; color: white; accessible-role: text; accessible-id: "logic-lights"; }
+        Text { text: "\{State.logic-pads}"; color: white; accessible-role: text; accessible-id: "logic-pads"; }
+        Text { text: "\{Pad.controllers.length}"; color: white; accessible-role: text; accessible-id: "controllers"; }
+    }
+}
+
+export component Tally inherits Logic {
+    callback backlight-screen-changed(/* id */ string, /* brightness */ float);
+    backlight-screen-changed(id, brightness) => { State.logic-lights += 1; }
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    pad-button-changed(button, pressed) => { State.logic-pads += 1; }
+}
+
+export component Locker inherits LockWindow {
+    background: black;
+
+    property <int> lights: 0;
+    property <int> pads: 0;
+    callback backlight-screen-changed(/* id */ string, /* brightness */ float);
+    backlight-screen-changed(id, brightness) => { root.lights += 1; }
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    pad-button-changed(button, pressed) => { root.pads += 1; }
+
+    password := TextInput {
+        width: 200px;
+        height: 20px;
+        color: white;
+        input-type: InputType.password;
+        accessible-role: text-input;
+        accessible-id: "password";
+        accepted => {
+            Lock.answer(self.text);
+            self.text = "";
+        }
+    }
+    Text { y: 40px; text: "\{root.lights}"; color: white; accessible-role: text; accessible-id: "lock-lights"; }
+    Text { y: 60px; text: "\{root.pads}"; color: white; accessible-role: text; accessible-id: "lock-pads"; }
+
+    init => { password.focus(); }
+}

@@ -5,6 +5,8 @@ members = [
     "crates/runtime/*",
     "crates/services/*",
     "crates/testing/*",
+    "examples/custom-service",
+    "examples/lock-shell",
 ]
 
 [workspace.package]

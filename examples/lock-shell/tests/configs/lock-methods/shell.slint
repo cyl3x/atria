@@ -1,0 +1,79 @@
+// A lock screen with a passive method beside the password, for the methods tests in
+// examples/lock-shell/tests/headless.rs: `settings.toml` sets up the fingerprint method, which
+// lock-shell answers from the file `accept-atria-lock-fingerprint` in the session's runtime
+// directory. The `accessible-id`s (`phase`, `methods`, `password`) are what the tests find
+// elements by; `lock` is the handler that locks the session.
+
+import { LayerWindow, LockWindow, SecretField } from "@atria/lib.slint";
+import { Lock, LockMethodState, LockPhase } from "@atria/lock.slint";
+
+global Names {
+    public pure function phase-name(phase: LockPhase) -> string {
+        if phase == LockPhase.locking { return "locking"; }
+        if phase == LockPhase.locked { return "locked"; }
+        if phase == LockPhase.unlocking { return "unlocking"; }
+        return "unlocked";
+    }
+
+    public pure function method-state-name(state: LockMethodState) -> string {
+        if state == LockMethodState.active { return "active"; }
+        if state == LockMethodState.paused { return "paused"; }
+        if state == LockMethodState.unavailable { return "unavailable"; }
+        if state == LockMethodState.exhausted { return "exhausted"; }
+        return "idle";
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-lock-methods-bar";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 20px;
+    background: #202020;
+
+    callback lock();
+    lock => { Lock.lock(); }
+
+    Text {
+        text: "lock: " + Names.phase-name(Lock.phase);
+        color: white;
+        accessible-role: text;
+        accessible-id: "bar-phase";
+    }
+}
+
+export component Locker inherits LockWindow {
+    background: black;
+
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: "phase " + Names.phase-name(Lock.phase);
+            color: white;
+            accessible-role: text;
+            accessible-id: "phase";
+        }
+        for method in Lock.methods: Text {
+            text: method.label + " " + Names.method-state-name(method.state) + (method.has-message ? ", " + method.message.text : "");
+            color: white;
+            accessible-role: text;
+            accessible-id: "methods";
+        }
+        Text {
+            text: Lock.prompt;
+            color: white;
+            accessible-role: text;
+            accessible-id: "prompt";
+        }
+        SecretField {
+            color: white;
+            input-type: Lock.prompt-secret ? InputType.password : InputType.text;
+            enabled: Lock.answerable || Lock.awaiting;
+            autofocus: true;
+            accessible-label: "password";
+            accessible-id: "password";
+            key: Lock.phase == LockPhase.locked ? "" : "away";
+            submitted(secret) => { Lock.answer(secret); }
+        }
+    }
+}

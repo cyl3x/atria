@@ -1633,6 +1633,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "custom-service"
+version = "0.1.0"
+dependencies = [
+ "atria",
+ "atria-core",
+ "atria-e2e",
+ "atria-test-support",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3450,6 +3463,25 @@ name = "litrs"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
+
+[[package]]
+name = "lock-shell"
+version = "0.1.0"
+dependencies = [
+ "atria",
+ "atria-core",
+ "atria-e2e",
+ "atria-framework",
+ "atria-headless-input",
+ "atria-ipc",
+ "atria-lock",
+ "atria-polkit",
+ "nix 0.29.0",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus 6.2.1",
+]
 
 [[package]]
 name = "lock_api"
