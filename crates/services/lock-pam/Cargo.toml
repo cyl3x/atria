@@ -1,0 +1,42 @@
+[package]
+name = "atria-lock-pam"
+description = "The authentication methods of the lock screen: the atria-lock-auth helper's program, which asks PAM in a process of its own, so that only its binary links libpam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# a helper that reads its PAM stacks from the directory $ATRIA_TEST_PAM_CONFDIR names, for the
+# tests of this crate; never part of a shell
+test-confdir = []
+
+[[bin]]
+name = "atria-lock-auth-confdir"
+path = "src/bin/atria-lock-auth-confdir.rs"
+required-features = ["test-confdir"]
+
+[[test]]
+name = "methods"
+required-features = ["test-confdir"]
+
+[dependencies]
+atria-core.workspace = true
+atria-lock.workspace = true
+# libpam, linked: the dev shell and the package have it (flake.nix)
+nonstick.workspace = true
+rustix = { workspace = true, features = ["process"] }
+thiserror.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# the feature of its own tests, which need the helper that reads a confdir
+atria-lock-pam = { path = ".", features = ["test-confdir"] }
+atria-test-support.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
