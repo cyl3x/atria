@@ -1,0 +1,19 @@
+name: vendor-probe
+
+# reports when the vendored patch series no longer rebases onto the newest Slint or femtovg release (vendor/README.md)
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: patch series rebase onto the newest releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: tools/vendor.sh probe

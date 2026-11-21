@@ -1,0 +1,21 @@
+name: advisories
+
+# a new advisory shows up without a push; a schedule in ci.yml would rerun every job
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    name: cargo deny advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: tools/vendor.sh refresh
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - run: nix shell nixpkgs#cargo nixpkgs#cargo-deny --command cargo deny check advisories
