@@ -1,0 +1,23 @@
+[package]
+name = "atria-pictures"
+description = "Reading pictures from files a service didn't vet: regular files only, size caps, decoder limits, PNG, JPEG and SVG"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+image.workspace = true
+percent-encoding.workspace = true
+resvg.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+tracing.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+tempfile.workspace = true
