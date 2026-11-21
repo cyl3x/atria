@@ -1,0 +1,152 @@
+// The keyboard layout popup: the layouts as boxes with their short names, shown 150 ms after the
+// first Super+Space and committed when Super is let go. The bar's indicator follows the layout the
+// compositor reports.
+import { Keyboard, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Strings } from "@atria/strings.slint";
+import { ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component LayoutSwitcher inherits ShellWindow {
+    namespace: "gnome-layout-switcher";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: keys;
+    escape-hides: true;
+    linger: Theme.fade;
+
+    // set when a handler opens it, so that a second press before the window is mapped goes on
+    property <bool> open;
+    property <bool> up;
+    property <int> selected;
+    property <int> count: Compositor.keyboard-layouts.length;
+    property <int> active: Lists.find-compositor-keyboard-layout(Compositor.keyboard-layouts, [Lists.equals("id", Compositor.keyboard-layout.id)]);
+    callback hidden();
+    hidden => {
+        root.open = false;
+        root.up = false;
+    }
+
+    function begin(by: int) {
+        root.selected = root.count > 0 ? Math.mod(max(root.active, 0) + by + root.count, root.count) : 0;
+        root.up = false;
+        root.open = true;
+        Surface.show();
+    }
+
+    function step(by: int) {
+        if root.count > 0 {
+            root.selected = Math.mod(root.selected + by + root.count, root.count);
+        }
+    }
+
+    // switches to the chosen layout and closes
+    function choose(index: int) {
+        if index >= 0 && index < root.count {
+            Compositor.set-keyboard-layout(Compositor.keyboard-layouts[index].id);
+        }
+        root.open = false;
+        Surface.hide();
+    }
+
+    // bindsym $mod+space nop atria call switch-layout
+    callback switch-layout();
+    switch-layout => {
+        if root.open { root.step(1); } else { root.begin(1); }
+    }
+    // bindsym $mod+Shift+space nop atria call switch-layout-previous
+    callback switch-layout-previous();
+    switch-layout-previous => {
+        if root.open { root.step(-1); } else { root.begin(-1); }
+    }
+
+    // Super up when the window gets the keyboard: its release came before the window could see it
+    property <bool> released: root.open && Surface.keyboard-focused && !Keyboard.modifiers.meta;
+    changed released => {
+        if root.released { root.choose(root.selected); }
+    }
+
+    Timer {
+        interval: Theme.switcher-delay;
+        running: root.open && !root.up;
+        triggered => { root.up = true; }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.choose(root.selected);
+                return accept;
+            }
+            reject
+        }
+        key-released(event) => {
+            if event.text == Key.Meta {
+                root.choose(root.selected);
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            background: Theme.osd-bg;
+            border-radius: Theme.switcher-radius;
+            border-color: #ffffff05;
+            border-width: 1px;
+            opacity: root.up && Surface.visible ? 1 : 0;
+            animate opacity { duration: Theme.fade; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                alignment: center;
+                for layout[index] in Compositor.keyboard-layouts: Rectangle {
+                    width: Theme.layout-box + 12px;
+                    height: column.preferred-height;
+                    border-radius: Theme.tile-radius;
+                    background: index == root.selected ? Theme.system-selected : transparent;
+                    accessible-role: button;
+                    accessible-label: layout.name;
+                    accessible-id: "layout/" + layout.id;
+                    accessible-description: index == root.selected ? "selected" : "";
+                    accessible-action-default => { root.choose(index); }
+
+                    column := VerticalLayout {
+                        padding: 6px;
+                        spacing: 6px;
+                        Rectangle {
+                            height: Theme.layout-box;
+                            Text {
+                                text: Strings.capture("^[a-zA-Z]+", layout.id);
+                                color: Theme.system-fg;
+                                font-size: Theme.layout-font;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: layout.name;
+                            color: Theme.system-fg;
+                            font-size: Theme.font-small;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(index); }
+                    }
+                }
+            }
+        }
+    }
+}

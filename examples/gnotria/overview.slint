@@ -1,0 +1,393 @@
+// The overview: a full-screen layer over the output with the focus. A search field takes typing at
+// once, a strip of thumbnails shows the output's workspaces (with more than one), the current
+// workspace is one large rounded box with its windows where they sit, and the dash is at the
+// bottom. Super (a sway binding), Activities, Escape and a click on the background toggle or close it.
+import { KeyboardFocus, Layer, Lists, Screen, Shell, Surface } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
+import { Images } from "@atria/images.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Dash } from "dock.slint";
+import { AppIcon, AppTile, Glyph, SearchField, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { State } from "state.slint";
+import { Theme } from "theme.slint";
+
+// A workspace of the strip: its windows as boxes in a small rounded rectangle, a ring around the
+// shown one.
+component WorkspaceThumb inherits Rectangle {
+    in property <CompositorWorkspace> workspace;
+    callback clicked();
+
+    property <float> scale: Theme.thumb-scale;
+
+    width: root.workspace.width * root.scale * 1px + 6px;
+    height: root.workspace.height * root.scale * 1px + 6px;
+    border-radius: Theme.small-radius;
+    border-width: 3px;
+    border-color: root.workspace.visible ? Theme.accent : transparent;
+    accessible-role: button;
+    accessible-label: root.workspace.name;
+    accessible-id: "overview-workspace/" + root.workspace.name;
+    accessible-description: root.workspace.visible ? "shown" : "";
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 4px;
+        background: Theme.thumb-bg;
+        clip: true;
+
+        for window in Compositor.windows-of(root.workspace.id): Rectangle {
+            visible: window.visible;
+            z: window.z;
+            x: window.x * root.scale * 1px;
+            y: window.y * root.scale * 1px;
+            width: window.width * root.scale * 1px;
+            height: window.height * root.scale * 1px;
+            border-radius: 1px;
+            background: Theme.system-selected;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A window of the large workspace, where it sits: its picture, else its icon on the base colour.
+// The picture takes an application icon over its lower edge, and the pointer brings a caption and
+// a close button and grows it.
+component PreviewWindow inherits Rectangle {
+    in property <CompositorWindow> window;
+    // the size the picture is asked at, once the window has grown to its final place
+    in property <length> asked-width;
+    in property <length> asked-height;
+    in property <bool> pictures;
+    in property <float> progress;
+    callback clicked();
+    callback close();
+
+    property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
+    // the one under the pointer is kept current, the others are taken once
+    property <image> picture: root.pictures
+        ? (root.hot ? Capture.preview-every(root.target, root.asked-width, root.asked-height, 500ms) : Capture.preview(root.target, root.asked-width, root.asked-height))
+        : @image-url("");
+    property <bool> has-picture: root.picture.width > 0;
+    // the close button sits partly outside the window, so the pointer on it keeps the window hot
+    property <bool> over-close;
+    out property <bool> hot: area.has-hover || root.over-close;
+    property <length> grow: root.hot ? 5px : 0px;
+
+    accessible-role: button;
+    accessible-label: root.window.title;
+    accessible-id: "overview-window/" + root.window.id;
+    accessible-description: root.has-picture ? "preview" : "box";
+    accessible-action-default => { root.clicked(); }
+
+    frame := Rectangle {
+        x: -root.grow;
+        y: -root.grow;
+        width: root.width + 2 * root.grow;
+        height: root.height + 2 * root.grow;
+        border-radius: Theme.preview-radius;
+        background: root.has-picture ? transparent : Theme.thumb-bg;
+        clip: true;
+
+        if root.has-picture: Image {
+            source: root.picture;
+            width: parent.width;
+            height: parent.height;
+            image-fit: contain;
+        }
+        if !root.has-picture: AppIcon {
+            app-id: root.window.app-id;
+            size: min(Theme.grid-icon, parent.width / 2, parent.height / 2);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    Rectangle {
+        x: frame.x;
+        y: frame.y;
+        width: frame.width;
+        height: frame.height;
+        border-radius: Theme.preview-radius;
+        border-width: root.hot ? 3px : 0px;
+        border-color: Theme.accent;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.has-picture: AppIcon {
+        app-id: root.window.app-id;
+        size: Theme.overview-icon;
+        x: (root.width - self.width) / 2;
+        // 70 % of it over the window
+        y: root.height - 0.7 * self.height;
+        opacity: root.progress;
+    }
+    if root.hot: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.has-picture ? root.height + 0.3 * Theme.overview-icon + 6px : root.height + 6px;
+        width: min(caption.preferred-width + 24px, max(root.width, 160px));
+        height: caption.preferred-height + 12px;
+        border-radius: Theme.pill;
+        background: Theme.tooltip-bg;
+        border-width: 1px;
+        border-color: Theme.tooltip-border;
+        caption := Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: root.window.title;
+            color: Theme.system-fg;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.hot: Rectangle {
+        x: root.width + root.grow - 16px;
+        y: -root.grow - 16px;
+        width: 32px;
+        height: 32px;
+        border-radius: Theme.pill;
+        background: Theme.close-bg;
+        accessible-role: button;
+        accessible-label: @tr("Close {}", root.window.title);
+        accessible-id: "overview-close/" + root.window.id;
+        accessible-action-default => { root.close(); }
+        Glyph {
+            name: "window-close-symbolic";
+            size: Theme.icon-medium;
+            tint: Theme.system-fg;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => { root.over-close = self.has-hover; }
+            clicked => { root.close(); }
+        }
+    }
+}
+
+export component Overview inherits ShellWindow {
+    namespace: "gnome-overview";
+    group: "gnome-overlay";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    linger: Theme.slide;
+    forward-focus: search;
+    escape-hides: true;
+    background: Theme.overview-bg;
+
+    callback shown();
+    callback hidden();
+    // the result the arrows point at
+    property <int> selected;
+    property <bool> searching: search.text != "";
+    // the overview isn't per output: the output the compositor mapped it on has the workspaces to show
+    property <[int]> workspaces: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    property <int> current: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name), Lists.equals("visible", "true")]);
+    property <[ApplicationEntry]> found: Applications.search(search.text, 12);
+    property <bool> pictures: Capture.windows-supported && Toplevels.toplevels.length > 0;
+
+    // 0 closed, 1 open: the workspace's box grows from the output to its place, the rest fades in
+    property <float> progress: Surface.visible ? 1 : 0;
+    animate progress { duration: Theme.slide; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    changed progress => { State.overview-progress = root.progress; }
+
+    // the workspace area's size, which a window's box is relative to
+    property <float> area-width: root.current >= 0 ? max(Compositor.workspaces[root.current].width, 1) : max(root.width / 1px, 1);
+    property <float> area-height: root.current >= 0 ? max(Compositor.workspaces[root.current].height, 1) : max(root.height / 1px, 1);
+    // the vertical rhythm is 2 % of the output's height
+    property <length> gap: root.height * 0.02;
+    property <bool> strip: root.workspaces.length > 1 && !root.searching;
+    property <length> search-bottom: 12px + Theme.search-height + 6px;
+    property <length> strip-top: root.search-bottom + 0.6 * root.gap;
+    property <length> strip-height: root.area-height * Theme.thumb-scale * 1px + 6px;
+    property <length> box-top: root.strip ? root.strip-top + root.strip-height + 0.4 * root.gap : root.search-bottom + root.gap;
+    property <length> box-bottom: root.height - Theme.dash-margin - Theme.dash-icon - Theme.dash-item-pad - Theme.dash-item-bottom - 2 * Theme.dash-pad-y - root.gap;
+    // the box at its place
+    property <float> fit: max(0.01, min((root.width - 2 * root.gap) / 1px / root.area-width, (root.box-bottom - root.box-top) / 1px / root.area-height));
+    property <length> final-width: root.area-width * root.fit * 1px;
+    property <length> final-height: root.area-height * root.fit * 1px;
+    property <length> final-x: (root.width - root.final-width) / 2;
+    property <length> final-y: root.box-top + (root.box-bottom - root.box-top - root.final-height) / 2;
+    // and as it grows: from the output's place and size to the final ones
+    property <length> box-x: root.final-x * root.progress;
+    property <length> box-y: root.final-y * root.progress;
+    property <length> box-width: root.width + (root.final-width - root.width) * root.progress;
+    property <length> box-height: root.height + (root.final-height - root.height) * root.progress;
+    property <float> scale: root.box-width / 1px / root.area-width;
+
+    // the current workspace's windows laid out in a grid of near-square cells
+    property <[CompositorWindow]> shown-windows: Compositor.windows-of(root.current >= 0 ? Compositor.workspaces[root.current].id : "");
+    property <float> columns: max(1, Math.ceil(Math.sqrt(root.shown-windows.length)));
+    property <float> grid-rows: max(1, Math.ceil(root.shown-windows.length / root.columns));
+    property <length> cell-width: (root.final-width - 2 * Theme.preview-pad - (root.columns - 1) * Theme.preview-gap) / root.columns;
+    property <length> cell-height: (root.final-height - 2 * Theme.preview-pad - (root.grid-rows - 1) * Theme.preview-gap) / root.grid-rows;
+
+    // a start from an empty field, or from what was typed into the app grid (the show's argument)
+    shown => {
+        search.text = Surface.argument;
+        root.selected = 0;
+        search.focus-end();
+    }
+    hidden => { search.text = ""; }
+
+    function dismiss() { Surface.hide(); }
+
+    function launch(index: int) {
+        if index >= 0 && index < root.found.length {
+            Applications.launch(root.found[index].id, "");
+            root.dismiss();
+        }
+    }
+
+    // one element that fills the window: the layers below are placed by x and y in it
+    Rectangle {
+        TouchArea {
+            clicked => { root.dismiss(); }
+        }
+
+        // the workspace's box: its wallpaper where one is set, else the base colour
+        if !root.searching: Rectangle {
+            x: root.box-x;
+            y: root.box-y;
+            width: root.box-width;
+            height: root.box-height;
+            border-radius: Theme.workspace-radius * root.progress;
+            background: Theme.workspace-bg;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000066;
+            clip: true;
+
+            if Settings.wallpaper != "": Image {
+                source: Images.cover(Settings.wallpaper, root.width, root.height);
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+            }
+            TouchArea {
+                clicked => { root.dismiss(); }
+            }
+        }
+        // the windows in rows of a centred grid, each at its own aspect ratio and at most 0.95 of
+        // its size in the box; they travel from where they sit as the box grows
+        if !root.searching: Rectangle {
+            x: root.box-x;
+            y: root.box-y;
+            width: root.box-width;
+            height: root.box-height;
+            for window[index] in root.shown-windows: PreviewWindow {
+                // the icon hangs 30 % below its window, which the cell leaves room for
+                property <length> room: 0.3 * Theme.overview-icon;
+                property <float> grid-row: Math.floor(index / root.columns);
+                property <float> in-row: min(root.columns, root.shown-windows.length - self.grid-row * root.columns);
+                property <float> final-scale: min(0.95 * root.fit, root.cell-width / 1px / window.width, (root.cell-height - self.room) / 1px / window.height);
+                property <length> final-w: window.width * self.final-scale * 1px;
+                property <length> final-h: window.height * self.final-scale * 1px;
+                property <length> final-left: Theme.preview-pad + (root.final-width - 2 * Theme.preview-pad - self.in-row * root.cell-width - (self.in-row - 1) * Theme.preview-gap) / 2
+                    + (index - self.grid-row * root.columns) * (root.cell-width + Theme.preview-gap) + (root.cell-width - self.final-w) / 2;
+                property <length> final-top: Theme.preview-pad + self.grid-row * (root.cell-height + Theme.preview-gap) + (root.cell-height - self.room - self.final-h) / 2;
+
+                window: window;
+                pictures: root.pictures;
+                progress: root.progress;
+                asked-width: ceil(window.width * self.final-scale / 64) * 64px;
+                asked-height: ceil(window.height * self.final-scale / 64) * 64px;
+                visible: window.visible;
+                z: self.hot ? 1000 : window.z;
+                x: window.x * 1px * (1 - root.progress) + self.final-left * root.progress;
+                y: window.y * 1px * (1 - root.progress) + self.final-top * root.progress;
+                width: window.width * 1px * (1 - root.progress) + self.final-w * root.progress;
+                height: window.height * 1px * (1 - root.progress) + self.final-h * root.progress;
+                clicked => {
+                    Compositor.activate(window.id);
+                    root.dismiss();
+                }
+                close => { Compositor.close(window.id); }
+            }
+        }
+
+        // the thumbnails, with more than one workspace
+        if root.strip: HorizontalLayout {
+            y: root.strip-top;
+            height: root.strip-height;
+            alignment: center;
+            spacing: 6px;
+            opacity: root.progress;
+            for index in root.workspaces: WorkspaceThumb {
+                workspace: Compositor.workspaces[index];
+                clicked => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
+            }
+        }
+
+        // the results are the applications, over an overlay card
+        if root.searching: Rectangle {
+            x: (root.width - self.width) / 2;
+            y: root.search-bottom + root.gap;
+            width: card.preferred-width;
+            height: card.preferred-height;
+            border-radius: Theme.dash-radius - 4px;
+            background: Theme.dash-bg;
+            accessible-role: list;
+            accessible-label: @tr("Search results");
+
+            card := VerticalLayout {
+                padding: 12px;
+                if root.found.length == 0: Text {
+                    text: @tr("No results");
+                    color: Theme.system-dim;
+                    font-size: Theme.font-title-1;
+                    font-weight: Theme.weight-heavy;
+                    horizontal-alignment: center;
+                    min-width: Theme.search-width;
+                    min-height: 2 * Theme.font-title-1;
+                }
+                GridLayout {
+                    spacing: 30px;
+                    for entry[index] in root.found: AppTile {
+                        row: index / 6;
+                        col: Math.mod(index, 6);
+                        app-id: entry.id;
+                        icon-name: entry.icon;
+                        name: entry.name;
+                        id: "result/" + entry.id;
+                        selected: index == root.selected;
+                        clicked => { root.launch(index); }
+                    }
+                }
+            }
+        }
+
+        search := SearchField {
+            x: (root.width - self.width) / 2;
+            y: 12px;
+            placeholder: @tr("Type to search");
+            opacity: root.progress;
+            edited => { root.selected = 0; }
+            accepted => { root.launch(root.selected); }
+            moved(step) => { root.selected = max(min(root.selected + step, root.found.length - 1), 0); }
+        }
+
+        if !root.searching: Dash {
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height - Theme.dash-margin;
+            opacity: root.progress;
+            activated => { root.dismiss(); }
+            apps-clicked => { Shell.show("gnome-app-grid"); }
+        }
+    }
+}

@@ -1,0 +1,352 @@
+// The Alt+Tab switcher: the applications as icons in a row, the most recently used first. The list
+// shows 150 ms after the first Tab, and after 500 ms on one application its windows as pictures
+// under it. The sway bindings call the handlers below; the shell holds the keyboard while it is
+// open and takes the release of Alt itself. Alt+` goes through the windows of the focused
+// application. Q quits the selected application, W or F4 closes its window.
+import { Keyboard, KeyboardFocus, Layer, Lists, Screen, Surface } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Compositor, CompositorWindow } from "@atria/compositor.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Closer } from "dock.slint";
+import { AppIcon, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// An application of the list: the icon over the name.
+component AppItem inherits Rectangle {
+    in property <string> app-id;
+    in property <string> name;
+    in property <bool> selected;
+    in property <length> icon;
+    callback clicked();
+
+    width: root.icon + 12px;
+    height: column.preferred-height;
+    border-radius: Theme.tile-radius;
+    background: root.selected ? Theme.system-selected : transparent;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-id: "switcher/" + root.name;
+    accessible-description: root.selected ? "selected" : "";
+    accessible-action-default => { root.clicked(); }
+
+    column := VerticalLayout {
+        padding: 6px;
+        spacing: 6px;
+        AppIcon { app-id: root.app-id; size: root.icon; }
+        Text {
+            text: root.name;
+            color: Theme.system-fg;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A window as a picture 256 px wide, its icon on the base colour while there is none, and the title.
+component WindowItem inherits Rectangle {
+    in property <CompositorWindow> window;
+    in property <bool> selected;
+    in property <bool> pictures;
+    callback clicked();
+
+    property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
+    property <image> picture: root.pictures ? Capture.preview(root.target, Theme.switcher-thumb, Theme.switcher-thumb * 9 / 16) : @image-url("");
+
+    width: Theme.switcher-thumb + 12px;
+    height: column.preferred-height;
+    border-radius: Theme.tile-radius;
+    background: root.selected ? Theme.system-selected : transparent;
+    accessible-role: button;
+    accessible-label: root.window.title;
+    accessible-id: "switcher-window/" + root.window.id;
+    accessible-description: root.selected ? "selected" : "";
+    accessible-action-default => { root.clicked(); }
+
+    column := VerticalLayout {
+        padding: 6px;
+        spacing: 6px;
+        Rectangle {
+            height: Theme.switcher-thumb * 9 / 16;
+            border-radius: Theme.small-radius;
+            background: Theme.thumb-bg;
+            clip: true;
+            if root.picture.width > 0: Image {
+                source: root.picture;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+            }
+            if root.picture.width <= 0: AppIcon {
+                app-id: root.window.app-id;
+                size: 64px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.window.title;
+            color: Theme.system-fg;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Switcher inherits ShellWindow {
+    namespace: "gnome-switcher";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: keys;
+    escape-hides: true;
+    linger: Theme.fade;
+
+    // set when a handler opens it, so that a second Tab before the window is mapped goes on
+    property <bool> open;
+    // Alt+` cycles the windows of one application instead of the applications
+    property <bool> windows-mode;
+    // opened without Alt held: it closes by itself after a pause, and on Return or a click
+    property <bool> sticky;
+    // the list shows 150 ms after it opened, the windows under it 500 ms after the last step
+    property <bool> up;
+    property <bool> thumbs;
+    property <bool> quitting;
+    property <string> current-app;
+    property <int> selected;
+    property <[string]> apps: Lists.distinct-compositor-window(Compositor.windows, [Lists.equals("own", "false")], "app-id");
+    property <[int]> app-windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.current-app), Lists.equals("own", "false")]);
+    property <int> count: root.windows-mode ? root.app-windows.length : root.apps.length;
+    // the application the selection is on, and its windows, most recently used first
+    property <string> selected-app: root.windows-mode ? root.current-app : root.selected < root.apps.length ? root.apps[root.selected] : "";
+    property <[int]> selected-windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.selected-app), Lists.equals("own", "false")]);
+    // 96 px icons, 48 px when the list would be wider than the output
+    property <length> icon-size: root.apps.length * (Theme.switcher-icon + 24px) + 24px > Screen.width * 0.9 && Screen.width > 0 ? 48px : Theme.switcher-icon;
+    property <bool> pictures: Capture.windows-supported && Toplevels.toplevels.length > 0 && root.up;
+    callback hidden();
+    hidden => {
+        root.open = false;
+        root.up = false;
+        root.thumbs = false;
+    }
+
+    pure function name-of(app-id: string) -> string {
+        Applications.entry-for(app-id).name != "" ? Applications.entry-for(app-id).name : app-id
+    }
+
+    // the windows are current when a handler runs, though the window is hidden: a call counts them
+    function begin(windows: bool, first: int, sticky: bool) {
+        if Compositor.windows.length == 0 { return; }
+        root.windows-mode = windows;
+        root.current-app = windows ? Compositor.windows[0].app-id : "";
+        if root.count == 0 { return; }
+        root.sticky = sticky;
+        root.selected = Math.mod(first + root.count, root.count);
+        root.up = false;
+        root.thumbs = false;
+        root.open = true;
+        Surface.show();
+    }
+
+    // every step restarts the waits for the windows under the list and for the pause that closes it
+    function step(by: int) {
+        if root.count > 0 {
+            root.selected = Math.mod(root.selected + by + root.count, root.count);
+            root.thumbs = false;
+            thumbs-wait.restart();
+            idle.restart();
+        }
+    }
+
+    function finish() {
+        root.open = false;
+        Surface.hide();
+    }
+
+    // focuses the chosen item and closes
+    function choose(index: int) {
+        if root.windows-mode && index < root.app-windows.length {
+            Compositor.activate(Compositor.windows[root.app-windows[index]].id);
+        } else if !root.windows-mode && index < root.apps.length {
+            let window = Lists.find-compositor-window(Compositor.windows, [Lists.equals("app-id", root.apps[index]), Lists.equals("own", "false")]);
+            if window >= 0 {
+                Compositor.activate(Compositor.windows[window].id);
+            }
+        }
+        root.finish();
+    }
+
+    // closes the window the selection is on: the application's front window, or the chosen one
+    function close-window() {
+        if root.windows-mode && root.selected < root.app-windows.length {
+            Compositor.close(Compositor.windows[root.app-windows[root.selected]].id);
+        } else if root.selected-windows.length > 0 {
+            Compositor.close(Compositor.windows[root.selected-windows[0]].id);
+        }
+    }
+
+    changed count => {
+        if root.open && root.count == 0 {
+            root.finish();
+        } else if root.selected >= root.count {
+            root.selected = max(root.count - 1, 0);
+        }
+    }
+
+    // bindsym Mod1+Tab nop atria call switcher-next
+    callback switcher-next();
+    switcher-next => {
+        if root.open { root.step(1); } else { root.begin(false, 1, false); }
+    }
+    // bindsym Mod1+Shift+Tab nop atria call switcher-prev
+    callback switcher-prev();
+    switcher-prev => {
+        if root.open { root.step(-1); } else { root.begin(false, -1, false); }
+    }
+    // bindsym Mod1+grave nop atria call switcher-window-next
+    callback switcher-window-next();
+    switcher-window-next => {
+        if root.open { root.step(1); } else { root.begin(true, 1, false); }
+    }
+    // bindsym $mod+Tab nop atria call switcher-show: no modifier is held, so it closes on Return, a
+    // click, or by itself after a pause
+    callback switcher-show();
+    switcher-show => {
+        if root.open { root.step(1); } else { root.begin(false, 1, true); }
+    }
+    // bindsym --release Alt_L nop atria call switcher-commit: the same as letting go of Alt
+    // while the window has the keyboard, for a tap that is over before it has
+    callback switcher-commit();
+    switcher-commit => {
+        if root.open && !root.sticky { root.choose(root.selected); }
+    }
+
+    // Alt up when the window gets the keyboard: its release came before the window could see it
+    property <bool> released: root.open && !root.sticky && Surface.keyboard-focused && !Keyboard.modifiers.alt;
+    changed released => {
+        if root.released { root.choose(root.selected); }
+    }
+
+    Timer {
+        interval: Theme.switcher-delay;
+        running: root.open && !root.up;
+        triggered => { root.up = true; thumbs-wait.restart(); }
+    }
+    thumbs-wait := Timer {
+        interval: Theme.switcher-thumbs-delay;
+        running: root.open && root.up && !root.thumbs && !root.windows-mode;
+        triggered => { root.thumbs = true; }
+    }
+    idle := Timer {
+        interval: Theme.switcher-timeout;
+        running: root.open && root.sticky;
+        triggered => { root.choose(root.selected); }
+    }
+    // raised long enough for every Closer to see it, then dropped, so a later window isn't closed on arrival
+    Timer {
+        interval: 150ms;
+        running: root.quitting;
+        triggered => { root.quitting = false; }
+    }
+    for window in root.selected-windows: Closer {
+        window-id: Compositor.windows[window].id;
+        go: root.quitting;
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || (event.text == Key.Tab && !event.modifiers.shift) {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift) {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.choose(root.selected);
+                return accept;
+            }
+            if event.text == "q" {
+                root.quitting = true;
+                return accept;
+            }
+            if event.text == "w" || event.text == Key.F4 {
+                root.close-window();
+                return accept;
+            }
+            reject
+        }
+        key-released(event) => {
+            if event.text == Key.Alt && !root.sticky {
+                root.choose(root.selected);
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            spacing: 24px;
+            opacity: root.up && Surface.visible ? 1 : 0;
+            animate opacity { duration: Theme.fade; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+            Rectangle {
+                background: Theme.osd-bg;
+                border-radius: Theme.switcher-radius;
+                border-color: #ffffff05;
+                border-width: 1px;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    alignment: center;
+                    if !root.windows-mode: HorizontalLayout {
+                        spacing: 12px;
+                        for index in root.apps.length: AppItem {
+                            app-id: root.apps[index];
+                            name: root.name-of(root.apps[index]);
+                            icon: root.icon-size;
+                            selected: index == root.selected;
+                            clicked => { root.choose(index); }
+                        }
+                    }
+                    if root.windows-mode: HorizontalLayout {
+                        spacing: 12px;
+                        for index in root.app-windows.length: WindowItem {
+                            window: Compositor.windows[root.app-windows[index]];
+                            pictures: root.pictures;
+                            selected: index == root.selected;
+                            clicked => { root.choose(index); }
+                        }
+                    }
+                }
+            }
+            // after a pause on one application: its windows
+            if root.thumbs && root.selected-windows.length > 0: Rectangle {
+                background: Theme.osd-bg;
+                border-radius: Theme.switcher-radius;
+                border-color: #ffffff05;
+                border-width: 1px;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    alignment: center;
+                    for window in root.selected-windows: WindowItem {
+                        window: Compositor.windows[window];
+                        pictures: root.pictures;
+                        clicked => { Compositor.activate(Compositor.windows[window].id); root.finish(); }
+                    }
+                }
+            }
+        }
+    }
+}

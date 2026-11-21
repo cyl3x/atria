@@ -1,0 +1,72 @@
+// The OSD: a pill at the bottom centre of every output with the level of the volume or of the
+// backlight, for a moment after either changed. A change from Quick Settings shows it too.
+import { Layer, PointerInput, Surface } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Glyph, IconName, Meter, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+export component Osd inherits ShellWindow {
+    namespace: "gnome-osd";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    // above the dock while that is always shown
+    margins: { bottom: Settings.dock == "always" ? Theme.osd-margin + Theme.dock-zone : Theme.osd-margin };
+    per-output: true;
+    // clicks go to what is under the pill
+    pointer-input: PointerInput.none;
+    starts-hidden: true;
+    hide-after: Theme.osd-hold;
+    linger: Theme.fade;
+
+    property <bool> volume: true;
+    property <float> level: root.volume
+        ? (Audio.has-sink ? Audio.sink.volume : 0)
+        : (Backlight.has-screen ? Backlight.screen.brightness : 0);
+
+    callback audio-sink-changed(volume: float, muted: bool);
+    audio-sink-changed(volume, muted) => {
+        root.volume = true;
+        Surface.show();
+    }
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => {
+        root.volume = false;
+        Surface.show();
+    }
+
+    Rectangle {
+        border-radius: Theme.pill;
+        background: Theme.osd-bg;
+        border-width: 1px;
+        border-color: #ffffff05;
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: Theme.fade; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+        accessible-role: text;
+        accessible-label: root.volume ? @tr("Volume") : @tr("Brightness");
+        accessible-id: "osd";
+        accessible-value: round(100 * root.level);
+
+        // no number: the level is the bar; a volume past 100 % turns it red
+        HorizontalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 12px;
+            Glyph {
+                name: root.volume ? IconName.volume(root.level, Audio.has-sink && Audio.sink.muted) : "display-brightness-symbolic";
+                size: Theme.icon-large;
+                tint: Theme.osd-text;
+                y: (parent.height - self.height) / 2;
+            }
+            Meter {
+                value: root.level;
+                fill: root.level > 1 ? Theme.destructive : Theme.osd-text;
+                horizontal-stretch: 1;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+}

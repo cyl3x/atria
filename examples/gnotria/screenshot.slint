@@ -1,0 +1,526 @@
+// The screenshot UI, opened by the `screenshot` handler or the screenshot button of Quick Settings:
+// a still of the output, frozen, with a region to drag, the whole screen, or a window to pick; Return
+// or Space takes it, Ctrl+C only copies. The shot is saved to the Screenshots folder of the pictures
+// directory, copied, and a notification says so. The window draws nothing until the still has
+// arrived, so the still doesn't hold the window itself.
+import { AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, Lists, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureRegion, CaptureTarget } from "@atria/capture.slint";
+import { Clock } from "@atria/clock.slint";
+import { Exec } from "@atria/exec.slint";
+import { Notifications, NotificationUrgency } from "@atria/notifications.slint";
+import { Sources } from "@atria/sources.slint";
+import { Toplevel, Toplevels } from "@atria/toplevels.slint";
+import { Glyph, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// A type button of the bottom bar: an icon over a caption, lit while it is the mode.
+component ModeButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <bool> active;
+    callback clicked();
+
+    min-width: 48px;
+    border-radius: Theme.shot-button-radius;
+    background: root.active ? Theme.osd-text.with-alpha(0.2) : area.has-hover ? Theme.osd-text.with-alpha(0.1) : transparent;
+    animate background { duration: Theme.hover; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Glyph { name: root.icon; size: Theme.icon-large; tint: Theme.osd-text; }
+        }
+        Text {
+            text: root.label;
+            color: Theme.osd-text;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Screenshot inherits ShellWindow {
+    namespace: "gnome-screenshot";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    // the keyboard comes with the picture, so that the window that was focused keeps its look in it
+    keyboard-focus: root.ready ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    starts-hidden: true;
+    forward-focus: keys;
+    escape-hides: true;
+    background: transparent;
+
+    // "area", "screen" or "window"
+    property <string> mode: "area";
+    // the output the still was asked of; empty before the output is known
+    property <string> captured;
+    // the picture of the output is there and the window draws
+    property <bool> ready: root.captured != "" && Capture.has-still && Capture.capture-attempt().status == AttemptStatus.done;
+    // what happens to a shot after the window is hidden: 1 waits for the window's picture, 2 for the
+    // file, 3 for the clipboard
+    property <int> phase;
+    property <bool> copy-only;
+    property <string> shot-mode;
+    property <CaptureRegion> shot-region;
+    property <string> picked;
+    property <string> stamp: Clock.format(Clock.now-every(1s), "%Y-%m-%d %H-%M-%S");
+    property <string> entered: Screen.name;
+    property <AttemptStatus> taken: Capture.capture-attempt().status;
+    property <AttemptStatus> written: Capture.save-attempt().status;
+    property <AttemptStatus> copied: Capture.copy-attempt().status;
+    property <bool> windows: Capture.windows-supported;
+
+    // the region in logical pixels
+    property <length> sx;
+    property <length> sy;
+    property <length> sw;
+    property <length> sh;
+    property <float> scale: Screen.width > 0 ? Capture.still-width * 1px / Screen.width : 1;
+
+    callback shown();
+    callback hidden();
+    shown => {
+        root.phase = 0;
+        root.captured = "";
+        root.mode = "area";
+        root.picked = "";
+        if Screen.output-known {
+            root.ask();
+        }
+    }
+    // a shot that is being stored keeps its still until its last step
+    hidden => {
+        if root.phase == 0 {
+            Capture.discard();
+        }
+    }
+
+    // bindsym Print nop atria call screenshot
+    callback screenshot();
+    screenshot => { Surface.show(); }
+
+    // the output the window was mapped on may differ from the one it was last on, so the still is
+    // asked again when the surface enters another
+    changed entered => {
+        if Surface.shown && root.entered != "" && root.entered != root.captured {
+            root.ask();
+        }
+    }
+
+    function ask() {
+        root.captured = Screen.name;
+        root.reset();
+        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+    }
+
+    // a quarter of the output's area, in the middle
+    function reset() {
+        root.sw = Screen.width / 2;
+        root.sh = Screen.height / 2;
+        root.sx = Screen.width / 4;
+        root.sy = Screen.height / 4;
+    }
+
+    pure function region() -> CaptureRegion {
+        {
+            x: round(root.sx / 1px * root.scale),
+            y: round(root.sy / 1px * root.scale),
+            width: max(1, round(root.sw / 1px * root.scale)),
+            height: max(1, round(root.sh / 1px * root.scale)),
+        }
+    }
+
+    // the XDG pictures directory
+    property <string> pictures: Sources.user-dirs.pictures;
+    property <string> dir: Settings.screenshot-dir != "" ? Settings.screenshot-dir
+        : root.pictures != "" ? root.pictures + "/Screenshots" : "~/Pictures/Screenshots";
+
+    function path() -> string {
+        root.dir + "/Screenshot From " + root.stamp + ".png"
+    }
+
+    function take(copy-only: bool) {
+        if root.mode == "window" && root.picked == "" {
+            return;
+        }
+        root.copy-only = copy-only;
+        root.shot-mode = root.mode;
+        root.shot-region = root.region();
+        if root.mode == "window" {
+            root.phase = 1;
+            Capture.capture({ kind: CaptureKind.toplevel, id: root.picked });
+        } else {
+            root.store();
+        }
+    }
+
+    // writes the file, or goes straight to the clipboard; the window hides at once
+    function store() {
+        if root.copy-only {
+            root.phase = 3;
+            root.put();
+        } else {
+            root.phase = 2;
+            if root.shot-mode == "area" {
+                Capture.save-region(root.path(), root.shot-region);
+            } else {
+                Capture.save(root.path());
+            }
+        }
+        Surface.hide();
+    }
+
+    function done() {
+        root.phase = 0;
+        Capture.discard();
+    }
+
+    function put() {
+        if root.shot-mode == "area" {
+            Capture.copy-region(root.shot-region);
+        } else {
+            Capture.copy();
+        }
+    }
+
+    // the steps of a shot, each after the one before has completed
+    changed taken => {
+        if root.phase == 1 && root.taken == AttemptStatus.done {
+            root.store();
+        } else if root.phase == 1 && root.taken == AttemptStatus.failed {
+            root.fail(Capture.capture-attempt().failure.detail);
+        }
+    }
+
+    changed written => {
+        if root.phase == 2 && root.written == AttemptStatus.done {
+            root.phase = 3;
+            root.put();
+        } else if root.phase == 2 && root.written == AttemptStatus.failed {
+            root.fail(Capture.save-attempt().failure.detail);
+        }
+    }
+
+    changed copied => {
+        if root.phase == 3 && root.copied == AttemptStatus.done {
+            Notifications.notify(
+                @tr("Screenshot Captured"),
+                root.copy-only ? @tr("You can paste the image from the clipboard.") : @tr("Saved to {} and copied to the clipboard.", Capture.saved-path),
+                "applets-screenshooter-symbolic",
+                NotificationUrgency.normal);
+            if !root.copy-only && Settings.screenshot-editor != "" {
+                Exec.spawn([Settings.screenshot-editor, Capture.saved-path]);
+            }
+            root.done();
+        } else if root.phase == 3 && root.copied == AttemptStatus.failed {
+            root.fail(Capture.copy-attempt().failure.detail);
+        }
+    }
+
+    function fail(detail: string) {
+        Notifications.notify(@tr("Screenshot Failed"), detail, "dialog-error-symbolic", NotificationUrgency.normal);
+        root.done();
+    }
+
+    // the drag in the area mode: 1 moves the region, 2 spans it from the corner (ax, ay)
+    property <int> drag;
+    property <length> ax;
+    property <length> ay;
+    property <length> gx;
+    property <length> gy;
+    property <length> ox;
+    property <length> oy;
+
+    function near(x: length, y: length, cx: length, cy: length) -> bool {
+        abs(x - cx) < 16px && abs(y - cy) < 16px
+    }
+
+    function press(x: length, y: length) {
+        root.gx = x;
+        root.gy = y;
+        root.ox = root.sx;
+        root.oy = root.sy;
+        root.drag = 2;
+        if root.near(x, y, root.sx, root.sy) {
+            root.ax = root.sx + root.sw;
+            root.ay = root.sy + root.sh;
+        } else if root.near(x, y, root.sx + root.sw, root.sy) {
+            root.ax = root.sx;
+            root.ay = root.sy + root.sh;
+        } else if root.near(x, y, root.sx, root.sy + root.sh) {
+            root.ax = root.sx + root.sw;
+            root.ay = root.sy;
+        } else if root.near(x, y, root.sx + root.sw, root.sy + root.sh) {
+            root.ax = root.sx;
+            root.ay = root.sy;
+        } else if x >= root.sx && x <= root.sx + root.sw && y >= root.sy && y <= root.sy + root.sh {
+            root.drag = 1;
+        } else {
+            root.ax = x;
+            root.ay = y;
+            root.sx = x;
+            root.sy = y;
+            root.sw = 0;
+            root.sh = 0;
+        }
+    }
+
+    function drag-to(x: length, y: length) {
+        if root.drag == 1 {
+            root.sx = max(0px, min(root.ox + x - root.gx, Screen.width - root.sw));
+            root.sy = max(0px, min(root.oy + y - root.gy, Screen.height - root.sh));
+        } else if root.drag == 2 {
+            root.sx = max(0px, min(root.ax, x));
+            root.sy = max(0px, min(root.ay, y));
+            root.sw = min(Screen.width, max(root.ax, x)) - root.sx;
+            root.sh = min(Screen.height, max(root.ay, y)) - root.sy;
+        }
+    }
+
+    // arrows move the region by 5 px; with Ctrl they resize it by 1 px, with Ctrl and Shift by 5
+    function nudge(dx: length, dy: length, resize: bool) {
+        if resize {
+            root.sw = max(1px, min(root.sw + dx, Screen.width - root.sx));
+            root.sh = max(1px, min(root.sh + dy, Screen.height - root.sy));
+        } else {
+            root.sx = max(0px, min(root.sx + dx, Screen.width - root.sw));
+            root.sy = max(0px, min(root.sy + dy, Screen.height - root.sh));
+        }
+    }
+
+    pure function step(modifiers: KeyboardModifiers) -> length {
+        modifiers.control && !modifiers.shift ? 1px : 5px
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.take(false);
+                return accept;
+            }
+            if event.text == "c" && event.modifiers.control {
+                root.take(true);
+                return accept;
+            }
+            if event.text == "s" { root.mode = "area"; return accept; }
+            if event.text == "c" { root.mode = "screen"; return accept; }
+            if event.text == "w" && root.windows { root.mode = "window"; return accept; }
+            if event.text == "r" { root.reset(); return accept; }
+            if root.mode == "area" {
+                if event.text == Key.LeftArrow { root.nudge(-root.step(event.modifiers), 0px, event.modifiers.control); return accept; }
+                if event.text == Key.RightArrow { root.nudge(root.step(event.modifiers), 0px, event.modifiers.control); return accept; }
+                if event.text == Key.UpArrow { root.nudge(0px, -root.step(event.modifiers), event.modifiers.control); return accept; }
+                if event.text == Key.DownArrow { root.nudge(0px, root.step(event.modifiers), event.modifiers.control); return accept; }
+            }
+            reject
+        }
+    }
+
+    stage := Rectangle {
+        opacity: root.ready && Surface.visible ? 1 : 0;
+        animate opacity { duration: Theme.submenu; }
+        visible: root.ready;
+        accessible-role: text;
+        accessible-label: @tr("Screenshot");
+        accessible-id: "shot-stage";
+        accessible-description: root.mode;
+
+        Image {
+            source: Capture.still;
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+        Rectangle {
+            background: root.mode == "area" ? transparent : Theme.shot-shade;
+        }
+
+        if root.mode == "area": Rectangle {
+            // outside the region the picture is darker
+            Rectangle { x: 0; y: 0; width: parent.width; height: root.sy; background: Theme.shot-shade-outside; }
+            Rectangle { x: 0; y: root.sy + root.sh; width: parent.width; height: parent.height - self.y; background: Theme.shot-shade-outside; }
+            Rectangle { x: 0; y: root.sy; width: root.sx; height: root.sh; background: Theme.shot-shade-outside; }
+            Rectangle { x: root.sx + root.sw; y: root.sy; width: parent.width - self.x; height: root.sh; background: Theme.shot-shade-outside; }
+            TouchArea {
+                mouse-cursor: crosshair;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        root.press(self.mouse-x, self.mouse-y);
+                    } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        root.drag = 0;
+                    }
+                }
+                moved => { root.drag-to(self.mouse-x, self.mouse-y); }
+            }
+            Rectangle {
+                x: root.sx;
+                y: root.sy;
+                width: root.sw;
+                height: root.sh;
+                border-width: Theme.shot-frame;
+                border-color: Theme.osd-text;
+                accessible-role: text;
+                accessible-label: round(root.sw / 1px) + "x" + round(root.sh / 1px);
+                accessible-id: "shot-region";
+            }
+            for corner[index] in [0, 1, 2, 3]: Rectangle {
+                width: Theme.shot-handle;
+                height: Theme.shot-handle;
+                x: root.sx + (mod(index, 2) == 1 ? root.sw : 0px) - self.width / 2;
+                y: root.sy + (index >= 2 ? root.sh : 0px) - self.height / 2;
+                border-radius: self.width / 2;
+                background: Theme.osd-text;
+                drop-shadow-blur: 3px;
+                drop-shadow-color: #00000066;
+                drop-shadow-offset-y: 1px;
+                accessible-role: text;
+                accessible-label: "handle";
+                accessible-id: "shot-handle/" + index;
+            }
+        }
+
+        if root.mode == "screen": Rectangle {
+            border-width: Theme.shot-frame;
+            border-color: Theme.osd-text;
+        }
+
+        if root.mode == "window": Rectangle {
+            background: Theme.overview-bg;
+            property <[int]> shown: Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("output", Screen.name)]);
+            property <int> columns: max(1, min(shown.length, 4));
+            property <int> rows: ceil(shown.length / columns);
+            property <length> tile-width: min(320px, (parent.width - 200px) / columns - 24px);
+            property <length> tile-height: self.tile-width * 9 / 16;
+            TouchArea { clicked => { root.picked = ""; } }
+            for index[at] in shown: tile := Rectangle {
+                property <Toplevel> window: Toplevels.toplevels[index];
+                property <bool> picked: root.picked == self.window.id;
+                width: parent.tile-width;
+                height: parent.tile-height;
+                x: (parent.width - parent.columns * (parent.tile-width + 24px) + 24px) / 2 + mod(at, parent.columns) * (parent.tile-width + 24px);
+                y: (parent.height - parent.rows * (parent.tile-height + 24px) + 24px) / 2 + floor(at / parent.columns) * (parent.tile-height + 24px);
+                border-radius: Theme.small-radius;
+                background: Theme.thumb-bg;
+                border-width: Theme.shot-window-border;
+                border-color: self.picked ? Theme.accent : win-area.has-hover ? Theme.accent.darker(0.15) : transparent;
+                accessible-role: button;
+                accessible-label: self.window.title;
+                accessible-id: "shot-window/" + self.window.id;
+                accessible-checkable: true;
+                accessible-checked: self.picked;
+                accessible-action-default => { root.picked = self.window.id; }
+
+                Image {
+                    source: Capture.preview({ kind: CaptureKind.toplevel, id: tile.window.id }, tile.width, tile.height);
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: contain;
+                }
+                if tile.picked: Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    x: parent.width - 36px;
+                    y: 12px;
+                    border-radius: 12px;
+                    background: Theme.accent;
+                    Glyph {
+                        name: "object-select-symbolic";
+                        tint: Theme.on-accent;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                win-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if tile.picked { root.take(false); } else { root.picked = tile.window.id; }
+                    }
+                }
+            }
+        }
+
+        // the bottom bar: the mode, then the capture button
+        VerticalLayout {
+            alignment: end;
+            padding-bottom: Theme.shot-margin;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    background: Theme.osd-bg;
+                    border-radius: Theme.shot-radius;
+                    HorizontalLayout {
+                        padding: 18px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+                        ModeButton {
+                            icon: "view-fullscreen-symbolic";
+                            label: @tr("Selection");
+                            id: "shot-mode/area";
+                            active: root.mode == "area";
+                            clicked => { root.mode = "area"; }
+                        }
+                        ModeButton {
+                            icon: "video-display-symbolic";
+                            label: @tr("Screen");
+                            id: "shot-mode/screen";
+                            active: root.mode == "screen";
+                            clicked => { root.mode = "screen"; }
+                        }
+                        if root.windows: ModeButton {
+                            icon: "focus-windows-symbolic";
+                            label: @tr("Window");
+                            id: "shot-mode/window";
+                            active: root.mode == "window";
+                            clicked => { root.mode = "window"; }
+                        }
+                        // a 32 px ring with a disc in it
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: Theme.icon-large;
+                                height: Theme.icon-large;
+                                border-radius: self.width / 2;
+                                border-width: 4px;
+                                border-color: capture-area.pressed ? #7f7f7f : capture-area.has-hover ? #cccccc : Theme.osd-text;
+                                accessible-role: button;
+                                accessible-label: @tr("Take Screenshot");
+                                accessible-id: "shot-capture";
+                                accessible-action-default => { root.take(false); }
+                                Rectangle {
+                                    width: 16px;
+                                    height: 16px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: capture-area.pressed ? #7f7f7f : capture-area.has-hover ? #cccccc : Theme.osd-text;
+                                }
+                                capture-area := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.take(false); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

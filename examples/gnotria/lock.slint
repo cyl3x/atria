@@ -1,0 +1,247 @@
+// The lock screen, one window per output: a big clock and the date over the wallpaper, dimmed; a
+// click, a key or an upward drag reveals the password field, which has the focus at once. The
+// picture behind can't be blurred: a window can't read what is under it.
+import { AttemptStatus, LockWindow, Screen, Surface } from "@atria/lib.slint";
+import { Images } from "@atria/images.slint";
+import { Clock } from "@atria/clock.slint";
+import { Lock, LockFailureReason, LockMethod, LockMethodState, LockNotice, LockPhase } from "@atria/lock.slint";
+import { Glyph, PasswordField } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// A message on a dim chip, as the hint has, so that its colour reads on any wallpaper.
+component Message inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint;
+    in property <length> size: Theme.font-size;
+    in property <string> id;
+    alignment: center;
+    if self.text != "": Rectangle {
+        background: Theme.lock-field;
+        border-radius: 16px;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            Text {
+                text: root.text;
+                color: root.tint;
+                font-size: root.size;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-id: root.id;
+            }
+        }
+    }
+}
+
+export component Locker inherits LockWindow {
+    background: Theme.lock-bg;
+
+    property <bool> revealed;
+    // the hint comes after the clock has been alone for a while
+    property <bool> hint-due;
+    changed revealed => { root.hint-due = false; }
+    Timer {
+        interval: Theme.lock-hint-delay;
+        running: !root.revealed && Surface.shown;
+        triggered => { root.hint-due = true; }
+    }
+
+    // a wrong password shakes the field: the offset alternates and shrinks every 45 ms
+    property <int> shake;
+    // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
+    property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
+    property <bool> wrong: root.failed && Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret;
+    changed wrong => {
+        if root.wrong {
+            root.shake = 8;
+        }
+    }
+    Timer {
+        interval: 45ms;
+        running: root.shake > 0 && Settings.animations;
+        triggered => { root.shake -= 1; }
+    }
+
+    // the field clears itself (sent, 10 s without an edit, the phase leaving `locked`); a clear that
+    // isn't a send takes the reveal back with it, and the notice of a send stays visible
+    property <bool> has-text: password.text != "";
+    property <bool> sending;
+    changed has-text => {
+        if !root.has-text && !root.sending { root.revealed = false; }
+        root.sending = false;
+    }
+
+    function reveal() {
+        root.revealed = true;
+        password.focus();
+    }
+
+    pure function status() -> string {
+        if Lock.keyboard-elsewhere { return @tr("Another program has the keyboard: don't type here"); }
+        if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {} s", Math.round(Lock.retry-in / 1s)); }
+        if Lock.checking { return @tr("Checking…"); }
+        if root.wrong { return @tr("Wrong password"); }
+        if root.failed { return @tr("The password couldn't be checked"); }
+        return "";
+    }
+
+    pure function method-hint(method: LockMethod) -> string {
+        method.has-message ? method.message.text
+            : method.state == LockMethodState.paused ? @tr("Touch a key to try again")
+            : method.state == LockMethodState.exhausted ? @tr("Too many tries: use the password")
+            : method.state == LockMethodState.unavailable ? @tr("Not available: use the password")
+            : @tr("or use your fingerprint")
+    }
+
+    wall := Rectangle {
+        background: Theme.lock-bg;
+        if Settings.wallpaper != "": Image {
+            source: Images.cover(Settings.wallpaper, Screen.width, Screen.height);
+            width: Screen.width;
+            height: Screen.height;
+        }
+        Rectangle { background: Settings.wallpaper != "" ? Theme.lock-dim-layer : transparent; }
+    }
+
+    // a click or an upward drag
+    TouchArea {
+        clicked => { root.reveal(); }
+        moved => {
+            if self.pressed && self.mouse-y < self.pressed-y - 32px {
+                root.reveal();
+            }
+        }
+    }
+
+    stage := Rectangle {
+        // one column, so the field always sits under the date; it rises when the field comes in
+        VerticalLayout {
+            y: root.revealed ? parent.height * 0.18 : parent.height * 0.34;
+            animate y { duration: Theme.lock-fade; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+            alignment: start;
+            spacing: 29.33px;
+            VerticalLayout {
+                spacing: 29.33px;
+                Text {
+                    text: Clock.format(Clock.now, "%H:%M");
+                    color: Theme.lock-text;
+                    font-size: Theme.lock-clock;
+                    font-weight: Theme.weight-heavy;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "lock-clock";
+                }
+                Text {
+                    text: Clock.format(Clock.now, "%A %B %-d");
+                    color: Theme.lock-text;
+                    font-size: Theme.lock-date;
+                    font-weight: 400;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "lock-date";
+                }
+                if !root.revealed: HorizontalLayout {
+                    alignment: center;
+                    opacity: root.hint-due ? 1 : 0;
+                    animate opacity { duration: Theme.lock-fade; }
+                    Rectangle {
+                        background: Theme.lock-field;
+                        border-radius: 16px;
+                        accessible-role: text;
+                        accessible-label: hint.text;
+                        accessible-id: "lock-hint";
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 18px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            hint := Text {
+                                text: @tr("Click or press a key to unlock");
+                                color: Theme.lock-text;
+                                font-weight: Theme.weight-bold;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // always there and focused, so that the first key typed reaches it and reveals it
+            VerticalLayout {
+                spacing: 10.67px;
+                opacity: root.revealed ? 1 : 0;
+                animate opacity { duration: Theme.lock-fade; }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: Theme.lock-card-width;
+                        height: Theme.field-height;
+                        password := PasswordField {
+                            width: parent.width;
+                            radius: Theme.lock-radius;
+                            x: root.shake > 0 ? (Math.mod(root.shake, 2) == 0 ? -1px : 1px) * root.shake * 2 : 0px;
+                            placeholder: Lock.prompt != "" ? Lock.prompt : @tr("Password");
+                            secret: Lock.prompt-secret;
+                            field: Theme.lock-field;
+                            foreground: Theme.lock-text;
+                            dim: Theme.lock-dim;
+                            error: root.failed;
+                            editable: Lock.answerable || Lock.awaiting;
+                            autofocus: true;
+                            key: Lock.phase == LockPhase.locked ? "" : "away";
+                            edited => { root.revealed = true; }
+                            accepted => {
+                                if self.text != "" {
+                                    root.sending = true;
+                                    Lock.answer(self.text);
+                                }
+                            }
+                            escaped => {
+                                self.text = "";
+                                root.revealed = false;
+                            }
+                        }
+                    }
+                }
+                Message {
+                    text: root.status();
+                    tint: Theme.lock-error;
+                    id: "lock-status";
+                }
+                // what PAM's modules said, such as a locked account; the last three
+                for index in min(3, Lock.notices.length): Message {
+                    property <LockNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
+                    text: self.notice.text;
+                    tint: self.notice.error ? Theme.lock-error : Theme.lock-dim;
+                    size: Theme.font-small;
+                    id: "lock-notice/" + index;
+                }
+                // the passive methods beside the typed password
+                for method in Lock.methods: HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Glyph {
+                        name: "fingerprint-symbolic";
+                        tint: Theme.lock-dim;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: root.method-hint(method);
+                        color: method.has-message && method.message.error ? Theme.lock-error : Theme.lock-dim;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        accessible-id: "lock-method/" + method.id;
+                    }
+                }
+            }
+        }
+    }
+}

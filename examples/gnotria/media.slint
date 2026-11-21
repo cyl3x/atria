@@ -1,0 +1,56 @@
+// The active player, shown by whoever checks Media.has-active: title, artist and the three transport buttons.
+import { Media } from "@atria/media.slint";
+import { MediaPlaybackStatus } from "@atria/media.slint";
+import { IconButton } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component MediaCard inherits Rectangle {
+    in property <string> id: "media";
+
+    height: 72px;
+    border-radius: Theme.message-radius;
+    background: Theme.message;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: Media.active.track.title;
+                color: Theme.text;
+                font-weight: Theme.weight-bold;
+                overflow: elide;
+                accessible-id: root.id + "-title";
+            }
+            Text {
+                text: Media.active.track.artists.length > 0 ? Media.active.track.artists[0] : Media.active.identity;
+                color: Theme.card-dim;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        IconButton {
+            icon: "media-skip-backward-symbolic";
+            label: "Previous";
+            id: root.id + "-previous";
+            idle: transparent;
+            clicked => { Media.previous(Media.active.id); }
+        }
+        IconButton {
+            icon: Media.active.status == MediaPlaybackStatus.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic";
+            label: "Play or pause";
+            id: root.id + "-play-pause";
+            idle: transparent;
+            clicked => { Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+        }
+        IconButton {
+            icon: "media-skip-forward-symbolic";
+            label: "Next";
+            id: root.id + "-next";
+            idle: transparent;
+            clicked => { Media.next(Media.active.id); }
+        }
+    }
+}

@@ -1,0 +1,282 @@
+// The top bar, one per output: the workspace dots on the left, the clock in the centre, the
+// privacy indicators, keyboard layout and status icons on the right. The centre and the right open
+// popovers, which are PopupWindows of the bar: they close on a click outside and on Escape by
+// themselves.
+import { ExclusiveZone, KeyboardFocus, Lists, Screen, Shell } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Bluetooth, BluetoothDiscovery } from "@atria/bluetooth.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Network, NetworkConnectionKind } from "@atria/network.slint";
+import { Power } from "@atria/power.slint";
+import { Privacy } from "@atria/privacy.slint";
+import { Strings } from "@atria/strings.slint";
+import { Glyph, IconName, PanelButton, ShellWindow } from "widgets.slint";
+import { DateMenu } from "date-menu.slint";
+import { QuickSettings } from "quick-settings.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// The workspaces of this output as dots: the shown one stretches, the others shrink and dim.
+component WorkspaceDots inherits HorizontalLayout {
+    property <[int]> here: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    // how many dot widths the shown dot takes, by the number of workspaces
+    property <float> grow: root.here.length <= 2 ? 3.625 : root.here.length <= 5 ? 3.25 : 2.75;
+
+    spacing: 5px;
+    alignment: center;
+    for index in root.here: Rectangle {
+        property <bool> shown: Compositor.workspaces[index].visible;
+        width: dot.width;
+        accessible-role: button;
+        accessible-label: "Workspace " + Compositor.workspaces[index].name;
+        accessible-id: "workspace/" + Compositor.workspaces[index].name;
+        accessible-action-default => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
+
+        dot := Rectangle {
+            width: parent.shown ? Theme.panel-dot * root.grow : Theme.panel-dot * 0.75;
+            height: parent.shown ? Theme.panel-dot : Theme.panel-dot * 0.75;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.pill;
+            background: Theme.bar-text;
+            opacity: parent.shown || Compositor.workspaces[index].urgent ? 1 : 0.5;
+            animate width, height, opacity { duration: Theme.dots / 2; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
+        }
+    }
+}
+
+// The Activities button is the workspace dots; a click opens the overview, a dot switches to its
+// workspace.
+component Activities inherits PanelButton {
+    label: @tr("Activities");
+    id: "activities";
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        WorkspaceDots { }
+    }
+}
+
+// What the camera and microphone are used for are orange icons; screen sharing is an orange pill.
+component PrivacyIndicators inherits HorizontalLayout {
+    property <int> mics: Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "microphone")]);
+    property <int> cameras: Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "camera")]);
+    property <int> screens: Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "screen")]);
+
+    spacing: 0;
+    if root.screens > 0: Rectangle {
+        width: shared.preferred-width;
+        height: Theme.bar-height - 6px;
+        border-radius: Theme.pill;
+        background: Theme.privacy-screen;
+        accessible-role: text;
+        accessible-label: @tr("The screen is being shared");
+        accessible-id: "privacy-screen";
+
+        shared := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 9px;
+            alignment: center;
+            Glyph { name: "screen-shared-symbolic"; tint: Theme.on-accent; y: (parent.height - self.height) / 2; }
+        }
+    }
+    if root.cameras > 0: Rectangle {
+        width: Theme.icon + 12px;
+        accessible-role: text;
+        accessible-label: @tr("A camera is in use");
+        accessible-id: "privacy-camera";
+        Glyph {
+            name: "camera-web-symbolic";
+            tint: Theme.privacy-mic;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    if root.mics > 0: Rectangle {
+        width: Theme.icon + 12px;
+        accessible-role: text;
+        accessible-label: @tr("A microphone is in use");
+        accessible-id: "privacy-microphone";
+        Glyph {
+            name: "audio-input-microphone-symbolic";
+            tint: Theme.privacy-mic;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+// The short name of the active keyboard layout; a click switches to the next one.
+component KeyboardIndicator inherits PanelButton {
+    property <int> current: Lists.find-compositor-keyboard-layout(Compositor.keyboard-layouts, [Lists.equals("id", Compositor.keyboard-layout.id)]);
+
+    width: short.preferred-width + 24px;
+    label: Compositor.keyboard-layout.name;
+    id: "keyboard-layout";
+    clicked => {
+        Compositor.set-keyboard-layout(Compositor.keyboard-layouts[Math.mod(root.current + 1, Compositor.keyboard-layouts.length)].id);
+    }
+
+    short := Text {
+        text: Strings.capture("^[a-zA-Z]+", Compositor.keyboard-layout.id);
+        color: Theme.bar-text;
+        font-weight: Theme.weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component StatusButton inherits PanelButton {
+    callback power-requested(action: string);
+    property <string> submenu;
+
+    out property <bool> open: qs.is-open;
+
+    // the data of the sub-menus is read only while the popover shows it
+    if root.open && root.submenu == "bluetooth": BluetoothDiscovery { }
+
+    changed open => {
+        if !root.open { root.submenu = ""; }
+    }
+
+    checked: root.open;
+    label: "Quick Settings";
+    id: "status";
+    clicked => { qs.show(); }
+
+    icons := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 8px;
+        alignment: center;
+        Glyph {
+            name: !Network.wireless-enabled && !Network.has-primary ? "network-wireless-disabled-symbolic"
+                : Network.has-primary && Network.primary.kind == NetworkConnectionKind.wifi && Network.primary.has-access-point ? IconName.wifi(Network.primary.access-point.strength)
+                : Network.has-primary && Network.primary.kind == NetworkConnectionKind.ethernet ? "network-wired-symbolic"
+                : "network-wireless-offline-symbolic";
+            tint: Theme.bar-text;
+            y: (parent.height - self.height) / 2;
+        }
+        if Bluetooth.has-adapter && Bluetooth.adapter.powered: Glyph {
+            name: "bluetooth-active-symbolic";
+            tint: Theme.bar-text;
+            y: (parent.height - self.height) / 2;
+        }
+        if Audio.has-sink: Glyph {
+            name: IconName.volume(Audio.sink.volume, Audio.sink.muted);
+            tint: Theme.bar-text;
+            y: (parent.height - self.height) / 2;
+        }
+        if Power.has-summary: Glyph {
+            name: Power.summary.icon-name;
+            tint: Theme.bar-text;
+            y: (parent.height - self.height) / 2;
+        }
+        if Power.has-summary && Settings.battery-percent: Text {
+            text: @tr("{} %", round(Power.summary.level * 100));
+            color: Theme.bar-text;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+        }
+    }
+
+    qs := PopupWindow {
+        x: root.width - self.width;
+        y: root.height + Theme.gap + 3px;
+        width: Theme.popover-width;
+        height: panel.height-hint;
+        close-policy: close-on-click-outside;
+
+        panel := QuickSettings {
+            submenu <=> root.submenu;
+            close => { qs.close(); }
+            power-requested(action) => { root.power-requested(action); }
+        }
+    }
+}
+
+component ClockButton inherits PanelButton {
+    out property <bool> open: menu.is-open;
+
+    checked: root.open;
+    width: shown-text.preferred-width + 24px;
+    label: Clock.format(Clock.now, Settings.clock-format);
+    id: "clock";
+    clicked => { menu.show(); }
+
+    shown-text := Text {
+        text: root.label;
+        color: Theme.bar-text;
+        font-weight: Theme.weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    menu := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: root.height + Theme.gap + 3px;
+        width: Theme.date-menu-width;
+        height: date.height-hint;
+        close-policy: close-on-click-outside;
+
+        date := DateMenu {
+            close => { menu.close(); }
+        }
+    }
+}
+
+export component TopBar inherits ShellWindow {
+    namespace: "gnome-topbar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    // an open popup takes the keyboard by itself (Escape, arrows, a text field); the bar takes none
+    keyboard-focus: KeyboardFocus.none;
+    background: Theme.bar;
+
+    // the overview is the window `gnome-overview`; a click on Activities toggles it, and so does
+    // `atria msg call toggle-overview` from a key binding
+    callback toggle-overview();
+    toggle-overview => { Shell.toggle("gnome-overview"); }
+    // the end-session dialog is the window `gnome-power-dialog`; the power menu of Quick Settings
+    // shows it, with the action (`suspend`, `reboot`, `power-off` or `log-out`) as its argument
+    callback show-power-dialog(action: string);
+    show-power-dialog(action) => { Shell.show-with("gnome-power-dialog", action); }
+
+    HorizontalLayout {
+        padding: 3px;
+        min-height: Theme.bar-height;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            Activities {
+                clicked => { root.toggle-overview(); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        HorizontalLayout {
+            spacing: 6px;
+            PrivacyIndicators { }
+            if Compositor.keyboard-layouts.length >= 2 && Compositor.has-keyboard-layout: KeyboardIndicator { }
+            status := StatusButton {
+                power-requested(action) => { root.show-power-dialog(action); }
+            }
+        }
+    }
+    clock := ClockButton {
+        x: (parent.width - self.width) / 2;
+        y: 3px;
+    }
+    // the light bar's hairline
+    Rectangle {
+        y: parent.height - self.height;
+        height: 0.5px;
+        background: Theme.bar-line;
+    }
+}

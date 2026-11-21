@@ -1,0 +1,247 @@
+// The look of the GNOME-like config: palette (dark and light), accents, type, radii, spacings and
+// motion, read by every widget. Sizes are logical pixels, which is what GNOME's are.
+import { Appearance, AppearanceColorScheme } from "@atria/appearance.slint";
+import { Saved, State } from "state.slint";
+import { Settings } from "settings.slint";
+
+export global Theme {
+    // The Dark Style tile's choice if it was ever made, else `Settings.style`, else the desktop's
+    // colour scheme; dark where the desktop has no preference.
+    out property <bool> light: Saved.chosen ? Saved.light
+        : Settings.style == "light" ? true
+        : Settings.style == "dark" ? false
+        : Appearance.color-scheme == AppearanceColorScheme.prefer-light;
+
+    // the nine accents; a name that is none of them is blue
+    out property <color> accent: Settings.accent == "teal" ? #2190a4
+        : Settings.accent == "green" ? #3a944a
+        : Settings.accent == "yellow" ? #c88800
+        : Settings.accent == "orange" ? #ed5b00
+        : Settings.accent == "red" ? #e62d42
+        : Settings.accent == "pink" ? #d56199
+        : Settings.accent == "purple" ? #9141ac
+        : Settings.accent == "slate" ? #6f8396
+        : #3584e4;
+    out property <color> accent-hover: Theme.accent.brighter(0.15);
+    out property <color> on-accent: #ffffff;
+
+    // surfaces
+    // in the overview and the app grid the bar is their colour with light text
+    out property <float> overlay: max(State.overview-progress, State.grid-open ? 1 : 0);
+    out property <color> bar: (Theme.light ? #fafafb : #000000).mix(Theme.overview-bg, 1 - Theme.overlay);
+    out property <color> bar-text: (Theme.light ? #222226 : #ffffff).mix(Theme.system-fg, 1 - Theme.overlay);
+    out property <color> bar-line: Theme.light ? Theme.text.with-alpha(0.1 * (1 - Theme.overlay)) : transparent;
+    out property <color> surface: Theme.light ? #fafafb : #36363a;
+    out property <color> surface-border: Theme.light ? #e6e6eb : #424247;
+    out property <color> card: Theme.light ? #ffffff : #47474c;
+    out property <color> message: Theme.light ? #ffffff : #54545a;
+    // the light card's shadow border
+    out property <color> message-border: Theme.light ? #00000017 : transparent;
+    out property <color> divider: Theme.text.with-alpha(Theme.light ? 0.15 : 0.1);
+
+    // buttons and menu items
+    out property <color> tile: Theme.light ? #e0e0e1 : #48484c;
+    out property <color> tile-hover: Theme.light ? #d6d6d7 : #525256;
+    out property <color> tile-pressed: Theme.light ? #c9c9cb : #5e5e63;
+    out property <color> menu-button: Theme.light ? #ececf0 : #4a4a4f;
+    out property <color> separator: Theme.text.with-alpha(0.25);
+    out property <color> separator-on-accent: Theme.on-accent.mix(Theme.accent, Theme.light ? 0.2 : 0.3);
+    out property <color> menu-button-checked: Theme.accent.mix(Theme.text, Theme.light ? 0.92 : 0.85);
+
+    // text
+    out property <color> text: Theme.light ? #222226 : #ffffff;
+    out property <color> text-dim: Theme.light ? #78787b : #9a9a9c;
+    out property <color> card-dim: Theme.light ? #6c6c6e : #b2b2b3;
+    out property <color> text-faint: Theme.text.with-alpha(0.5);
+
+    // meters
+    out property <color> track: Theme.text.with-alpha(0.1);
+    out property <color> osd-bg: #2e2e33;
+    out property <color> osd-text: #ffffff;
+    out property <color> osd-track: Theme.light ? #ffffff4d : #ffffff1a;
+
+    // states
+    out property <color> destructive: Theme.light ? #e01b24 : #c01c28;
+    out property <color> warning: Theme.light ? #e5a50a : #cd9309;
+    out property <color> privacy: Theme.light ? #e66100 : #ff7800;
+    out property <color> privacy-mic: Theme.privacy;
+    out property <color> privacy-screen: Theme.privacy;
+
+    // type: GNOME's Adwaita Sans is the family `font = "Adwaita Sans"` names; empty is the system's
+    out property <string> app-icon-theme: Settings.app-icon-theme != "" ? Settings.app-icon-theme : Settings.icon-theme;
+    out property <string> font-family: Settings.font;
+    out property <length> font-size: 14.67px;
+    out property <length> font-small: 12px;
+    out property <length> font-title: 17.33px;
+    out property <length> font-title-3: 20px;
+    out property <length> font-title-1: 26.67px;
+    out property <int> weight-bold: 700;
+    out property <int> weight-heavy: 800;
+
+    // spacings and sizes
+    out property <length> bar-height: 32px;
+    out property <length> gap: 6px;
+    out property <length> popover-width: 400px;
+    out property <length> popover-padding: 18px;
+    out property <length> spacing: 12px;
+    out property <length> tile-height: 48px;
+    out property <length> tile-width: 176px;
+    out property <length> menu-button-width: 37px;
+    out property <length> row-height: 40px;
+    out property <length> slider-height: 4px;
+    out property <length> slider-handle: 16px;
+    out property <length> slider-row: 36px;
+    out property <length> icon: 16px;
+    out property <length> icon-medium: 24px;
+    out property <length> icon-large: 32px;
+    out property <length> button: 37px;
+    out property <length> button-flat: 28px;
+    out property <length> panel-dot: 8px;
+    out property <length> hot-corner: 3px;
+    out property <length> day: 36px;
+    out property <length> message-list-width: 425px;
+    out property <length> date-menu-width: 740px;
+    out property <length> message-icon: 48px;
+
+    // radii
+    out property <length> pill: 999px;
+    out property <length> popover-radius: 36px;
+    out property <length> date-menu-radius: 30px;
+    out property <length> menu-radius: 20px;
+    out property <length> dialog-radius: 18px;
+    out property <length> submenu-radius: 24px;
+    out property <length> message-radius: 16px;
+    out property <length> tile-radius: 16px;
+    out property <length> row-radius: 12px;
+    out property <length> small-radius: 8px;
+
+    // Motion; `Settings.animations = false` makes every duration zero.
+    out property <duration> hover: Settings.animations ? 150ms : 0ms;
+    out property <duration> fade: Settings.animations ? 100ms : 0ms;
+    out property <duration> popup: Settings.animations ? 150ms : 0ms;
+    out property <duration> slide: Settings.animations ? 250ms : 0ms;
+    out property <duration> submenu: Settings.animations ? 200ms : 0ms;
+    out property <duration> dim: Settings.animations ? 400ms : 0ms;
+    out property <duration> banner: Settings.animations ? 200ms : 0ms;
+    out property <duration> dots: Settings.animations ? 500ms : 0ms;
+    // The curves are written where they animate, as a `cubic-bezier` (Slint can't hold an easing in
+    // a global): ease-out-quad (0.25, 0.46, 0.45, 0.94), ease-out-cubic (0.215, 0.61, 0.355, 1) and
+    // ease-out-back (0.34, 1.56, 0.64, 1), which approximates the overshoot of Clutter's.
+
+    // The overview, app grid, dash and switchers draw on a dark base in both styles, so their
+    // colours are fixed: the "system" palette.
+    out property <color> overview-bg: #222226;
+    out property <color> system-bg: #2e2e33;
+    out property <color> system-fg: #fafafb;
+    out property <color> system-dim: #fafafb99;
+    out property <color> system-field: #404045;
+    out property <color> system-hover: #333339;
+    out property <color> system-active: #38383e;
+    out property <color> system-line: #fafafb1a;
+    out property <color> system-selected: #ffffff33;
+    out property <color> thumb-bg: #46464e;
+    out property <color> close-bg: #3f3f46fa;
+    out property <color> tooltip-bg: #000000e6;
+    out property <color> tooltip-border: #ffffff1a;
+    // the workspace's box where no wallpaper is set
+    out property <color> workspace-bg: Theme.light ? #fafafb : #2e2e33;
+
+    // the dash: opaque in both styles, in the overview and, as an option, always
+    out property <color> dash-bg: #38383b;
+    out property <color> dash-hover: #49494e;
+    out property <color> dash-active: #4e4e53;
+    out property <length> dash-icon: 64px;
+    out property <length> dock-icon: 48px;
+    // the room an item keeps around its icon: 6 on every side, 12 below for the running dot
+    out property <length> dash-item-pad: 6px;
+    out property <length> dash-item-bottom: 12px;
+    out property <length> dash-pad-x: 11px;
+    out property <length> dash-pad-y: 12px;
+    out property <length> dash-radius: 28px;
+    out property <length> dash-margin: 12px;
+    out property <length> dash-dot: 5px;
+    // the sliver of a hidden dock's window that still takes the pointer
+    out property <length> dock-edge: 2px;
+    // what the always-shown dash covers of the output's bottom
+    out property <length> dock-zone: self.dock-icon + self.dash-item-pad + self.dash-item-bottom + 2 * self.dash-pad-y + self.dash-margin;
+
+    // the overview and the app grid
+    out property <length> search-width: 352px;
+    out property <length> search-height: 40px;
+    out property <length> overview-icon: 64px;
+    out property <length> workspace-radius: 30px;
+    // the window previews' corners, the margin they keep from the workspace box and the space between them
+    out property <length> preview-radius: 12px;
+    out property <length> preview-pad: 48px;
+    out property <length> preview-gap: 24px;
+    out property <float> thumb-scale: 0.05;
+    out property <length> grid-icon: 96px;
+    out property <length> grid-gap: 12px;
+    out property <length> grid-gap-max: 36px;
+    out property <length> grid-pad-x: 18px;
+    out property <length> grid-pad-y: 24px;
+    out property <length> grid-arrow: 60px;
+    out property <length> page-dot: 10px;
+
+    // the OSD, banners, switcher, dialogs and the lock screen
+    out property <color> scrim: #00000099;
+    out property <length> osd-width: 160px;
+    out property <length> osd-margin: 59px;
+    out property <length> osd-level: 6px;
+    out property <duration> osd-hold: 1500ms;
+    out property <length> banner-width: 499px;
+    out property <length> banner-margin: 4px;
+    out property <duration> banner-timeout: 4s;
+    out property <length> banner-icon: 48px;
+    out property <length> switcher-icon: 96px;
+    out property <length> switcher-radius: 28px;
+    out property <length> switcher-thumb: 256px;
+    out property <duration> switcher-delay: 150ms;
+    out property <duration> switcher-thumbs-delay: 500ms;
+    out property <duration> switcher-timeout: 1500ms;
+    out property <length> layout-box: 96px;
+    out property <length> layout-font: 45px;
+    out property <length> run-width: 352px;
+    out property <length> field-height: 37px;
+    out property <length> lock-clock: 96px;
+    out property <length> lock-date: 26.67px;
+    out property <length> lock-card-width: 440px;
+    out property <length> lock-radius: 12px;
+    // 0.65 brightness over the wallpaper
+    out property <color> lock-dim-layer: #00000059;
+    out property <color> lock-bg: #222226;
+    out property <color> lock-text: #fafafb;
+    out property <color> lock-dim: #fafafbb3;
+    out property <color> lock-field: #fafafb1a;
+    out property <color> lock-error: #ff7b63;
+    out property <duration> lock-fade: Settings.animations ? 300ms : 0ms;
+    out property <duration> lock-hint-delay: 4s;
+
+    // the dialogs: a modal is 24em wide, a prompt 28em, at 1em = 14.67px
+    out property <length> modal-width: 352px;
+    out property <length> prompt-width: 411px;
+    out property <length> avatar: 96px;
+    out property <length> dialog-button-radius: 12px;
+    out property <color> dialog-button: Theme.text.with-alpha(0.1);
+    out property <color> dialog-button-hover: Theme.text.with-alpha(0.13);
+    // the warning chip's fill
+    out property <color> warning-chip: Theme.warning.with-alpha(0.1);
+
+    // the screenshot UI
+    out property <length> shot-radius: 32px;
+    out property <length> shot-margin: 58.67px;
+    out property <length> shot-button-radius: 14px;
+    out property <length> shot-handle: 24px;
+    out property <length> shot-frame: 2px;
+    out property <length> shot-window-border: 6px;
+    out property <color> shot-shade: #0000004d;
+    out property <color> shot-shade-outside: #00000080;
+
+    // the on-screen keyboard
+    out property <color> kbd-bg: #2e2e33;
+    out property <color> kbd-key: #4d4d4d;
+    out property <color> kbd-key-special: #333333;
+    out property <length> kbd-radius: 8px;
+    out property <length> kbd-gap: 4px;
+    out property <length> kbd-font: 21.33px;
+}

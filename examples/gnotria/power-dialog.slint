@@ -1,0 +1,127 @@
+// The end-session dialogs: Log Out, Restart and Power Off are one modal window that shows the one
+// `Surface.argument` names (`log-out`, `reboot`, `power-off`), as the power menu of Quick Settings
+// and the `power-dialog` handler pass it. It counts down while it is shown and acts at zero; Escape,
+// Cancel and a click beside the card close it.
+import { ExclusiveZone, KeyboardFocus, Layer, Shell, Surface } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+import { Session, SessionActionKind } from "@atria/session.slint";
+import { PillButton, PopoverFrame, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+export component PowerDialog inherits ShellWindow {
+    namespace: "gnome-power-dialog";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    escape-hides: true;
+    background: Theme.scrim;
+
+    // anything but `log-out` and `reboot` is a power-off
+    property <string> kind: Surface.argument == "log-out" || Surface.argument == "reboot" ? Surface.argument : "power-off";
+    property <SessionActionKind> action: root.kind == "log-out" ? SessionActionKind.log-out
+        : root.kind == "reboot" ? SessionActionKind.reboot
+        : SessionActionKind.power-off;
+    property <string> heading: root.kind == "log-out" ? @tr("Log Out") : root.kind == "reboot" ? @tr("Restart") : @tr("Power Off");
+
+    property <int> elapsed;
+    property <int> remaining: max(0, Settings.power-countdown - root.elapsed);
+    callback shown();
+    shown => { root.elapsed = 0; }
+    // a show of another dialog while this one is up starts the count again
+    changed kind => { root.elapsed = 0; }
+
+    // a hidden window's timer runs too, so it ticks only while shown
+    Timer {
+        interval: 1s;
+        running: Surface.shown;
+        triggered => {
+            root.elapsed += 1;
+            if root.remaining <= 0 {
+                root.act();
+            }
+        }
+    }
+
+    // bindsym $mod+Shift+q nop atria call session-dialog power-off
+    callback session-dialog(action: string);
+    session-dialog(action) => { Shell.show-with("gnome-power-dialog", action); }
+
+    // bindsym $mod+l nop atria call lock, or loginctl lock-session
+    callback lock();
+    lock => { Lock.lock(); }
+
+    function act() {
+        Session.perform(root.action);
+        Surface.hide();
+    }
+
+    // a click beside the card cancels, as in GNOME
+    TouchArea {
+        clicked => { Surface.hide(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            PopoverFrame {
+                width: Theme.modal-width;
+                inset: 24px;
+                gap: 18px;
+                accessible-role: text;
+                accessible-label: root.heading;
+                TouchArea { }
+                Text {
+                    text: root.heading;
+                    color: Theme.text;
+                    font-size: Theme.font-title-3;
+                    font-weight: Theme.weight-heavy;
+                    horizontal-alignment: center;
+                    accessible-id: "power-title";
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                Text {
+                    text: root.kind == "log-out"
+                        ? @tr("You will be logged out automatically in {n} second" | "You will be logged out automatically in {n} seconds" % root.remaining)
+                        : root.kind == "reboot"
+                        ? @tr("The system will restart automatically in {n} second" | "The system will restart automatically in {n} seconds" % root.remaining)
+                        : @tr("The system will power off automatically in {n} second" | "The system will power off automatically in {n} seconds" % root.remaining);
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "power-countdown";
+                    accessible-value: root.remaining;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    PillButton {
+                        text: @tr("Cancel");
+                        id: "cancel";
+                        idle: Theme.dialog-button;
+                        hover: Theme.dialog-button-hover;
+                        radius: Theme.dialog-button-radius;
+                        min-height: Theme.button + 12px;
+                        horizontal-stretch: 1;
+                        clicked => { Surface.hide(); }
+                    }
+                    PillButton {
+                        text: root.heading;
+                        id: "confirm";
+                        idle: Theme.accent;
+                        hover: Theme.accent-hover;
+                        foreground: Theme.on-accent;
+                        radius: Theme.dialog-button-radius;
+                        min-height: Theme.button + 12px;
+                        horizontal-stretch: 1;
+                        clicked => { root.act(); }
+                    }
+                }
+            }
+        }
+    }
+}

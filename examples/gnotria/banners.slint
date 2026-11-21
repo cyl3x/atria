@@ -1,0 +1,162 @@
+// Notification banners at the top centre of the focused output, one at a time: summary, body, icon
+// and action buttons. A click on a banner focuses the sender's window and dismisses it; do-not-
+// disturb holds banners back in the service (`Notifications.banners` is empty while it is on,
+// critical ones apart). The service shows one banner at a time and keeps the others waiting
+// (`NotificationServer` in shell.slint), and a banner stays while the pointer is over it.
+import { Layer, Lists, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Applications } from "@atria/applications.slint";
+import { Icons } from "@atria/icons.slint";
+import { Notification, NotificationHold, NotificationLinger, Notifications, NotificationUrgency } from "@atria/notifications.slint";
+import { Strings } from "@atria/strings.slint";
+import { Glyph, PillButton, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// One cell of the banners: the card, which slides down and scales up when it is its turn.
+component BannerSlot inherits Rectangle {
+    in property <Notification> notification;
+    // whether it is this banner's turn
+    in property <bool> present;
+    callback clicked();
+    callback action(id: string);
+
+    // false for the first frame, so that the entrance plays
+    property <bool> armed;
+    property <bool> shown: root.armed && root.present && Surface.visible;
+
+    width: Theme.banner-width;
+    height: root.present ? card.height : 0px;
+    visible: root.present;
+    accessible-role: button;
+    accessible-label: root.notification.summary;
+    accessible-id: "banner/" + root.notification.id;
+    accessible-description: root.notification.body;
+    accessible-action-default => { root.clicked(); }
+
+    Timer {
+        interval: 1ms;
+        running: !root.armed;
+        triggered => { root.armed = true; }
+    }
+
+    card := Rectangle {
+        height: max(64px, content.preferred-height);
+        y: root.shown ? 0px : -self.height;
+        opacity: root.shown ? 1 : 0;
+        transform-scale: root.shown ? 1 : 0.9;
+        animate y, transform-scale { duration: Theme.banner; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate opacity { duration: Theme.banner; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+        border-radius: Theme.message-radius;
+        background: Theme.message;
+        border-width: 1px;
+        border-color: root.notification.urgency == NotificationUrgency.critical ? Theme.destructive : Theme.message-border;
+
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+        content := VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: Theme.banner-icon;
+                    height: Theme.banner-icon;
+                    y: 0;
+                    picture := Image {
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: contain;
+                        property <image> themed: Icons.themed-notification-icon(root.notification.image-icon, root.notification.icon, root.notification.desktop-entry, Theme.app-icon-theme, Theme.banner-icon);
+                        source: root.notification.image.width > 0
+                            ? root.notification.image
+                            : self.themed.width > 0 ? self.themed
+                            : Icons.notification-icon(root.notification.image-icon, root.notification.icon, root.notification.desktop-entry, Theme.banner-icon);
+                    }
+                    if picture.source.width == 0: Glyph {
+                        name: "dialog-information-symbolic";
+                        size: Theme.icon-medium;
+                        tint: Theme.card-dim;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.notification.summary;
+                        color: Theme.text;
+                        font-weight: Theme.weight-bold;
+                        overflow: elide;
+                    }
+                    if root.notification.body != "": Text {
+                        text: root.notification.body;
+                        color: Theme.card-dim;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 54px;
+                    }
+                }
+            }
+            if root.notification.actions.length > 0: HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                for action in root.notification.actions: PillButton {
+                    text: action.label;
+                    id: "banner-action/" + root.notification.id + "/" + action.id;
+                    idle: Theme.text.with-alpha(0.15);
+                    hover: Theme.text.with-alpha(0.3);
+                    radius: Theme.small-radius;
+                    height: 32px;
+                    clicked => { root.action(action.id); }
+                }
+            }
+        }
+    }
+}
+
+export component Banners inherits ShellWindow {
+    namespace: "gnome-banners";
+    layer: Layer.overlay;
+    anchors: { top: true };
+    margins: { top: Theme.banner-margin };
+    starts-hidden: true;
+    shown-while: root.live.length > 0;
+    linger: Theme.banner;
+
+    // the banners that show, by their index in `banners`; a banner that left is only fading out
+    property <[int]> live: Lists.filter-notification(Notifications.banners, [Lists.equals("banner", "true")]);
+
+    // The window of the sender, if the shell can tell which it is: the desktop entry the sender
+    // names, else its name in lower case, each against the windows' app ids; the most recently
+    // focused window of the application. -1 when nothing matches.
+    function sender-window(notification: Notification) -> int {
+        let entry = Lists.find-compositor-window(Compositor.windows, [Lists.equals("app-id", notification.desktop-entry), Lists.equals("own", "false")]);
+        if notification.desktop-entry != "" && entry >= 0 {
+            return entry;
+        }
+        return Lists.find-compositor-window(Compositor.windows, [Lists.equals("app-id", Strings.lower(notification.app-name)), Lists.equals("own", "false")]);
+    }
+
+    // the banner stays while the pointer is over the window; a banner that left stays long
+    // enough to fade out
+    if Surface.pointer-over: NotificationHold { }
+    NotificationLinger { duration: Theme.banner; }
+
+    VerticalLayout {
+        for notification in Notifications.banners: BannerSlot {
+            notification: notification;
+            present: notification.banner;
+            clicked => {
+                if root.sender-window(notification) >= 0 {
+                    Compositor.activate(Compositor.windows[root.sender-window(notification)].id);
+                }
+                Notifications.dismiss(notification.id);
+            }
+            action(id) => { Notifications.invoke(notification.id, id); }
+        }
+    }
+}

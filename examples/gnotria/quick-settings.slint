@@ -1,0 +1,449 @@
+// The content of the Quick Settings popover: the system row, the sliders and the toggles in two
+// columns, each toggle's menu as a card that opens under it over the dimmed rest. It only draws
+// and forwards; the bar owns the popup and its demand.
+import { ListView } from "std-widgets.slint";
+import { AttemptStatus, Lists, Shell } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Exec } from "@atria/exec.slint";
+import { Gamma } from "@atria/gamma.slint";
+import { Lock } from "@atria/lock.slint";
+import { Network, NetworkSecurity } from "@atria/network.slint";
+import { Power } from "@atria/power.slint";
+import { Session, SessionActionKind } from "@atria/session.slint";
+import { Glyph, IconButton, IconName, MenuRow, PopoverFrame, QuickToggle, SliderRow, SubmenuCard } from "widgets.slint";
+import { Saved } from "state.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// A row of the grid and the space under it; the space is part of the row so that a closed card,
+// which has no height, leaves no gap.
+component GridRow inherits VerticalLayout {
+    padding-bottom: Theme.spacing;
+}
+
+export component QuickSettings inherits PopoverFrame {
+    // "", "wifi", "bluetooth", "profiles", "output", "input" or "session": which menu is open
+    in-out property <string> submenu;
+    // the popup closes itself; this asks the bar to do it
+    callback close();
+    // the end-session dialog: the power menu asks for `suspend`, `reboot`, `power-off` or `log-out`
+    callback power-requested(action: string);
+
+    out property <length> height-hint: root.content-height;
+    property <[int]> outputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")]);
+    property <[int]> inputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "input")]);
+    property <int> night-active: Lists.count-gamma-output(Gamma.outputs, [Lists.equals("active", "true")]);
+    // a keyboard backlight is a device whose name says so
+    property <int> keyboard: Lists.find-backlight-device(Backlight.screens, [Lists.contains("id", "kbd_backlight")]);
+    property <bool> bluetooth-on: Bluetooth.has-adapter && Bluetooth.adapter.powered;
+    // Airplane Mode switches Wi-Fi and Bluetooth off together: the library has no rfkill switch
+    property <bool> airplane: !Network.wireless-enabled && !root.bluetooth-on;
+    // the profile the Power Mode toggle returns to
+    property <string> profile: Power.profile;
+    property <string> last-profile: "power-saver";
+    property <bool> menu-open: root.submenu != "";
+
+    radius: Theme.popover-radius;
+    accessible-role: text;
+    accessible-label: @tr("Quick Settings");
+    accessible-id: "quick-settings";
+    gap: 0px;
+    inset-bottom: 6px;
+
+    changed profile => {
+        if root.profile != "balanced" { root.last-profile = root.profile; }
+    }
+
+    function toggle-menu(name: string) {
+        root.submenu = root.submenu == name ? "" : name;
+    }
+    function profile-title(profile: string) -> string {
+        profile == "performance" ? @tr("Performance")
+            : profile == "balanced" ? @tr("Balanced")
+            : profile == "power-saver" ? @tr("Power Saver")
+            : profile
+    }
+    function open-settings() {
+        root.close();
+        Exec.shell(Settings.settings-command);
+    }
+
+    // battery and the buttons
+    GridRow {
+        opacity: root.menu-open && root.submenu != "session" ? 0.6 : 1;
+        animate opacity { duration: Theme.dim; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            if Power.has-summary: Rectangle {
+                horizontal-stretch: 0;
+                height: Theme.button;
+                width: battery-row.preferred-width;
+                border-radius: Theme.pill;
+                background: Theme.tile;
+                accessible-role: text;
+                accessible-label: "Battery " + round(Power.summary.level * 100) + " %";
+                accessible-id: "battery";
+                battery-row := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    alignment: center;
+                    Glyph { name: Power.summary.icon-name; y: (parent.height - self.height) / 2; }
+                    Text {
+                        text: @tr("{} %", round(Power.summary.level * 100));
+                        color: Theme.text;
+                        font-weight: Theme.weight-bold;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: "applets-screenshooter-symbolic";
+                label: "Screenshot";
+                id: "screenshot";
+                clicked => {
+                    root.close();
+                    Shell.show("gnome-screenshot");
+                }
+            }
+            if Settings.settings-command != "": IconButton {
+                icon: "preferences-system-symbolic";
+                label: "Settings";
+                id: "settings";
+                clicked => { root.open-settings(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: "system-lock-screen-symbolic";
+                label: "Lock";
+                id: "lock";
+                clicked => {
+                    root.close();
+                    Lock.lock();
+                }
+            }
+            IconButton {
+                icon: "system-shutdown-symbolic";
+                label: "Power off";
+                id: "power";
+                active: root.submenu == "session";
+                clicked => { root.toggle-menu("session"); }
+            }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "session";
+        id: "session";
+        if root.submenu == "session": MenuRow {
+            text: @tr("Suspend");
+            id: "session/suspend";
+            clicked => {
+                root.close();
+                Session.perform(SessionActionKind.suspend);
+            }
+        }
+        if root.submenu == "session": MenuRow {
+            text: @tr("Restart…");
+            id: "session/reboot";
+            clicked => {
+                root.close();
+                root.power-requested("reboot");
+            }
+        }
+        if root.submenu == "session": MenuRow {
+            text: @tr("Power Off…");
+            id: "session/power-off";
+            clicked => {
+                root.close();
+                root.power-requested("power-off");
+            }
+        }
+        if root.submenu == "session": MenuRow {
+            text: @tr("Log Out…");
+            id: "session/log-out";
+            clicked => {
+                root.close();
+                root.power-requested("log-out");
+            }
+        }
+    }
+
+    if Audio.has-sink: GridRow {
+        SliderRow {
+            icon: IconName.volume(Audio.sink.volume, Audio.sink.muted);
+            label: "Volume";
+            id: "volume";
+            value: Audio.sink.volume;
+            maximum: 1.5;
+            has-menu: true;
+            dimmed: root.menu-open && root.submenu != "output";
+            moved(v) => { Audio.set-volume(Audio.sink.id, v); }
+            icon-clicked => { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+            menu-requested => { root.toggle-menu("output"); }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "output";
+        id: "output";
+        icon: "audio-speakers-symbolic";
+        title: @tr("Sound Output");
+        footer: Settings.settings-command != "" ? @tr("Sound Settings") : "";
+        footer-clicked => { root.open-settings(); }
+        if root.submenu == "output": Rectangle {
+            height: max(1, min(root.outputs.length, 5)) * Theme.row-height;
+            ListView {
+                for index in root.outputs: MenuRow {
+                    icon: "audio-speakers-symbolic";
+                    text: Audio.devices[index].description;
+                    id: "output/" + Audio.devices[index].id;
+                    selected: Audio.devices[index].default;
+                    clicked => { Audio.set-default(Audio.devices[index].id); }
+                }
+            }
+        }
+    }
+
+    if Audio.has-source: GridRow {
+        SliderRow {
+            icon: Audio.source.muted ? "microphone-disabled-symbolic" : "audio-input-microphone-symbolic";
+            label: "Microphone";
+            id: "microphone";
+            value: Audio.source.volume;
+            maximum: 1.5;
+            has-menu: true;
+            dimmed: root.menu-open && root.submenu != "input";
+            moved(v) => { Audio.set-volume(Audio.source.id, v); }
+            icon-clicked => { Audio.set-muted(Audio.source.id, !Audio.source.muted); }
+            menu-requested => { root.toggle-menu("input"); }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "input";
+        id: "input";
+        icon: "audio-input-microphone-symbolic";
+        title: @tr("Sound Input");
+        footer: Settings.settings-command != "" ? @tr("Sound Settings") : "";
+        footer-clicked => { root.open-settings(); }
+        if root.submenu == "input": Rectangle {
+            height: max(1, min(root.inputs.length, 5)) * Theme.row-height;
+            ListView {
+                for index in root.inputs: MenuRow {
+                    icon: "audio-input-microphone-symbolic";
+                    text: Audio.devices[index].description;
+                    id: "input/" + Audio.devices[index].id;
+                    selected: Audio.devices[index].default;
+                    clicked => { Audio.set-default(Audio.devices[index].id); }
+                }
+            }
+        }
+    }
+
+    if Backlight.has-screen: GridRow {
+        SliderRow {
+            icon: "display-brightness-symbolic";
+            label: "Brightness";
+            id: "brightness";
+            value: Backlight.screen.brightness;
+            dimmed: root.menu-open;
+            moved(v) => { Backlight.set-brightness(Backlight.screen.id, v); }
+        }
+    }
+
+    GridRow {
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            QuickToggle {
+                id: "wifi";
+                icon: Network.wireless-enabled ? (Network.has-primary && Network.primary.has-access-point ? IconName.wifi(Network.primary.access-point.strength) : "network-wireless-symbolic") : "network-wireless-disabled-symbolic";
+                title: "Wi-Fi";
+                subtitle: !Network.available ? @tr("Unavailable")
+                    : !Network.wireless-enabled ? @tr("Off")
+                    : Network.has-primary && Network.primary.has-access-point ? Network.primary.access-point.ssid
+                    : @tr("Not connected");
+                active: Network.wireless-enabled;
+                has-menu: Network.available && Network.wireless-enabled;
+                menu-open: root.submenu == "wifi";
+                dimmed: root.menu-open && root.submenu != "wifi";
+                toggled => { Network.set-wireless-enabled(!Network.wireless-enabled); }
+                menu-requested => { root.toggle-menu("wifi"); }
+            }
+            QuickToggle {
+                id: "bluetooth";
+                icon: root.bluetooth-on ? "bluetooth-active-symbolic" : "bluetooth-disabled-symbolic";
+                title: "Bluetooth";
+                subtitle: !Bluetooth.has-adapter ? @tr("Unavailable")
+                    : !Bluetooth.adapter.powered ? @tr("Off")
+                    : Lists.count-bluetooth-device(Bluetooth.devices, [Lists.equals("connected", "true")]) > 0 ? @tr("{} Connected", Lists.count-bluetooth-device(Bluetooth.devices, [Lists.equals("connected", "true")]))
+                    : @tr("On");
+                active: root.bluetooth-on;
+                has-menu: root.bluetooth-on;
+                menu-open: root.submenu == "bluetooth";
+                dimmed: root.menu-open && root.submenu != "bluetooth";
+                toggled => {
+                    if Bluetooth.has-adapter { Bluetooth.set-powered(Bluetooth.adapter.id, !Bluetooth.adapter.powered); }
+                }
+                menu-requested => { root.toggle-menu("bluetooth"); }
+            }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "wifi";
+        id: "wifi";
+        icon: Network.has-primary && Network.primary.has-access-point ? IconName.wifi(Network.primary.access-point.strength) : "network-wireless-symbolic";
+        title: "Wi-Fi";
+        chip-active: Network.wireless-enabled;
+        footer: Settings.settings-command != "" ? @tr("All Networks") : "";
+        footer-clicked => { root.open-settings(); }
+        if root.submenu == "wifi": Rectangle {
+            height: max(1, min(Network.access-points.length, 6)) * Theme.row-height;
+            if Network.access-points.length == 0: Text {
+                text: @tr("Searching for networks");
+                color: Theme.text-faint;
+                font-weight: Theme.weight-bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ListView {
+                for ap in Network.access-points: MenuRow {
+                    icon: IconName.wifi(ap.strength);
+                    text: ap.ssid;
+                    id: "wifi/" + ap.ssid;
+                    subtitle: ap.active ? @tr("Connected")
+                        : ap.saved ? @tr("Saved")
+                        : ap.security == NetworkSecurity.open ? ""
+                        : @tr("Needs a password");
+                    selected: ap.active;
+                    clicked => { Network.connect-access-point(ap.device-id, ap.ssid, ap.security, ""); }
+                }
+            }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "bluetooth";
+        id: "bluetooth";
+        icon: "bluetooth-active-symbolic";
+        title: "Bluetooth";
+        chip-active: root.bluetooth-on;
+        footer: Settings.settings-command != "" ? @tr("Bluetooth Settings") : "";
+        footer-clicked => { root.open-settings(); }
+        if root.submenu == "bluetooth": Rectangle {
+            height: max(1, min(Bluetooth.devices.length, 6)) * Theme.row-height;
+            if Bluetooth.devices.length == 0: Text {
+                text: @tr("No available or connected devices");
+                color: Theme.text-faint;
+                font-weight: Theme.weight-bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ListView {
+                for device in Bluetooth.devices: MenuRow {
+                    icon: "bluetooth-active-symbolic";
+                    text: device.alias;
+                    id: "bluetooth/" + device.address;
+                    subtitle: Bluetooth.set-connected-attempt(device.id).status == AttemptStatus.busy ? @tr("Connecting…")
+                        : Bluetooth.set-connected-attempt(device.id).status == AttemptStatus.failed ? @tr("Couldn't connect: {}", Bluetooth.set-connected-attempt(device.id).failure.detail)
+                        : device.connected ? @tr("Connected") : device.paired ? @tr("Paired") : "";
+                    selected: device.connected;
+                    clicked => {
+                        if device.paired { Bluetooth.set-connected(device.id, !device.connected); }
+                        else { Bluetooth.pair(device.id); }
+                    }
+                }
+            }
+        }
+    }
+
+    GridRow {
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            QuickToggle {
+                id: "power-mode";
+                icon: "power-profile-" + (Power.profiles-available ? Power.profile : "balanced") + "-symbolic";
+                title: "Power Mode";
+                subtitle: Power.profiles-available ? root.profile-title(Power.profile) : @tr("Unavailable");
+                active: Power.profiles-available && Power.profile != "balanced";
+                has-menu: Power.profiles-available;
+                menu-open: root.submenu == "profiles";
+                dimmed: root.menu-open && root.submenu != "profiles";
+                toggled => { Power.set-profile(Power.profile == "balanced" ? root.last-profile : "balanced"); }
+                menu-requested => { root.toggle-menu("profiles"); }
+            }
+            // a manual tint: the library has no sunset and sunrise to follow
+            QuickToggle {
+                id: "night-light";
+                icon: "night-light-symbolic";
+                title: "Night Light";
+                active: root.night-active > 0;
+                dimmed: root.menu-open;
+                toggled => {
+                    if root.night-active > 0 { Gamma.reset-all(); } else { Gamma.set-all(Settings.night-light, 1); }
+                }
+            }
+        }
+    }
+    SubmenuCard {
+        open: root.submenu == "profiles";
+        id: "profiles";
+        icon: "power-profile-" + (Power.profiles-available ? Power.profile : "balanced") + "-symbolic";
+        title: @tr("Power Mode");
+        footer: Settings.settings-command != "" ? @tr("Power Settings") : "";
+        footer-clicked => { root.open-settings(); }
+        if root.submenu == "profiles": VerticalLayout {
+            for profile in Power.profiles: MenuRow {
+                icon: "power-profile-" + profile + "-symbolic";
+                text: root.profile-title(profile);
+                id: "profile/" + profile;
+                selected: profile == Power.profile;
+                clicked => { Power.set-profile(profile); }
+            }
+        }
+    }
+
+    GridRow {
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            // flips the shell's own style: the library can't write the system's colour scheme
+            QuickToggle {
+                id: "dark-style";
+                // Adwaita has no dark-mode icon, so the night sky stands in
+                icon: "weather-clear-night-symbolic";
+                title: "Dark Style";
+                active: !Theme.light;
+                dimmed: root.menu-open;
+                toggled => {
+                    Saved.light = !Theme.light;
+                    Saved.chosen = true;
+                }
+            }
+            QuickToggle {
+                id: "airplane-mode";
+                icon: "airplane-mode-symbolic";
+                title: "Airplane Mode";
+                active: root.airplane;
+                dimmed: root.menu-open;
+                toggled => {
+                    Network.set-wireless-enabled(root.airplane);
+                    if Bluetooth.has-adapter { Bluetooth.set-powered(Bluetooth.adapter.id, root.airplane); }
+                }
+            }
+        }
+    }
+    if root.keyboard >= 0: GridRow {
+        HorizontalLayout {
+            QuickToggle {
+                id: "keyboard-backlight";
+                icon: "keyboard-brightness-symbolic";
+                title: "Keyboard";
+                active: Backlight.screens[root.keyboard].brightness > 0;
+                dimmed: root.menu-open;
+                toggled => {
+                    Backlight.set-brightness(Backlight.screens[root.keyboard].id, Backlight.screens[root.keyboard].brightness > 0 ? 0 : 1);
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

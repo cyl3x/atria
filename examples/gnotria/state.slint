@@ -1,0 +1,24 @@
+// Kept across restarts of the shell, in $XDG_STATE_HOME/atria/saved.json.
+export global Saved {
+    // the Dark Style tile of Quick Settings: once `chosen`, the shell's palette is light while this
+    // is set; until then it follows the desktop's colour scheme (`Theme.light`)
+    in-out property <bool> light;
+    in-out property <bool> chosen;
+    // the dock's pinned applications once the menu changed them; until `customized` the dock shows
+    // Settings.pinned
+    in-out property <[string]> pins;
+    in-out property <bool> customized;
+}
+
+// Shared by every window, so the dock's windows on every output can tell `shown-while` where the
+// pointer is.
+export global State {
+    // the name of the output whose dock the pointer is on; empty while it is on none
+    in-out property <string> dock-pointer-on;
+    // whether a window reaches into the dock's zone, from `DockCover`
+    in-out property <bool> dock-covered;
+    // how far the overview is open, 0 to 1: the bar takes the overview's colours with it
+    in-out property <float> overview-progress;
+    // whether the app grid, which has the same base, is on screen
+    in-out property <bool> grid-open;
+}

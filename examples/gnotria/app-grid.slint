@@ -1,0 +1,200 @@
+// The app grid: every application in pages of a grid, a search field above it and the dash below.
+// The grid's shape is the largest mode that fits the output. Typing in the field hands the text to
+// the overview and opens that. A click launches and closes the grid.
+import { ClickArea, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Dash } from "dock.slint";
+import { AppTile, Glyph, SearchField, ShellWindow } from "widgets.slint";
+import { State } from "state.slint";
+import { Theme } from "theme.slint";
+
+// A round flat button at the side of the grid that turns a page.
+component PageArrow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    callback clicked();
+
+    width: Theme.grid-arrow;
+    height: Theme.grid-arrow;
+    border-radius: Theme.pill;
+    background: area.pressed ? #ffffff33 : area.has-hover ? #ffffff1a : transparent;
+    animate background { duration: Theme.fade; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    Glyph {
+        name: root.icon;
+        size: Theme.icon-medium;
+        tint: Theme.system-fg;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppGrid inherits ShellWindow {
+    namespace: "gnome-app-grid";
+    // one of the two at a time
+    group: "gnome-overlay";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    linger: Theme.dim;
+    forward-focus: search;
+    escape-hides: true;
+    background: Theme.overview-bg;
+
+    // a tile is the icon, the name and the dot's room
+    property <length> cell-width: Theme.grid-icon + 24px;
+    property <length> cell-height: Theme.grid-icon + 41px + 1.25 * Theme.font-size;
+    // what the grid may take: the output without the search field, the dash, the page dots and the page padding
+    property <length> room-width: root.width - 2 * Theme.grid-pad-x;
+    property <length> room-height: root.height - 58px - Theme.dash-margin - Theme.dash-icon - Theme.dash-item-pad - Theme.dash-item-bottom - 2 * Theme.dash-pad-y
+        - Theme.page-dot - Theme.grid-pad-y - 2 * Theme.grid-pad-y;
+    // the modes are rows by columns: 4x6, 3x8, 6x4 and 8x3, the first that fits, else 3x4
+    pure function fits(rows: int, columns: int) -> bool {
+        columns * root.cell-width + (columns - 1) * Theme.grid-gap <= root.room-width
+            && rows * root.cell-height + (rows - 1) * Theme.grid-gap <= root.room-height
+    }
+    property <int> rows: root.fits(4, 6) ? 4 : root.fits(3, 8) ? 3 : root.fits(6, 4) ? 6 : root.fits(8, 3) ? 8 : 3;
+    property <int> columns: root.fits(4, 6) ? 6 : root.fits(3, 8) ? 8 : root.fits(6, 4) ? 4 : root.fits(8, 3) ? 3 : 4;
+    // the room left grows the gaps, up to a limit
+    property <length> gap-x: root.columns > 1 ? clamp((root.room-width - root.columns * root.cell-width) / (root.columns - 1), Theme.grid-gap, Theme.grid-gap-max) : 0px;
+    property <length> gap-y: root.rows > 1 ? clamp((root.room-height - root.rows * root.cell-height) / (root.rows - 1), Theme.grid-gap, Theme.grid-gap-max) : 0px;
+    // only a page of cells exists, and they show the applications of the page the grid is on
+    property <int> per-page: root.columns * root.rows;
+    property <int> count: Applications.applications.length;
+    property <int> pages: max(1, ceil(root.count / root.per-page));
+    property <int> page;
+    property <int> current: min(root.page, root.pages - 1);
+    callback shown();
+
+    shown => {
+        root.page = 0;
+        search.text = "";
+        search.focus();
+    }
+
+    // the bar takes the grid's colour while it is on screen
+    property <bool> up: Surface.shown;
+    changed up => { State.grid-open = root.up; }
+
+    function dismiss() { Surface.hide(); }
+
+    function turn(steps: int) {
+        root.page = max(min(root.current + steps, root.pages - 1), 0);
+    }
+
+    // bindsym $mod+a nop atria call toggle-app-grid
+    callback toggle-app-grid();
+    toggle-app-grid => { Surface.toggle(); }
+
+    Rectangle {
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: Theme.dim; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+        ClickArea {
+            clicked => { root.dismiss(); }
+            // the wheel turns away from the user to go back
+            stepped(steps) => { root.turn(-steps); }
+        }
+        search := SearchField {
+            x: (parent.width - self.width) / 2;
+            y: 12px;
+            placeholder: @tr("Type to search");
+            id: "grid-search";
+            edited => {
+                Shell.show-with("gnome-overview", search.text);
+                search.text = "";
+            }
+            moved(step) => { root.turn(step); }
+        }
+        // the page, centred between the search field and the dots
+        grid := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 58px + Theme.grid-pad-y + (root.room-height - self.height) / 2;
+            width: cells.preferred-width;
+            height: cells.preferred-height;
+
+            cells := GridLayout {
+                spacing-horizontal: root.gap-x;
+                spacing-vertical: root.gap-y;
+                for cell in root.per-page: AppTile {
+                    property <int> index: root.current * root.per-page + cell;
+                    row: cell / root.columns;
+                    col: Math.mod(cell, root.columns);
+                    visible: self.index < root.count;
+                    app-id: Applications.applications[self.index].id;
+                    icon-name: Applications.applications[self.index].icon;
+                    name: Applications.applications[self.index].name;
+                    id: "grid/" + Applications.applications[self.index].id;
+                    running: Lists.count-compositor-window(Compositor.windows, [Lists.equals("app-id", self.app-id), Lists.equals("own", "false")]) > 0;
+                    clicked => {
+                        Applications.launch(Applications.applications[self.index].id, "");
+                        root.dismiss();
+                    }
+                }
+            }
+        }
+        if root.current > 0: PageArrow {
+            x: Theme.grid-pad-x;
+            y: grid.y + (grid.height - self.height) / 2;
+            icon: "go-previous-symbolic";
+            label: @tr("Previous page");
+            id: "grid-previous";
+            clicked => { root.turn(-1); }
+        }
+        if root.current < root.pages - 1: PageArrow {
+            x: parent.width - Theme.grid-pad-x - self.width;
+            y: grid.y + (grid.height - self.height) / 2;
+            icon: "go-next-symbolic";
+            label: @tr("Next page");
+            id: "grid-next";
+            clicked => { root.turn(1); }
+        }
+        // the current page is a full dot, the others smaller and dimmer
+        if root.pages > 1: HorizontalLayout {
+            x: (parent.width - self.preferred-width) / 2;
+            width: self.preferred-width;
+            y: parent.height - Theme.dash-margin - Theme.dash-icon - Theme.dash-item-pad - Theme.dash-item-bottom - 2 * Theme.dash-pad-y - Theme.grid-pad-y - Theme.page-dot;
+            height: Theme.page-dot;
+            spacing: 10px;
+            for page in root.pages: Rectangle {
+                width: Theme.page-dot;
+                height: Theme.page-dot;
+                accessible-role: button;
+                accessible-label: @tr("Page {}", page + 1);
+                accessible-id: "grid-page/" + (page + 1);
+                accessible-action-default => { root.page = page; }
+                Rectangle {
+                    width: page == root.current ? parent.width : parent.width * 2 / 3;
+                    height: self.width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.pill;
+                    background: Theme.system-fg;
+                    opacity: page == root.current ? 1 : 0.5;
+                    animate width, opacity { duration: Theme.fade; }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.page = page; }
+                }
+            }
+        }
+        Dash {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - Theme.dash-margin;
+            activated => { root.dismiss(); }
+            apps-clicked => { Shell.show("gnome-overview"); }
+        }
+    }
+}

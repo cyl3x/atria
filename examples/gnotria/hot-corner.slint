@@ -1,0 +1,29 @@
+// A small area at the top left of every output that opens the overview while the pointer is in
+// it. There is no pressure barrier: a touch of the corner is enough.
+import { ExclusiveZone, Layer, Shell, Surface } from "@atria/lib.slint";
+import { ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+export component HotCorner inherits ShellWindow {
+    namespace: "gnome-hot-corner";
+    per-output: true;
+    layer: Layer.overlay;
+    anchors: { top: true, left: true };
+    // the corner is the output's, under the bar's zone too
+    exclusive-zone: ExclusiveZone.ignore;
+    starts-hidden: true;
+    shown-while: Settings.hot-corner;
+
+    property <bool> over: Surface.pointer-over;
+    changed over => {
+        if root.over { Shell.show("gnome-overview"); }
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            min-width: Theme.hot-corner;
+            min-height: Theme.hot-corner;
+        }
+    }
+}

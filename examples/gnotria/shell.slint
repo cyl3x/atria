@@ -1,0 +1,73 @@
+// A GNOME-like desktop on sway, written against the @atria library only: the top bar with Quick
+// Settings and the date menu, the dock, overview and app grid, the OSD, banners, switcher, dialogs
+// and the lock screen.
+import { Logic } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { NotificationServer } from "@atria/notifications.slint";
+import { InputMethodKeyboard } from "@atria/inputmethod.slint";
+import { PolkitAgent } from "@atria/polkit.slint";
+import { Theme } from "theme.slint";
+
+// The shell is the notification server, the polkit agent and the on-screen keyboard's input method while
+// this window exists, shown or not; it takes the volume and brightness keys too.
+export component Agents inherits Logic {
+    // one banner at a time, each for the time GNOME gives it
+    NotificationServer {
+        low-timeout: Theme.banner-timeout;
+        normal-timeout: Theme.banner-timeout;
+        max-banners: 1;
+    }
+    PolkitAgent { }
+    InputMethodKeyboard { }
+
+    // bindsym XF86AudioRaiseVolume nop atria call volume-up, and volume-down, volume-mute; the OSD
+    // follows the change
+    callback volume-up();
+    volume-up => {
+        if Audio.has-sink {
+            Audio.set-volume(Audio.sink.id, min(1.0, Audio.sink.volume + 0.05));
+        }
+    }
+    callback volume-down();
+    volume-down => {
+        if Audio.has-sink {
+            Audio.set-volume(Audio.sink.id, max(0.0, Audio.sink.volume - 0.05));
+        }
+    }
+    callback volume-mute();
+    volume-mute => {
+        if Audio.has-sink {
+            Audio.set-muted(Audio.sink.id, !Audio.sink.muted);
+        }
+    }
+    // bindsym XF86MonBrightnessUp nop atria call brightness-up, and brightness-down
+    callback brightness-up();
+    brightness-up => {
+        if Backlight.has-screen {
+            Backlight.step-brightness(Backlight.screen.id, 1);
+        }
+    }
+    callback brightness-down();
+    brightness-down => {
+        if Backlight.has-screen {
+            Backlight.step-brightness(Backlight.screen.id, -1);
+        }
+    }
+}
+
+export { TopBar } from "bar.slint";
+export { Dock, DockCover } from "dock.slint";
+export { HotCorner } from "hot-corner.slint";
+export { Overview } from "overview.slint";
+export { AppGrid } from "app-grid.slint";
+export { Osd } from "osd.slint";
+export { Banners } from "banners.slint";
+export { Switcher } from "switcher.slint";
+export { LayoutSwitcher } from "layout-switcher.slint";
+export { RunDialog } from "run-dialog.slint";
+export { Screenshot } from "screenshot.slint";
+export { OnScreenKeyboard } from "keyboard.slint";
+export { PowerDialog } from "power-dialog.slint";
+export { Locker } from "lock.slint";
+export { PolkitDialog } from "polkit.slint";

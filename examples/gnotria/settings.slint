@@ -1,0 +1,42 @@
+// What `settings.toml` fills; the defaults make the config work without the file.
+export global Settings {
+    // "auto" follows the desktop's colour scheme; "dark" or "light" overrides it
+    in property <string> style: "auto";
+    // one of GNOME's nine accents: blue, teal, green, yellow, orange, red, pink, purple, slate
+    in property <string> accent: "blue";
+    // the font family; empty is the system's sans (GNOME's own is "Adwaita Sans")
+    in property <string> font: "";
+    // the symbolic icons of the bar, the menus and the dialogs
+    in property <string> icon-theme: "Adwaita";
+    // the application icons of the dash, the overview, the app grid, the switcher and the
+    // notifications; empty is `icon-theme`
+    in property <string> app-icon-theme: "";
+    // false turns every transition off
+    in property <bool> animations: true;
+    // the strftime pattern of the bar's clock; "%a %b %-e  %H:%M" adds the weekday
+    in property <string> clock-format: "%b %-e  %H:%M";
+    in property <bool> battery-percent: false;
+    // a small area at the top left of every output that opens the overview on hover
+    in property <bool> hot-corner: true;
+    // the calendar's first day, 1 (Monday) to 7 (Sunday); 0 is the locale's
+    in property <int> week-start: 0;
+    // "overview" shows the dash in the overview only, as GNOME does; "always" adds a dock that
+    // hides while a window reaches into it
+    in property <string> dock: "overview";
+    // an image (PNG or JPEG) the overview's workspace box shows, as `~/…` or an absolute path;
+    // empty draws the theme's base colour, as the shell can't read what is under its windows
+    in property <string> wallpaper: "";
+    // application ids the dock pins, in order, until the dock's menu pins or unpins one
+    in property <[string]> pinned: ["firefox", "foot", "org.gnome.Nautilus"];
+    // the colour temperature of the night light, in kelvin
+    in property <int> night-light: 4000;
+    // a program (no arguments) that opens each screenshot after it is saved, such as "swappy"; empty
+    // opens nothing
+    in property <string> screenshot-editor: "";
+    // where screenshots are saved; empty is the Screenshots folder of the XDG pictures directory
+    in property <string> screenshot-dir: "";
+    // the command (sh -c) of the settings button and of the menus' "Settings" rows; empty hides them
+    in property <string> settings-command: "foot";
+    // seconds the power-off dialog counts before it powers off
+    in property <int> power-countdown: 60;
+}

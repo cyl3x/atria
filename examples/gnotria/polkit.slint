@@ -1,0 +1,191 @@
+// The authentication dialog polkit asks for: a modal over the focused output with the message,
+// the program, the user to authenticate as (a choice while there are several), PAM's question and
+// a password field. `Armed` drops a key or click that was meant for another window as the dialog
+// appears. A refused password shows a notice and PAM asks again.
+import { Armed, ExclusiveZone, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Polkit, PolkitPhase } from "@atria/polkit.slint";
+import { Glyph, PasswordField, PillButton, PopoverFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component PolkitDialog inherits ShellWindow {
+    namespace: "gnome-polkit";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Polkit.has-request;
+    forward-focus: answer;
+    background: Theme.scrim;
+
+    // Escape and the cancel button cancel the request, as polkit-gnome's dialog does; not `hidden`,
+    // which a reload runs too while the request goes on
+
+    // PAM's latest line that isn't a failure
+    property <string> notice: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+
+    // what the field holds was typed for one request: polkitd may replace it meanwhile
+    property <string> request: Polkit.request.id;
+    changed request => { answer.text = ""; }
+    // Return and the buttons answer only once the dialog has been on screen for a moment and the
+    // request is new to the user
+    armed := Armed { key: Polkit.request.id; }
+
+    // polkit's helper says nothing about a refused answer: the notice is ours
+    // what PAM or the agent said last is a problem: it is the notice, and a refusal has no words of its own
+    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
+    property <bool> refused: Polkit.request.failures > 0 && !root.problem && Polkit.request.phase != PolkitPhase.checking;
+    property <bool> asking: Polkit.request.phase == PolkitPhase.prompt;
+    // who is asked: root is the "Administrator", in the warning colour
+    property <int> who: Lists.find-polkit-identity(Polkit.request.identities, [Lists.equals("id", Polkit.request.identity-id)]);
+    property <bool> admin: Polkit.request.identity-id == "root";
+    property <string> user: root.admin ? @tr("Administrator") : root.who >= 0 ? Polkit.request.identities[root.who].name : Polkit.request.identity-id;
+
+    function submit() {
+        if armed.armed && root.asking && answer.text != "" {
+            Polkit.answer(Polkit.request.id, answer.text);
+            answer.text = "";
+        }
+    }
+
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            PopoverFrame {
+                width: Theme.prompt-width;
+                inset: 24px;
+                gap: 13.33px;
+                accessible-role: text;
+                accessible-label: @tr("Authentication Required");
+
+                HorizontalLayout {
+                    alignment: center;
+                    Glyph {
+                        name: "avatar-default-symbolic";
+                        size: Theme.avatar;
+                        tint: root.admin ? Theme.warning : Theme.text;
+                    }
+                }
+                Text {
+                    text: root.user;
+                    color: root.admin ? Theme.warning : Theme.text;
+                    font-size: Theme.font-title;
+                    font-weight: Theme.weight-bold;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "polkit-user";
+                }
+                Text {
+                    text: @tr("Authentication Required");
+                    color: Theme.text;
+                    font-size: Theme.font-title-3;
+                    font-weight: Theme.weight-heavy;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Polkit.request.message;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "polkit-message";
+                }
+                // what the user decides on: the program and its command line, for `pkexec`
+                for detail in Polkit.request.details: VerticalLayout {
+                    if detail.key == "program": Text {
+                        text: @tr("Program: {}", detail.value);
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                    }
+                    if detail.key == "command_line": Text {
+                        text: @tr("Command: {}", detail.value);
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                    }
+                }
+                if Polkit.request.identities.length > 1: VerticalLayout {
+                    spacing: 5.33px;
+                    Text {
+                        text: @tr("Authenticate as:");
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                    }
+                    for identity in Polkit.request.identities: PillButton {
+                        text: identity.name;
+                        id: "polkit-identity/" + identity.id;
+                        icon: identity.id == Polkit.request.identity-id ? "object-select-symbolic" : "";
+                        idle: identity.id == Polkit.request.identity-id ? Theme.tile-hover : Theme.tile;
+                        min-height: 32px;
+                        clicked => { Polkit.select-identity(Polkit.request.id, identity.id); }
+                    }
+                }
+                Text {
+                    text: Polkit.request.prompt;
+                    color: Theme.text-dim;
+                    font-size: Theme.font-small;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "polkit-prompt";
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    answer := PasswordField {
+                        width: 293.33px;
+                        placeholder: @tr("Password");
+                        id: "polkit-answer";
+                        error: root.problem || root.refused;
+                        secret: Polkit.request.prompt-secret;
+                        accepted => { root.submit(); }
+                        escaped => { Polkit.cancel(Polkit.request.id); }
+                    }
+                }
+                // a failure is a chip in the warning colour; PAM's other lines are plain text
+                chip := Rectangle {
+                    property <bool> failed: root.problem || root.refused;
+                    background: self.failed ? Theme.warning-chip : transparent;
+                    border-radius: Theme.small-radius;
+                    HorizontalLayout {
+                        padding: chip.failed ? 9px : 0px;
+                        Text {
+                            text: root.refused ? @tr("Sorry, that didn't work. Please try again.")
+                                : root.notice;
+                            color: chip.failed ? Theme.warning : Theme.text-dim;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            accessible-role: text;
+                            accessible-label: self.text;
+                            accessible-id: "polkit-notice";
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    PillButton {
+                        text: @tr("Cancel");
+                        id: "polkit-cancel";
+                        idle: Theme.tile;
+                        min-height: Theme.button;
+                        horizontal-stretch: 1;
+                        clicked => { Polkit.cancel(Polkit.request.id); }
+                    }
+                    PillButton {
+                        text: @tr("Authenticate");
+                        id: "polkit-authenticate";
+                        idle: armed.armed ? Theme.accent : Theme.tile;
+                        foreground: armed.armed ? Theme.on-accent : Theme.text-dim;
+                        min-height: Theme.button;
+                        horizontal-stretch: 1;
+                        clicked => { root.submit(); }
+                    }
+                }
+            }
+        }
+    }
+}

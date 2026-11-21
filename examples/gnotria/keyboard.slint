@@ -1,0 +1,244 @@
+// The on-screen keyboard: the US layout and a page of numbers and symbols, at the bottom of the
+// output. It shows while a text field of the shell is touched (`Keyboard.touch-typing`) or one of
+// another client wants input (`InputMethod`, which the shell must be started with
+// `ATRIA_INPUT_METHOD=touch` or `always` to get), and the `toggle-keyboard` handler shows it by
+// hand. Keys go to the other client's field through the input method, else to the shell's own.
+import { Keyboard, KeyboardFocus, Layer, Lists, Screen, Surface, ExclusiveZone } from "@atria/lib.slint";
+import { InputMethod } from "@atria/inputmethod.slint";
+import { Glyph, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+// One key: a label that is typed, or a special key with its own action.
+component OskKey inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> id;
+    in property <bool> special;
+    in property <bool> latched;
+    callback pressed();
+
+    // the width is all stretch, so that a key's label doesn't change its share
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: Theme.kbd-radius;
+    background: root.latched ? Theme.accent
+        : area.pressed ? Theme.kbd-key.brighter(0.3)
+        : root.special ? Theme.kbd-key-special
+        : Theme.kbd-key;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 0px;
+    drop-shadow-color: #00000033;
+    accessible-role: button;
+    accessible-label: root.text != "" ? root.text : root.id;
+    accessible-id: root.id;
+    accessible-action-default => { root.pressed(); }
+
+    if root.icon != "": Glyph {
+        name: root.icon;
+        size: Theme.icon-medium;
+        tint: Theme.osd-text;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if root.icon == "": Text {
+        text: root.text;
+        color: Theme.osd-text;
+        font-size: Theme.kbd-font;
+        font-weight: Theme.weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea { clicked => { root.pressed(); } }
+}
+
+export component OnScreenKeyboard inherits ShellWindow {
+    namespace: "gnome-keyboard";
+    layer: Layer.top;
+    anchors: { bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.reserve;
+    exclusive-size: root.height-px;
+    keyboard-focus: KeyboardFocus.none;
+    starts-hidden: true;
+    linger: Theme.popup;
+    background: Theme.kbd-bg;
+    shown-while: root.forced || Keyboard.touch-typing || InputMethod.active;
+
+    // a third of the output in landscape, a quarter in portrait
+    property <length> height-px: !Screen.output-known ? 260px : Screen.width >= Screen.height ? Screen.height / 3 : Screen.height / 4;
+    // shown by the handler while no field asks for it
+    property <bool> forced;
+    // 0 letters, 1 numbers and symbols
+    property <int> page;
+    // 0 off, 1 the next letter, 2 locked
+    property <int> shift;
+
+    property <[string]> letters-1: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"];
+    property <[string]> letters-2: ["a", "s", "d", "f", "g", "h", "j", "k", "l"];
+    property <[string]> letters-3: ["z", "x", "c", "v", "b", "n", "m"];
+    property <[string]> symbols-1: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    property <[string]> symbols-2: ["@", "#", "$", "%", "&", "-", "+", "(", ")", "/"];
+    property <[string]> symbols-3: ["*", "\"", "'", ":", ";", "!", "?"];
+
+    // bindsym $mod+k nop atria call toggle-keyboard
+    callback toggle-keyboard();
+    toggle-keyboard => {
+        if Surface.shown {
+            root.dismiss();
+        } else {
+            root.forced = true;
+            Surface.show();
+        }
+    }
+
+    callback hidden();
+    hidden => {
+        root.forced = false;
+        root.page = 0;
+        root.shift = 0;
+    }
+
+    function dismiss() {
+        root.forced = false;
+        Keyboard.dismiss();
+        Surface.hide();
+    }
+
+    // text goes to the other client's field when one asks for it, else to the shell's own
+    function type(text: string) {
+        if InputMethod.active {
+            InputMethod.commit(root.shift > 0 ? text.to-uppercase() : text);
+        } else {
+            Keyboard.send(root.shift > 0 ? text.to-uppercase() : text, {});
+        }
+        if root.shift == 1 {
+            root.shift = 0;
+        }
+    }
+
+    // keys that aren't text
+    function key(name: string) {
+        if InputMethod.active {
+            InputMethod.press(name);
+            InputMethod.release(name);
+        } else {
+            Keyboard.send(name, {});
+        }
+    }
+
+    // the window's size is this layout's; the keys slide inside it
+    VerticalLayout {
+        Rectangle {
+            height: root.height-px;
+            clip: true;
+            accessible-role: text;
+            accessible-label: @tr("On-Screen Keyboard");
+            accessible-id: "keyboard";
+            accessible-description: root.page == 0 ? "letters" : "symbols";
+            deck := Rectangle {
+                y: Surface.visible ? 0px : parent.height;
+                height: parent.height;
+                background: Theme.kbd-bg;
+                animate y { duration: Theme.popup; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+                // the box's top line
+                Rectangle { height: 1px; background: Theme.osd-text.with-alpha(0.02); }
+
+                VerticalLayout {
+                    padding: Theme.kbd-gap;
+                    spacing: Theme.kbd-gap;
+                    HorizontalLayout {
+                        spacing: Theme.kbd-gap;
+                        for letter in root.page == 0 ? root.letters-1 : root.symbols-1: OskKey {
+                            text: root.shift > 0 && root.page == 0 ? letter.to-uppercase() : letter;
+                            id: "key/" + letter;
+                            horizontal-stretch: 1;
+                            pressed => { root.type(letter); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.kbd-gap;
+                        if root.page == 0: Rectangle { horizontal-stretch: 0.5; }
+                        for letter in root.page == 0 ? root.letters-2 : root.symbols-2: OskKey {
+                            text: root.shift > 0 && root.page == 0 ? letter.to-uppercase() : letter;
+                            id: "key/" + letter;
+                            horizontal-stretch: 1;
+                            pressed => { root.type(letter); }
+                        }
+                        if root.page == 0: Rectangle { horizontal-stretch: 0.5; }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.kbd-gap;
+                        OskKey {
+                            icon: root.page == 0 ? "go-up-symbolic" : "";
+                            text: root.page == 0 ? "" : "=\\<";
+                            id: "key/shift";
+                            special: true;
+                            latched: root.shift > 0 && root.page == 0;
+                            horizontal-stretch: 1.5;
+                            pressed => {
+                                if root.page == 0 {
+                                    root.shift = Math.mod(root.shift + 1, 3);
+                                }
+                            }
+                        }
+                        for letter in root.page == 0 ? root.letters-3 : root.symbols-3: OskKey {
+                            text: root.shift > 0 && root.page == 0 ? letter.to-uppercase() : letter;
+                            id: "key/" + letter;
+                            horizontal-stretch: 1;
+                            pressed => { root.type(letter); }
+                        }
+                        OskKey {
+                            icon: "edit-clear-symbolic";
+                            id: "key/backspace";
+                            special: true;
+                            horizontal-stretch: 1.5;
+                            pressed => { root.key(Key.Backspace); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.kbd-gap;
+                        OskKey {
+                            text: root.page == 0 ? "?123" : "ABC";
+                            id: "key/page";
+                            special: true;
+                            horizontal-stretch: 1.5;
+                            pressed => { root.page = root.page == 0 ? 1 : 0; root.shift = 0; }
+                        }
+                        OskKey {
+                            text: ",";
+                            id: "key/comma";
+                            horizontal-stretch: 1;
+                            pressed => { root.type(","); }
+                        }
+                        OskKey {
+                            text: "space";
+                            id: "key/space";
+                            horizontal-stretch: 5;
+                            pressed => { root.type(" "); }
+                        }
+                        OskKey {
+                            text: ".";
+                            id: "key/period";
+                            horizontal-stretch: 1;
+                            pressed => { root.type("."); }
+                        }
+                        OskKey {
+                            text: "Enter";
+                            id: "key/return";
+                            special: true;
+                            horizontal-stretch: 1.5;
+                            pressed => { root.key(Key.Return); }
+                        }
+                        OskKey {
+                            icon: "go-down-symbolic";
+                            id: "key/hide";
+                            special: true;
+                            horizontal-stretch: 1;
+                            pressed => { root.dismiss(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

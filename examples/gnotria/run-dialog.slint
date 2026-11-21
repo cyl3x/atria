@@ -1,0 +1,156 @@
+// The run dialog: a command line over a dimmed output. Return runs it through `sh -c` and closes
+// the dialog unless the command fails at once, when its error shows under the field. Up and Down
+// walk the commands run since the shell started, Escape closes.
+import { AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Exec, ExecAttempt, ExecResult } from "@atria/exec.slint";
+import { PopoverFrame, ShellWindow } from "widgets.slint";
+import { Theme } from "theme.slint";
+
+export component RunDialog inherits ShellWindow {
+    namespace: "gnome-run-dialog";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: entry;
+    escape-hides: true;
+    background: Theme.scrim;
+
+    // kept while the shell runs, the last command last
+    property <[string]> history;
+    // how far back in the history the field is; -1 is the line being typed
+    property <int> back: -1;
+    property <string> problem;
+    // whether the dialog waits for the command it ran to fail
+    property <bool> waiting;
+    // whether the field still holds the command it ran
+    property <bool> ran;
+    // the call is the request: the caption reads it, so it is asked for from the moment the dialog
+    // shows, before a command runs and ends
+    property <ExecResult> result: Exec.result("run-dialog");
+    property <ExecAttempt> attempt: Exec.run-attempt("run-dialog");
+    // the result is read first, whatever `ran` is, so the binding always asks; a command that
+    // couldn't start has the code 127 as well
+    property <bool> failed: (root.result.exit-code != 0 || root.result.signal != 0) && (root.attempt.status == AttemptStatus.done || root.attempt.status == AttemptStatus.failed) && root.ran;
+    callback shown();
+    shown => {
+        entry.text = "";
+        root.back = -1;
+        root.problem = "";
+        root.waiting = false;
+        root.ran = false;
+        entry.focus();
+    }
+
+    // bindsym Mod1+F2 nop atria call run-dialog
+    callback run-dialog();
+    run-dialog => { Surface.toggle(); }
+
+    function run(command: string) {
+        if command == "" {
+            return;
+        }
+        // the compositor is sway, which the shell can't restart as GNOME's `r` does
+        if command == "r" || command == "restart" {
+            root.problem = @tr("Restart is not available on sway");
+            return;
+        }
+        root.history = Lists.with(Lists.without(root.history, command), command);
+        Exec.run("run-dialog", command);
+        // an application keeps running, a mistyped command fails within the moment
+        root.ran = true;
+        root.waiting = true;
+    }
+
+    Timer {
+        interval: 300ms;
+        running: root.waiting;
+        triggered => {
+            root.waiting = false;
+            if !root.failed {
+                Surface.hide();
+            }
+        }
+    }
+
+    function walk(by: int) {
+        root.back = max(-1, min(root.back + by, root.history.length - 1));
+        entry.text = root.back >= 0 ? root.history[root.history.length - 1 - root.back] : "";
+    }
+
+    // a click beside the card closes it
+    TouchArea {
+        clicked => { Surface.hide(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            PopoverFrame {
+                width: Theme.run-width;
+                radius: Theme.dialog-radius;
+                inset: 18px;
+                inset-bottom: 12px;
+                gap: 12px;
+                accessible-role: text;
+                accessible-label: @tr("Run a Command");
+                TouchArea { }
+                Text {
+                    text: @tr("Run a Command");
+                    color: Theme.text;
+                    font-size: Theme.font-title;
+                    font-weight: Theme.weight-bold;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    height: Theme.field-height;
+                    border-radius: Theme.small-radius;
+                    background: Theme.tile;
+                    border-width: 2px;
+                    border-color: input.has-focus ? Theme.accent : transparent;
+                    entry := FocusScope {
+                        property <string> text <=> input.text;
+                        forward-focus: input;
+                        input := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accessible-id: "run-command";
+                            accessible-label: @tr("Run a Command");
+                            edited => { root.problem = ""; root.back = -1; root.ran = false; }
+                            accepted => { root.run(input.text); }
+                            key-pressed(event) => {
+                                if event.text == Key.UpArrow {
+                                    root.walk(1);
+                                    return accept;
+                                }
+                                if event.text == Key.DownArrow {
+                                    root.walk(-1);
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.failed ? (root.result.stderr != "" ? root.result.stderr : @tr("The command failed"))
+                        : root.problem != "" ? root.problem : @tr("Press ESC to close");
+                    color: root.failed || root.problem != "" ? Theme.destructive : Theme.text-dim;
+                    font-size: Theme.font-small;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: Theme.font-small * 6;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "run-caption";
+                }
+            }
+        }
+    }
+}

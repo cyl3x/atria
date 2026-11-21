@@ -1,0 +1,726 @@
+// The building blocks of the GNOME-like config: every window inherits ShellWindow, and the bar and
+// the popovers are made of the rest. Colours and sizes come from Theme, nothing is a literal.
+import { LayerWindow, SecretField, SliderArea } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Icons } from "@atria/icons.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+export component ShellWindow inherits LayerWindow {
+    default-font-size: Theme.font-size;
+    default-font-family: Theme.font-family;
+}
+
+// A symbolic icon from the user's icon theme, tinted with a colour.
+export component Glyph inherits Image {
+    in property <string> name;
+    in property <length> size: Theme.icon;
+    in property <color> tint: Theme.text;
+
+    width: root.size;
+    height: root.size;
+    source: Icons.themed-icon(root.name, Settings.icon-theme, root.size);
+    colorize: root.tint;
+    image-fit: contain;
+}
+
+// A round button with an icon: the system row, media controls, calendar pagers.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <bool> active;
+    in property <color> idle: Theme.tile;
+    in property <length> size: Theme.button;
+    callback clicked();
+
+    width: root.size;
+    height: root.size;
+    border-radius: Theme.pill;
+    background: root.active ? Theme.accent
+        : area.pressed ? Theme.tile-pressed
+        : area.has-hover ? Theme.tile-hover
+        : root.idle;
+    animate background { duration: Theme.hover; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    Glyph {
+        name: root.icon;
+        tint: root.active ? Theme.on-accent : Theme.text;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A pill with a label and an optional icon, for the buttons of cards and dialogs.
+export component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> id;
+    in property <color> idle: transparent;
+    in property <color> foreground: Theme.text;
+    in property <color> hover: Theme.tile-hover;
+    in property <length> radius: Theme.pill;
+    callback clicked();
+
+    border-radius: root.radius;
+    background: area.pressed ? Theme.tile-pressed
+        : area.has-hover ? root.hover
+        : root.idle;
+    animate background { duration: Theme.hover; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": Glyph { name: root.icon; tint: root.foreground; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.text;
+            color: root.foreground;
+            vertical-alignment: center;
+            font-weight: Theme.weight-bold;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A button of the top bar: no fill until hovered or checked, then the bar's text colour at 17 %,
+// 28 % and 32 % (hover, checked, both).
+export component PanelButton inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> id;
+    in property <color> foreground: Theme.bar-text;
+    callback clicked();
+
+    height: Theme.bar-height - 6px;
+    border-radius: Theme.pill;
+    background: root.checked && area.has-hover ? root.foreground.with-alpha(0.32)
+        : root.checked || area.pressed ? root.foreground.with-alpha(0.28)
+        : area.has-hover ? root.foreground.with-alpha(0.17)
+        : transparent;
+    animate background { duration: Theme.hover; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-id: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+
+    @children
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The frame of a popover: a rounded surface with a thin border.
+export component PopoverFrame inherits Rectangle {
+    in property <length> inset: Theme.popover-padding;
+    in property <length> gap: Theme.spacing;
+    in property <length> radius: Theme.dialog-radius;
+    in property <length> inset-bottom: root.inset;
+    // what a PopupWindow around it needs as its height
+    out property <length> content-height: inner.preferred-height;
+
+    background: Theme.surface;
+    border-color: Theme.surface-border;
+    border-width: 1px;
+    border-radius: root.radius;
+
+    inner := VerticalLayout {
+        padding: root.inset;
+        padding-bottom: root.inset-bottom;
+        spacing: root.gap;
+        @children
+    }
+}
+
+// A quick-settings toggle: a 176 x 48 pill, accent while on; the part on the right opens a menu.
+export component QuickToggle inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> id;
+    in property <bool> active;
+    in property <bool> has-menu;
+    in property <bool> menu-open;
+    // another toggle's menu is open
+    in property <bool> dimmed;
+    callback toggled();
+    callback menu-requested();
+
+    width: Theme.tile-width;
+    height: Theme.tile-height;
+    border-radius: Theme.pill;
+    clip: true;
+    opacity: root.dimmed ? 0.6 : 1;
+    animate opacity { duration: Theme.dim; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+    Rectangle {
+        x: 0;
+        width: root.has-menu ? parent.width - Theme.menu-button-width - 1px : parent.width;
+        background: main.pressed ? (root.active ? Theme.accent.brighter(0.3) : Theme.tile-pressed)
+            : main.has-hover ? (root.active ? Theme.accent-hover : Theme.tile-hover)
+            : root.active ? Theme.accent : Theme.tile;
+        animate background { duration: Theme.hover; }
+        accessible-role: switch;
+        accessible-checkable: true;
+        accessible-checked: root.active;
+        accessible-label: root.title;
+        accessible-id: "tile/" + root.id;
+        accessible-action-default => { root.toggled(); }
+
+        HorizontalLayout {
+            padding-left: 15px;
+            padding-right: 6px;
+            spacing: 9px;
+            Glyph {
+                name: root.icon;
+                tint: root.active ? Theme.on-accent : Theme.text;
+                y: (parent.height - self.height) / 2;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.title;
+                    color: root.active ? Theme.on-accent : Theme.text;
+                    font-weight: Theme.weight-bold;
+                    overflow: elide;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    color: root.active ? Theme.on-accent : Theme.text-dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+        }
+        main := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggled(); }
+        }
+    }
+    if root.has-menu: Rectangle {
+        x: parent.width - Theme.menu-button-width - 1px;
+        width: 1px;
+        background: root.active ? Theme.separator-on-accent : Theme.separator;
+    }
+    if root.has-menu: Rectangle {
+        x: parent.width - Theme.menu-button-width;
+        width: Theme.menu-button-width;
+        background: arrow.pressed ? (root.active ? Theme.accent.brighter(0.3) : Theme.tile-pressed)
+            : arrow.has-hover ? (root.active ? Theme.accent-hover : Theme.tile-hover)
+            : root.active ? Theme.menu-button-checked : Theme.menu-button;
+        animate background { duration: Theme.hover; }
+        accessible-role: button;
+        accessible-label: root.title + " menu";
+        accessible-id: "tile-menu/" + root.id;
+        accessible-action-default => { root.menu-requested(); }
+
+        Glyph {
+            name: root.menu-open ? "pan-down-symbolic" : "go-next-symbolic";
+            tint: root.active ? Theme.on-accent : Theme.text;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        arrow := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.menu-requested(); }
+        }
+    }
+}
+
+// An on/off switch with a label.
+export component ToggleSwitch inherits Rectangle {
+    in property <string> text;
+    in property <string> id;
+    in property <bool> checked;
+    callback toggled();
+
+    height: Theme.button;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-id: root.id;
+    accessible-action-default => { root.toggled(); }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.text;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 46px;
+            height: 26px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.pill;
+            background: root.checked ? Theme.accent : Theme.text.with-alpha(0.15);
+            animate background { duration: Theme.hover; }
+            Rectangle {
+                x: root.checked ? parent.width - self.width - 3px : 3px;
+                y: 3px;
+                width: 20px;
+                height: 20px;
+                border-radius: Theme.pill;
+                background: Theme.light || root.checked ? #ffffff : #ffffffcc;
+                animate x { duration: Theme.hover; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// A labelled slider bound to a service value; an optional arrow opens a menu.
+export component SliderRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> id;
+    in property <float> value;
+    in property <float> maximum: 1;
+    in property <bool> has-menu;
+    in property <bool> dimmed;
+    callback moved(value: float);
+    callback icon-clicked();
+    callback menu-requested();
+
+    height: Theme.slider-row;
+    opacity: root.dimmed ? 0.6 : 1;
+    animate opacity { duration: Theme.dim; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+
+    HorizontalLayout {
+        spacing: 6px;
+        IconButton {
+            icon: root.icon;
+            label: root.label + " icon";
+            id: root.id + "-icon";
+            idle: transparent;
+            size: Theme.button-flat;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.icon-clicked(); }
+        }
+        slider := SliderArea {
+            horizontal-stretch: 1;
+            value: root.value;
+            maximum: root.maximum;
+            accessible-label: root.label;
+            accessible-id: root.id;
+            moved(v) => { root.moved(v); }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: Theme.slider-height;
+                border-radius: Theme.pill;
+                background: Theme.track;
+                Rectangle {
+                    x: 0;
+                    width: handle.x + Theme.slider-handle / 2;
+                    border-radius: Theme.pill;
+                    background: Theme.accent;
+                }
+                handle := Rectangle {
+                    x: (parent.width - self.width) * clamp(slider.shown-value / root.maximum, 0, 1);
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.slider-handle;
+                    height: Theme.slider-handle;
+                    border-radius: Theme.pill;
+                    background: Theme.accent;
+                }
+            }
+        }
+        if root.has-menu: IconButton {
+            icon: "go-next-symbolic";
+            label: root.label + " menu";
+            id: root.id + "-menu";
+            idle: transparent;
+            size: Theme.button-flat;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.menu-requested(); }
+        }
+    }
+}
+
+// A row of a menu: a name, an optional second line and a check mark for the chosen one.
+export component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> subtitle;
+    in property <string> id;
+    in property <bool> selected;
+    callback clicked();
+
+    height: Theme.row-height;
+    border-radius: Theme.row-radius;
+    background: area.pressed ? Theme.tile-pressed : area.has-hover ? Theme.tile-hover : transparent;
+    animate background { duration: Theme.hover; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 9px;
+        if root.icon != "": Glyph { name: root.icon; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.text; color: Theme.text; overflow: elide; }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: Theme.text-faint;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        if root.selected: Glyph { name: "object-select-symbolic"; y: (parent.height - self.height) / 2; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A submenu of Quick Settings: a card under its toggle that grows open (200 ms) over the dimmed
+// grid, with a header (the icon in a round chip, title and subtitle), the rows its caller puts
+// in, and an optional "Settings" row.
+export component SubmenuCard inherits Rectangle {
+    in property <bool> open;
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> id;
+    // the chip behind the icon is the accent while what the menu is for is on
+    in property <bool> chip-active;
+    // the text of the last row; empty leaves it out
+    in property <string> footer;
+    callback footer-clicked();
+
+    // the card and the grid's spacing below it; it grows open, and the popover grows with it
+    height: root.open ? card.preferred-height + Theme.spacing : 0px;
+    // atria: allow(size-animated)
+    animate height { duration: Theme.submenu; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    clip: true;
+
+    card := Rectangle {
+        y: 0;
+        height: self.preferred-height;
+        border-radius: Theme.submenu-radius;
+        background: Theme.card;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            if root.title != "": HorizontalLayout {
+                spacing: 12px;
+                padding-bottom: 6px;
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.pill;
+                    background: root.chip-active ? Theme.accent : Theme.text.with-alpha(0.2);
+                    Glyph {
+                        name: root.icon;
+                        size: Theme.icon-medium;
+                        tint: root.chip-active ? Theme.on-accent : Theme.text;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: Theme.font-title-3;
+                        font-weight: Theme.weight-bold;
+                        overflow: elide;
+                    }
+                    if root.subtitle != "": Text {
+                        text: root.subtitle;
+                        color: Theme.card-dim;
+                        font-size: Theme.font-small;
+                        font-weight: Theme.weight-bold;
+                        overflow: elide;
+                    }
+                }
+            }
+            @children
+            if root.footer != "": MenuRow {
+                text: root.footer;
+                id: root.id + "-settings";
+                clicked => { root.footer-clicked(); }
+            }
+        }
+    }
+}
+
+// Icon names of the user's theme for a state, so bindings stay one line.
+export global IconName {
+    public pure function wifi(strength: float) -> string {
+        strength > 0.75 ? "network-wireless-signal-excellent-symbolic"
+            : strength > 0.5 ? "network-wireless-signal-good-symbolic"
+            : strength > 0.25 ? "network-wireless-signal-ok-symbolic"
+            : "network-wireless-signal-weak-symbolic"
+    }
+
+    public pure function volume(volume: float, muted: bool) -> string {
+        muted || volume <= 0 ? "audio-volume-muted-symbolic"
+            : volume < 0.34 ? "audio-volume-low-symbolic"
+            : volume < 0.67 ? "audio-volume-medium-symbolic"
+            : "audio-volume-high-symbolic"
+    }
+}
+
+// An application's icon from its desktop entry or app id, in the app icon theme; the desktop's own
+// resolution (a path, a class name) takes over where the theme has none. Its space stays empty while
+// there is none.
+export component AppIcon inherits Rectangle {
+    in property <string> app-id;
+    // the entry's icon name, where the caller has the entry already
+    in property <string> icon-name;
+    in property <length> size: Theme.overview-icon;
+    out property <bool> has-icon: img.source.width > 0;
+
+    width: root.size;
+    height: root.size;
+
+    img := Image {
+        property <image> themed: root.icon-name != "" ? Icons.themed-icon(root.icon-name, Theme.app-icon-theme, root.size) : Icons.themed-app-icon(root.app-id, Theme.app-icon-theme, root.size);
+
+        width: parent.width;
+        height: parent.height;
+        source: self.themed.width > 0 ? self.themed : Icons.app-icon(root.app-id, root.size);
+        image-fit: contain;
+    }
+}
+
+// A rounded search field with a magnifier and a placeholder; the arrows come out as callbacks. It
+// sits on the overview's dark base, so its colours are the system palette in both styles.
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> id: "search";
+    out property <bool> has-focus: input.has-focus;
+    callback edited();
+    callback accepted();
+    // Down is 1 and Up is -1
+    callback moved(step: int);
+
+    // focuses the field with the caret after what it holds, so typing goes on
+    public function focus-end() {
+        input.focus();
+        input.set-selection-offsets(input.text.character-count, input.text.character-count);
+    }
+
+    forward-focus: input;
+    width: Theme.search-width;
+    height: Theme.search-height;
+    border-radius: Theme.pill;
+    background: Theme.system-field;
+    border-width: 2px;
+    border-color: input.has-focus ? Theme.accent : transparent;
+    animate border-color { duration: Theme.fade; }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10.67px;
+        Glyph { name: "system-search-symbolic"; tint: Theme.system-dim; y: (parent.height - self.height) / 2; }
+        Rectangle {
+            horizontal-stretch: 1;
+            if input.text == "": Text {
+                text: root.placeholder;
+                color: Theme.system-dim;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                color: Theme.system-fg;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-id: root.id;
+                accessible-label: root.placeholder;
+                edited => { root.edited(); }
+                accepted => { root.accepted(); }
+                // on the field itself: a single-line field takes the arrows for its cursor before anything around it
+                key-pressed(event) => {
+                    // Escape clears the field before it leaves the overview
+                    if event.text == Key.Escape && input.text != "" {
+                        input.text = "";
+                        root.edited();
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.moved(1);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        root.moved(-1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+}
+
+// A cell of the app grid and of search results: the icon over the name, and a dot under it while
+// the application runs. It sits on the overview's dark base.
+export component AppTile inherits Rectangle {
+    in property <string> app-id;
+    in property <string> icon-name;
+    in property <string> name;
+    in property <string> id;
+    in property <bool> selected;
+    in property <bool> running;
+    callback clicked();
+
+    width: Theme.grid-icon + 24px;
+    height: column.preferred-height;
+    border-radius: Theme.dash-radius - 4px;
+    background: root.selected ? Theme.dash-hover : area.pressed ? Theme.system-active : area.has-hover ? Theme.system-hover : transparent;
+    animate background { duration: Theme.fade; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-id: root.id;
+    accessible-action-default => { root.clicked(); }
+
+    column := VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        AppIcon { app-id: root.app-id; icon-name: root.icon-name; size: Theme.grid-icon; }
+        Text {
+            text: root.name;
+            color: Theme.system-fg;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        // the dot's room is kept, so a running application's tile is as tall as the others
+        Rectangle {
+            height: Theme.dash-dot;
+            if root.running: Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: Theme.dash-dot;
+                height: Theme.dash-dot;
+                border-radius: Theme.pill;
+                background: Theme.system-fg;
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A thin bar filled from the left, 0 to 1: the OSD's level.
+export component Meter inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.osd-text;
+
+    min-width: Theme.osd-width;
+    height: Theme.osd-level;
+    border-radius: Theme.pill;
+    background: Theme.osd-track;
+
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: Theme.pill;
+        background: root.fill;
+        animate width { duration: Theme.fade; easing: cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    }
+}
+
+// A rounded password field with a placeholder. The lock screen and the Polkit dialog use it with
+// their own colours: the lock draws on a fixed dark background, the dialog on the theme's surface.
+export component PasswordField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> id: "password";
+    in property <bool> error;
+    // a change clears the field, as `SecretField.key` does
+    in property <string> key;
+    in property <bool> editable: true;
+    in property <bool> autofocus;
+    in property <bool> secret: true;
+    in property <color> field: Theme.tile;
+    in property <color> foreground: Theme.text;
+    in property <color> dim: Theme.text-dim;
+    in property <length> radius: Theme.pill;
+    out property <bool> has-focus: input.has-focus;
+    callback edited();
+    callback accepted();
+    callback escaped();
+
+    forward-focus: input;
+    height: Theme.field-height;
+    border-radius: root.radius;
+    background: root.field;
+    border-width: 2px;
+    border-color: root.error ? Theme.destructive : input.has-focus ? Theme.accent : transparent;
+    animate border-color { duration: Theme.fade; }
+
+    if input.text == "": Text {
+        x: 16px;
+        width: parent.width - 32px;
+        text: root.placeholder;
+        color: root.dim;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := SecretField {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        color: root.foreground;
+        key: root.key;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        enabled: root.editable;
+        autofocus: root.autofocus;
+        accessible-id: root.id;
+        accessible-label: root.placeholder;
+        typed => { root.edited(); }
+        submitted(secret) => { root.accepted(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escaped();
+                return accept;
+            }
+            reject
+        }
+    }
+}

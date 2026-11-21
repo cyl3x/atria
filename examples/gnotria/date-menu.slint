@@ -1,0 +1,398 @@
+// The content of the date menu popover: the messages on the left (the media player, the
+// notifications in groups, Clear and Do Not Disturb), the date and a month calendar on the right.
+import { ListView } from "std-widgets.slint";
+import { Lists } from "@atria/lib.slint";
+import { Clock, ClockParts } from "@atria/clock.slint";
+import { Applications } from "@atria/applications.slint";
+import { Icons } from "@atria/icons.slint";
+import { Media } from "@atria/media.slint";
+import { Notification, Notifications } from "@atria/notifications.slint";
+import { Strings } from "@atria/strings.slint";
+import { AppIcon, Glyph, IconButton, PillButton, PopoverFrame, ToggleSwitch } from "widgets.slint";
+import { MediaCard } from "media.slint";
+import { Settings } from "settings.slint";
+import { Theme } from "theme.slint";
+
+// A notification as a card: the application, the time, the picture, the summary, the body and the
+// actions. The newest of a collapsed group has a second card showing under it.
+component MessageCard inherits Rectangle {
+    in property <Notification> notification;
+    // the group has more notifications than this card shows
+    in property <bool> stacked;
+    // the group shows every notification
+    in property <bool> expanded;
+    callback dismiss();
+    callback toggle-group();
+
+    // the card, the card peeking out under it and the space to the next
+    height: card.height + (root.stacked ? 8px : 0px) + 8px;
+    accessible-role: list-item;
+    accessible-label: root.notification.summary;
+    accessible-id: "notification/" + root.notification.id;
+
+    if root.stacked: Rectangle {
+        x: 12px;
+        y: card.height - 12px;
+        width: parent.width - 24px;
+        height: 20px;
+        border-radius: Theme.message-radius;
+        background: Theme.card;
+    }
+    card := Rectangle {
+        y: 0;
+        height: content.preferred-height;
+        border-radius: Theme.message-radius;
+        background: Theme.message;
+        border-width: 1px;
+        border-color: Theme.message-border;
+
+        content := VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    width: Theme.icon;
+                    height: Theme.icon;
+                    y: (parent.height - self.height) / 2;
+                    small := AppIcon {
+                        app-id: root.notification.desktop-entry != "" ? root.notification.desktop-entry : root.notification.app-name;
+                        size: Theme.icon;
+                    }
+                    if !small.has-icon: Glyph { name: "dialog-information-symbolic"; tint: Theme.card-dim; }
+                }
+                Text {
+                    text: root.notification.app-name;
+                    color: Theme.text;
+                    font-size: Theme.font-small;
+                    font-weight: Theme.weight-bold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.stacked ? @tr("{} notifications", root.notification.group-size) : Clock.format(root.notification.time, "%H:%M");
+                    color: Theme.card-dim;
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.notification.group-size > 1: IconButton {
+                    icon: root.expanded ? "go-up-symbolic" : "go-down-symbolic";
+                    label: "Expand";
+                    id: "expand/" + root.notification.id;
+                    size: 24px;
+                    idle: transparent;
+                    clicked => { root.toggle-group(); }
+                }
+                IconButton {
+                    icon: "window-close-symbolic";
+                    label: "Dismiss";
+                    id: "dismiss/" + root.notification.id;
+                    size: 24px;
+                    idle: Theme.text.with-alpha(0.1);
+                    clicked => { root.dismiss(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: Theme.message-icon;
+                    height: Theme.message-icon;
+                    y: 0;
+                    picture := Image {
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: contain;
+                        property <image> themed: Icons.themed-notification-icon(root.notification.image-icon, root.notification.icon, root.notification.desktop-entry, Theme.app-icon-theme, Theme.message-icon);
+                        source: root.notification.image.width > 0 ? root.notification.image
+                            : self.themed.width > 0 ? self.themed
+                            : Icons.notification-icon(root.notification.image-icon, root.notification.icon, root.notification.desktop-entry, Theme.message-icon);
+                    }
+                    if picture.source.width == 0: Glyph {
+                        name: "dialog-information-symbolic";
+                        size: Theme.icon-medium;
+                        tint: Theme.card-dim;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    Text {
+                        text: root.notification.summary;
+                        color: Theme.text;
+                        font-weight: Theme.weight-bold;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                    if root.notification.body != "": Text {
+                        text: root.notification.body;
+                        color: Theme.card-dim;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 54px;
+                    }
+                }
+            }
+            if root.notification.actions.length > 0: HorizontalLayout {
+                spacing: 6px;
+                for action in root.notification.actions: PillButton {
+                    text: action.label;
+                    id: "action/" + root.notification.id + "/" + action.id;
+                    idle: Theme.text.with-alpha(0.15);
+                    height: 32px;
+                    clicked => { Notifications.invoke(root.notification.id, action.id); }
+                }
+            }
+        }
+    }
+}
+
+// The messages: the media player, then a card per group of notifications, or the placeholder.
+component MessageList inherits VerticalLayout {
+    // the group that shows every notification: the field that names it and its value
+    property <string> expanded-field: "app-name";
+    property <string> expanded: "";
+    // the newest notification of every group, and all of the expanded one
+    property <[int]> shown: Lists.filter-notification(Notifications.notifications, [Lists.either(1, Lists.equals("group-index", "0")), Lists.either(1, Lists.equals(root.expanded-field, root.expanded))]);
+
+    function group(notification: Notification) -> string {
+        notification.desktop-entry != "" ? notification.desktop-entry : notification.app-name
+    }
+    function is-expanded(notification: Notification) -> bool {
+        root.expanded != "" && root.group(notification) == root.expanded
+    }
+    function toggle(notification: Notification) {
+        if root.is-expanded(notification) {
+            root.expanded = "";
+        } else {
+            root.expanded-field = notification.desktop-entry != "" ? "desktop-entry" : "app-name";
+            root.expanded = root.group(notification);
+        }
+    }
+
+    spacing: 8px;
+    if Media.has-active: MediaCard { id: "date-media"; }
+    if Notifications.notifications.length == 0 && !Media.has-active: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        vertical-stretch: 1;
+        Glyph {
+            name: "no-notifications-symbolic";
+            size: 96px;
+            tint: Theme.text.with-alpha(0.45);
+            x: (parent.width - self.width) / 2;
+        }
+        Text {
+            text: @tr("No Notifications");
+            color: Theme.text.with-alpha(0.45);
+            font-size: Theme.font-title-3;
+            font-weight: Theme.weight-bold;
+            horizontal-alignment: center;
+        }
+    }
+    if Notifications.notifications.length > 0: ListView {
+        vertical-stretch: 1;
+        min-height: 160px;
+        for index in root.shown: MessageCard {
+            notification: Notifications.notifications[index];
+            stacked: Notifications.notifications[index].group-index == 0 && Notifications.notifications[index].group-size > 1 && !root.is-expanded(Notifications.notifications[index]);
+            expanded: root.is-expanded(Notifications.notifications[index]);
+            dismiss => {
+                if self.stacked {
+                    Notifications.dismiss-group(Notifications.notifications[index].id);
+                } else {
+                    Notifications.dismiss(Notifications.notifications[index].id);
+                }
+            }
+            toggle-group => { root.toggle(Notifications.notifications[index]); }
+        }
+    }
+}
+
+// One month, paged with the arrows; a click on a day pill does nothing, as there are no events.
+component Calendar inherits VerticalLayout {
+    // months away from the current one
+    in-out property <int> offset;
+
+    // the weekday the week starts on, 1 (Monday) to 7 (Sunday)
+    property <int> start: Settings.week-start >= 1 && Settings.week-start <= 7 ? Settings.week-start : Clock.first-weekday;
+    property <ClockParts> now: Clock.parts(Clock.now);
+    property <float> first: Clock.date(root.now.year, root.now.month + root.offset, 1);
+    property <ClockParts> shown: Clock.parts(root.first);
+    property <int> year: root.shown.year;
+    property <int> month: root.shown.month;
+    property <int> lead: Math.mod(root.shown.weekday - root.start + 7, 7);
+    property <int> days: Clock.days-in-month(root.year, root.month);
+    property <int> days-before: Clock.days-in-month(root.year, root.month - 1);
+    property <bool> current-month: root.offset == 0;
+    property <int> today: root.now.day;
+
+    // the weekday (1 to 7) of a column
+    pure function weekday(column: int) -> int {
+        Math.mod(root.start - 1 + column, 7) + 1
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 4px;
+        spacing: 4px;
+        Text {
+            horizontal-stretch: 1;
+            text: Clock.format(root.first, "%B %Y");
+            color: Theme.text;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: "go-previous-symbolic";
+            label: "Previous month";
+            id: "calendar-previous";
+            size: 38px;
+            idle: transparent;
+            clicked => { root.offset -= 1; }
+        }
+        IconButton {
+            icon: "go-next-symbolic";
+            label: "Next month";
+            id: "calendar-next";
+            size: 38px;
+            idle: transparent;
+            clicked => { root.offset += 1; }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        for column in 7: Text {
+            // 1 January 2024 was a Monday
+            text: Strings.upper(Strings.capture("^.", Clock.format(Clock.date(2024, 1, root.weekday(column)), "%a")));
+            color: Theme.card-dim;
+            font-size: Theme.font-small;
+            font-weight: Theme.weight-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            height: 28px;
+            // equal columns: the width of the day cells, whatever the text's
+            min-width: Theme.day;
+            preferred-width: Theme.day;
+            horizontal-stretch: 1;
+        }
+    }
+    // always six weeks, so the popover keeps its height
+    for row in 6: HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        for column in 7: cell := Rectangle {
+            property <int> index: row * 7 + column - root.lead + 1;
+            property <bool> inside: self.index >= 1 && self.index <= root.days;
+            property <bool> is-today: root.current-month && self.index == root.today && self.inside;
+            height: Theme.day + 4px;
+            // equal columns, whatever the width of the number
+            min-width: Theme.day;
+            preferred-width: Theme.day;
+            horizontal-stretch: 1;
+            Rectangle {
+                width: Theme.day;
+                height: Theme.day;
+                border-radius: Theme.pill;
+                background: cell.is-today ? Theme.accent : transparent;
+                Text {
+                    text: cell.index < 1 ? "\{root.days-before + cell.index}"
+                        : cell.index > root.days ? "\{cell.index - root.days}"
+                        : "\{cell.index}";
+                    color: cell.is-today ? Theme.on-accent
+                        : !cell.inside ? Theme.text.with-alpha(0.5)
+                        : root.weekday(column) >= 6 ? Theme.text-dim
+                        : Theme.text;
+                    font-weight: cell.inside ? Theme.weight-bold : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component DateMenu inherits PopoverFrame {
+    callback close();
+    out property <length> height-hint: root.content-height;
+
+    radius: Theme.date-menu-radius;
+    inset: 6px;
+    accessible-role: text;
+    accessible-label: @tr("Date Menu");
+    accessible-id: "date-menu";
+
+    HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            width: Theme.message-list-width;
+            padding: 6px;
+            padding-right: 10px;
+            spacing: 8px;
+            MessageList { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                if Notifications.notifications.length > 0: PillButton {
+                    text: @tr("Clear");
+                    id: "clear-all";
+                    idle: Theme.tile;
+                    width: 80px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Notifications.dismiss-all(); }
+                }
+                ToggleSwitch {
+                    horizontal-stretch: 1;
+                    text: @tr("Do Not Disturb");
+                    id: "date-do-not-disturb";
+                    checked: Notifications.do-not-disturb;
+                    toggled => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.divider;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-left: 6px;
+            spacing: 6px;
+            // the date card is the Today button: it brings the calendar back to this month
+            Rectangle {
+                height: 64px;
+                border-radius: Theme.row-radius;
+                background: today.has-hover ? Theme.tile-hover.with-alpha(0.5) : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Today");
+                accessible-id: "calendar-today";
+                accessible-action-default => { calendar.offset = 0; }
+                VerticalLayout {
+                    padding: 9px;
+                    alignment: center;
+                    Text {
+                        text: Clock.format(Clock.now, "%A");
+                        color: Theme.text;
+                        font-weight: Theme.weight-bold;
+                    }
+                    Text {
+                        text: Clock.format(Clock.now, "%B %-d %Y");
+                        color: Theme.text;
+                        font-size: Theme.font-title-3;
+                        font-weight: Theme.weight-heavy;
+                    }
+                }
+                today := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { calendar.offset = 0; }
+                }
+            }
+            calendar := Calendar { }
+        }
+    }
+}

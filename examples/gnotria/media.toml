@@ -1,0 +1,195 @@
+# The README media (cargo run -p atria-e2e --example media -- examples/gnotria OUT). Each capture's crop and steps are described in
+# crates/testing/e2e/examples/media/flow.rs; every one is checked for placement before it is taken.
+
+# the icons of the applications, in the GTK setting the shell reads
+icon-theme = "Papirus"
+
+# sway as the shell is meant to run: no title bars or borders and no gaps, as GNOME tiles
+sway = [
+    "gaps inner all set 0",
+    "gaps outer all set 0",
+    "default_border none",
+    "default_floating_border none",
+    "titlebar_padding 1",
+    "for_window [app_id=\".*\"] border none",
+    "[app_id=\".*\"] border none",
+]
+
+between = [
+    "hide gnome-overview",
+    "hide gnome-app-grid",
+    "hide gnome-switcher",
+    "hide gnome-screenshot",
+    "hide gnome-run-dialog",
+    "hide gnome-power-dialog",
+    "hide gnome-keyboard",
+    "hide gnome-polkit",
+    "key Escape",
+    "sway-quiet [app_id=notes] kill",
+    "settle",
+]
+
+# the generated wallpaper, for the overview's box and the lock screen; Adwaita's symbolic icons and
+# Papirus's application icons
+[settings]
+icon-theme = "Adwaita"
+app-icon-theme = "Papirus"
+wallpaper = "~/Pictures/wallpaper.png"
+
+# the terminals' colours: GNOME Console's
+[terminal]
+background = "#222226"
+foreground = "#fafafb"
+regular = ["#241f31", "#c01c28", "#2ec27e", "#f5c211", "#1e78e4", "#9841bb", "#0ab9dc", "#c0bfbc"]
+bright = ["#5e5c64", "#ed333b", "#57e389", "#f8e45c", "#51a1ff", "#c061cb", "#4fd2fd", "#f6f5f4"]
+
+# the showcase: the overview with the windows and the dash (the longest beat), then the app grid,
+# Quick Settings with its Wi-Fi list and a volume change, from the idle desktop back to it
+[[capture]]
+name = "showcase"
+kind = "gif"
+scale = 1
+fps = 30
+mp4 = true
+budget = 8_000_000
+crop = "full"
+steps = [
+    "settle", "hover gnome-topbar status", "wait 400", "record", "wait 1000",
+    "call toggle-overview", "wait 3600",
+    "call toggle-app-grid", "wait 2800",
+    "call toggle-app-grid", "wait 1200",
+    "click gnome-topbar status", "wait 700",
+    "click gnome-topbar tile-menu/wifi", "wait 2600",
+    "key Escape", "wait 1000",
+    "call volume-down", "wait 250", "call volume-down", "wait 1000",
+    "call volume-up", "wait 250", "call volume-up", "wait 1600",
+    "hover gnome-topbar status", "wait 800",
+    "stop",
+]
+
+[[capture]]
+name = "hero"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call toggle-overview", "wait 1500", "settle"]
+
+[[capture]]
+name = "overview-search"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call toggle-overview", "wait 900", "type fir", "wait 900", "settle"]
+
+[[capture]]
+name = "app-grid"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call toggle-app-grid", "wait 1500", "settle"]
+
+[[capture]]
+name = "quick-settings"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["click gnome-topbar status", "wait 1000", "settle"]
+
+[[capture]]
+name = "wifi"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/wifi", "wait 2500", "settle"]
+
+[[capture]]
+name = "bluetooth"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/bluetooth", "wait 2500", "settle"]
+
+[[capture]]
+name = "power-mode"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/power-mode", "wait 1200", "settle"]
+
+[[capture]]
+name = "sound-output"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar volume-menu", "wait 1200", "settle"]
+
+[[capture]]
+name = "date-menu"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 4800", "click gnome-topbar clock", "wait 900", "settle"]
+
+[[capture]]
+name = "switcher"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call switcher-show", "wait 600", "call switcher-next", "wait 800", "settle"]
+
+[[capture]]
+name = "run-dialog"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call run-dialog", "wait 800", "type gedit", "wait 500", "settle"]
+
+[[capture]]
+name = "end-session"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call session-dialog power-off", "wait 1000", "settle"]
+
+[[capture]]
+name = "polkit"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["fakes polkit request --detach --message \"Authentication is required to install software\"", "wait 1200", "settle"]
+
+[[capture]]
+name = "screenshot"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call screenshot", "wait 1500", "settle"]
+
+[[capture]]
+name = "keyboard"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call toggle-keyboard", "wait 1200", "settle"]
+
+[[capture]]
+name = "osd"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["call volume-down", "wait 150", "call volume-down", "wait 150", "call volume-down", "wait 150", "call volume-down", "wait 300", "settle"]
+
+[[capture]]
+name = "banner"
+kind = "shot"
+scale = 1
+crop = "full"
+steps = ["notify Mail \"Ada Lovelace\" \"Notes on the engine are attached\" internet-mail", "wait 900", "settle"]
+
+[[capture]]
+name = "lock"
+kind = "shot"
+scale = 1
+shell = "lock-shell"
+crop = "full"
+steps = ["fakes logind lock", "wait 5000", "settle"]

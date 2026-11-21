@@ -1,0 +1,57 @@
+# --- style ---
+# "auto" follows the desktop's colour scheme; "dark" or "light" overrides it
+style = "auto"
+# blue, teal, green, yellow, orange, red, pink, purple or slate
+accent = "blue"
+# GNOME's own font is "Adwaita Sans"; empty is the system's sans
+font = ""
+# the icon theme of the symbolic icons in the bar, the menus and the dialogs
+icon-theme = "Adwaita"
+# the icon theme of application icons (dash, overview, app grid, switcher, notifications); empty is icon-theme
+app-icon-theme = ""
+# false turns every transition off
+animations = true
+# the colour temperature of Night Light, in kelvin
+night-light = 4000
+
+# --- bar ---
+# the strftime pattern of the clock; "%a %b %-e  %H:%M" adds the weekday
+clock-format = "%b %-e  %H:%M"
+# the battery's percentage beside its icon
+battery-percent = false
+# the command (sh -c) of the settings button and the menus' "Settings" rows; empty hides them
+settings-command = "foot"
+# seconds the end-session dialogs count before they act
+power-countdown = 60
+
+# --- overview and dock ---
+# a small area at the top left of every output that opens the overview on hover
+hot-corner = true
+# "overview" shows the dash in the overview only; "always" adds a dock that hides under windows
+dock = "overview"
+# the dash's pinned applications, in order
+pinned = ["firefox", "foot", "org.gnome.Nautilus"]
+
+# --- calendar ---
+# 0 is the locale's; 1 (Monday) to 7 (Sunday) sets it
+week-start = 0
+
+# --- screenshot ---
+# where screenshots are saved, such as "~/Bilder/Shots"; empty is Screenshots in the XDG pictures directory
+screenshot-dir = ""
+# a program that opens each screenshot after it is saved, such as "swappy"; empty opens nothing
+screenshot-editor = ""
+
+# --- keyboard ---
+# the on-screen keyboard has no settings: it shows on touch, and `toggle-keyboard` shows it by hand
+
+# --- lock ---
+# an image for the overview's box and the lock screen, such as "~/Pictures/wall.jpg"; empty is the base colour
+wallpaper = ""
+
+# the typed password method, and a fingerprint reader that runs beside it
+[atria.lock.methods.password]
+
+[atria.lock.methods.fingerprint]
+label = "Fingerprint"
+passive = true

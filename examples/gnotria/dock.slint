@@ -1,0 +1,325 @@
+// The dash: the pinned applications, then the running ones, a dot under a running one, a menu on a
+// right click and a button that opens the app grid. It is part of the overview and the app grid,
+// and with `dock = "always"` also a window of its own on every output, dash-to-dock style: it hides
+// while a window reaches into it and comes back for the pointer at the bottom edge (`reveal-edge`).
+import { ClickArea, ExclusiveZone, Layer, Lists, Logic, PointerInput, Screen, Shell, Surface } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { AppIcon, Glyph, MenuRow, PopoverFrame, ShellWindow } from "widgets.slint";
+import { Settings } from "settings.slint";
+import { Saved, State } from "state.slint";
+import { Theme } from "theme.slint";
+
+// Asks one window to close when `go` turns true. A callback body can't loop over an application's
+// windows, so each window of the application gets one of these and the menu raises `go` for all.
+export component Closer {
+    in property <string> window-id;
+    in property <bool> go;
+
+    changed go => {
+        if root.go {
+            Compositor.close(root.window-id);
+        }
+    }
+}
+
+// The menu of one application: a new window, the application's own actions, pinning, quit.
+component DockMenu inherits PopoverFrame {
+    radius: Theme.menu-radius;
+    in property <ApplicationEntry> entry;
+    in property <string> app-id;
+    in property <bool> running;
+    in property <bool> pinned;
+    callback new-window();
+    callback action(id: string);
+    callback toggle-pin();
+    callback quit();
+    out property <length> height-hint: root.content-height;
+
+    gap: 2.67px;
+    inset: 8px;
+    MenuRow {
+        text: @tr("New Window");
+        id: "dock-new-window/" + root.app-id;
+        clicked => { root.new-window(); }
+    }
+    for action in root.entry.actions: MenuRow {
+        text: action.name;
+        id: "dock-action/" + root.app-id + "/" + action.id;
+        clicked => { root.action(action.id); }
+    }
+    MenuRow {
+        text: root.pinned ? @tr("Remove from Favourites") : @tr("Add to Favourites");
+        id: (root.pinned ? "dock-unpin/" : "dock-pin/") + root.app-id;
+        clicked => { root.toggle-pin(); }
+    }
+    if root.running: MenuRow {
+        text: @tr("Quit");
+        id: "dock-quit/" + root.app-id;
+        clicked => { root.quit(); }
+    }
+}
+
+component DockItem inherits Rectangle {
+    in property <string> app-id;
+    in property <length> icon;
+    in property <bool> pinned;
+    callback hover-changed(on: bool);
+    callback menu-changed(open: bool);
+    callback toggle-pin();
+    // a click launched or focused the application
+    callback activated();
+
+    property <ApplicationEntry> entry: Applications.entry-for(root.app-id);
+    property <string> name: root.entry.name != "" ? root.entry.name : root.app-id;
+    // this application's windows on every output, the most recently focused first
+    property <[int]> windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.app-id), Lists.equals("own", "false")]);
+    property <bool> running: root.windows.length > 0;
+    property <bool> focused: root.running && Compositor.windows[root.windows[0]].focused;
+    property <bool> hovering: area.has-hover;
+    property <bool> menu-open: menu.is-open;
+    property <bool> quitting;
+
+    changed hovering => { root.hover-changed(root.hovering); }
+    changed menu-open => { root.menu-changed(root.menu-open); }
+
+    width: root.icon + 2 * Theme.dash-item-pad;
+    height: root.icon + Theme.dash-item-pad + Theme.dash-item-bottom;
+    border-radius: Theme.tile-radius;
+    background: area.pressed ? Theme.dash-active : area.has-hover || root.menu-open ? Theme.dash-hover : transparent;
+    animate background { duration: Theme.fade; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-id: "dock/" + root.app-id;
+    accessible-description: root.focused ? "focused" : root.running ? "running" : "";
+    accessible-value: root.windows.length;
+    accessible-action-default => { root.activate(); }
+
+    // a focused application goes on to its least recently used window, so clicks rotate
+    function activate() {
+        if !root.running {
+            Applications.launch(root.entry.id, "");
+        } else {
+            Compositor.activate(Compositor.windows[root.windows[root.focused ? root.windows.length - 1 : 0]].id);
+        }
+        root.activated();
+    }
+
+    // raised long enough for every Closer to see it, then dropped, so a later window isn't closed on arrival
+    Timer {
+        interval: 150ms;
+        running: root.quitting;
+        triggered => { root.quitting = false; }
+    }
+    for window in root.windows: Closer {
+        window-id: Compositor.windows[window].id;
+        go: root.quitting;
+    }
+
+    AppIcon {
+        app-id: root.app-id;
+        size: root.icon;
+        x: Theme.dash-item-pad;
+        y: Theme.dash-item-pad;
+    }
+    if root.running: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - (Theme.dash-item-bottom + Theme.dash-dot) / 2;
+        width: Theme.dash-dot;
+        height: Theme.dash-dot;
+        border-radius: Theme.pill;
+        background: Theme.system-fg;
+    }
+    area := ClickArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+        clicked-with(button) => {
+            if button == PointerEventButton.right {
+                menu.show();
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: -self.height - Theme.gap;
+        width: 226.67px;
+        height: panel.height-hint;
+        close-policy: close-on-click-outside;
+
+        panel := DockMenu {
+            entry: root.entry;
+            app-id: root.app-id;
+            running: root.running;
+            pinned: root.pinned;
+            toggle-pin => { root.toggle-pin(); menu.close(); }
+            new-window => { Applications.launch(root.entry.id, ""); menu.close(); root.activated(); }
+            action(id) => { Applications.launch(root.entry.id, id); menu.close(); root.activated(); }
+            quit => { root.quitting = true; menu.close(); }
+        }
+    }
+}
+
+component ShowApps inherits Rectangle {
+    in property <length> icon;
+    callback clicked();
+
+    width: root.icon + 2 * Theme.dash-item-pad;
+    height: root.icon + Theme.dash-item-pad + Theme.dash-item-bottom;
+    border-radius: Theme.tile-radius;
+    background: area.pressed ? Theme.dash-active : area.has-hover ? Theme.dash-hover : transparent;
+    animate background { duration: Theme.fade; }
+    accessible-role: button;
+    accessible-label: @tr("Show Apps");
+    accessible-id: "dock-show-apps";
+    accessible-action-default => { root.clicked(); }
+
+    Glyph {
+        name: "view-app-grid-symbolic";
+        size: root.icon;
+        tint: Theme.system-fg;
+        x: Theme.dash-item-pad;
+        y: Theme.dash-item-pad;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The pinned applications, the running ones that aren't pinned, and the button of the app grid.
+export component Dash inherits Rectangle {
+    in property <length> icon: Theme.dash-icon;
+    // a click on an application launched or focused it
+    callback activated();
+    callback apps-clicked();
+    // the pointer is on the dash or one of its menus is open
+    out property <bool> busy: root.hovered != "" || root.menu != "" || backing.has-hover;
+
+    // the application the pointer is on, and the one whose menu is open
+    property <string> hovered;
+    property <string> menu;
+    // the pinned applications: the user's choice once they pin or unpin, until then the settings'
+    property <[string]> pins: Saved.customized ? Saved.pins : Settings.pinned;
+    // the running applications that aren't pinned, once each, by name
+    property <[string]> running-apps: Lists.sorted(Lists.distinct-compositor-window(Compositor.windows, [Lists.none-of("app-id", root.pins), Lists.greater("app-id", ""), Lists.equals("own", "false")], "app-id"));
+
+    width: row.preferred-width + 2 * Theme.dash-pad-x;
+    height: root.icon + Theme.dash-item-pad + Theme.dash-item-bottom + 2 * Theme.dash-pad-y;
+    border-radius: Theme.dash-radius;
+    background: Theme.dash-bg;
+
+    backing := TouchArea { }
+    row := HorizontalLayout {
+        padding-left: Theme.dash-pad-x;
+        padding-right: Theme.dash-pad-x;
+        padding-top: Theme.dash-pad-y;
+        padding-bottom: Theme.dash-pad-y;
+        for app in root.pins: DockItem {
+            app-id: app;
+            icon: root.icon;
+            pinned: true;
+            toggle-pin => { Saved.pins = Lists.without(root.pins, app); Saved.customized = true; }
+            hover-changed(on) => { root.hovered = on ? app : root.hovered == app ? "" : root.hovered; }
+            menu-changed(open) => { root.menu = open ? app : root.menu == app ? "" : root.menu; }
+            activated => { root.activated(); }
+        }
+        if root.running-apps.length > 0: Rectangle {
+            width: 9px;
+            Rectangle {
+                x: 4px;
+                y: Theme.dash-item-pad;
+                width: 1px;
+                height: root.icon;
+                background: Theme.system-line;
+            }
+        }
+        for app in root.running-apps: DockItem {
+            app-id: app;
+            icon: root.icon;
+            toggle-pin => { Saved.pins = Lists.with(root.pins, app); Saved.customized = true; }
+            hover-changed(on) => { root.hovered = on ? app : root.hovered == app ? "" : root.hovered; }
+            menu-changed(open) => { root.menu = open ? app : root.menu == app ? "" : root.menu; }
+            activated => { root.activated(); }
+        }
+        ShowApps {
+            icon: root.icon;
+            clicked => { root.apps-clicked(); }
+        }
+    }
+}
+
+export component Dock inherits ShellWindow {
+    namespace: "gnome-dock";
+    per-output: true;
+    layer: Layer.top;
+    anchors: { bottom: true, left: true, right: true };
+    // nothing is reserved: a window may run under a dock that hides when it does
+    exclusive-zone: ExclusiveZone.respect;
+    // while it is hidden the runtime keeps a strip along the bottom edge that shows it again
+    starts-hidden: true;
+    reveal-edge: Settings.dock == "always" ? Theme.dock-edge : 0px;
+    // every output's window follows this condition, and `State` is shared, so the pointer on any of them holds the dock
+    shown-while: Settings.dock == "always" && (!State.dock-covered || State.dock-pointer-on != "");
+    linger: Theme.slide;
+    // the window is as wide as the output: only the dock itself and the bottom margin take the pointer
+    pointer-input: PointerInput.regions;
+    pointer-regions: [
+        { x: 0px, y: stage.height - Theme.dash-margin, width: stage.width, height: Theme.dash-margin },
+        { x: (stage.width - dash.width) / 2, y: stage.height - dash.height - Theme.dash-margin, width: dash.width, height: dash.height },
+    ];
+    background: transparent;
+
+    property <bool> hovering: dash.busy || edge.has-hover;
+
+    // the windows of the dock are one per output: `State` tells `shown-while` where the pointer is
+    changed hovering => {
+        if root.hovering {
+            State.dock-pointer-on = Screen.name;
+        } else if State.dock-pointer-on == Screen.name {
+            State.dock-pointer-on = "";
+        }
+    }
+
+    VerticalLayout {
+        stage := Rectangle {
+            min-height: Theme.dock-zone;
+
+            // the margin under the dock too, so a pointer rising from the edge stays on it
+            edge := TouchArea {
+                x: 0;
+                y: parent.height - Theme.dash-margin;
+                width: parent.width;
+                height: Theme.dash-margin;
+            }
+            dash := Dash {
+                icon: Theme.dock-icon;
+                x: (parent.width - self.width) / 2;
+                y: Surface.visible ? parent.height - self.height - Theme.dash-margin : parent.height;
+                animate y { duration: Theme.slide; easing: ease-out; }
+                apps-clicked => { Shell.toggle("gnome-app-grid"); }
+            }
+        }
+    }
+}
+
+// Tells the dock's windows whether a window of a workspace an output shows reaches into the dock's
+// zone. A hidden dock reads no service data, so this is a `Logic`, which counts as if shown.
+export component DockCover inherits Logic {
+    // only the always-shown dock hides for windows, so only then are they followed
+    property <bool> tracked: Settings.dock == "always";
+    property <bool> covered: probe.preferred-width > 0;
+    changed covered => { State.dock-covered = root.covered; }
+
+    // one pixel of width for every window that reaches the zone: a layout is the only counter a binding has
+    probe := HorizontalLayout {
+        spacing: 0;
+        for workspace in root.tracked ? Compositor.workspaces : []: HorizontalLayout {
+            spacing: 0;
+            for window in Compositor.windows-of(workspace.id): Rectangle {
+                width: workspace.visible && window.visible
+                    && (window.y + window.height) * 1px > workspace.height * 1px - Theme.dock-zone ? 1px : 0px;
+            }
+        }
+    }
+}
