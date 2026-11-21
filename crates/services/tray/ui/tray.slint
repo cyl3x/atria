@@ -1,0 +1,224 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// What kind of item it is.
+export enum TrayCategory {
+    /// An application's own status, such as a mail client's. Also any category the item names that
+    /// the specification doesn't.
+    application-status,
+    /// A messenger's.
+    communications,
+    /// A system service's, such as an update notifier's.
+    system-services,
+    /// A device's, such as a battery or a network.
+    hardware,
+}
+
+/// Whether and how urgently an item wants to be seen.
+export enum TrayStatus {
+    /// Nothing to report: a tray may hide it.
+    passive,
+    /// The usual state. Also any status the item names that the specification doesn't.
+    active,
+    /// Wants the user's attention: show its attention icon, if it has one.
+    needs-attention,
+}
+
+/// An icon as the application gives it, of an item or of a menu entry.
+export struct TrayIcon {
+    /// A name from the icon theme, or a file's path; empty when the application sends only pixels.
+    name: string,
+    /// A picture: the one the application sent, or for an item one the service loaded from the file
+    /// the name names; empty when there is none. A lookup that tries the name in the icon theme
+    /// first shows the theme's icon for a name both have.
+    pixels: image,
+}
+
+/// A tray item.
+export struct TrayItem {
+    /// What the actions name it by; stable while it's registered.
+    id: string,
+    /// The application's own id for it, such as `nm-applet`; may be empty.
+    app-id: string,
+    /// What the item is for.
+    category: TrayCategory,
+    /// How urgently the item wants to be seen.
+    status: TrayStatus,
+    /// Its name, such as `Network`; may be empty.
+    title: string,
+    /// Its tooltip's heading.
+    tooltip-title: string,
+    /// Its tooltip's text, which may hold simple HTML (`<b>`, `<br>`).
+    tooltip-text: string,
+    /// Whether `icon` is known: it is meaningful only while this is true.
+    has-icon: bool,
+    /// Its icon; meaningful while `has-icon`.
+    icon: TrayIcon,
+    /// Whether `attention-icon` is known: it is meaningful only while this is true.
+    has-attention-icon: bool,
+    /// The icon to show while it needs attention; meaningful while `has-attention-icon`.
+    attention-icon: TrayIcon,
+    /// Whether `overlay-icon` is known: it is meaningful only while this is true.
+    has-overlay-icon: bool,
+    /// An icon to draw over the icon's corner, such as a badge; meaningful while
+    /// `has-overlay-icon`.
+    overlay-icon: TrayIcon,
+    /// Whether it has a menu `Tray.menu` answers; without one, a right click is
+    /// `Tray.context-menu`.
+    menu-offered: bool,
+    /// Whether it only offers its menu: `Tray.activate` opens the menu.
+    menu-only: bool,
+}
+
+/// What a menu entry is.
+export enum TrayMenuEntryKind {
+    /// An entry with a label.
+    standard,
+    /// A line between groups of entries.
+    separator,
+}
+
+/// Whether a menu entry is a check box or a radio button.
+export enum TrayToggle {
+    /// Neither.
+    none,
+    /// A check box.
+    checkmark,
+    /// A radio button.
+    radio,
+}
+
+/// A check box's or a radio button's state.
+export enum TrayToggleState {
+    /// Not checked.
+    off,
+    /// Checked.
+    on,
+    /// Neither, such as for a selection where only some are on. Also what the application sends no
+    /// state for.
+    indeterminate,
+}
+
+/// An entry of a menu. Submenus are in the same list, right after their entry: show the entries
+/// whose `parent-id` is the submenu's, or indent by `depth`.
+export struct TrayMenuEntry {
+    /// What `Tray.menu-clicked` takes; 0 is the menu itself.
+    id: int,
+    /// The entry whose submenu it's in; 0 at the top level. dbusmenu's own root id stands for none
+    /// here: it is never an entry's id, so there is no `has-parent`.
+    parent-id: int,
+    /// How deep it's nested: 0 at the top level.
+    depth: int,
+    /// Whether the entry has a label or is a separator.
+    kind: TrayMenuEntryKind,
+    /// Its text; empty for a separator.
+    label: string,
+    /// Whether it can be clicked; show a disabled one greyed out.
+    enabled: bool,
+    /// Whether the entry is a check box or a radio button.
+    toggle: TrayToggle,
+    /// The check box's or radio button's state; meaningful unless `toggle` is `none`.
+    toggle-state: TrayToggleState,
+    /// Whether `icon` is known: it is meaningful only while this is true.
+    has-icon: bool,
+    /// Its icon; meaningful while `has-icon`.
+    icon: TrayIcon,
+    /// Whether it opens a submenu, whose entries may arrive only after `Tray.menu-about-to-show`.
+    submenu-offered: bool,
+}
+
+/// The answer to `Tray.menu`: the entries of an item's menu.
+export struct TrayMenu {
+    /// The entries, depth first; empty until the menu has been read.
+    entries: [TrayMenuEntry],
+}
+
+/// The system tray, from the tray service: the session's status notifier items (KDE's
+/// specification, and libappindicator's items such as nm-applet's) and their menus. The session's
+/// tray is hosted only while a `Logic` window places `TrayWatcher {}`, and the items are empty
+/// without one.
+///
+/// Icons: an icon's `name` is a name from the icon theme, which `Icons.icon` finds (a file's path
+/// is no name: `Icons.icon` gives nothing for it); `pixels` is a picture: the one the application
+/// sent, or one the service loaded from the icon file the name names or from the application's own
+/// icon directory, to show when the name is empty or not found. Menus are read while a counting
+/// window reads the items or calls `Tray.menu`: the application is asked to fill each in
+/// (`AboutToShow`) when the reading starts and told nothing when it stops.
+///
+/// A window gets these events by declaring their callbacks:
+///
+/// - `callback tray-menu-requested(item-id: string);`
+///
+///   A primary click on an item that only offers its menu (`menu-only`), or that refuses `Activate`
+///   (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu` with the `id`.
+///   An item without a menu gets the context-menu call instead. It reaches the window whose
+///   `Tray.activate` caused it, which on a per-output bar is the bar that was clicked, not the one
+///   on the focused output.
+export global Tray {
+    /// Whether the service runs; it doesn't while the session bus can't be reached with a
+    /// `TrayWatcher` placed. The rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// The items, in the order they appeared, keyed by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[TrayItem]> items;
+    /// A primary click on an item, at a place on the screen; an item that only offers its menu
+    /// opens it instead.
+    ///
+    /// A command.
+    callback activate(item-id: string, x: int, y: int);
+    /// A middle click on an item.
+    ///
+    /// A command.
+    callback secondary-activate(item-id: string, x: int, y: int);
+    /// Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them.
+    ///
+    /// A command.
+    callback scroll(item-id: string, steps: int, orientation: Orientation);
+    /// Asks an item without a menu to show its own context menu.
+    ///
+    /// A command.
+    callback context-menu(item-id: string, x: int, y: int);
+    /// Tells the application an entry's submenu is about to show, so it can fill it in.
+    ///
+    /// A command.
+    callback menu-about-to-show(item-id: string, entry-id: int);
+    /// Clicks an entry of an open menu; menus are open while a window reads the items.
+    ///
+    /// A command.
+    callback menu-clicked(item-id: string, entry-id: int);
+    /// The menu of an item, its entries depth first. Every item's menu is kept current while a
+    /// window reads `Tray.items` or calls this, so a popup that opens on a right click has the
+    /// entries, and its size, in the frame it opens. `entries` is empty until the menu has been
+    /// read, and for an item that offers no menu (`menu-offered` says which).
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `items` too.
+    pure callback menu(item-id: string) -> TrayMenu;
+    /// Used by `TrayWatcher`; not for configs.
+    pure callback activity-tray-watcher() -> bool;
+}
+
+/// Makes the shell the session's tray host while it exists: it owns `org.kde.StatusNotifierWatcher`
+/// (or registers with the watcher that does) and follows the items, also while every bar is hidden.
+/// Without one `Tray.items` is empty and no application's item registers.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component TrayWatcher {
+    property <bool> active: Tray.activity-tray-watcher();
+    changed active => {}
+}
