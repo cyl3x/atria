@@ -1,0 +1,27 @@
+[package]
+name = "atria-backlight"
+description = "The backlight service: the screens' backlight devices from sysfs and uevents, written through logind"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-dbus.workspace = true
+rustix = { workspace = true, features = ["fs", "net"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }
+tracing.workspace = true
+zbus = { workspace = true, features = ["proxy"] }
+zbus_systemd.workspace = true
+
+[dev-dependencies]
+atria-headless-fakes.workspace = true
+atria-test-support.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

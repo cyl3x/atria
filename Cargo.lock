@@ -61,6 +61,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-backlight"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-headless-fakes",
+ "atria-test-support",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zbus_systemd",
+]
+
+[[package]]
 name = "atria-calculator"
 version = "0.1.0"
 dependencies = [
