@@ -1,0 +1,27 @@
+[package]
+name = "atria-headless-input"
+description = "Keyboard and pointer input for the headless test session, from one virtual device each"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "headless-input"
+path = "src/main.rs"
+
+[dependencies]
+rustix = { workspace = true, features = ["fs", "time"] }
+thiserror.workspace = true
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["unstable"] }
+wayland-protocols-misc.workspace = true
+wayland-protocols-wlr.workspace = true
+xkbcommon.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
