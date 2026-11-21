@@ -1,0 +1,4 @@
+{
+    "configProvider": "hyprlang",
+    "backend": "drm"
+}

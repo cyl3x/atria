@@ -1,0 +1,12 @@
+{
+    "branch": "main",
+    "commit": "a0136d8",
+    "version": "0.57.2",
+    "dirty": false,
+    "commit_message": "fixture",
+    "commit_date": "2026-06-11",
+    "tag": "v0.57.2",
+    "commits": "6000",
+    "buildAquamarine": "0.11.0",
+    "flags": ["nix"]
+}

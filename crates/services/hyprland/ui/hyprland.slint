@@ -1,0 +1,80 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// The language the running Hyprland takes its dispatchers in: Lua from 0.57 (and 0.55, 0.56 with a
+/// Lua config), hyprlang before.
+export enum HyprlandLanguage {
+    /// Lua: `hl.dsp.exec_cmd("foot")`.
+    lua,
+    /// hyprlang: `exec foot`.
+    hyprlang,
+}
+
+/// A window of a special workspace.
+export struct HyprlandWindow {
+    /// The same id as in `Compositor.windows` and `Toplevels` (`stableId`).
+    id: string,
+    /// The app id, or the X11 class; empty when it has neither.
+    app-id: string,
+    /// Its title; empty when it has none.
+    title: string,
+    /// Whether it floats.
+    floating: bool,
+    /// Whether it asks for attention.
+    urgent: bool,
+}
+
+/// A special workspace: windows Hyprland shows over a monitor's workspace on request, such as a
+/// scratchpad.
+export struct HyprlandSpecialWorkspace {
+    /// Its name without `special:`, such as `scratch`.
+    id: string,
+    /// The monitor it is shown on; empty while it is hidden.
+    monitor: string,
+    /// Its windows, the most recently focused first.
+    windows: [HyprlandWindow],
+}
+
+/// What only Hyprland has: dispatchers, the submap, special workspaces. A config that imports
+/// `Hyprland` is Hyprland-specific; windows and workspaces are `Compositor`'s.
+export global Hyprland {
+    /// Whether the service reaches Hyprland; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// What `dispatch` takes.
+    in property <HyprlandLanguage> language;
+    /// The submap the keyboard is in, such as `resize`; empty in the default one.
+    in property <string> submap;
+    /// The special workspaces that have windows or are shown, by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[HyprlandSpecialWorkspace]> special-workspaces;
+    /// Runs a dispatcher as written, as `hyprctl dispatch` does, in `language`:
+    /// `hl.dsp.exec_cmd("foot")` (Lua) or `exec foot` (hyprlang).
+    ///
+    /// A command.
+    callback dispatch(command: string);
+    /// Shows the special workspace `special-workspace-id` on the focused monitor, or hides it where
+    /// it is shown; Hyprland makes it when it doesn't exist. Nothing happens when it is as wanted.
+    ///
+    /// A setter on `special-workspace-id`.
+    callback set-special-shown(special-workspace-id: string, shown: bool);
+    /// Moves the window with this id to the special workspace `special-workspace-id`, without
+    /// following it.
+    ///
+    /// A command.
+    callback move-to-special(window-id: string, special-workspace-id: string);
+    /// Reads Hyprland's windows, workspaces and monitors again, for a change Hyprland sends no
+    /// event for (a window a dispatcher or the mouse resized).
+    ///
+    /// A command.
+    callback refresh();
+}

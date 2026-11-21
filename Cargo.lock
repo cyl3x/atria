@@ -314,6 +314,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-hyprland"
+version = "0.1.0"
+dependencies = [
+ "atria-compositor",
+ "atria-core",
+ "atria-test-support",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "atria-icons"
 version = "0.1.0"
 dependencies = [

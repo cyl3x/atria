@@ -1,0 +1,62 @@
+[
+    {
+        "id": 1,
+        "name": "1",
+        "monitor": "DP-1",
+        "monitorID": 0,
+        "windows": 4,
+        "hasfullscreen": false,
+        "lastwindow": "0x5d0000a2",
+        "lastwindowtitle": "",
+        "ispersistent": false,
+        "tiledLayout": "dwindle"
+    },
+    {
+        "id": 2,
+        "name": "2",
+        "monitor": "DP-1",
+        "monitorID": 0,
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindow": "0x5d0000a5",
+        "lastwindowtitle": "",
+        "ispersistent": false,
+        "tiledLayout": "dwindle"
+    },
+    {
+        "id": 3,
+        "name": "3",
+        "monitor": "eDP-1",
+        "monitorID": 1,
+        "windows": 2,
+        "hasfullscreen": true,
+        "lastwindow": "0x5d0000a6",
+        "lastwindowtitle": "",
+        "ispersistent": false,
+        "tiledLayout": "dwindle"
+    },
+    {
+        "id": -1337,
+        "name": "web",
+        "monitor": "DP-1",
+        "monitorID": 0,
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindow": "0x5d0000a8",
+        "lastwindowtitle": "",
+        "ispersistent": false,
+        "tiledLayout": "dwindle"
+    },
+    {
+        "id": -98,
+        "name": "special:scratch",
+        "monitor": "DP-1",
+        "monitorID": 0,
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindow": "0x5d0000a9",
+        "lastwindowtitle": "",
+        "ispersistent": false,
+        "tiledLayout": "dwindle"
+    }
+]

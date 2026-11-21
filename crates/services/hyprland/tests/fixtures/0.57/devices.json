@@ -1,0 +1,41 @@
+{
+    "mice": [
+        {
+            "address": "0x5d0000d1",
+            "name": "logitech-g-pro",
+            "defaultSpeed": 0.0,
+            "scrollFactor": 1.0
+        }
+    ],
+    "keyboards": [
+        {
+            "address": "0x5d0000e1",
+            "name": "power-button",
+            "rules": "",
+            "model": "",
+            "layout": "us",
+            "variant": "",
+            "options": "",
+            "active_keymap": "English (US)",
+            "capsLock": false,
+            "numLock": false,
+            "main": false
+        },
+        {
+            "address": "0x5d0000e2",
+            "name": "at-translated-set-2-keyboard",
+            "rules": "",
+            "model": "",
+            "layout": "us,de",
+            "variant": ",nodeadkeys",
+            "options": "grp:alt_shift_toggle",
+            "active_keymap": "English (US)",
+            "capsLock": false,
+            "numLock": false,
+            "main": true
+        }
+    ],
+    "tablets": [],
+    "touch": [],
+    "switches": []
+}
