@@ -275,6 +275,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-media"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-pictures",
+ "atria-test-support",
+ "futures-core",
+ "image",
+ "percent-encoding",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "atria-pictures"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,32 @@
+[package]
+name = "atria-media"
+description = "The media service: MPRIS players on the session bus, their tracks, and their controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-dbus.workspace = true
+atria-pictures.workspace = true
+percent-encoding.workspace = true
+# "time": CLOCK_MONOTONIC, the clock positions are read against
+rustix = { workspace = true, features = ["time"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+atria-test-support.workspace = true
+futures-core.workspace = true
+image.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+# a served player for the handlers' tests
+zbus = { workspace = true, features = ["service"] }
