@@ -1,0 +1,62 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// What a capture is of.
+export enum PrivacyKind {
+    /// A source of audio: a microphone, or any other audio source (not a sink's monitor).
+    microphone,
+    /// A video source that belongs to a device (it has a `device.id`): a camera.
+    camera,
+    /// A video source a client made, such as the one xdg-desktop-portal-wlr offers for a shared
+    /// screen.
+    screen,
+}
+
+/// An application using a microphone, a camera or a screen capture.
+export struct PrivacyUse {
+    /// The capture stream's node, as a string: it stays while the stream exists, and is the `id` of
+    /// the `AudioStream` of a microphone capture.
+    id: string,
+    /// What is captured.
+    kind: PrivacyKind,
+    /// The application's name, such as `Firefox`: what receives the capture, so a shared screen
+    /// names the application it is shared with, never the portal.
+    app: string,
+    /// What `Icons.app-icon` takes to find the application's icon: its Flatpak application id when
+    /// it runs in a sandbox, else its name in lower case. Never empty; an id with no desktop entry
+    /// gets `Icons.app-icon`'s fallback glyph.
+    app-id: string,
+    /// The source's description, such as `Built-in Microphone`; empty for a screen.
+    device: string,
+    /// When the capture began, as seconds since the Unix epoch (as `Clock.now`): the moment the
+    /// service first saw the stream linked, which for a capture already running when the service
+    /// started, or restarted, is that start.
+    start: float,
+}
+
+/// The applications capturing a microphone, a camera or a screen right now, from the audio service
+/// on PipeWire. It costs nothing beyond that service, and nothing is switched on or off for it.
+///
+/// A capture counts while a capture stream is linked to a source, so a stream that is paused still
+/// shows. It can't show a program that reads the screen or the camera without PipeWire (`grim`,
+/// `wf-recorder`, a program that opens `/dev/video0` itself), and nothing while PipeWire is absent.
+/// For a program that talks the `PulseAudio` protocol, `app` is its own name, and `app-id` its name
+/// in lower case.
+export global Privacy {
+    /// Whether the service reaches PipeWire; `uses` is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// The captures in use, oldest first; a row's `id` stays while its stream exists. A config asks
+    /// `Lists` for what it needs, such as any camera. The capture side of a loopback, a filter
+    /// chain or an echo canceller is no row while an application records the source it feeds: that
+    /// application is the use, with the device it records from.
+    in property <[PrivacyUse]> uses;
+}

@@ -1,0 +1,58 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// A profile of a card, as PipeWire lists it.
+export struct AudioProfile {
+    /// The profile's name, such as `a2dp-sink`, `headset-head-unit` or `off`, which
+    /// `AudioProfiles.set-profile` takes.
+    id: string,
+    /// Such as `High Fidelity Playback (A2DP Sink)`.
+    description: string,
+    /// Whether PipeWire doesn't say it's unavailable.
+    available: bool,
+    /// Whether it is the card's profile now.
+    active: bool,
+}
+
+/// A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
+export struct AudioProfileCard {
+    /// The device's `device.name`, such as `bluez_card.AA_BB_CC_DD_EE_FF`, which
+    /// `AudioProfiles.set-profile` takes.
+    id: string,
+    /// The device's `device.description`, else its name.
+    description: string,
+    /// Whether it is a Bluetooth device; `bluetooth-address` is meaningful only then.
+    has-bluetooth-address: bool,
+    /// The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address`
+    /// writes it; meaningful while `has-bluetooth-address`.
+    bluetooth-address: string,
+    /// The card's profiles in PipeWire's order.
+    profiles: [AudioProfile],
+}
+
+/// The profiles of the sound cards, such as a Bluetooth headset's A2DP and headset (HFP) profiles,
+/// from the audio service on PipeWire.
+export global AudioProfiles {
+    /// Whether the service reaches PipeWire; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// The sound cards that list profiles: Bluetooth cards first, then by description and id; the
+    /// ids stay put.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[AudioProfileCard]> cards;
+    /// Makes a profile the card's, and PipeWire's session manager remembers it, as `pavucontrol`
+    /// does; `cards` follows once PipeWire has made the change. A card or profile `cards` doesn't
+    /// list is ignored.
+    ///
+    /// A setter on `card-id`.
+    callback set-profile(card-id: string, profile-id: string);
+}
