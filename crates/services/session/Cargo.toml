@@ -1,0 +1,26 @@
+[package]
+name = "atria-session"
+description = "The session service: the machine's power actions through logind, and whether it allows them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-dbus.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zbus = { workspace = true, features = ["proxy"] }
+zbus_systemd.workspace = true
+
+[dev-dependencies]
+atria-headless-fakes.workspace = true
+atria-test-support.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }

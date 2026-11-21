@@ -1,0 +1,92 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// A power action of the machine.
+export enum SessionActionKind {
+    /// Switches the computer off.
+    power-off,
+    /// Restarts the computer.
+    reboot,
+    /// Suspends to memory.
+    suspend,
+    /// Suspends to disk.
+    hibernate,
+    /// Ends the shell's own login session, which closes every program in it.
+    log-out,
+}
+
+/// Whether the machine lets the user take an action, from logind's answer to its `Can…` call:
+/// `yes` is `yes`; `challenge` (polkit would ask), and the answers of an action a lock blocks
+/// (`inhibitor-blocked`, `challenge-inhibitor-blocked`), are `authenticate`; `no`, `na` (the
+/// hardware doesn't support it) and any other word are `no`. `log-out` has no `Can…` call: it is
+/// `yes` when logind knows the shell's session, since polkit lets a user end their own session, and
+/// `no` otherwise.
+export enum SessionPermission {
+    /// Not at all: logind said `no` or `na`, or says something this doesn't know.
+    no,
+    /// After polkit's authentication, which the session's agent asks for (a password): logind said
+    /// `challenge`, or a block lock holds the action back.
+    authenticate,
+    /// At once, without a password.
+    yes,
+}
+
+/// A program that holds a block lock on an action, as the confirm step of a power menu names it.
+export struct SessionInhibitor {
+    /// Who holds the lock: the `who` of the logind lock. Cut to 200 characters.
+    application: string,
+    /// Why: the `why` of the logind lock. Cut to 200 characters.
+    reason: string,
+}
+
+/// An action and whether the machine lets the user take it.
+export struct SessionAction {
+    /// The action, which is the row's `id`: there is no other.
+    id: SessionActionKind,
+    /// Whether the user may take it, and whether after a password. A blocked action (see
+    /// `inhibitors`) is `authenticate`: `perform` takes it after polkit's authentication.
+    permission: SessionPermission,
+    /// The programs that block the action: logind's `block` locks (not `delay` ones, which only
+    /// hold it up for a moment) whose `what` covers it, `shutdown` for power-off and reboot and
+    /// `sleep` for suspend and hibernate, in the order logind lists them, at most 64. Log-out has
+    /// none. While one is held logind doesn't answer `yes`, so `permission` is `authenticate`, and
+    /// `perform` asks polkit for its `-ignore-inhibit` action, which an ordinary user may take only
+    /// after authenticating.
+    inhibitors: [SessionInhibitor],
+}
+
+/// The machine's power actions.
+export global Session {
+    /// Whether logind can be asked; `actions` is empty while it can't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Every action, once, in the order power-off, reboot, suspend, hibernate, log-out; the actions
+    /// stay put.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[SessionAction]> actions;
+    /// Asks logind to take the action `action-id`. Not checked against `actions`: logind decides,
+    /// and an action it refuses is logged and does nothing. A blocked action (see `inhibitors`)
+    /// asks polkit for `-ignore-inhibit`, by default the administrator's password, through the
+    /// session's agent.
+    ///
+    /// A command.
+    callback perform(action-id: SessionActionKind);
+    /// The row of `Session.actions` for the action `kind`, answered in the frame from the state: a
+    /// button reads its own action without searching the list. Before logind has answered, and
+    /// while it can't be asked, the action is not permitted and has no inhibitors.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `actions` too.
+    pure callback action(kind: SessionActionKind) -> SessionAction;
+}
