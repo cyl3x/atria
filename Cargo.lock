@@ -344,6 +344,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-lock"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-headless-fakes",
+ "atria-test-support",
+ "futures-core",
+ "rustix",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "tracing",
+ "zbus",
+ "zbus_systemd",
+ "zeroize",
+]
+
+[[package]]
 name = "atria-macros"
 version = "0.1.0"
 dependencies = [
