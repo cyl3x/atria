@@ -1,0 +1,86 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+/// The user's well-known directories, as absolute paths.
+export struct SourceUserDirs {
+    /// The desktop folder, `~/Desktop` unless the user chose another.
+    desktop: string,
+    /// The documents folder, `~/Documents` unless the user chose another.
+    documents: string,
+    /// The downloads folder, `~/Downloads` unless the user chose another.
+    downloads: string,
+    /// The music folder, `~/Music` unless the user chose another.
+    music: string,
+    /// The pictures folder, `~/Pictures` unless the user chose another.
+    pictures: string,
+    /// The videos folder, `~/Videos` unless the user chose another.
+    videos: string,
+}
+
+/// Something to read a value from. Two equal ones are one source.
+export struct Source {
+    /// A shell command (`sh -c`) whose output, trimmed, is the value. Text from outside (a window
+    /// title, a notification) goes into `input`, never into the command line.
+    command: string,
+    /// A regular file whose contents, trimmed, are the value; read instead of running `command`. A
+    /// leading `~/` is the home directory (`$HOME`); no other expansion. A named pipe, a device and
+    /// a directory are refused.
+    file: string,
+    /// How often it's read again, at the multiples of the interval on the wall clock (so reads
+    /// share wakeups with other timers, and a refresh doesn't move them); zero reads it once, and
+    /// again on `Sources.refresh`.
+    interval: duration,
+    /// Reads `file` again when it changes (inotify on its directory, so a file replaced by a rename
+    /// counts, and a file that doesn't exist yet, even in a directory that doesn't, is read once it
+    /// appears), without polling; `interval` still applies beside it, if set. Only regular files
+    /// announce changes: the kernel doesn't for `/proc` and `/sys`, which need an `interval`.
+    watch: bool,
+    /// Keeps `command` running and takes every line it prints as the new value.
+    follow: bool,
+    /// Text for the command's stdin, which is closed after it. Unlike the command line, stdin can't
+    /// be read through `/proc`, so it is where a secret goes; it is never logged.
+    input: string,
+}
+
+/// What a source printed: the answer to `Sources.output`.
+export struct SourceOutput {
+    /// The latest value, trimmed: empty before the first read, and while the source prints nothing.
+    /// It stays after the source failed, and goes when no counting window asks about the source any
+    /// more.
+    text: string,
+}
+
+/// Values from commands and files, for what no service covers (a custom bar module). A source runs
+/// while a counting window's binding calls `Sources.output` with it: the call is the request, so a
+/// hidden window reads nothing.
+export global Sources {
+    /// The user's well-known folders, from `user-dirs.dirs` in `$XDG_CONFIG_HOME` (`~/.config`):
+    /// the folder the user chose, else the English name under the home directory. Empty until a
+    /// counting window reads it for the first time, and while `$HOME` isn't set. It follows the
+    /// file while a counting window reads it.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <SourceUserDirs> user-dirs;
+    /// Reads the source again now, as when what it shows may have changed. Does nothing for a
+    /// source that no counting window asks about.
+    ///
+    /// A command.
+    callback refresh(source: Source);
+    /// What the source prints; its `text` is empty until the source has a value. A source that
+    /// fails keeps its last value, and the log says why. The call is the request: the source runs
+    /// while a counting window's binding depends on the call, the same source in several windows
+    /// runs once, and the binding runs again when the answer changes. Call it with the same
+    /// `source` each time: two equal ones are one source, and one that differs in any field is
+    /// another.
+    ///
+    /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
+    /// or false. A binding that calls this asks while its window counts, and runs again when the
+    /// answer changes. A call that an `||`, `&&` or `?:` skips asks nothing then: write it before
+    /// what may skip it, as `Global.query(…) && !other` does.
+    pure callback output(source: Source) -> SourceOutput;
+}

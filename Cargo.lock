@@ -459,6 +459,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-sources"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-test-support",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "atria-strings"
 version = "0.1.0"
 dependencies = [
