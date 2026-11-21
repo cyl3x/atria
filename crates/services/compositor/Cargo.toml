@@ -1,0 +1,18 @@
+[package]
+name = "atria-compositor"
+description = "The Compositor global: windows on workspaces and focus, one shape on every compositor, shared by the compositors' crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tempfile.workspace = true

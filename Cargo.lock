@@ -171,6 +171,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-compositor"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "atria-core"
 version = "0.1.0"
 dependencies = [

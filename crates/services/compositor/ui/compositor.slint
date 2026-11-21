@@ -1,0 +1,184 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// A window.
+export struct CompositorWindow {
+    /// The window's `ext-foreign-toplevel-list` identifier, so it equals `Toplevel.id` and is what
+    /// `Capture` takes. A window the compositor gives none has the compositor's own id, prefixed
+    /// (`sway:` on sway) so that it never equals a `Toplevel.id`. Stable while the window exists.
+    id: string,
+    /// The app id, or the X11 class; empty when it has neither.
+    app-id: string,
+    /// Its title; empty when it has none.
+    title: string,
+    /// The id of its workspace.
+    workspace-id: string,
+    /// Whether it has a workspace: `workspace-index` is meaningful while it does.
+    has-workspace-index: bool,
+    // an index: Slint can't look a row up by its key
+    /// Its workspace's index in `Compositor.workspaces`.
+    workspace-index: int,
+    /// The name of its workspace's output, as `Screen.name` holds it.
+    output: string,
+    /// Whether it has the seat's focus.
+    focused: bool,
+    /// Whether it asks for attention.
+    urgent: bool,
+    /// Whether it floats.
+    floating: bool,
+    /// Whether it is fullscreen itself.
+    fullscreen: bool,
+    /// Its tab group: the windows of one tabbed or stacked container share it, so the box of the
+    /// front tab can stand for them. A window outside one has a group of its own.
+    group: string,
+    /// The left edge of its box in logical pixels, relative to its workspace's origin. Floating and
+    /// fullscreen windows can reach beyond the workspace's rectangle.
+    x: int,
+    /// The top edge of its box, as `x`.
+    y: int,
+    /// The width of its box in logical pixels.
+    width: int,
+    /// The height of its box in logical pixels.
+    height: int,
+    /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
+    /// container, not hidden by a fullscreen window.
+    visible: bool,
+    /// Its place in its workspace's stacking order, 0 at the bottom: the tiled windows in tree
+    /// order, then the floating ones as the compositor stacks them. A Slint `z:` takes it.
+    z: int,
+    /// Whether it is one of the shell's own windows, a `NormalWindow` of the config: the window's
+    /// process is the shell's, which a client can't claim. A switcher or a dock leaves such windows
+    /// out with `Lists.equals("own", "false")`.
+    own: bool,
+}
+
+/// A workspace.
+export struct CompositorWorkspace {
+    /// What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its
+    /// name on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only a
+    /// name.
+    id: string,
+    /// Its name, such as `1` or `2: web`; the same as `id` on sway.
+    name: string,
+    /// Whether its name starts with a number: `number` is meaningful while it does.
+    has-number: bool,
+    /// The number its name starts with.
+    number: int,
+    /// The name of its output, as `Screen.name` holds it.
+    output: string,
+    /// Whether it has the seat's focus.
+    focused: bool,
+    /// Whether its output shows it.
+    visible: bool,
+    /// Whether one of its windows is urgent.
+    urgent: bool,
+    /// The width of its area in logical pixels, without the space bars take: the scale of its
+    /// windows' boxes.
+    width: int,
+    /// The height of its area in logical pixels.
+    height: int,
+}
+
+/// A keyboard layout.
+export struct CompositorKeyboardLayout {
+    /// What `Compositor.set-keyboard-layout` takes: the xkb layout in xkb's notation (`de`,
+    /// `us(intl)`), the same on every compositor. Where xkb's registry doesn't know the layout
+    /// (none installed, a custom layout), its name, so that it stays unique and not empty.
+    id: string,
+    /// The human description: `German`, `English (US, intl., with dead keys)`; the `id` where there
+    /// is none.
+    name: string,
+}
+
+/// The windows on workspaces, on whichever compositor the session runs. The runtime always runs its
+/// backend, for the focused output and the compositor's bindings; `available` is false when there
+/// is none. The backend follows the windows only while a window reads them or calls `windows-of` or
+/// `front-of`; the workspaces are followed whenever one reads them.
+///
+/// A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
+/// relative to the workspace's origin, `visible` and `z`. A miniature of a workspace is
+/// `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
+/// `x: window.x / ws.width * parent.width` and `z: window.z`.
+export global Compositor {
+    /// Whether a compositor's backend reaches its compositor; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Most recently focused first: the focused window, then the one before it. Windows the
+    /// compositor hides away (sway's scratchpad) are left out; one it shows is in. Rows keep their
+    /// place by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[CompositorWindow]> windows;
+    /// The workspaces in the compositor's order. Rows keep their place by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[CompositorWorkspace]> workspaces;
+    /// The keyboard layouts in the order of the keyboard's configuration; empty while the
+    /// compositor reports none. A switcher is worth showing only while it has more than one. Rows
+    /// keep their place by `id`.
+    in property <[CompositorKeyboardLayout]> keyboard-layouts;
+    /// Whether the compositor says which layout is active.
+    in property <bool> has-keyboard-layout;
+    /// The active layout, a copy of its row of `keyboard-layouts`; meaningful while
+    /// `has-keyboard-layout`.
+    in property <CompositorKeyboardLayout> keyboard-layout;
+    /// Activates the window with this id: switches to its workspace and focuses it.
+    ///
+    /// A command.
+    callback activate(window-id: string);
+    /// Asks the window with this id to close, as its close button does: the application may keep it
+    /// open to ask about unsaved work. An id that isn't listed is ignored.
+    ///
+    /// A command.
+    callback close(window-id: string);
+    /// Shows the workspace with this id on its output and focuses it.
+    ///
+    /// A command.
+    callback activate-workspace(workspace-id: string);
+    /// Moves the window with this id to the workspace with this id, without following it: the focus
+    /// stays where it is. An id that isn't listed is ignored.
+    ///
+    /// A command.
+    callback move-to-workspace(window-id: string, workspace-id: string);
+    /// Makes the window with this id float (`true`) or tile again (`false`). Absolute: a window
+    /// that already is so stays. An id that isn't listed is ignored.
+    ///
+    /// A setter on `window-id`.
+    callback set-floating(window-id: string, floating: bool);
+    /// Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`).
+    /// Absolute: a window that already is so stays. An id that isn't listed is ignored. On Hyprland
+    /// with a hyprlang config the window gets the focus first: its dispatcher acts on the focused
+    /// window only.
+    ///
+    /// A setter on `window-id`.
+    callback set-fullscreen(window-id: string, fullscreen: bool);
+    /// Switches every keyboard to the layout with this id. An id that isn't in `keyboard-layouts`
+    /// is ignored.
+    ///
+    /// A setter.
+    callback set-keyboard-layout(layout-id: string);
+    /// The windows of the workspace with this id in tree order, the tiled ones first; each is also
+    /// in `Compositor.windows`. Empty for an id that isn't listed.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `windows` too.
+    pure callback windows-of(workspace-id: string) -> [CompositorWindow];
+    /// The id of the window that gets the focus when switching to the workspace with this id,
+    /// `Compositor.activate(Compositor.front-of(ws.id))`; empty while it has no window.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `windows` too.
+    pure callback front-of(workspace-id: string) -> string;
+}
