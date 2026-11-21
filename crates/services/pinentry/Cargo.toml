@@ -1,0 +1,31 @@
+[package]
+name = "atria-pinentry"
+description = "The Pinentry service: GnuPG's passphrase and PIN requests, asked by the running shell through a pinentry program that speaks the Assuan protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-dbus.workspace = true
+futures-core.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+zbus = { workspace = true, features = ["proxy"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+atria-test-support.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true

@@ -1,0 +1,198 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// What the request asks of the user.
+export enum PinentryMode {
+    /// A passphrase or PIN: a hidden field, answered with `answer`.
+    pin,
+    /// A question: `confirm(true)` for OK, `confirm(false)` for the third button where
+    /// `has-not-ok-label`, `cancel` for the cancel button.
+    confirm,
+    /// A message with one button: `confirm(true)` closes it.
+    message,
+}
+
+/// A question gpg-agent asks the user.
+export struct PinentryRequest {
+    /// Counts up with every request, as text: clear the fields when it changes, since gpg asks
+    /// again after a wrong passphrase.
+    id: string,
+    /// What the request asks of the user.
+    mode: PinentryMode,
+    /// The window's title, such as `Unlock the key`; empty where gpg gave none.
+    title: string,
+    /// What the request is about, such as the key being unlocked, possibly several lines.
+    description: string,
+    /// What gpg-agent said for this prompt, such as `Bad Passphrase (try 2 of 3)` where it asks
+    /// again after a refusal; empty for none. It can come with a request nobody answered.
+    error: string,
+    /// The label of the passphrase field, such as `Passphrase:`, in the user's language where
+    /// gpg-agent translates it; empty where gpg gave none.
+    prompt: string,
+    /// The OK button's label, in the user's language where gpg-agent translates it; empty where gpg
+    /// gave none: use your own wording.
+    ok-label: string,
+    /// The cancel button's label, in the user's language where gpg-agent translates it; empty where
+    /// gpg gave none.
+    cancel-label: string,
+    /// Whether the request came with gpg-agent's `owner`. A request without it didn't come through
+    /// gpg-agent: say so in the dialog, since anything of the user's can ask.
+    has-requested-by: bool,
+    /// The process that asked gpg-agent, such as `gpg` or `git`, as gpg-agent names it; meaningful
+    /// while `has-requested-by`. It is gpg-agent's word, read by the shell from `/proc`: a hint to
+    /// show, never a check.
+    requested-by: string,
+    /// Whether the request has a cancel button: false for a `message`.
+    cancel-offered: bool,
+    /// Whether the request has a third button, a `confirm` that can be declined as well as
+    /// cancelled.
+    has-not-ok-label: bool,
+    /// The third button's label while `has-not-ok-label`.
+    not-ok-label: string,
+    /// Whether the request is for a new passphrase, typed twice: `answer` takes both.
+    has-repeat-prompt: bool,
+    /// The label of the second field while `has-repeat-prompt`.
+    repeat-prompt: string,
+    /// Whether the request has a passphrase strength bar: `check-quality` fills `quality`.
+    has-quality-bar: bool,
+    /// The bar's label while `has-quality-bar`, such as `Quality:`.
+    quality-bar: string,
+    /// Whether gpg has scored the passphrase typed so far.
+    has-quality: bool,
+    /// How good the passphrase is, 0 to 1, while `has-quality`.
+    quality: float,
+    /// Whether gpg scored the passphrase as poor; `quality` is then how poor.
+    quality-poor: bool,
+    /// Whether the request gives up by itself.
+    has-timeout-end: bool,
+    /// When the request gives up, as seconds since the Unix epoch (`Clock.now`'s unit), while
+    /// `has-timeout-end`.
+    timeout-end: float,
+    /// Whether the dialog may offer to save the passphrase in the password manager: a `pin` request
+    /// that isn't for a new passphrase, which gpg-agent allows an external cache for, with a Secret
+    /// Service present. Pass the choice to `answer`'s `store`.
+    store-offered: bool,
+}
+
+/// Why an answer failed: what `Pinentry.answer-attempt` says when it has failed.
+export enum PinentryFailureReason {
+    /// It didn't work, and the service doesn't say why: the pinentry program left before the answer
+    /// reached it.
+    failed,
+    /// The service isn't running, or stopped listening while the answer was under way.
+    unavailable,
+    /// The request isn't the one being asked: gpg-agent replaced or ended it.
+    not-found,
+    /// The call is refused: it isn't allowed now, or the service has no permission.
+    not-allowed,
+    /// It didn't end in time.
+    timed-out,
+    /// The answer doesn't fit the request: it isn't a `pin` request.
+    invalid,
+    /// gpg-agent refused the answer, such as a wrong passphrase: it asks again as a new request (a
+    /// new `request.id`) whose `error` has the same words. `detail` is what gpg-agent said, such as
+    /// `Bad Passphrase (try 2 of 3)`.
+    wrong-secret,
+    /// The two fields of a new passphrase differed: the request stays. `detail` is what gpg-agent
+    /// gave for it, or a line of English where it gave none.
+    mismatch,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct PinentryFailure {
+    /// The reason, to decide on.
+    reason: PinentryFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct PinentryAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: PinentryFailure,
+}
+
+/// GnuPG's pinentry: gpg-agent asks for a passphrase or PIN, or a confirmation, and the user
+/// answers here instead of in a window of another program. The shell listens for the pinentry
+/// program only while a `Logic` window places `PinentryAgent {}`; without one, gpg-agent's pinentry
+/// program runs its fallback or refuses. Set gpg-agent's `pinentry-program` to `pinentry-atria`,
+/// the small program that forwards its questions to the shell. Show the dialog while
+/// `Pinentry.has-request`, which reads the question from `Pinentry.request`.
+///
+/// `request` is meaningful while `has-request`.
+export global Pinentry {
+    /// Whether the service runs. While it isn't, `has-request` stays false and the actions do
+    /// nothing.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether a request is being asked: show the dialog.
+    in property <bool> has-request;
+    /// The question being asked; meaningful while `has-request`.
+    in property <PinentryRequest> request;
+    /// How many more requests wait behind this one.
+    in property <int> queued;
+    /// Answers a `pin` request with the passphrase, and `repeated` with what the second field holds
+    /// (ignored without `has-repeat-prompt`; when they differ the request stays). The text isn't
+    /// kept, logged, or put in any state: clear the fields that held it. Each action names the
+    /// request it is for (`request-id`, the `id` of `request`) and does nothing for another: gpg
+    /// asks again after a wrong passphrase, and a request can be replaced while the user types.
+    ///
+    /// Its attempt (`answer-attempt(request-id)`) is `busy` once the answer went to gpg-agent,
+    /// until gpg-agent has checked it: `done` when it took the passphrase, `failed` as
+    /// `wrong-secret` when it asks again (`detail` is its words, which the new request carries as
+    /// `error` too), as `mismatch` for two different fields, as `not-found` for another request
+    /// than the one asked, as `invalid` for a request that wants no passphrase. The answered
+    /// request stays as `request` while it is busy, until gpg-agent's next command, and takes no
+    /// more actions.
+    ///
+    /// A command.
+    callback answer(request-id: string, secret: string, repeated: string, store: bool);
+    /// Answers a `confirm` or `message` request: `true` is OK, `false` the third button.
+    ///
+    /// A command.
+    callback confirm(request-id: string, ok: bool);
+    /// Asks gpg how good the passphrase typed so far is; the answer arrives as `quality`. Does
+    /// nothing without `has-quality-bar`. Call it when the field changes: the check goes out 300 ms
+    /// after the last call, so a key per call sends one check.
+    ///
+    /// A command.
+    callback check-quality(request-id: string, secret: string);
+    /// Cancels the request: gpg learns that the user did.
+    ///
+    /// A command.
+    callback cancel(request-id: string);
+    /// How the latest `answer` call on this request-id went, as any window, key binding and
+    /// `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched
+    /// it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the
+    /// `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks
+    /// for what is already under way joins it.
+    pure callback answer-attempt(request-id: string) -> PinentryAttempt;
+    /// Used by `PinentryAgent`; not for configs.
+    pure callback activity-pinentry-agent() -> bool;
+}
+
+/// Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in
+/// `Pinentry.request`, answered by `answer`, `confirm`, `check-quality` and `cancel`. Place it in a
+/// `Logic` window, with the dialog that shows them.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component PinentryAgent {
+    property <bool> active: Pinentry.activity-pinentry-agent();
+    changed active => {}
+}
