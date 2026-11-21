@@ -580,6 +580,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-protocols"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-e2e",
+ "atria-test-support",
+ "png",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "wayland-server",
+ "xkbcommon",
+]
+
+[[package]]
 name = "atria-session"
 version = "0.1.0"
 dependencies = [

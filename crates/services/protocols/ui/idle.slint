@@ -1,0 +1,31 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// Whether the user has been idle, on any compositor with `ext-idle-notify-v1`, from the protocols
+/// service.
+export global Idle {
+    /// Whether the service reaches the compositor and the compositor has `ext-idle-notify-v1` and a
+    /// seat to watch; `availability` is `not-supported` when it hasn't. `idle-for` is false while
+    /// it isn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a video
+    /// playing), for `timeout`: true from that long after the last input until the next input,
+    /// false before the compositor reports it, while the compositor lacks the protocol, and for a
+    /// timeout of 0. Write the call first, as `Idle.idle-for(2min) && !inhibited`: after an `||` or
+    /// `&&` that skips it, it doesn't watch the timeout.
+    ///
+    /// The answer arrives later: until it does, this returns `false`. A binding that calls this
+    /// asks while its window counts, and runs again when the answer changes. A call that an `||`,
+    /// `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback idle-for(timeout: duration) -> bool;
+}

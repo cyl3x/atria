@@ -1,0 +1,202 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// What a capture is of.
+export enum CaptureKind {
+    /// All of an output; the target's `name` is the output's name, such as `DP-1`.
+    output,
+    /// One window; the target's `name` is the `id` of its row in `Toplevels`, which must be read
+    /// for the window to be known.
+    toplevel,
+}
+
+/// An output or a window.
+export struct CaptureTarget {
+    /// Whether the target is an output or a window.
+    kind: CaptureKind,
+    /// The output's name, or the window's `Toplevels` id.
+    id: string,
+}
+
+/// A rectangle of pixels in the still, from its top left corner; the still's pixels, not logical
+/// ones: at scale 2, twice the output's logical size.
+export struct CaptureRegion {
+    /// The distance from the still's left edge, in the still's pixels.
+    x: int,
+    /// The distance from the still's top edge, in the still's pixels.
+    y: int,
+    /// The width, in the still's pixels.
+    width: int,
+    /// The height, in the still's pixels.
+    height: int,
+}
+
+/// Why `Capture.capture-attempt`, `save-attempt` or `copy-attempt` has failed.
+export enum CaptureFailureReason {
+    /// It didn't work, and the service doesn't say why: a capture dropped before it came.
+    failed,
+    /// The service isn't running, or went away meanwhile.
+    unavailable,
+    /// The output or window to capture isn't there, or went away meanwhile.
+    not-found,
+    /// The call is refused: it isn't allowed now, or the service has no permission.
+    not-allowed,
+    /// The compositor didn't answer in time.
+    timed-out,
+    /// The call's arguments are no good.
+    invalid,
+    /// The compositor or the frame can't do it: no capture protocol for the target, no readable
+    /// format, no memory for the frame.
+    not-supported,
+    /// The compositor failed the capture.
+    compositor,
+    /// The file couldn't be written, the picture couldn't be encoded, or the clipboard couldn't
+    /// take it.
+    write,
+    /// There is no still to save or copy yet, or a newer one is on its way.
+    not-ready,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct CaptureFailure {
+    /// The reason, to decide on.
+    reason: CaptureFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct CaptureAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: CaptureFailure,
+}
+
+/// Pictures of the screen from the compositor's capture protocols, on any compositor that has
+/// `ext-image-copy-capture-v1` (outputs also through `wlr-screencopy`), from the protocols service.
+///
+/// Capturing is the compositor's privileged protocol, which a shell running as the user's own
+/// service may use. Pixels stay in memory and reach a file or the clipboard only through the
+/// actions below; nothing is captured while no counting window asks for it, and the pictures are
+/// dropped when none does. A window that calls `save` and then hides keeps counting what it read
+/// until the service is done, so the still is held until the file is written and a `changed`
+/// handler on `save-attempt().status` still hears it end.
+export global Capture {
+    /// Whether the service reaches the compositor and the compositor has a capture protocol;
+    /// `availability` is `not-supported` when it hasn't. The rest is empty while it isn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether windows can be captured: only compositors with `ext-image-copy-capture-v1` can.
+    in property <bool> windows-supported;
+    /// Whether `still` holds a picture.
+    in property <bool> has-still;
+    /// The still: the whole of its source at the source's resolution, which is the output's pixels
+    /// (3840 by 2160 for a 1920 by 1080 output at scale 2). Costs 4 bytes a pixel, held twice while
+    /// shown. A counting window that reads it keeps the still; it is dropped when none does and
+    /// `capture` hasn't asked for it.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <image> still;
+    /// The still's size in pixels; 0 without `has-still`.
+    in property <int> still-width;
+    /// The still's height in pixels; 0 without `has-still`.
+    in property <int> still-height;
+    /// The file the still was last written to; empty until it was.
+    in property <string> saved-path;
+    /// Captures the target at its full resolution as the still. Its attempt (`capture-attempt`) is
+    /// `busy` until the compositor gave the still, then `done`, or `failed`: `not-found` (the
+    /// output or window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when
+    /// `discard` dropped it first. Needs no read of `still`, so it works before the window that
+    /// shows the still is shown: the still is then held until `discard()`, or until a window that
+    /// read the still doesn't any more. A still of a window needs `Toplevels` read.
+    ///
+    /// A command.
+    callback capture(target: CaptureTarget);
+    /// Writes the whole still to the path as a PNG that only its owner can read, replacing a file
+    /// there (a symlink there is replaced, not followed). Missing directories on the way are
+    /// created. A leading `~/` is the home directory. The one place pixels are written to. Its
+    /// attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is written,
+    /// then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the detail)
+    /// or `not-ready` (no still, or a newer one is on its way). A failed save leaves the still
+    /// where it was.
+    ///
+    /// A command.
+    callback save(path: string);
+    /// As `save`, for a rectangle of the still, cut to its size; it reports on `save-attempt`.
+    ///
+    /// A command.
+    callback save-region(path: string, region: CaptureRegion);
+    /// Makes the whole still the clipboard's selection as `image/png`. Needs no read of
+    /// `Clipboard`; the service serves the picture until another client copies something, as for
+    /// `Clipboard.set-text`, even after the window and the still are gone. Its attempt
+    /// (`copy-attempt`, which `copy-region` feeds too) is `busy` until the clipboard has it, then
+    /// `done`, or `failed` as `write` or `not-ready`.
+    ///
+    /// A command.
+    callback copy();
+    /// As `copy`, for a rectangle of the still; it reports on `copy-attempt`.
+    ///
+    /// A command.
+    callback copy-region(region: CaptureRegion);
+    /// Drops the still.
+    ///
+    /// A command.
+    callback discard();
+    /// A picture of an output or a window, taken once when it is first asked for and scaled down to
+    /// fit a box of `width` by `height` (never enlarged), decoded at the pixels of the window that
+    /// shows it: the box is in logical pixels, so the picture has that many times the window's
+    /// scale of them. Empty until the first frame arrives, and for a target that is gone or can't
+    /// be captured. A window target needs `Toplevels` read. Another window that asks for the same
+    /// target at a larger size makes the picture at least that large.
+    ///
+    /// The answer arrives later: until it does, this returns the empty value of its type. A binding
+    /// that calls this asks while its window counts, and runs again when the answer changes. A call
+    /// that an `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback preview(target: CaptureTarget, width: length, height: length) -> image;
+    /// As `preview`, and taken again once per `interval` while it is asked for: a chooser keeps the
+    /// tile under the pointer live and the rest still. Never faster than every 100 ms. A target
+    /// that is asked for with `preview` as well is live too. Across windows, the shortest interval
+    /// counts.
+    ///
+    /// The answer arrives later: until it does, this returns the empty value of its type. A binding
+    /// that calls this asks while its window counts, and runs again when the answer changes. A call
+    /// that an `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback preview-every(
+        target: CaptureTarget,
+        width: length,
+        height: length,
+        interval: duration
+    ) -> image;
+    /// How the latest `capture` call went, as any window, key binding and `atria msg` made it:
+    /// `idle` while nothing was called or after it ended and nothing watched it, `waiting` while
+    /// the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds
+    /// nothing in the config, so rows made again lose nothing. A call that asks for what is already
+    /// under way joins it.
+    pure callback capture-attempt() -> CaptureAttempt;
+    /// How the latest `save` call went, as any window, key binding and `atria msg` made it: `idle`
+    /// while nothing was called or after it ended and nothing watched it, `waiting` while the
+    /// service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing
+    /// in the config, so rows made again lose nothing. A call that asks for what is already under
+    /// way joins it.
+    pure callback save-attempt() -> CaptureAttempt;
+    /// How the latest `copy` call went, as any window, key binding and `atria msg` made it: `idle`
+    /// while nothing was called or after it ended and nothing watched it, `waiting` while the
+    /// service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing
+    /// in the config, so rows made again lose nothing. A call that asks for what is already under
+    /// way joins it.
+    pure callback copy-attempt() -> CaptureAttempt;
+}

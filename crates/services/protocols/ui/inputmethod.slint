@@ -1,0 +1,112 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// What a text field says it wants to be filled with (`zwp_text_input_v3`'s content purpose).
+export enum InputMethodPurpose {
+    /// Free-form text.
+    normal,
+    /// Letters only.
+    alpha,
+    /// Digits only.
+    digits,
+    /// A number, possibly with a sign and a decimal separator.
+    number,
+    /// A phone number.
+    phone,
+    /// A URL.
+    url,
+    /// An email address.
+    email,
+    /// A person's name.
+    name,
+    /// A password: the field's text is hidden, and its surrounding text is never shown here.
+    password,
+    /// A PIN: digits that are hidden, treated as a password.
+    pin,
+    /// A date.
+    date,
+    /// A time.
+    time,
+    /// A date and a time.
+    datetime,
+    /// A terminal, where text isn't composed.
+    terminal,
+}
+
+/// The text field of another client that has the keyboard and wants text, on a compositor with
+/// `zwp_input_method_v2` and `zwp_virtual_keyboard_v1`, from the protocols service.
+///
+/// It exists for an on-screen keyboard that types into other applications, and only where the user
+/// allowed that when starting the shell (`ATRIA_INPUT_METHOD`, `touch` or `always`; the default is
+/// off, and `availability` says `not-configured`). Only clients that enable text input are seen.
+/// The shell's own windows are typed into with `Keyboard`, not through this. Another input method
+/// on the seat (fcitx5) makes `availability` `in-use`, and a compositor without
+/// `zwp_input_method_v2` `not-supported`.
+///
+/// `press` and `release` send keys that aren't text through a virtual keyboard that has the seat's
+/// own keymap, to whatever client has the keyboard, whether or not it has a text field `active`:
+/// they need the same grant and an `InputMethodKeyboard`, and do nothing without them.
+export global InputMethod {
+    /// Whether the input method works: the service reaches the compositor, the shell was started
+    /// allowing it, the compositor has `zwp_input_method_v2` and no other input method holds the
+    /// seat. `availability` says which of them is missing: `starting` until the compositor answered
+    /// or while nothing places an `InputMethodKeyboard`, `not-configured`, `not-supported` or
+    /// `in-use`.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether the shell waits for a touch device before it takes the input method: it was started
+    /// with `ATRIA_INPUT_METHOD=touch` and the seat has none.
+    in property <bool> waiting-for-touch;
+    /// Whether a text field of another client has the keyboard and wants input.
+    in property <bool> active;
+    /// What the field wants to be filled with.
+    in property <InputMethodPurpose> purpose;
+    /// The text around the cursor. Empty for a password, a PIN and a field that hides its text.
+    in property <string> surrounding-text;
+    /// The cursor's offset in `surrounding-text`, in bytes.
+    in property <int> cursor;
+    /// Puts text into the field. Does nothing while no field is `active`, and for a text with a
+    /// NUL. A long text goes in parts.
+    ///
+    /// A command.
+    callback commit(text: string);
+    /// Deletes text around the cursor. Does nothing while no field is `active`.
+    ///
+    /// A command.
+    callback delete(before: int, after: int);
+    /// Presses a key on the seat's keyboard, which goes to the client that has the keyboard, and
+    /// holds it until `release`. For what isn't text: Backspace where a field sent no text, arrows,
+    /// Return, Tab, Escape, Ctrl combinations, and text for a client that never enables text input.
+    /// Only while `available`.
+    ///
+    /// A command.
+    callback press(key: string);
+    /// Releases a key pressed with `press`. Does nothing for a key that isn't held.
+    ///
+    /// A command.
+    callback release(key: string);
+    /// Used by `InputMethodKeyboard`; not for configs.
+    pure callback activity-input-method-keyboard() -> bool;
+}
+
+/// Watches the text fields of other clients: place it in the keyboard's window, which must be a
+/// `Logic`, since the keyboard has to learn that a field went active before it shows. It takes the
+/// seat's one input-method slot while it exists, so the compositor refuses an input method that
+/// starts later (fcitx5). Nothing is bound while none is placed.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component InputMethodKeyboard {
+    property <bool> active: InputMethod.activity-input-method-keyboard();
+    changed active => {}
+}

@@ -1,0 +1,123 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// What a selection is, by the formats it offers.
+export enum ClipboardKind {
+    /// Offers a plain text format, which was read.
+    text,
+    /// Offers an image and no text: only its size was read.
+    image,
+    /// Offers neither, files for example: nothing was read.
+    other,
+    /// Marked secret by a password manager (`x-kde-passwordManagerHint`): not read, not kept.
+    secret,
+}
+
+/// The current selection.
+export struct ClipboardSelection {
+    /// What the selection is, by the formats it offers.
+    kind: ClipboardKind,
+    /// The formats the owner offers, in the owner's order, such as `text/plain;charset=utf-8`.
+    mime-types: [string],
+    /// Whether `text` is known: a `text` selection the owner has written out, within 4 MiB.
+    has-text: bool,
+    /// The text, empty without `has-text`.
+    text: string,
+    /// Whether `size` is known: the text, or an image once it was counted (up to 64 MiB).
+    has-size: bool,
+    /// The size in bytes.
+    size: float,
+}
+
+/// One entry of the history.
+export struct ClipboardEntry {
+    /// Unique and never reused while the shell runs: what the actions take.
+    id: int,
+    /// Whether the entry is pinned: it stays when the quota evicts and `clear-history` runs.
+    pinned: bool,
+    /// When it was last copied, in seconds since the Unix epoch (`Clock.now`'s unit).
+    time: float,
+    /// Never `secret`: those are not kept.
+    kind: ClipboardKind,
+    /// The formats the owner offered.
+    mime-types: [string],
+    /// The text of a `text` entry; empty for the others, which keep their formats and size only.
+    text: string,
+    /// The size in bytes.
+    size: float,
+}
+
+/// The clipboard's selection, and a history of what was copied, on any compositor with
+/// `ext-data-control-v1` or `wlr-data-control`, from the protocols service.
+///
+/// Reading the selection asks its owner to write it out, which wakes the owner at every copy:
+/// nothing is read, and nothing kept, unless a counting window reads it. Clipboard contents never
+/// reach a log or a disk; the history lives in memory and is gone when no `ClipboardHistory` is
+/// placed.
+export global Clipboard {
+    /// Whether the service reaches the compositor and the compositor has a data control protocol
+    /// and a seat; `availability` is `not-supported` when it hasn't. The rest is empty while it
+    /// isn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether something is selected.
+    in property <bool> has-selection;
+    /// The selection; meaningful while `has-selection`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <ClipboardSelection> selection;
+    /// The history, newest copy first: text up to the quota, other entries as their formats and
+    /// size. A copy that is in the history already moves to the front.
+    in property <[ClipboardEntry]> history;
+    /// Makes the text the selection. Needs no read of the clipboard: the service opens what it
+    /// needs for the write, and serves the text until another client copies something (only the one
+    /// selection the shell set is kept, in memory).
+    ///
+    /// Does nothing, and logs a warning, while `available` is false.
+    ///
+    /// A setter.
+    callback set-text(text: string);
+    /// Makes a history entry's text the selection, served as `set-text`'s. Does nothing for an
+    /// entry that isn't `text`.
+    ///
+    /// A command.
+    callback copy(entry-id: int);
+    /// Pins or unpins a history entry.
+    ///
+    /// A setter on `entry-id`.
+    callback set-pinned(entry-id: int, pinned: bool);
+    /// Drops a history entry, pinned or not.
+    ///
+    /// A command.
+    callback remove(entry-id: int);
+    /// Drops the unpinned history entries.
+    ///
+    /// A command.
+    callback clear-history();
+    /// Used by `ClipboardHistory`; not for configs.
+    pure callback activity-clipboard-history(quota: float) -> bool;
+}
+
+/// Keeps the history of what is copied, from every selection, while it exists, also while every bar
+/// is hidden: a copy made then would otherwise be lost.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component ClipboardHistory {
+    /// The most bytes of unpinned text the history keeps, in bytes; older entries go to fit it. The
+    /// largest of every element's. Elements in several windows join at the largest.
+    in property <float> quota: 1048576;
+    property <bool> active: Clipboard.activity-clipboard-history(quota);
+    changed active => {}
+}

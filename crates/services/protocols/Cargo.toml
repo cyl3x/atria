@@ -1,0 +1,32 @@
+[package]
+name = "atria-protocols"
+description = "The Wayland protocols service: windows, workspaces and idle on any compositor that has the protocols"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+png.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "time"] }
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-misc.workspace = true
+wayland-protocols-wlr.workspace = true
+xkbcommon.workspace = true
+
+[dev-dependencies]
+atria-e2e.workspace = true
+atria-test-support.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util.workspace = true
+wayland-server.workspace = true

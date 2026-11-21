@@ -1,0 +1,87 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// One output and the tint it has.
+export struct GammaOutput {
+    /// The output's name, such as `DP-1`; the same as `OutputHead.id`.
+    id: string,
+    /// Whether the shell holds the output's gamma with a tint on it. False for an output without a
+    /// tint, and for one that another client took.
+    active: bool,
+    /// The colour temperature in kelvin; 6500 while the output isn't `active`.
+    temperature: int,
+    /// The brightness factor, 0.1 to 1; 1 while the output isn't `active`.
+    brightness: float,
+}
+
+/// The colour temperature and brightness of the outputs (night light), on any compositor with
+/// `wlr-gamma-control`, from the protocols service.
+///
+/// The compositor keeps a gamma table for as long as the client that set it holds it: a table is
+/// reset when the shell exits, restarts or crashes, and when another client (gammastep, wlsunset)
+/// takes the output. `set` and `reset` are for the run of the shell; a `GammaLease` holds a tint
+/// for as long as the element exists. While no tint is set, nothing is held, and the outputs are as
+/// the compositor shows them.
+export global Gamma {
+    /// Whether the service reaches the compositor and the compositor has `wlr-gamma-control`;
+    /// `availability` is `not-supported` when it hasn't. The list is empty while it isn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Every output, by name, with its tint. The `id`s stay put.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[GammaOutput]> outputs;
+    /// Whether a `GammaLease` holds the tint of every output that has none of its own.
+    in property <bool> leased;
+    /// Tints the output until `reset` or the end of the shell's run. Beats `set-all` and a
+    /// `GammaLease` for that output. The temperature is in kelvin, 1000 to 10000 (6500 is neutral,
+    /// lower is warmer), the brightness 0.1 to 1; values outside are brought in.
+    ///
+    /// A setter on `output-id`.
+    callback set(output-id: string, temperature: int, brightness: float);
+    /// Tints every output, the ones that appear later too, except those with a tint of their own,
+    /// until `reset-all` or the end of the shell's run. A `GammaLease` shows over it while it
+    /// exists.
+    ///
+    /// A setter.
+    callback set-all(temperature: int, brightness: float);
+    /// Takes the tint off the output, whatever `set-all` says; a later `set` tints it again.
+    ///
+    /// A command.
+    callback reset(output-id: string);
+    /// Takes every tint off.
+    ///
+    /// A command.
+    callback reset-all();
+    /// Used by `GammaLease`; not for configs.
+    pure callback activity-gamma-lease(temperature: int, brightness: float) -> bool;
+}
+
+/// Tints every output without a tint of its own while it exists, also while every bar is hidden (a
+/// dimmed screen must not light up behind a fullscreen window), and puts the tint all outputs had
+/// back when it goes: the one `set-all` gave, or none. Elements that disagree give the warmest and
+/// dimmest of their values.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component GammaLease {
+    /// The colour temperature in kelvin, 1000 to 10000 (6500 is neutral, lower is warmer); values
+    /// outside are brought in. Elements in several windows join at the smallest.
+    in property <int> temperature: 6500;
+    /// The brightness factor, 0.1 to 1; values outside are brought in. Elements in several windows
+    /// join at the smallest.
+    in property <float> brightness: 1;
+    property <bool> active: Gamma.activity-gamma-lease(temperature, brightness);
+    changed active => {}
+}
