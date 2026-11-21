@@ -49,6 +49,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-dbus"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-test-support",
+ "futures-core",
+ "rustix",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zbus_systemd",
+]
+
+[[package]]
 name = "atria-headless"
 version = "0.1.0"
 dependencies = [
@@ -1271,6 +1288,16 @@ dependencies = [
  "quote",
  "syn 3.0.9",
  "zbus_utils",
+]
+
+[[package]]
+name = "zbus_systemd"
+version = "0.26201.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "670a53e453e8c9f29ed81e109cace34f4d9d30aedca4c40d5f1c83937c03a5fd"
+dependencies = [
+ "serde",
+ "zbus",
 ]
 
 [[package]]
