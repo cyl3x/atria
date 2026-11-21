@@ -1,0 +1,14 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+# tokio's `fs` feature stays off (Cargo.toml): tokio::fs would spawn blocking jobs the counters can't attribute
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "event-driven: wait for an event or a timer" },
+  { path = "tokio::task::spawn_blocking", reason = "blocking work goes through atria_core::spawn_blocking, so `msg stats` counts it" },
+  { path = "tokio::task::JoinSet::spawn_blocking", reason = "blocking work goes through atria_core::spawn_blocking, so `msg stats` counts it" },
+  { path = "tokio::runtime::Handle::spawn_blocking", reason = "blocking work goes through atria_core::spawn_blocking, so `msg stats` counts it" },
+]
+# names in rustdoc that aren't code; ".." keeps clippy's defaults
+doc-valid-idents = ["PipeWire", "NetworkManager", "UPower", "BlueZ", "FemtoVG", "WirePlumber", "GnuPG", "SMBus", "AccountsService", "DualSense", "PlayStation", "RTKit", "GdkPixbuf", ".."]
