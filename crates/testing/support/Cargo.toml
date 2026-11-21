@@ -1,0 +1,20 @@
+[package]
+name = "atria-test-support"
+description = "Shared test kit: a private dbus-daemon, a service under the actor runtime, the wait for a value"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+atria-core.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true
