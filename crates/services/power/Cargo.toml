@@ -1,0 +1,27 @@
+[package]
+name = "atria-power"
+description = "The power service: UPower's batteries and power source, and the power profile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-dbus.workspace = true
+atria-lease.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tracing.workspace = true
+zbus = { workspace = true, features = ["proxy"] }
+
+[dev-dependencies]
+atria-headless-fakes.workspace = true
+atria-test-support.workspace = true
+futures-core.workspace = true
+tempfile.workspace = true

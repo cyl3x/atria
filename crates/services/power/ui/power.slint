@@ -1,0 +1,233 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// Whether a battery charges.
+export enum PowerChargeState {
+    /// UPower doesn't say.
+    unknown,
+    /// Taking charge.
+    charging,
+    /// Discharging: the device runs on it.
+    discharging,
+    /// Out of charge.
+    empty,
+    /// Fully charged.
+    full,
+    /// Plugged in, but not charging yet, as with a charge limit.
+    pending-charge,
+    /// Plugged in, but about to discharge.
+    pending-discharge,
+}
+
+/// How low a battery is, by UPower's thresholds: what to warn about.
+export enum PowerWarningLevel {
+    /// No warning.
+    none,
+    /// A UPS runs on battery.
+    discharging,
+    /// Low.
+    low,
+    /// Critically low.
+    critical,
+    /// So low that UPower is about to hibernate or power off.
+    action,
+}
+
+/// A battery's charge, or the summary of the computer's batteries.
+export struct PowerCharge {
+    /// How full, 0 empty to 1 full.
+    level: float,
+    /// Whether it charges, discharges or is full.
+    state: PowerChargeState,
+    /// Whether `time-to-empty` is known: it is meaningful only while this is true.
+    has-time-to-empty: bool,
+    /// UPower's estimate while discharging; meaningful while `has-time-to-empty`.
+    time-to-empty: duration,
+    /// Whether `time-to-full` is known: it is meaningful only while this is true.
+    has-time-to-full: bool,
+    /// UPower's estimate while charging; meaningful while `has-time-to-full`.
+    time-to-full: duration,
+    /// The power the battery takes in while charging or gives out while discharging, in watts; 0
+    /// while UPower doesn't know.
+    energy-rate: float,
+    /// The energy in the battery now, in watt-hours; 0 while UPower doesn't know.
+    energy: float,
+    /// The energy when full, in watt-hours; 0 while UPower doesn't know.
+    energy-full: float,
+    /// How much of its design capacity the battery still holds, 0 to 1: `energy-full` over the
+    /// design's; 0 while either is unknown.
+    health: float,
+    /// The icon UPower picks for the level and state, such as `battery-good-charging-symbolic`:
+    /// `Icons.icon` finds it.
+    icon-name: string,
+    /// How low the battery is, by UPower's thresholds.
+    warning-level: PowerWarningLevel,
+}
+
+/// What kind of device a battery is in.
+export enum PowerDeviceKind {
+    /// A battery that powers the computer.
+    battery,
+    /// An uninterruptible power supply.
+    ups,
+    /// A display.
+    monitor,
+    /// A mouse.
+    mouse,
+    /// A keyboard.
+    keyboard,
+    /// A personal digital assistant.
+    pda,
+    /// A phone.
+    phone,
+    /// A media player.
+    media-player,
+    /// A tablet.
+    tablet,
+    /// A computer.
+    computer,
+    /// A game controller.
+    gaming-input,
+    /// A stylus.
+    pen,
+    /// A touchpad.
+    touchpad,
+    /// A modem.
+    modem,
+    /// A network device.
+    network,
+    /// A headset.
+    headset,
+    /// Speakers.
+    speakers,
+    /// Headphones.
+    headphones,
+    /// A video device.
+    video,
+    /// Another audio device.
+    other-audio,
+    /// A remote control.
+    remote-control,
+    /// A printer.
+    printer,
+    /// A scanner.
+    scanner,
+    /// A camera.
+    camera,
+    /// A wearable.
+    wearable,
+    /// A toy.
+    toy,
+    /// A Bluetooth device UPower knows no more about.
+    bluetooth-generic,
+    /// Anything else.
+    other,
+}
+
+/// A device with a battery: the computer's own, a UPS, or a peripheral such as a mouse.
+export struct PowerDevice {
+    /// UPower's object path; stable while the device stays.
+    id: string,
+    /// What the device is.
+    kind: PowerDeviceKind,
+    /// Its model: a battery's model number, a peripheral's product name; may be empty.
+    model: string,
+    /// Its charge.
+    charge: PowerCharge,
+}
+
+/// Batteries and the power profile, from the power service on UPower and power-profiles-daemon (or
+/// a daemon with its interface, such as tlp-pd). Each daemon's part comes and goes with it: a
+/// desktop may have profiles but no battery, a laptop with TLP a battery but no profiles.
+///
+/// A window gets these events by declaring their callbacks:
+///
+/// - `callback power-battery-low(level: float);`
+///
+///   The computer's battery is discharging and its charge is below one of the levels the windows
+///   place a `PowerBatteryAlert` with: the lowest level it is below, once. It is sent when the
+///   charge falls below a level, and also when the battery is already below one at the first
+///   reading after the service starts or when a level is first wanted. A level is armed again when
+///   the battery charges or rises 2 percentage points above it.
+export global Power {
+    /// Whether the service reaches UPower or a power profiles daemon; the rest is empty while it
+    /// reaches neither.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether UPower answers: `on-battery`, `summary`, and `devices` are empty while it doesn't.
+    /// True on a desktop without a battery; `has-summary` says whether a battery powers the
+    /// computer.
+    in property <bool> upower-available;
+    /// Whether the computer runs on battery.
+    in property <bool> on-battery;
+    /// Whether a battery powers the computer, so `summary` means something; a desktop has none.
+    in property <bool> has-summary;
+    /// The computer's batteries together: what a bar shows.
+    in property <PowerCharge> summary;
+    /// Every device with a battery, keyed by `id`: the computer's batteries and UPS first, then
+    /// peripherals, each group by `id`.
+    in property <[PowerDevice]> devices;
+    /// Whether a power profiles daemon answers: `profile`, `profiles`, and
+    /// `has-performance-degraded` are empty while it doesn't.
+    in property <bool> profiles-available;
+    /// The power profile in effect, such as `balanced`.
+    in property <string> profile;
+    /// The profiles this computer offers, in the daemon's order (`power-saver`, `balanced`, and
+    /// `performance` where a driver supports it). The names are the daemon's own.
+    in property <[string]> profiles;
+    /// Whether the `performance` profile runs slower than it should.
+    in property <bool> has-performance-degraded;
+    /// Why the `performance` profile runs slower than it should, such as `lap-detected`; meaningful
+    /// while `has-performance-degraded`.
+    in property <string> performance-degraded;
+    /// Whether a lease holds the profile: `lease-profile` was called and neither `release-profile`,
+    /// its end, nor a change of the profile by anyone else has ended it.
+    in property <bool> profile-leased;
+    /// Whether the lease ends by itself: it was taken with a duration.
+    in property <bool> has-profile-lease-end;
+    /// When the lease ends, in seconds since the Unix epoch (`Clock.now`'s unit); meaningful while
+    /// `has-profile-lease-end`.
+    in property <float> profile-lease-end;
+    /// Makes a profile of `profiles` the one in effect.
+    ///
+    /// A setter.
+    callback set-profile(profile: string);
+    /// Holds a profile of `profiles` for the duration, or until `release-profile` for 0. When the
+    /// lease ends, the profile found when it began comes back, unless the profile is another one by
+    /// then: a change by anyone else, `set-profile` included, ends the lease and wins. Taking a
+    /// lease over a lease keeps the first one's profile to go back to. The lease survives a restart
+    /// of the shell, which resumes it.
+    ///
+    /// A command.
+    callback lease-profile(profile: string, duration: duration);
+    /// Ends the lease now; does nothing without one.
+    ///
+    /// A command.
+    callback release-profile();
+    /// Used by `PowerBatteryAlert`; not for configs.
+    pure callback activity-power-battery-alert(levels: [float]) -> bool;
+}
+
+/// Warns about a low battery while it exists: the `power-battery-low` handlers of the windows are
+/// called for these levels, also while every bar is hidden.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component PowerBatteryAlert {
+    /// The charges, as fractions from 0 to 1, to warn at; the service warns for the union of every
+    /// element's list. Elements in several windows join into one list, each value once.
+    in property <[float]> levels;
+    property <bool> active: Power.activity-power-battery-alert(levels);
+    changed active => {}
+}

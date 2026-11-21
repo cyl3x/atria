@@ -289,6 +289,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-power"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-headless-fakes",
+ "atria-lease",
+ "atria-test-support",
+ "futures-core",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "atria-session"
 version = "0.1.0"
 dependencies = [
