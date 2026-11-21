@@ -1,0 +1,444 @@
+// The menus a key or the wheel opens on the focused output: the launcher's views (launcher.slint,
+// with its own keys), power as a quarter disc out of the bottom-right corner, and Bluetooth out of
+// the bottom bezel. `atria call menu-toggle <name>` (the key bindings) opens or closes one.
+//
+// Arrows or h/j/k/l move (round the arc in the power disc), Tab steps, Return or Space picks,
+// Escape closes. Power asks before all but lock: y or n, or a second click; Return can't answer.
+// Bluetooth: s (Ctrl+F) scans, p (Ctrl+E) powers the adapter, t trusts, Delete (Ctrl+D) forgets.
+// Controllers: the D-pad moves, cross picks or answers yes, circle goes back or answers no.
+
+import { Cursor, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, PointerInput, Surface } from "@atria/lib.slint";
+import { Bluetooth, BluetoothDiscovery } from "@atria/bluetooth.slint";
+import { Lock } from "@atria/lock.slint";
+import { PadKey } from "@atria/pad.slint";
+import { Session, SessionActionKind, SessionPermission } from "@atria/session.slint";
+import { Strings } from "@atria/strings.slint";
+import { CardFrame } from "../lib/card.slint";
+import { Lit, Vim } from "../lib/controls.slint";
+import { Keycap } from "../lib/hints.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { BluetoothPanel } from "../panels/bluetooth.slint";
+import { Anchor, Menus, State } from "../state.slint";
+import { Flare, SideFlare } from "../bar/island.slint";
+import { Motion, Style } from "../style.slint";
+import { Launcher } from "launcher.slint";
+
+// an action on the power disc's arc: red but for lock, filled while it asks
+component PowerButton inherits Rectangle {
+    in property <string> id;
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> asked;
+    // while a question is open no button is a stop, so the keys go to the question
+    in property <bool> navigable: true;
+    out property <bool> lit: root.enabled && Lit.at(root.id, touch.has-hover);
+    // keys and pointer: a click on the one asking answers yes, Return can't
+    callback picked(/* by pointer */ bool);
+
+    width: 52px;
+    height: 52px;
+    border-radius: self.width / 2;
+    // lit as a row is: tinted and outlined in its red (lock's in the foreground); asking, filled
+    property <color> tone: root.id == "lock" ? Theme.foreground : Theme.palette.red;
+    background: root.asked ? Theme.palette.red : root.lit ? root.tone.with-alpha(0.2) : Theme.raised;
+    border-width: root.lit && !root.asked ? 1.5px : 0;
+    border-color: root.tone.with-alpha(0.6);
+    animate background { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-enabled: root.enabled && root.navigable;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.picked(false); } }
+
+    Glyph {
+        horizontal-alignment: center;
+        text: root.glyph;
+        color: root.asked ? Theme.background : root.tone;
+        font-size: 15pt;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.picked(true); }
+    }
+}
+
+struct PowerAction {
+    id: string,
+    glyph: string,
+    label: string,
+    // what logind is asked about it; the lock isn't
+    logind: bool,
+    session: SessionActionKind,
+}
+
+// power as a quarter disc of `radius` out of the bottom-right corner: the actions on its arc from
+// lock (the cursor's first stop) to power off, the lit or asking one named in the corner
+component PowerDisc {
+    in property <length> radius;
+    in property <bool> up;
+    // the action whose question is open, "" while none is
+    in-out property <string> asking;
+    callback act(string);
+
+    property <[PowerAction]> actions: [
+        { id: "lock", glyph: "\u{f023}", label: "Lock", logind: false, session: SessionActionKind.power-off },
+        { id: "suspend", glyph: "\u{f186}", label: "Suspend", logind: true, session: SessionActionKind.suspend },
+        { id: "hibernate", glyph: "\u{f2dc}", label: "Hibernate", logind: true, session: SessionActionKind.hibernate },
+        { id: "logout", glyph: "\u{f2f5}", label: "Log out", logind: true, session: SessionActionKind.log-out },
+        { id: "reboot", glyph: "\u{f021}", label: "Reboot", logind: true, session: SessionActionKind.reboot },
+        { id: "power-off", glyph: "\u{f011}", label: "Power off", logind: true, session: SessionActionKind.power-off },
+    ];
+
+    // logind lets it through, after a password where it asks for one
+    pure function usable(index: int) -> bool {
+        return !root.actions[index].logind || Session.action(root.actions[index].session).permission != SessionPermission.no;
+    }
+
+    // lock acts at once, the others ask; a click on the one asking answers yes
+    function pick(index: int, pointer: bool) {
+        let action = root.actions[index];
+        if action.id == "lock" || (pointer && root.asking == action.id) {
+            root.act(action.id);
+        } else {
+            root.asking = action.id;
+        }
+    }
+    // what the corner names: the one asking, else the one lit
+    property <int> lit-index: -1;
+    property <int> named: root.asking != "" ? root.index-of(root.asking) : root.lit-index;
+    pure function index-of(id: string) -> int {
+        return id == "lock" ? 0 : id == "suspend" ? 1 : id == "hibernate" ? 2
+            : id == "logout" ? 3 : id == "reboot" ? 4 : id == "power-off" ? 5 : -1;
+    }
+
+    // a circle round the corner: the output shows its quarter
+    Rectangle {
+        x: root.width - root.radius;
+        y: root.height - root.radius;
+        width: 2 * root.radius;
+        height: 2 * root.radius;
+        border-radius: root.radius;
+        background: Theme.background;
+        drop-shadow-blur: Style.lift-blur;
+        drop-shadow-color: root.radius > 0 ? Style.lift : transparent;
+        // clicks on it stay with it
+        TouchArea { }
+    }
+    // where it leaves the side and the bottom
+    if root.radius > 0: SideFlare {
+        x: root.width - Style.bezel - self.width;
+        y: root.height - root.radius - self.height;
+    }
+    if root.radius > 0: Flare {
+        x: root.width - root.radius - self.width;
+        y: root.height - Style.bezel - self.height;
+        left: true;
+        up: true;
+    }
+
+    for action[index] in root.actions: PowerButton {
+        property <angle> at: (262 - index * 13.6) * 1deg;
+        x: root.width + 0.78 * root.radius * cos(self.at) - self.width / 2;
+        y: root.height + 0.78 * root.radius * sin(self.at) - self.height / 2;
+        opacity: root.up ? (root.usable(index) ? 1 : 0.4) : 0;
+        animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        id: action.id;
+        glyph: action.glyph;
+        label: action.label;
+        enabled: root.usable(index);
+        asked: root.asking == action.id;
+        navigable: root.asking == "";
+        picked(pointer) => { root.pick(index, pointer); }
+        changed lit => {
+            if self.lit { root.lit-index = index; } else if root.lit-index == index { root.lit-index = -1; }
+        }
+    }
+
+    VerticalLayout {
+        x: root.width - Style.bezel - Style.module-padding - self.width;
+        y: root.height - Style.bezel - Style.module-padding - self.height;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        alignment: end;
+        spacing: 2px;
+        opacity: root.up ? 1 : 0;
+        animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        Label {
+            horizontal-alignment: TextHorizontalAlignment.right;
+            text: root.named < 0 ? "Power" : root.actions[root.named].label + (root.asking != "" ? "?" : "");
+            color: root.asking != "" ? Theme.palette.red : Theme.foreground;
+            font-size: Theme.title-size;
+            font-weight: 700;
+        }
+        // the keys as caps, like the launcher's foot
+        HorizontalLayout {
+            alignment: end;
+            spacing: 5px;
+            padding-top: 4px;
+            VerticalLayout { alignment: center; Keycap { key: root.asking != "" ? "y" : "Return"; tint: root.asking != "" ? Theme.palette.red : Theme.foreground; } }
+            Caption { text: root.asking != "" ? "yes" : "pick"; }
+            Rectangle { width: 6px; }
+            VerticalLayout { alignment: center; Keycap { key: root.asking != "" ? "n" : "Escape"; } }
+            Caption { text: root.asking != "" ? "no" : "close"; }
+        }
+    }
+}
+
+export component Menu inherits ThemedWindow {
+    namespace: Menus.namespace;
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    // over the whole output while a menu is open, so a click anywhere else closes it
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    // follows the open state, not the fold, so clicks go back right away
+    pointer-input: root.open ? PointerInput.all : PointerInput.none;
+    starts-hidden: true;
+    shown-while: root.open;
+    // the fold back into the bezel, and a frame
+    linger: Motion.fold + 20ms;
+    forward-focus: keys;
+    key-navigation: true;
+    // the grown bezel is the cards' frame
+    init => { CardFrame.attached = true; }
+
+    property <bool> up: root.open && Surface.visible;
+    // a menu stays with the output it opened on
+    changed open => { if root.open { Anchor.pin(); } }
+
+    property <string> menu: State.menu;
+    property <bool> open: root.menu == "power" || root.menu == "bluetooth" || root.launches(root.menu);
+    // what's on screen, kept while it fades out
+    property <string> shown;
+    property <string> asking;
+    // the launcher's text, here so the menu can read it
+    property <string> query;
+    // the id of the Bluetooth device whose row is lit, for its keys
+    property <string> lit-device;
+    property <bool> launching: root.launches(root.shown);
+    // the calculator answers in its own view, after a leading `=`, or with a digit in the text
+    property <bool> evaluates: root.shown == "calculator" || (root.shown == "launcher" && Strings.matches("^=|[0-9]", root.query));
+
+    pure function launches(menu: string) -> bool {
+        return Menus.launches(menu);
+    }
+
+    // the power disc's size: it swells out of the corner and folds back into it
+    property <length> disc-radius: root.up && root.shown == "power" ? Style.power-radius : 0;
+    animate disc-radius {
+        duration: root.up ? Motion.grow : Motion.fold;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    // what the key bindings call
+    callback menu-toggle(string);
+    menu-toggle(name) => { Menus.toggle(name); }
+
+    // the controllers' keys come as calls, so cross can answer a question where Return can't
+    callback pad-key-pressed(/* key */ PadKey);
+    pad-key-pressed(key) => {
+        // not the press that opened it (the wheel's cross would launch the first row), and not
+        // while the on-screen keyboard shows, which takes them
+        if !root.open || !Surface.shown || State.keyboard-shown { return; }
+        if root.asking != "" {
+            if key == PadKey.confirm { root.act(root.asking); } else if key == PadKey.back { root.asking = ""; }
+            return;
+        }
+        if key == PadKey.back {
+            Menus.close();
+        } else if key == PadKey.next || key == PadKey.prev {
+            // down the Bluetooth list, down the arc from lock to power off
+            Keyboard.send(key == PadKey.next ? Key.DownArrow : Key.UpArrow, {});
+        } else {
+            Keyboard.send(key == PadKey.confirm ? Key.Return : key == PadKey.up ? Key.UpArrow : key == PadKey.down ? Key.DownArrow
+                : key == PadKey.left ? Key.LeftArrow : Key.RightArrow, {});
+        }
+    }
+
+    if root.shown == "bluetooth" && State.bluetooth-scan: BluetoothDiscovery { }
+
+    changed menu => { root.sync(); }
+    // the menu goes once it has faded out
+    property <bool> mapped: Surface.shown;
+    changed mapped => {
+        if !root.mapped && !root.open { root.shown = ""; }
+    }
+
+    // another menu in its place starts the cursor at its top
+    function sync() {
+        Cursor.reset();
+        root.asking = "";
+        if root.open {
+            root.shown = root.menu;
+            root.query = "";
+            // a launcher's field takes the keys as it appears
+            if !root.launches(root.menu) {
+                keys.focus();
+                first.start();
+            }
+        }
+    }
+
+    // once the controls exist, a Down lights the first one
+    first := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if Cursor.at == "" { Keyboard.send(Key.DownArrow, {}); }
+        }
+    }
+
+    function act(action: string) {
+        root.asking = "";
+        Menus.close();
+        if action == "lock" {
+            Lock.lock();
+        } else if action == "logout" {
+            Session.perform(SessionActionKind.log-out);
+        } else if action == "suspend" {
+            Session.perform(SessionActionKind.suspend);
+        } else if action == "hibernate" {
+            Session.perform(SessionActionKind.hibernate);
+        } else if action == "reboot" {
+            Session.perform(SessionActionKind.reboot);
+        } else if action == "power-off" {
+            Session.perform(SessionActionKind.power-off);
+        }
+    }
+
+    // the Bluetooth menu's keys; whether the key was one
+    function bluetooth-key(event: KeyEvent) -> bool {
+        let ctrl = event.modifiers.control;
+        let lit = Lists.find-bluetooth-device(Bluetooth.devices, [Lists.equals("id", root.lit-device)]);
+        let paired = lit >= 0 && (Bluetooth.devices[lit].paired || Bluetooth.devices[lit].bonded);
+        if event.text == "s" || (ctrl && event.text == "f") {
+            State.bluetooth-scan = !State.bluetooth-scan;
+        } else if (event.text == "p" || (ctrl && event.text == "e")) && Bluetooth.has-adapter {
+            Bluetooth.set-powered(Bluetooth.adapter.id, !Bluetooth.adapter.powered);
+        } else if event.text == "t" && paired {
+            Bluetooth.set-trusted(root.lit-device, !Bluetooth.devices[lit].trusted);
+        } else if (event.text == Key.Delete || (ctrl && event.text == "d")) && paired {
+            Bluetooth.forget(root.lit-device);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if !root.open { return reject; }
+            if root.asking != "" {
+                if event.text == "y" || event.text == "Y" {
+                    root.act(root.asking);
+                } else if event.text == "n" || event.text == "N" {
+                    root.asking = "";
+                } else if event.text == Key.Escape {
+                    Menus.close();
+                }
+                return accept;
+            }
+            if event.text == Key.Escape {
+                Menus.close();
+                return accept;
+            }
+            if root.shown == "bluetooth" && root.bluetooth-key(event) { return accept; }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                Keyboard.send(event.text == Key.Tab ? Key.DownArrow : Key.UpArrow, {});
+                return accept;
+            }
+            if Vim.arrow(event.text) != "" {
+                Keyboard.send(Vim.arrow(event.text), {});
+                return accept;
+            }
+            reject
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { Menus.close(); }
+            }
+        }
+
+        // Bluetooth grows up out of the bottom bezel, its content held to the edge it grows from
+        body := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height;
+            width: content.preferred-width;
+            height: root.up && root.shown == "bluetooth" ? content.preferred-height : 0;
+            // the body grows out of the island or bezel it hangs from
+            // atria: allow(size-animated)
+            animate height {
+                duration: root.up ? Motion.grow : Motion.fold;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            background: Theme.background;
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-offset-y: -Style.lift-offset;
+            drop-shadow-color: self.height > 0 ? Style.lift : transparent;
+            border-top-left-radius: Style.grown-radius;
+            border-top-right-radius: Style.grown-radius;
+            clip: true;
+
+            // clicks on it stay with it
+            TouchArea { }
+
+            content := VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.preferred-height;
+                width: self.preferred-width;
+                height: self.preferred-height;
+                // the body covers the bezel's strip below it
+                padding-bottom: Style.bezel;
+                opacity: root.up ? 1 : 0;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+                if root.shown == "bluetooth": BluetoothPanel {
+                    roomy: true;
+                    lit-device <=> root.lit-device;
+                }
+            }
+        }
+        if body.height > 0: Flare {
+            x: body.x - self.width;
+            y: parent.height - Style.bezel - self.height;
+            left: true;
+            up: true;
+        }
+        if body.height > 0: Flare {
+            x: body.x + body.width;
+            y: parent.height - Style.bezel - self.height;
+            up: true;
+        }
+
+        disc := PowerDisc {
+            width: parent.width;
+            height: parent.height;
+            // there while it's shown, folded too: the cursor finds lock as the menu opens
+            visible: root.shown == "power";
+            radius: root.disc-radius;
+            up: root.up && root.shown == "power";
+            asking <=> root.asking;
+            act(action) => { root.act(action); }
+        }
+
+        // the launcher takes the centre island's row and hangs its results from it
+        if root.launching: Launcher {
+            width: parent.width;
+            height: parent.height;
+            centre: State.anchor-centre;
+            face: State.anchor-face;
+            up: root.up;
+            view: root.shown;
+            text <=> root.query;
+            evaluates: root.evaluates;
+            close => { Menus.close(); }
+        }
+    }
+}

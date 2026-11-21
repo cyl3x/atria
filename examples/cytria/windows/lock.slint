@@ -1,0 +1,178 @@
+// The lock screen on every output while the session is locked: the face of lib/lock-face.slint and
+// a field for PAM's question. The password unlocks, and so does a passive method beside it
+// (`[atria.lock.methods.<id>]` in settings.toml, a fingerprint reader for one).
+
+import { AttemptStatus, Keyboard, LockWindow, Surface } from "@atria/lib.slint";
+import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card } from "../lib/card.slint";
+import { KeySizes, TypedKeys } from "../lib/keys.slint";
+import { TextField } from "../lib/controls.slint";
+import { Backdrop, FingerprintCue, FingerprintHint, LockClock, StatusPill } from "../lib/lock-face.slint";
+import { Theme } from "../lib/theme.slint";
+import { LockBackground } from "lock-background.slint";
+
+export component LockScreen inherits LockWindow {
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-size;
+    background: Theme.background;
+
+    pure function status() -> string {
+        if Lock.keyboard-elsewhere { return @tr("Don't type: another program has the keyboard"); }
+        if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {}", root.wait-text()); }
+        if Lock.checking { return @tr("Checking…"); }
+        if Lock.phase == LockPhase.unlocking { return @tr("Unlocking…"); }
+        if !root.failed { return ""; }
+        return Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret ? @tr("Wrong password") : @tr("The password couldn't be checked");
+    }
+    // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
+    property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
+
+    // a passive method runs while locked; the password works alongside it
+    pure function method-color(method: LockMethod) -> color {
+        return method.state == LockMethodState.active && !(method.has-message && method.message.error) ? Theme.muted : Theme.palette.yellow;
+    }
+    pure function method-hint(method: LockMethod) -> string {
+        if method.state == LockMethodState.exhausted { return @tr("Too many tries, use the password"); }
+        if method.state == LockMethodState.unavailable { return @tr("{} unavailable, use the password", method.label); }
+        // a refusal or a timeout: the next key starts another conversation
+        if method.state == LockMethodState.paused { return @tr("Press a key to try again"); }
+        // pam_fprintd's hints in its words, its cue shortened
+        if method.has-message { return FingerprintCue.short(method.message.text); }
+        return @tr("Or use: {}", method.label);
+    }
+
+    // Lock.retry-in is the wait as published, not counted down: the countdown is ours
+    property <duration> retry-in: Lock.retry-in;
+    property <duration> wait-left;
+    changed retry-in => { root.wait-left = root.retry-in; }
+    Timer {
+        interval: 1s;
+        running: root.wait-left > 0ms;
+        triggered => { root.wait-left = max(0ms, root.wait-left - 1s); }
+    }
+    pure function wait-text() -> string {
+        let seconds = Math.ceil(root.wait-left / 1s);
+        return seconds < 60 ? @tr("{} s", seconds) : @tr("{} min", Math.ceil(seconds / 60));
+    }
+
+    // an unsent password doesn't stay: 10 s after the last edit, and once the phase leaves locked
+    unsent := Timer {
+        interval: 10s;
+        running: field.text != "";
+        triggered => { field.text = ""; }
+    }
+    property <LockPhase> phase: Lock.phase;
+    changed phase => {
+        if root.phase != LockPhase.locked {
+            field.text = "";
+        }
+    }
+
+    // false while checking, in a wait after wrong answers and while another client has the
+    // keyboard: typed keys would reach that client
+    property <bool> editable: Lock.answerable;
+    // a disabled field refuses focus, so init's may not have taken
+    changed editable => {
+        if root.editable { field.focus-input(); }
+    }
+
+    // a field on every output: the keys go where the compositor puts them
+    init => {
+        root.wait-left = Lock.retry-in;
+        field.focus-input();
+    }
+
+    // the on-screen keyboard, on the output with the field while it's touched; what rises above it
+    // makes room by its height
+    property <bool> keys-here: Keyboard.touch-typing && Surface.keyboard-focused;
+    out property <length> keyboard-room: root.keys-here ? KeySizes.height + 16px : 0;
+    // how far the card rises to stay clear of the keyboard: its foot and two pills' room above it
+    pure function lift(card: length) -> length {
+        return max(0, (root.height + card) / 2 + 12px + 60px - (root.height - root.keyboard-room));
+    }
+
+    // fades in once the compositor has locked; until then only the opaque background shows
+    property <bool> entered: Lock.locked;
+
+    content := Rectangle {
+        opacity: root.entered ? 1 : 0;
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+        // only while shown: the decoded picture (21 MiB a window) goes again when the lock hides
+        if Surface.shown: Backdrop {
+            width: root.width;
+            height: root.height;
+            present: LockBackground.present;
+            picture: LockBackground.picture();
+        }
+
+        LockClock {
+            y: root.height * 0.12;
+            width: root.width;
+            height: self.preferred-height;
+        }
+
+        card := Card {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2 + (root.entered ? 0 : 16px) - root.lift(self.height);
+            animate y { duration: 220ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            width: 340px;
+            height: self.preferred-height;
+            pad: 24px;
+            spacing: 14px;
+            accessible-role: groupbox;
+            accessible-id: "password-card";
+
+            field := TextField {
+                height: 40px;
+                input-type: Lock.prompt-secret ? InputType.password : InputType.text;
+                glyph: "\u{f023}";
+                framed: true;
+                // refused: the ring turns red until the next try
+                accent: root.failed ? Theme.palette.red : Theme.accent;
+                placeholder: Lock.prompt != "" ? Strings.replace("\\s*:\\s*$", Lock.prompt, "") : @tr("Password");
+                editable: root.editable;
+                opacity: Lock.keyboard-elsewhere || Lock.retry-in > 0ms ? 0.4 : 1;
+                accepted => {
+                    Lock.answer(self.text);
+                    self.text = "";
+                }
+                cancelled => { self.text = ""; }
+                edited => { unsent.restart(); }
+            }
+
+            for method in Lock.methods: FingerprintHint {
+                text: root.method-hint(method);
+                color: root.method-color(method);
+            }
+        }
+
+        // what the password did, what PAM's modules said and Caps Lock, under the card so it keeps
+        // its size
+        VerticalLayout {
+            x: (root.width - self.width) / 2;
+            y: card.y + card.height + 12px;
+            width: card.width;
+            spacing: 6px;
+            if root.status() != "": StatusPill {
+                text: root.status();
+                color: root.failed || Lock.keyboard-elsewhere ? Theme.palette.red : Theme.muted;
+            }
+            for notice in Lock.notices: StatusPill {
+                text: notice.text;
+                color: notice.error ? Theme.palette.red : Theme.muted;
+            }
+            if Keyboard.caps-lock: StatusPill {
+                text: @tr("Caps Lock is on");
+                color: Theme.palette.yellow;
+            }
+        }
+
+        // typed with `Keyboard.send` into the field, which keeps the focus
+        if root.keys-here: TypedKeys {
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height;
+        }
+    }
+}

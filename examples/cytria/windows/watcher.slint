@@ -1,0 +1,66 @@
+// What runs without showing anything, in the one `Logic` window that exists as long as the shell
+// does: the servers and agents the shell is (notifications, the tray, polkit, pinentry,
+// Bluetooth's pairing), the clipboard history and the input method, the low-battery warning, once
+// per discharge, and the output following a headset connected from the dropdown. A hidden
+// window's reads don't count; this one's do.
+
+import { Logic } from "@atria/lib.slint";
+import { Audio, AudioDirection } from "@atria/audio.slint";
+import { BluetoothPairingAgent } from "@atria/bluetooth.slint";
+import { ClipboardHistory } from "@atria/clipboard.slint";
+import { InputMethodKeyboard } from "@atria/inputmethod.slint";
+import { NotificationServer, NotificationUrgency, Notifications } from "@atria/notifications.slint";
+import { PinentryAgent } from "@atria/pinentry.slint";
+import { PolkitAgent } from "@atria/polkit.slint";
+import { Power, PowerBatteryAlert } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { TrayWatcher } from "@atria/tray.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { State } from "../state.slint";
+
+// a headset connected from the dropdown becomes the output once its sink shows up, named
+// bluez_output.AA_BB_CC_DD_EE_FF.1 after the device address; A2DP can take its time
+component Follower {
+    in property <string> name;
+    in property <bool> output;
+    property <bool> match: root.output && State.following != "" && Strings.matches(State.following, root.name);
+
+    function adopt() {
+        if root.match {
+            Audio.set-default(root.name);
+            State.following = "";
+        }
+    }
+
+    init => { root.adopt(); }
+    changed match => { root.adopt(); }
+}
+
+export component Watcher inherits Logic {
+    NotificationServer { }
+    TrayWatcher { }
+    PolkitAgent { }
+    PinentryAgent { }
+    BluetoothPairingAgent { }
+    // the on-screen keyboard's input method is bound while the keyboard can be used, hidden or not
+    InputMethodKeyboard { }
+    // the launcher's `:` lists it; a history keeps what was copied while nothing is shown
+    ClipboardHistory { }
+
+    // once per discharge, as the charge falls below a tenth
+    PowerBatteryAlert { levels: [0.1]; }
+    callback power-battery-low(level: float);
+    power-battery-low(level) => {
+        let left = Power.summary.has-time-to-empty && Power.summary.time-to-empty > 0
+            ? ", about " + Fmt.hours-minutes(Power.summary.time-to-empty) + " left" : "";
+        Notifications.notify("Battery low", Fmt.percent(Power.summary.level) + left, "battery-caution", NotificationUrgency.critical);
+    }
+
+    for device in Audio.devices: Follower { name: device.id; output: device.direction == AudioDirection.output; }
+
+    follow-timer := Timer {
+        interval: 30s;
+        running: State.following != "";
+        triggered => { State.following = ""; }
+    }
+}

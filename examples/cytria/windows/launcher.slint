@@ -1,0 +1,457 @@
+// The launcher, as views of the menu window (windows/menu.slint): a field in the focused output's
+// centre island, which the bar widens, taller than its row; the results hang from it under the bar.
+//
+// - "launcher" (blue): applications, with the calculator's value once the text has a digit; `=`
+//   leaves only the calculator (pink), `:` the clipboard's history (purple, newest first, kept by
+//   panels/watchers.slint).
+// - "calculator" (pink): only the calculator, failures included.
+//
+// Up/Down or Tab/Shift+Tab move, Page Up/Down a page, Return starts or copies, Escape closes; in
+// the history Ctrl+P pins, Ctrl+D removes, Ctrl+Shift+D clears what isn't pinned. The menu window
+// holds the text, so it ends with the view.
+
+import { AttemptStatus, Lists, Surface } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
+import { Clipboard, ClipboardEntry, ClipboardKind } from "@atria/clipboard.slint";
+import { Clock } from "@atria/clock.slint";
+import { Icons } from "@atria/icons.slint";
+import { LaunchSearch, LaunchSearchItem } from "@atria/launchsearch.slint";
+import { Strings } from "@atria/strings.slint";
+import { ListView } from "std-widgets.slint";
+import { Calc } from "../lib/calc.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { Card } from "../lib/card.slint";
+import { ListRow, TextField } from "../lib/controls.slint";
+import { KeyHint, KeyHints } from "../lib/hints.slint";
+import { Scrollbar } from "../lib/layout.slint";
+import { Caption, EmptyState } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Settings } from "../settings.slint";
+import { Motion, Style } from "../style.slint";
+import { Flare } from "../bar/island.slint";
+
+/// A row of the launcher's list.
+export struct LaunchRow {
+    /// "app", "clip" (a text in the clipboard's history) or "image" (can't be copied).
+    kind: string,
+    /// The desktop file id, or the history entry's id.
+    id: string,
+    /// The application's name; the entry's first line.
+    name: string,
+    /// The application's generic name or comment; when the entry was copied, and its lines or
+    /// size.
+    detail: string,
+    /// An icon theme name or a picture's path.
+    icon: string,
+    /// Whether the history entry is pinned.
+    pinned: bool,
+}
+
+/// The program behind the `:` view, from `Settings.commands.launcher-search`; without one the view
+/// searches the history for the text as typed. The program runs `sh -c` while the view is open.
+/// stdin gets one JSON line per search, `{"call": "search", "args": [TEXT, ENTRIES]}`, TEXT being
+/// the field's text with its `:` and ENTRIES the history's entries (`ClipboardEntry` objects).
+/// stdout answers with `{"query": TEXT, "rows": [ROW, …]}`, each row `{"kind": "clip" or "image",
+/// "id": the entry's id as text, "name": the first line, "detail": a line under it, "icon": "",
+/// "pinned": bool}`, in the order to show.
+export global LauncherSearch {
+    out property <[string]> script: Settings.commands.launcher-search == "" ? [] : ["sh", "-c", Settings.commands.launcher-search];
+    in property <bool> available;
+    /// The text `rows` answer.
+    in property <string> query;
+    in property <[LaunchRow]> rows;
+    callback search(text: string, clips: [ClipboardEntry]);
+}
+
+export component Launcher inherits Rectangle {
+    // "launcher" or "calculator"
+    in property <string> view;
+    // the centre island it grows out of (State.anchor-*): its middle and its width at rest
+    in property <length> centre;
+    in property <length> face;
+    // on screen: grown out of the island, else folding back into it
+    in property <bool> up;
+    // the field's text, which the menu window holds
+    in-out property <string> text;
+    // whether the calculator answers the text
+    in property <bool> evaluates;
+    callback close();
+
+    property <bool> calculating: root.view == "calculator" || (root.view == "launcher" && root.text.starts-with("="));
+    property <bool> clipping: root.view == "launcher" && root.text.starts-with(":");
+    // the views without a list
+    property <bool> listless: root.view == "calculator";
+    property <color> accent: root.calculating ? Theme.palette.pink : root.clipping ? Theme.palette.purple : Theme.palette.blue;
+    // the field's glyph and tag: what the text is for
+    property <string> mode-glyph: root.calculating ? "\u{f1ec}" : root.clipping ? "\u{f328}" : "\u{f002}";
+    property <string> mode-name: root.calculating ? "Calculator" : root.clipping ? "Clipboard" : "Apps";
+    // the field in the island's row, reaching below it; the results start under it
+    property <length> field-top: Style.pill-inset;
+    property <length> field-height: 40px;
+    property <length> under-field: root.field-top + root.field-height - Style.bar-height + 12px;
+    property <string> expression: Strings.replace("^=", root.text, "");
+    // the call is the request; its attempt is busy while the text is worked out
+    property <CalculatorResult> asked: root.evaluates ? Calculator.result(root.expression) : {};
+    property <CalculatorAttempt> asked-attempt: root.evaluates ? Calculator.result-attempt(root.expression) : {};
+    property <bool> settled: root.asked-attempt.status == AttemptStatus.done || root.asked-attempt.status == AttemptStatus.failed;
+    // an answer lags behind typing: the last one stays, dimmed, until the text's comes
+    property <CalculatorResult> last;
+    property <CalculatorAttempt> last-attempt;
+    function remember() { if root.settled { root.last = root.asked; root.last-attempt = root.asked-attempt; } }
+    changed asked => { root.remember(); }
+    changed asked-attempt => { root.remember(); }
+    property <bool> current: root.evaluates && root.settled;
+    property <CalculatorResult> answer: root.current ? root.asked : root.last;
+    property <CalculatorAttempt> answer-attempt: root.current ? root.asked-attempt : root.last-attempt;
+    property <bool> answer-failed: root.answer-attempt.status == AttemptStatus.failed;
+    // the calculator's row: in the launcher only a value the text doesn't show already; alone, also
+    // a failure, and an older answer, dimmed, until the current one comes
+    property <bool> calculated: root.calculating
+        ? root.expression != "" && (root.answer.has-value || root.answer-failed)
+        : root.evaluates && root.current && root.answer.has-value && root.answer.value != Strings.trim(root.expression);
+
+    property <bool> searching: !root.listless && !root.calculating;
+    // the applications, best first
+    property <[LaunchSearchItem]> found: root.searching && !root.clipping
+        ? LaunchSearch.search(root.text, [], 0)
+        : [];
+    property <[int]> listed: Lists.filter-launch-search-item(root.found, []);
+    // the history's program answers a few ms after each key; its last answer stays meanwhile (no
+    // flash), once one came since the `:`
+    property <bool> scripted: Settings.commands.launcher-search != "";
+    property <bool> answered: !root.scripted || LauncherSearch.query == root.text;
+    property <bool> seen;
+    changed answered => { if root.answered { root.seen = true; } }
+    changed clipping => { root.seen = root.answered; }
+    property <[LaunchRow]> clips: root.clipping && root.seen && root.scripted ? LauncherSearch.rows : [];
+    // without a program: the entries holding the text after the `:`, newest first
+    property <string> needle: Strings.replace("^:\\s*", root.text, "");
+    property <[int]> held: root.clipping && !root.scripted
+        ? Lists.sort-clipboard-entry(Clipboard.history, root.needle == "" ? [] : [Lists.contains("text", root.needle)], "time", true)
+        : [];
+
+    // the rows in order: the calculator's, then the list's
+    property <int> first-row: root.calculated ? 1 : 0;
+    property <int> listed-count: root.clipping ? (root.scripted ? root.clips.length : root.held.length) : root.listed.length;
+    property <int> count: root.first-row + root.listed-count;
+    // the row the keys moved to, within the rows there are; -1 while there are none
+    property <int> selected;
+    property <int> cursor: min(root.selected, root.count - 1);
+    property <length> pitch: Style.menu-row-height + Style.menu-row-gap;
+    // the calculator alone draws its value large
+    property <length> calc-height: root.calculating ? 60px : Style.menu-row-height;
+    property <int> page: floor(Style.menu-list-height / root.pitch);
+
+    // the row the keys are on, the calculator's aside
+    property <LaunchRow> current-row: root.cursor >= root.first-row ? root.row-at(root.cursor - root.first-row) : { kind: "" };
+    property <KeyHint> picks: root.cursor < root.first-row || root.current-row.kind == "clip" ? { label: "copy", key: "Return" }
+        : { label: "start", key: "Return" };
+    property <[KeyHint]> actions: root.count == 0 ? []
+        : root.cursor < root.first-row ? (root.answer.has-value ? [root.picks] : [])
+        : root.current-row.kind == "image" ? [
+            { label: root.current-row.pinned ? "unpin" : "pin", key: "Ctrl p" },
+            { label: "remove", key: "Ctrl d" },
+        ]
+        : root.current-row.kind == "clip" ? [
+            root.picks,
+            { label: root.current-row.pinned ? "unpin" : "pin", key: "Ctrl p" },
+            { label: "remove", key: "Ctrl d" },
+        ]
+        : [root.picks];
+
+    init => {
+        root.seen = root.answered;
+        field.focus-input();
+        root.find();
+    }
+    // and again once the compositor hands the window the keyboard, which can come after
+    property <bool> has-keyboard: Surface.keyboard-focused;
+    changed has-keyboard => { if root.has-keyboard { field.focus-input(); } }
+
+    changed text => { root.restart(); }
+    changed view => { root.restart(); }
+    // the history is searched again as the script comes up and with each copy, pin and removal
+    property <bool> search-up: LauncherSearch.available;
+    changed search-up => { root.find(); }
+    property <int> clip-count: Clipboard.history.length;
+    changed clip-count => { root.find(); }
+    property <int> clip-pins: Lists.count-clipboard-entry(Clipboard.history, [Lists.equals("pinned", "true")]);
+    changed clip-pins => { root.find(); }
+
+    function restart() {
+        root.selected = 0;
+        list.content-y = 0;
+        root.find();
+    }
+
+    function find() {
+        if root.scripted && LauncherSearch.available && root.clipping {
+            LauncherSearch.search(root.text, Clipboard.history);
+        }
+    }
+
+    // the list's row `index`, the history's or one the search found
+    pure function row-at(index: int) -> LaunchRow {
+        if root.clipping && root.scripted {
+            return root.clips[index];
+        }
+        if root.clipping {
+            let entry = Clipboard.history[root.held[index]];
+            let lines = Strings.replace("[^\n]", Strings.trim(entry.text), "").character-count + 1;
+            return {
+                kind: entry.kind == ClipboardKind.text ? "clip" : "image",
+                id: "" + entry.id,
+                name: entry.kind == ClipboardKind.text ? Strings.replace("\\n[\\s\\S]*$", Strings.trim(entry.text), "")
+                    : entry.kind == ClipboardKind.image ? "Image" : "Other",
+                detail: Fmt.ago(entry.time, Clock.now) + (entry.kind != ClipboardKind.text ? " · " + Strings.bytes(entry.size)
+                    : lines > 1 ? " · " + lines + " lines" : ""),
+                icon: "",
+                pinned: entry.pinned,
+            };
+        }
+        let item = root.found[root.listed[index]];
+        return {
+            kind: "app",
+            id: item.id,
+            name: item.title,
+            detail: item.detail,
+            icon: item.icon,
+        };
+    }
+
+    // the history's keys; whether the key was one
+    function clip-key(event: KeyEvent) -> bool {
+        if !root.clipping || !event.modifiers.control {
+            return false;
+        }
+        let entry = root.current-row.kind == "clip" || root.current-row.kind == "image" ? round(root.current-row.id.to-float()) : -1;
+        if (event.text == "d" || event.text == "D") && event.modifiers.shift {
+            Clipboard.clear-history();
+        } else if event.text == "d" && entry >= 0 {
+            Clipboard.remove(entry);
+        } else if event.text == "p" && entry >= 0 {
+            Clipboard.set-pinned(entry, !root.current-row.pinned);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    function move(by: int) {
+        if root.count == 0 { return; }
+        root.selected = Calc.wrap(root.cursor + by, root.count);
+        root.reveal();
+    }
+
+    function page-by(by: int) {
+        if root.count == 0 { return; }
+        root.selected = clamp(root.cursor + by, 0, root.count - 1);
+        root.reveal();
+    }
+
+    function reveal() {
+        if root.cursor >= root.first-row {
+            list.content-y = Calc.reveal((root.cursor - root.first-row) * root.pitch, root.pitch, list.content-y, list.visible-height);
+        }
+    }
+
+    function act(index: int) {
+        if index < 0 || index >= root.count {
+            return;
+        }
+        if index < root.first-row {
+            if root.current && root.answer.has-value {
+                Clipboard.set-text(root.answer.value);
+                root.close();
+            }
+            return;
+        }
+        let row = root.row-at(index - root.first-row);
+        if row.kind == "image" {
+            return;
+        }
+        if row.kind == "clip" {
+            Clipboard.copy(round(row.id.to-float()));
+        } else {
+            Applications.launch(row.id, "");
+        }
+        root.close();
+    }
+
+    // under the bar: the body's shadow stays off the island it hangs from
+    Rectangle {
+        y: Style.bar-height;
+        height: root.height - self.y;
+        clip: true;
+
+        // the island, deeper: the bar widens the island above to the same width
+        body := Rectangle {
+            x: root.centre - self.width / 2;
+            y: 0;
+            width: root.up ? max(root.face, Style.menu-width) : root.face;
+            height: root.up ? card.preferred-height + card.y : 0;
+            // the body grows out of the island or bezel it hangs from
+            // atria: allow(size-animated)
+            animate width, height {
+                duration: root.up ? Motion.grow : Motion.fold;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            background: Theme.background;
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-offset-y: Style.lift-offset;
+            drop-shadow-color: Style.lift;
+            border-bottom-left-radius: Style.grown-radius;
+            border-bottom-right-radius: Style.grown-radius;
+            clip: true;
+
+            card := Card {
+                x: (parent.width - self.width) / 2;
+                y: root.under-field - self.pad;
+                width: Style.menu-width;
+                accent: root.accent;
+                opacity: root.up ? 1 : 0;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+                VerticalLayout {
+                    spacing: Style.menu-row-gap;
+
+                    if root.calculated: ListRow {
+                        height: root.calc-height;
+                        glyph: "\u{f1ec}";
+                        title: root.answer.has-value ? root.answer.value : root.answer-attempt.failure.detail;
+                        subtitle: root.answer.has-value ? root.expression : "";
+                        selected: root.cursor == 0 && root.answer.has-value;
+                        dim: !root.current || !root.answer.has-value;
+                        clickable: root.answer.has-value;
+                        accent: root.accent;
+                        title-size: root.calculating && root.answer.has-value ? 24px : Style.menu-title-size;
+                        subtitle-size: Style.menu-subtitle-size;
+                        icon-size: Style.menu-icon-size;
+                        glyph-size: Style.menu-glyph-size;
+                        clicked => { root.act(0); }
+                    }
+
+                    // keeps the card's height while typing; the calculator has no list
+                    Rectangle {
+                        visible: !root.listless;
+                        height: root.listless ? 0 : Style.menu-list-height - (root.calculated ? root.calc-height + Style.menu-row-gap : 0);
+
+                        // only the rows in view exist: the list holds every application
+                        list := ListView {
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            for index in root.listed-count: slot := Rectangle {
+                                property <LaunchRow> entry: root.row-at(index);
+                                height: root.pitch;
+                                ListRow {
+                                    y: Style.menu-row-gap / 2;
+                                    height: Style.menu-row-height;
+                                    // Icons.app also loads an Icon= path (Waydroid's apps)
+                                    icon: slot.entry.kind == "app" ? Icons.app-icon(slot.entry.id, Style.menu-icon-size)
+                                        : Icons.icon(slot.entry.icon, Style.menu-icon-size);
+                                    glyph: slot.entry.pinned ? "\u{f08d}"
+                                        : slot.entry.kind == "clip" ? "\u{f328}" : slot.entry.kind == "image" ? "\u{f03e}" : "\u{f2d0}";
+                                    title: slot.entry.name;
+                                    subtitle: slot.entry.detail;
+                                    dim: slot.entry.kind == "image";
+                                    selected: root.cursor == root.first-row + index;
+                                    accent: root.accent;
+                                    title-size: Style.menu-title-size;
+                                    subtitle-size: Style.menu-subtitle-size;
+                                    icon-size: Style.menu-icon-size;
+                                    glyph-size: Style.menu-glyph-size;
+                                    clicked => { root.act(root.first-row + index); }
+                                }
+                            }
+                        }
+
+                        // in the card's padding, clear of the rows
+                        Scrollbar {
+                            x: parent.width + 8px;
+                            height: parent.height;
+                            content-y: list.content-y;
+                            content-height: list.content-height;
+                            accent: root.accent;
+                            scrolled(y) => { list.content-y = clamp(y, -(list.content-height - list.visible-height), 0px); }
+                        }
+
+                        if (root.seen || !root.clipping) && root.count == 0 && root.text != "" && !root.calculating: EmptyState {
+                            y: 24px;
+                            width: parent.width;
+                            height: self.preferred-height;
+                            glyph: root.clipping ? "\u{f328}" : root.mode-glyph;
+                            title: root.clipping && root.text == ":" ? "Nothing copied yet" : "No results";
+                            hint: root.clipping && root.text == ":" ? "What you copy is kept here" : "Try another word";
+                        }
+                    }
+                }
+
+                KeyHints {
+                    accent: root.accent;
+                    keys: root.clipping ? [{ label: "clear", key: "Ctrl Shift d" }, { label: "close", key: "Escape" }]
+                        : root.view == "launcher" && !root.calculating
+                        ? [{ label: "calculate", key: "=" }, { label: "clipboard", key: ":" }, { label: "close", key: "Escape" }]
+                        : [{ label: "close", key: "Escape" }];
+                    actions: root.actions;
+                }
+            }
+        }
+        // continuous style: it flares out of the bar's foot itself
+        if Style.continuous && body.height > 0: Flare {
+            x: body.x - self.width;
+            y: 0;
+            left: true;
+        }
+        if Style.continuous && body.height > 0: Flare {
+            x: body.x + body.width;
+            y: 0;
+        }
+    }
+
+    // in the island's row, rising into it as the clock leaves
+    field := TextField {
+        x: body.x + 8px;
+        y: root.up ? root.field-top : Style.bar-height;
+        animate y {
+            duration: root.up ? Motion.morph : Motion.fold;
+            delay: root.up ? Motion.fade / 2 : 0;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        width: body.width - 16px;
+        height: root.field-height;
+        glyph: root.mode-glyph;
+        tag: root.mode-name;
+        accent: root.accent;
+        framed: true;
+        active: true;
+        font-size: 12pt;
+        opacity: root.up ? 1 : 0;
+        animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        text <=> root.text;
+        placeholder: root.view == "calculator" ? "Calculate" : "Search";
+        placeholder-size: 11pt;
+        key(event) => {
+            if event.text == Key.DownArrow || event.text == Key.Tab {
+                root.move(1);
+                return accept;
+            }
+            if event.text == Key.UpArrow || event.text == Key.Backtab {
+                root.move(-1);
+                return accept;
+            }
+            if event.text == Key.PageDown {
+                root.page-by(root.page);
+                return accept;
+            }
+            if event.text == Key.PageUp {
+                root.page-by(-root.page);
+                return accept;
+            }
+            if root.clip-key(event) { return accept; }
+            reject
+        }
+        accepted => { root.act(root.cursor); }
+        cancelled => { root.close(); }
+    }
+}

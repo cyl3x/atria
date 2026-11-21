@@ -1,0 +1,412 @@
+// The screenshot tool: `atria msg call screenshot region` freezes the focused output under a dim
+// and takes a dragged region as it is let go; `… tools` adds a toolbar to pick a region, window
+// or screen first. The picture is saved and copied, or opened in Settings.commands.screenshot-editor
+// when there is one. Escape cancels.
+
+import { Appear, AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Shell } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureRegion } from "@atria/capture.slint";
+import { Clock } from "@atria/clock.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Exec } from "@atria/exec.slint";
+import { Sources } from "@atria/sources.slint";
+import { Button, Segment, SegmentTrack } from "../lib/controls.slint";
+import { Caption } from "../lib/text.slint";
+import { Hint } from "../lib/hints.slint";
+import { WorkspaceAreas } from "../bar/compositor.slint";
+import { Flare } from "../bar/island.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Settings } from "../settings.slint";
+import { Motion, Style } from "../style.slint";
+
+enum Pick { region, window, screen }
+
+export component Screenshot inherits ThemedWindow {
+    namespace: "atria-screenshot";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    per-output: true;
+    starts-hidden: true;
+    keyboard-focus: root.own ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    pointer-input: root.own ? PointerInput.all : PointerInput.none;
+    forward-focus: keys;
+
+    // the window of the output the call ran for (the focused one)
+    property <bool> own;
+    // the toolbar's way; without it a region captures as it's let go
+    property <bool> tools;
+    property <Pick> pick: Pick.region;
+    property <bool> dragging;
+    property <length> start-x;
+    property <length> start-y;
+    // what gets captured, in logical pixels
+    property <bool> has-selection;
+    property <length> sel-x;
+    property <length> sel-y;
+    property <length> sel-width;
+    property <length> sel-height;
+    // a clicked window stays picked; until then the one under the pointer is
+    property <bool> window-held;
+    // asked to save: the save's outcome hands over to the editor or the clipboard, or says why not
+    property <bool> saving;
+    property <CaptureRegion> region;
+    property <string> failure;
+    // still pixels per logical pixel: the output's scale
+    property <float> factor: Capture.still-width / max(root.width / 1px, 1);
+    property <AttemptStatus> save-status: Capture.save-attempt().status;
+    property <AttemptStatus> copy-status: Capture.copy-attempt().status;
+
+    // IPC handler: `atria msg call screenshot region|tools`
+    callback screenshot(string);
+    screenshot(action) => {
+        root.tools = action == "tools";
+        root.pick = Pick.region;
+        root.has-selection = false;
+        root.window-held = false;
+        root.dragging = false;
+        root.saving = false;
+        root.failure = "";
+        root.own = true;
+        // window boxes need the workspaces' areas, which sway reports late after a bar change
+        WorkspaceAreas.refresh();
+        // asked before the window is shown, so the picture never holds the overlay
+        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        Shell.show(root.namespace);
+    }
+
+    // the XDG pictures directory
+    property <string> pictures: Sources.user-dirs.pictures;
+    property <string> dir: Settings.screenshot-dir != "" ? Settings.screenshot-dir
+        : root.pictures != "" ? root.pictures : "~/Pictures";
+
+    function dismiss() {
+        root.own = false;
+        root.saving = false;
+        // 4 bytes a pixel, held twice: dropped as soon as it isn't needed
+        Capture.discard();
+        Shell.hide(root.namespace);
+    }
+
+    function select(x: length, y: length, width: length, height: length) {
+        root.sel-x = x;
+        root.sel-y = y;
+        root.sel-width = width;
+        root.sel-height = height;
+        root.has-selection = true;
+    }
+
+    function pick-mode(pick: Pick) {
+        root.pick = pick;
+        root.has-selection = false;
+        root.window-held = false;
+        root.failure = "";
+        if pick == Pick.screen { root.select(0px, 0px, root.width, root.height); }
+    }
+
+    // the selection, in the still's pixels, to a file the editor opens, else to a file and the
+    // clipboard
+    function capture() {
+        if root.saving || !root.has-selection || root.sel-width < 4px || root.sel-height < 4px || !Capture.has-still {
+            return;
+        }
+        root.saving = true;
+        root.failure = "";
+        root.region = {
+            x: round(root.sel-x / 1px * root.factor),
+            y: round(root.sel-y / 1px * root.factor),
+            width: round(root.sel-width / 1px * root.factor),
+            height: round(root.sel-height / 1px * root.factor),
+        };
+        Capture.save-region(Settings.commands.screenshot-editor != "" ? "~/.cache/screenshot.png"
+            : root.dir + "/screenshot-" + Clock.format(Clock.now, "%Y-%m-%d_%H-%M-%S") + ".png", root.region);
+    }
+
+    changed save-status => {
+        if !root.own || !root.saving {
+            return;
+        }
+        if root.save-status == AttemptStatus.done && Settings.commands.screenshot-editor != "" {
+            // the file is the editor's first argument: `satty --filename "$1"`
+            Exec.spawn(["sh", "-c", Settings.commands.screenshot-editor, "screenshot-editor", Capture.saved-path]);
+            root.dismiss();
+        } else if root.save-status == AttemptStatus.done {
+            Capture.copy-region(root.region);
+        } else if root.save-status == AttemptStatus.failed {
+            root.saving = false;
+            root.failure = Capture.save-attempt().failure.detail;
+        }
+    }
+
+    changed copy-status => {
+        if !root.own || !root.saving {
+            return;
+        }
+        if root.copy-status == AttemptStatus.done {
+            root.dismiss();
+        } else if root.copy-status == AttemptStatus.failed {
+            root.saving = false;
+            root.failure = Capture.copy-attempt().failure.detail;
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            if root.tools && (event.text == Key.Return || event.text == " ") {
+                root.capture();
+                return accept;
+            }
+            reject
+        }
+
+        if root.own && Capture.has-still: view := Rectangle {
+            // the still first, then the dim, then the tools rising out of the bottom edge
+            appear := Appear { }
+            property <bool> up: appear.appeared && !root.saving;
+
+            Image {
+                source: Capture.still;
+                width: parent.width;
+                height: parent.height;
+                image-fit: fill;
+            }
+            Rectangle {
+                background: #00000080;
+                opacity: appear.appeared ? 1 : 0;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            }
+
+            // the selection, undimmed, its corners marked and its size beside it
+            if root.has-selection: Rectangle {
+                x: root.sel-x;
+                y: root.sel-y;
+                width: root.sel-width;
+                height: root.sel-height;
+                clip: true;
+                Image {
+                    x: -root.sel-x;
+                    y: -root.sel-y;
+                    source: Capture.still;
+                    width: root.width;
+                    height: root.height;
+                    image-fit: fill;
+                }
+                Rectangle {
+                    border-width: 1.5px;
+                    border-color: Theme.palette.pink;
+                }
+            }
+            if root.has-selection: Rectangle {
+                for mark in [
+                    { x: 0, y: 0, commands: "M 2 14 L 2 2 L 14 2" },
+                    { x: 1, y: 0, commands: "M 2 2 L 14 2 L 14 14" },
+                    { x: 0, y: 1, commands: "M 2 2 L 2 14 L 14 14" },
+                    { x: 1, y: 1, commands: "M 14 2 L 14 14 L 2 14" },
+                ]: Path {
+                    x: mark.x == 0 ? root.sel-x - 4px : root.sel-x + root.sel-width - self.width + 4px;
+                    y: mark.y == 0 ? root.sel-y - 4px : root.sel-y + root.sel-height - self.height + 4px;
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: mark.commands;
+                    stroke: Theme.palette.pink;
+                    stroke-width: 3px;
+                }
+                // the size in the still's pixels, under the selection or inside its foot
+                Rectangle {
+                    property <bool> below: root.sel-y + root.sel-height + 8px + self.height <= root.height;
+                    x: clamp(root.sel-x, 0px, root.width - self.width);
+                    y: self.below ? root.sel-y + root.sel-height + 8px : root.sel-y + root.sel-height - self.height - 8px;
+                    width: size-text.preferred-width + 14px;
+                    height: 20px;
+                    border-radius: self.height / 2;
+                    background: Theme.background.with-alpha(0.85);
+                    size-text := Caption {
+                        text: round(root.sel-width / 1px * root.factor) + " × " + round(root.sel-height / 1px * root.factor);
+                        color: Theme.foreground;
+                    }
+                }
+            }
+
+            // region: drag
+            if root.pick == Pick.region: TouchArea {
+                mouse-cursor: crosshair;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        root.dragging = true;
+                        root.start-x = self.mouse-x;
+                        root.start-y = self.mouse-y;
+                        root.has-selection = false;
+                    } else if event.kind == PointerEventKind.up && root.dragging {
+                        root.dragging = false;
+                        if !root.tools { root.capture(); }
+                    }
+                }
+                moved => {
+                    if root.dragging {
+                        let x = clamp(self.mouse-x, 0px, root.width);
+                        let y = clamp(self.mouse-y, 0px, root.height);
+                        root.select(min(root.start-x, x), min(root.start-y, y), abs(x - root.start-x), abs(y - root.start-y));
+                    }
+                }
+            }
+
+            // window: the compositor's boxes by stacking order, origin under the bar; a click holds one
+            if root.pick == Pick.window: Rectangle {
+                for window in Compositor.windows: Rectangle {
+                    visible: window.visible && window.has-workspace-index && window.output == Screen.name;
+                    property <length> origin-y: root.height - Compositor.workspaces[window.workspace-index].height * 1px;
+                    x: window.x * 1px;
+                    y: self.origin-y + window.y * 1px;
+                    width: window.width * 1px;
+                    height: window.height * 1px;
+                    z: window.z;
+                    accessible-role: button;
+                    accessible-label: window.title;
+                    accessible-action-default => { root.select(self.x, self.y, self.width, self.height); }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.window-held = true;
+                            root.select(parent.x, parent.y, parent.width, parent.height);
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.move && !root.window-held {
+                                root.select(parent.x, parent.y, parent.width, parent.height);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // screen: everything is picked already; a click captures it
+            if root.pick == Pick.screen: TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.capture(); }
+            }
+
+            // the tools, out of the bottom bezel: Shift+Print's picker over the key hints
+            body := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height;
+                width: content.preferred-width;
+                height: view.up ? content.preferred-height : 0;
+                // the body grows out of the island or bezel it hangs from
+                // atria: allow(size-animated)
+                animate height {
+                    duration: view.up ? Motion.grow : Motion.fold;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                background: Theme.background;
+                drop-shadow-blur: Style.lift-blur;
+                drop-shadow-offset-y: -Style.lift-offset;
+                drop-shadow-color: self.height > 0 ? Style.lift : transparent;
+                border-top-left-radius: Style.grown-radius;
+                border-top-right-radius: Style.grown-radius;
+                clip: true;
+
+                // clicks between the buttons don't start a region below
+                TouchArea { }
+
+                content := VerticalLayout {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.preferred-height;
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    padding: Style.inset-tight;
+                    // the body covers the bezel's strip below it
+                    padding-bottom: 10px + Style.bezel;
+                    spacing: 10px;
+                    opacity: view.up ? 1 : 0;
+                    animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+                    if root.tools: HorizontalLayout {
+                        spacing: 6px;
+                        SegmentTrack {
+                            slot: 0;
+                            slide: Motion.morph;
+                            Segment {
+                                slot: 0;
+                                glyph: "\u{f125}";
+                                text: @tr("Selection");
+                                chosen: root.pick == Pick.region;
+                                accent: Theme.palette.pink;
+                                clicked => { root.pick-mode(Pick.region); }
+                            }
+                            Segment {
+                                slot: 0;
+                                glyph: "\u{f2d0}";
+                                text: @tr("Window");
+                                chosen: root.pick == Pick.window;
+                                accent: Theme.palette.pink;
+                                clicked => { root.pick-mode(Pick.window); }
+                            }
+                            Segment {
+                                slot: 0;
+                                glyph: "\u{f108}";
+                                text: @tr("Screen");
+                                chosen: root.pick == Pick.screen;
+                                accent: Theme.palette.pink;
+                                clicked => { root.pick-mode(Pick.screen); }
+                            }
+                        }
+                        Rectangle { width: 10px; }
+                        Button {
+                            glyph: "\u{f030}";
+                            text: @tr("Capture");
+                            accent: Theme.palette.pink;
+                            checked: root.has-selection;
+                            enabled: root.has-selection && !root.saving;
+                            clicked => { root.capture(); }
+                        }
+                        Button {
+                            glyph: "\u{f00d}";
+                            label: @tr("Close");
+                            flat: true;
+                            clicked => { root.dismiss(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        if root.failure != "": Caption {
+                            text: @tr("Failed: {}", root.failure);
+                            color: Theme.palette.red;
+                        }
+                        if root.failure == "": Hint {
+                            hint: {
+                                label: !root.tools || root.pick == Pick.region ? @tr("drag a region")
+                                    : root.pick == Pick.window ? @tr("click a window")
+                                    : @tr("click captures the screen"),
+                                key: "",
+                            };
+                        }
+                        if root.failure == "" && root.tools: Hint {
+                            hint: { label: @tr("capture"), key: "Return" };
+                            primary: true;
+                            accent: Theme.palette.pink;
+                        }
+                        if root.failure == "": Hint { hint: { label: @tr("cancel"), key: "Escape" }; }
+                    }
+                }
+            }
+            if body.height > 0: Flare {
+                x: body.x - self.width;
+                y: parent.height - Style.bezel - self.height;
+                left: true;
+                up: true;
+            }
+            if body.height > 0: Flare {
+                x: body.x + body.width;
+                y: parent.height - Style.bezel - self.height;
+                up: true;
+            }
+        }
+    }
+}

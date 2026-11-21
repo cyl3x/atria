@@ -1,0 +1,52 @@
+// What the controller's wheel (windows/wheel.slint) is drawn with: the pointed slice's wedge, and
+// where a direction points.
+
+/// The slice of `count`, clockwise from the top, a stick (`x`, `y` in -1..1, up negative) points
+/// at; `current` inside `dead`, and kept until the stick is a tenth of a slice past its boundary.
+export global WheelAim {
+    public pure function slice(x: float, y: float, count: int, current: int, dead: float) -> int {
+        if count <= 0 || Math.sqrt(x * x + y * y) < dead { return current; }
+        let at = Math.mod(Math.atan2(x, -y) / 1deg + 360, 360) / 360 * count;
+        let nearest = Math.mod(Math.round(at), count);
+        if current >= 0 && current < count && nearest != current {
+            let away = Math.abs(Math.mod(at - current + 1.5 * count, count) - count / 2);
+            if away < 0.6 { return current; }
+        }
+        return nearest;
+    }
+}
+
+/// The wedge of slice `index` of `count`, between `inner` and `outer` round (`cx`, `cy`) of its
+/// own box: give it its parent's size to draw over it.
+export component WheelWedge inherits Path {
+    in property <int> index;
+    in property <int> count;
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> inner;
+    in property <length> outer;
+    in property <color> color;
+
+    property <angle> at: root.index / max(root.count, 1) * 360deg;
+    property <angle> half: 180deg / max(root.count, 1);
+    property <float> x0: root.cx / 1px;
+    property <float> y0: root.cy / 1px;
+    property <float> r1: root.inner / 1px;
+    property <float> r2: root.outer / 1px;
+    // a lone slice is the whole ring: two half arcs, as one arc can't close on itself
+    property <bool> whole: root.count == 1;
+
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    fill: root.color;
+    commands: root.whole
+        ? "M " + root.x0 + " " + (root.y0 - root.r2) + " A " + root.r2 + " " + root.r2 + " 0 1 1 " + root.x0 + " " + (root.y0 + root.r2)
+            + " A " + root.r2 + " " + root.r2 + " 0 1 1 " + root.x0 + " " + (root.y0 - root.r2)
+            + " M " + root.x0 + " " + (root.y0 - root.r1) + " A " + root.r1 + " " + root.r1 + " 0 1 0 " + root.x0 + " " + (root.y0 + root.r1)
+            + " A " + root.r1 + " " + root.r1 + " 0 1 0 " + root.x0 + " " + (root.y0 - root.r1) + " Z"
+        : "M " + (root.x0 + root.r2 * Math.sin(root.at - root.half)) + " " + (root.y0 - root.r2 * Math.cos(root.at - root.half))
+            + " A " + root.r2 + " " + root.r2 + " 0 0 1 " + (root.x0 + root.r2 * Math.sin(root.at + root.half)) + " " + (root.y0 - root.r2 * Math.cos(root.at + root.half))
+            + " L " + (root.x0 + root.r1 * Math.sin(root.at + root.half)) + " " + (root.y0 - root.r1 * Math.cos(root.at + root.half))
+            + " A " + root.r1 + " " + root.r1 + " 0 0 0 " + (root.x0 + root.r1 * Math.sin(root.at - root.half)) + " " + (root.y0 - root.r1 * Math.cos(root.at - root.half))
+            + " Z";
+}

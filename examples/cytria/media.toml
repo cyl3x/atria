@@ -1,0 +1,258 @@
+# The README media (cargo run -p atria-e2e --example media -- examples/cytria OUT). Each capture's crop and steps are described in
+# crates/testing/e2e/examples/media/flow.rs; every one is checked for placement before it is taken.
+
+# the icons of the applications, in the GTK setting the shell reads
+icon-theme = "Papirus"
+
+# sway as the shell is meant to run: tiled windows with the gap and border the README names
+sway = [
+    "gaps inner all set 8",
+    "gaps outer all set 8",
+    "default_border pixel 2",
+    "for_window [app_id=\".*\"] border pixel 2",
+    "[app_id=\".*\"] border pixel 2",
+    "client.focused #70a5fa #1E2227 #CDD6F4 #70a5fa #70a5fa",
+    "client.unfocused #383D46 #1E2227 #99a1b7 #383D46 #383D46",
+]
+
+# Escape closes what a capture opened: a menu, the disc, a dialog, the screenshot tool
+between = [
+    "call panel-close",
+    "fakes pad release guide",
+    "fakes pad tap circle",
+    "key Escape",
+    "sway-quiet [title=foot] kill",
+    "settle",
+]
+
+# the disc, filled as a power user's would be: only for the run, with tools that do nothing
+[[settings.toolbar]]
+tools = [
+    { icon = "", label = "Screenshot", description = "Pick a region, a window or the screen", exec = "true", key = "Shift Print" },
+    { icon = "", label = "Screencast", description = "Choose what to share", exec = "true", key = "Super Shift c" },
+    { icon = "", label = "Recorder", description = "Record the screen, again to stop", exec = "true", key = "Super Shift r" },
+]
+[[settings.toolbar]]
+tools = [
+    { icon = "", label = "OCR", description = "Copy the text of a region", exec = "true", key = "Super Shift o" },
+    { icon = "", label = "Translate", description = "Translate the selection", exec = "true", key = "Super Shift t" },
+    { icon = "", label = "Grammar", description = "Check the clipboard's language", exec = "true", key = "Super Shift g" },
+    { icon = "", label = "Dictionary", description = "Look a word up", exec = "true", key = "Super Shift y" },
+]
+[[settings.toolbar]]
+tools = [
+    { icon = "", label = "Colour", description = "Pick a colour from the screen", exec = "true", key = "Super Shift p" },
+    { icon = "", label = "Windows", description = "Inspect the focused window", exec = "true", key = "Super Shift i" },
+    { icon = "", label = "Magnifier", description = "Zoom into the screen", exec = "true", key = "Super plus" },
+    { icon = "", label = "Ruler", description = "Measure on the screen", exec = "true", key = "Super Shift m" },
+]
+[[settings.toolbar]]
+tools = [
+    { icon = "", label = "Draw", description = "Draw on the screen", exec = "true", key = "Super Shift d" },
+    { icon = "", label = "Annotate", description = "Mark up the last screenshot", exec = "true", key = "Super Shift a" },
+    { icon = "", label = "Highlight", description = "Highlight the pointer", exec = "true", key = "Super Shift h" },
+]
+[[settings.toolbar]]
+tools = [
+    { kind = "idle-inhibitor" },
+    { kind = "keyboard" },
+    { icon = "", label = "Displays", description = "Switch the display layout", panel = "display", key = "Super p" },
+    { icon = "", label = "Night", description = "Warm the screen's colours", exec = "true", key = "Super Shift n" },
+]
+[[settings.toolbar]]
+tools = [
+    { icon = "", label = "Clipboard", description = "Search the clipboard's history", exec = "true", key = "Super v" },
+    { icon = "", label = "Emoji", description = "Pick an emoji", exec = "true", key = "Super period" },
+    { icon = "", label = "Calculator", description = "Calculate", exec = "true", key = "Super c" },
+    { icon = "", label = "Snippets", description = "Paste a saved snippet", exec = "true", key = "Super Shift v" },
+]
+
+
+# the terminals' colours: the theme's, with a matching palette
+[terminal]
+background = "#1E2227"
+foreground = "#CDD6F4"
+regular = ["#252C34", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#bd8df7", "#71d8eb", "#CDD6F4"]
+bright = ["#383D46", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#f5a9e1", "#71d8eb", "#ffffff"]
+
+
+# the showcase: the launcher, a dropdown unfolding from the bar, the tool disc (the longest beat)
+# and a volume change, from the idle desktop back to it
+[[capture]]
+name = "showcase"
+kind = "gif"
+fps = 30
+mp4 = true
+budget = 8_000_000
+crop = "full"
+steps = [
+    "settle", "record", "wait 1000",
+    "call menu-toggle launcher", "wait 600", "type t", "wait 180", "type e", "wait 180", "type r", "wait 900",
+    "key Escape", "wait 800",
+    "call panel-toggle media", "wait 2400", "call panel-close", "wait 800",
+    "call toolbar-toggle", "wait 1600", "key Tab", "wait 500", "key Right", "wait 500", "key Right", "wait 500",
+    "key Up", "wait 1100", "key Escape", "wait 900",
+    "call volume-down", "wait 250", "call volume-down", "wait 1000",
+    "call volume-up", "wait 250", "call volume-up", "wait 2200",
+    "stop",
+]
+
+[[capture]]
+name = "hero"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle media", "wait 800", "settle"]
+
+[[capture]]
+name = "calendar"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle calendar", "wait 800", "settle"]
+
+[[capture]]
+name = "system"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle system", "wait 2500", "settle"]
+
+[[capture]]
+name = "display"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle display", "wait 800", "settle"]
+
+[[capture]]
+name = "audio"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle audio", "wait 800", "settle"]
+
+[[capture]]
+name = "battery"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle battery", "wait 800", "settle"]
+
+[[capture]]
+name = "bluetooth"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle bluetooth", "wait 1000", "settle"]
+
+[[capture]]
+name = "network"
+kind = "shot"
+crop = "full"
+steps = ["call panel-toggle network", "wait 1000", "settle"]
+
+[[capture]]
+name = "launcher"
+kind = "shot"
+crop = "full"
+steps = ["call menu-toggle launcher", "wait 600", "type te", "wait 800", "settle"]
+
+[[capture]]
+name = "calculator"
+kind = "shot"
+crop = "full"
+steps = ["call menu-toggle calculator", "wait 600", "type 12*7", "wait 800", "settle"]
+
+[[capture]]
+name = "switcher"
+kind = "shot"
+crop = "full"
+steps = ["call switcher-show", "wait 600", "call switcher-next", "wait 800", "settle"]
+
+[[capture]]
+name = "power"
+kind = "shot"
+crop = "full"
+steps = ["call menu-toggle power", "wait 800", "settle"]
+
+[[capture]]
+name = "bluetooth-menu"
+kind = "shot"
+crop = "full"
+steps = ["call menu-toggle bluetooth", "wait 1000", "settle"]
+
+[[capture]]
+name = "windows"
+kind = "shot"
+crop = "full"
+steps = ["call menu-toggle windows", "wait 800", "settle"]
+
+[[capture]]
+name = "osd"
+kind = "shot"
+crop = "full"
+steps = ["call volume-down", "wait 150", "call volume-down", "wait 150", "call volume-down", "wait 150", "call volume-down", "wait 150", "call volume-down", "wait 300", "settle"]
+
+[[capture]]
+name = "tools"
+kind = "shot"
+crop = "full"
+steps = ["call toolbar-toggle", "wait 1200", "settle"]
+
+[[capture]]
+name = "wheel"
+kind = "shot"
+crop = "full"
+steps = ["fakes pad press guide", "wait 700", "settle"]
+
+[[capture]]
+name = "screenshot"
+kind = "shot"
+crop = "full"
+steps = ["call screenshot tools", "wait 1500", "settle"]
+
+[[capture]]
+name = "chooser"
+kind = "shot"
+crop = "full"
+steps = ["sway exec atria msg call screencast-chooser", "wait 1500", "settle"]
+
+[[capture]]
+name = "polkit"
+kind = "shot"
+crop = "full"
+steps = [
+    "fakes polkit request --detach --message \"Authentication is required to install software\"",
+    "wait 1200", "settle",
+]
+
+[[capture]]
+name = "pinentry"
+kind = "shot"
+crop = "full"
+steps = ['''sway exec "printf 'SETDESC Enter the passphrase to unlock the key\nGETPIN\n' | pinentry-atria"''', "wait 1500", "settle"]
+
+[[capture]]
+name = "banner"
+kind = "shot"
+crop = "full"
+steps = [
+    "notify Mail \"Ada Lovelace\" \"Notes on the engine are attached\" internet-mail", "wait 800", "settle",
+]
+
+[[capture]]
+name = "notifications"
+kind = "shot"
+crop = "full"
+steps = [
+    "notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 400",
+    "notify Mail \"Ada Lovelace\" \"Notes on the engine are attached\" internet-mail", "wait 3000",
+    "call panel-toggle notifications", "wait 1000", "settle",
+]
+
+[[capture]]
+name = "keyboard"
+kind = "shot"
+crop = "full"
+steps = ["call toggle-keyboard", "wait 1200", "settle"]
+
+[[capture]]
+name = "lock"
+kind = "shot"
+shell = "lock-shell"
+crop = "full"
+steps = ["fakes logind lock", "wait 3000", "settle"]

@@ -1,0 +1,367 @@
+// The network dropdown: what the connection is and what goes through it, VPNs to switch, and the
+// Wi-Fi networks in range to join.
+
+import { AttemptStatus, Lists } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { Network, NetworkAccessPoint, NetworkAttempt, NetworkConnectionKind, NetworkConnectivity, NetworkFailureReason, NetworkSecurity, NetworkTraffic } from "@atria/network.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, ListGroup, ListRow, Switch, TextField } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { NetworkGlyphs } from "../lib/glyphs.slint";
+import { ScrollColumn } from "../lib/layout.slint";
+import { Caption, EmptyState, Glyph, Label, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { PanelFooter } from "parts.slint";
+import { Settings } from "../settings.slint";
+import { Panels } from "../state.slint";
+import { Style } from "../style.slint";
+
+// an address, copied to the clipboard on a click
+component AddressLine inherits VerticalLayout {
+    in property <string> address;
+    in property <int> prefix;
+    property <bool> copied;
+
+    padding-top: 4px;
+
+    Timer {
+        interval: 1500ms;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+
+    Caption {
+        text: root.copied ? "copied" : root.address + "/" + root.prefix;
+        color: touch.has-hover ? Theme.foreground : Theme.muted;
+        overflow: elide;
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Exec.shell("wl-copy " + root.address);
+                root.copied = true;
+            }
+        }
+    }
+}
+
+global NetworkText {
+    public pure function failure(reason: NetworkFailureReason) -> string {
+        return reason == NetworkFailureReason.no-secrets ? "wrong or missing password"
+            : reason == NetworkFailureReason.auth-failed ? "authentication failed"
+            : reason == NetworkFailureReason.timed-out ? "no answer in time"
+            : reason == NetworkFailureReason.config-failed ? "its settings can't be applied"
+            : reason == NetworkFailureReason.ip-config ? "no address came (DHCP)"
+            : reason == NetworkFailureReason.ssid-not-found ? "the network isn't in range"
+            : reason == NetworkFailureReason.firmware-missing ? "firmware is missing"
+            : reason == NetworkFailureReason.carrier ? "the cable is unplugged" : "it failed";
+    }
+
+}
+
+export component NetworkPanel inherits VerticalLayout {
+    property <bool> has-wifi: Lists.count-network-device(Network.devices, [Lists.equals("kind", "wifi")]) > 0;
+    property <bool> wifi-on: root.has-wifi && Network.wireless-enabled;
+    property <bool> wired: Network.has-primary && Network.primary.kind == NetworkConnectionKind.ethernet;
+    property <bool> on-wifi: Network.has-primary && Network.primary.kind == NetworkConnectionKind.wifi && Network.primary.has-access-point;
+    property <bool> portal: Network.connectivity == NetworkConnectivity.portal;
+    property <bool> limited: Network.connectivity == NetworkConnectivity.limited;
+    property <int> networks: Lists.count-network-access-point(Network.access-points, [Lists.differs("ssid", "")]);
+    property <int> vpns: Lists.count-network-saved-connection(Network.saved-connections, [Lists.one-of("kind", ["vpn", "wireguard"])]);
+    property <string> primary-interface: Network.primary.device-id;
+    // the network asking for its password, by ssid: scans replace the access points
+    property <string> asking;
+    property <bool> scanned;
+    // a rescan was asked for a moment ago: the service says nothing while it scans
+    property <bool> rescanning;
+    // the last failure to connect, kept for a while
+    property <string> failed;
+
+    pure function locked(security: NetworkSecurity) -> bool {
+        return security != NetworkSecurity.open && security != NetworkSecurity.enhanced-open;
+    }
+
+    // 802.1X and WEP want more than one password, which the shell can't ask for
+    pure function by-hand(security: NetworkSecurity) -> bool {
+        return security == NetworkSecurity.enterprise || security == NetworkSecurity.wep;
+    }
+
+    pure function security-text(security: NetworkSecurity) -> string {
+        return security == NetworkSecurity.personal ? "Password"
+            : security == NetworkSecurity.enterprise ? "Enterprise · set up in Connections"
+            : security == NetworkSecurity.wep ? "WEP · set up in Connections"
+            : security == NetworkSecurity.enhanced-open ? "Open, encrypted" : "Open";
+    }
+
+    // a join or an activation ended: a failure is kept for a while
+    function joined(name: string, attempt: NetworkAttempt) {
+        if attempt.status == AttemptStatus.failed {
+            root.failed = name + ": " + NetworkText.failure(attempt.failure.reason);
+            forget.running = true;
+        }
+    }
+
+    function join(point: NetworkAccessPoint) {
+        if !point.saved && root.by-hand(point.security) {
+            Panels.close();
+            if Settings.commands.nm-editor != "" { Exec.spawn(["sh", "-c", Settings.commands.nm-editor]); }
+        } else if point.saved || !root.locked(point.security) {
+            Network.connect-access-point(point.device-id, point.ssid, point.security, "");
+        } else {
+            root.asking = root.asking == point.ssid ? "" : point.ssid;
+        }
+    }
+
+    property <color> accent: Theme.palette.cyan;
+    spacing: 0;
+
+    forget := Timer {
+        interval: 20s;
+        running: false;
+        triggered => {
+            root.failed = "";
+            self.running = false;
+        }
+    }
+
+    Card {
+        accent: root.accent;
+        width: Style.panel-width;
+
+        Timer {
+            running: root.wifi-on && root.networks == 0 && !root.scanned;
+            interval: 8s;
+            triggered => { root.scanned = true; }
+        }
+
+        Timer {
+            running: root.rescanning;
+            interval: 4s;
+            triggered => { root.rescanning = false; }
+        }
+
+
+        CardHeader {
+            glyph: "\u{f1eb}";
+            title: "Network";
+            accent: root.accent;
+            if root.has-wifi: Switch {
+                id: "wifi";
+                label: "Wi-Fi";
+                on: Network.wireless-enabled;
+                accent: root.accent;
+                enabled: Network.wireless-hardware-enabled;
+                toggled => { Network.set-wireless-enabled(!Network.wireless-enabled); }
+            }
+        }
+
+        Rectangle {
+            background: Theme.raised;
+            border-radius: Theme.radius;
+            VerticalLayout {
+                padding: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Glyph {
+                        text: root.wired ? "\u{f796}" : root.on-wifi ? NetworkGlyphs.signal(Network.primary.access-point.strength, false) : "\u{f127}";
+                        color: Network.has-primary && !root.portal && !root.limited ? root.accent : Theme.palette.yellow;
+                        font-size: Theme.font-size;
+                    }
+                    Label {
+                        horizontal-stretch: 1;
+                        font-size: Theme.font-size;
+                        overflow: elide;
+                        text: root.wired ? "Wired " + Network.primary.device-id
+                            : root.on-wifi ? Network.primary.access-point.ssid + " · " + Fmt.percent(Network.primary.access-point.strength) : "Disconnected";
+                    }
+                }
+                if root.portal || root.limited: HorizontalLayout {
+                    padding-top: 4px;
+                    Label {
+                        horizontal-stretch: 1;
+                        text: root.portal ? "Sign-in required" : "No internet access";
+                        color: Theme.palette.yellow;
+                        font-size: Theme.caption-size;
+                    }
+                    if root.portal: Button {
+                        id: "portal";
+                        text: "Open login page";
+                        small: true;
+                        clicked => {
+                            Panels.close();
+                            // any plain http page gets redirected to the portal
+                            Exec.spawn(["xdg-open", "http://neverssl.com"]);
+                        }
+                    }
+                }
+                if root.failed != "": Label {
+                    text: "Couldn't connect: " + root.failed;
+                    color: Theme.palette.red;
+                    font-size: Theme.caption-size;
+                    wrap: word-wrap;
+                }
+                // the rates need two samples a second apart: a blank line holds their place;
+                // the call samples, so only while this dropdown is open
+                if Network.has-primary: VerticalLayout {
+                    padding-top: 4px;
+                    property <NetworkTraffic> traffic: Network.traffic(root.primary-interface);
+                    Caption {
+                        text: !parent.traffic.known ? " "
+                            : "↑ " + Fmt.rate(parent.traffic.tx-bytes-per-second) + "   ↓ " + Fmt.rate(parent.traffic.rx-bytes-per-second);
+                    }
+                }
+                for device in Network.devices: VerticalLayout {
+                    if root.wired && device.id == root.primary-interface && device.has-link-speed: Caption {
+                        text: Fmt.link-speed(device.link-speed) + " link";
+                    }
+                    for address in device.ipv4: AddressLine {
+                        visible: Network.has-primary && device.id == root.primary-interface;
+                        height: self.visible ? self.preferred-height : 0;
+                        address: address.address;
+                        prefix: address.prefix;
+                    }
+                    for address in device.ipv6: AddressLine {
+                        visible: Network.has-primary && device.id == root.primary-interface && !Strings.matches("^fe80", address.address);
+                        height: self.visible ? self.preferred-height : 0;
+                        address: address.address;
+                        prefix: address.prefix;
+                    }
+                }
+            }
+        }
+
+        if root.vpns > 0: SectionLabel { label: "VPN"; }
+
+        // no spacing: the loop keeps an empty slot for every connection that isn't a VPN
+        if root.vpns > 0: ListGroup {
+            spacing: 0;
+            for connection in Network.saved-connections: VerticalLayout {
+                property <bool> shown: connection.kind == NetworkConnectionKind.vpn || connection.kind == NetworkConnectionKind.wireguard;
+                property <bool> active: Lists.count-network-active-connection(Network.active-connections, [Lists.equals("id", connection.id), Lists.equals("state", "activated")]) > 0;
+                property <bool> pending: Lists.count-network-active-connection(Network.active-connections, [Lists.equals("id", connection.id), Lists.one-of("state", ["activating", "deactivating"])]) > 0;
+                property <NetworkAttempt> attempt: Network.set-active-attempt(connection.id);
+                changed attempt => { root.joined(connection.name, self.attempt); }
+                if self.shown: vpn := ListRow {
+                    property <bool> active: parent.active;
+                    property <bool> pending: parent.pending;
+                    id: "vpn/" + connection.id;
+                    glyph: "\u{f3ed}";
+                    title: connection.name;
+                    subtitle: self.pending ? (self.active ? "Disconnecting…" : "Connecting…")
+                        : self.active ? "Connected" : connection.kind == NetworkConnectionKind.wireguard ? "WireGuard" : "VPN";
+                    accent: root.accent;
+                    clicked => { vpn.flip(); }
+                    function flip() {
+                        if !self.pending {
+                            Network.set-active(connection.id, !self.active);
+                        }
+                    }
+                    Switch {
+                        id: vpn.id + "/switch";
+                        label: connection.name;
+                        navigable: vpn.holds-cursor;
+                        on: vpn.active;
+                        pending: vpn.pending;
+                        accent: root.accent;
+                        toggled => { vpn.flip(); }
+                    }
+                }
+            }
+        }
+
+        if root.has-wifi: SectionLabel { label: "Wi-Fi networks"; }
+
+        if root.has-wifi && (!root.wifi-on || root.networks == 0): EmptyState {
+            glyph: "\u{f1eb}";
+            title: !Network.wireless-hardware-enabled ? "Blocked by the hardware switch" : !Network.wireless-enabled ? "Wi-Fi is off"
+                : root.scanned ? "No networks found" : "Scanning…";
+            hint: Network.wireless-hardware-enabled && !Network.wireless-enabled ? "Turn it on above" : "";
+        }
+
+        if root.wifi-on && root.networks > 0: ListGroup {
+            ScrollColumn {
+                limit: 380px;
+                spacing: 0;
+                for point in Network.access-points: VerticalLayout {
+                    property <bool> shown: point.ssid != "";
+                    property <NetworkAttempt> attempt: Network.connect-access-point-attempt(point.device-id, point.ssid);
+                    changed attempt => { root.joined(point.ssid, self.attempt); }
+                    padding-bottom: self.shown ? 1px : 0;
+                    if self.shown: VerticalLayout {
+                        spacing: 2px;
+                        row := ListRow {
+                            id: "wifi/" + point.id;
+                            glyph: NetworkGlyphs.signal(point.strength, root.locked(point.security));
+                            title: point.ssid;
+                            subtitle: point.active ? "Connected" : point.saved ? "Saved" : root.security-text(point.security);
+                            selected: point.active;
+                            accent: root.accent;
+                            clicked => {
+                                if !point.active { root.join(point); }
+                            }
+                            Label {
+                                text: Fmt.percent(point.strength);
+                                color: row.fg;
+                                opacity: 0.75;
+                                font-size: Theme.caption-size;
+                            }
+                            if point.active: Button {
+                                id: row.id + "/disconnect";
+                                navigable: row.holds-cursor;
+                                text: "Disconnect";
+                                small: true;
+                                clicked => { Network.disconnect-device(point.device-id); }
+                            }
+                            if point.saved && !point.active: HorizontalLayout {
+                                for saved in Network.saved-connections: HorizontalLayout {
+                                    if saved.name == point.ssid && saved.kind == NetworkConnectionKind.wifi: Button {
+                                        id: row.id + "/forget/" + saved.id;
+                                        label: "Forget " + saved.name;
+                                        navigable: row.holds-cursor;
+                                        glyph: "\u{f2ed}";
+                                        danger: true;
+                                        small: true;
+                                        clicked => { Network.forget(saved.id); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.asking == point.ssid: password := TextField {
+                            placeholder: "Password";
+                            input-type: InputType.password;
+                            accepted => {
+                                if self.text != "" {
+                                    Network.connect-access-point(point.device-id, point.ssid, point.security, self.text);
+                                    self.text = "";
+                                    root.asking = "";
+                                }
+                            }
+                            cancelled => { root.asking = ""; }
+                            init => { self.focus-input(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        PanelFooter {
+            glyph: "\u{f013}";
+            text: "Connections";
+            command: Settings.commands.nm-editor;
+            // NetworkManager takes one at most every 10 s
+            if root.wifi-on: Button {
+                id: "rescan";
+                glyph: "\u{f021}";
+                text: root.rescanning ? "Scanning…" : "Rescan";
+                checked: root.rescanning;
+                accent: root.accent;
+                clicked => {
+                    if root.rescanning { return; }
+                    Network.rescan();
+                    root.rescanning = true;
+                    root.scanned = false;
+                }
+            }
+        }
+    }
+}

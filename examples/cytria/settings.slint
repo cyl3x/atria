@@ -1,0 +1,189 @@
+// The config's settings, filled from settings.toml (every key is documented there); the defaults
+// here are what tooling (slint-viewer, the language server) shows.
+
+import { Source } from "@atria/sources.slint";
+import { Palette, ThemeValues } from "lib/values.slint";
+
+/// Where a custom module sits: after the scratchpad, first on the right, after the system module.
+export enum CustomPosition { left, right, stats }
+
+/// A bar module: the value of its source, hidden while that's empty.
+export struct CustomModule {
+    name: string,
+    source: Source,
+    position: CustomPosition,
+    /// Reads its source again when the outputs change.
+    outputs: bool,
+    icon: string,
+    /// The text after the glyph; `{}` is the source's value.
+    format: string,
+    color: color,
+    /// Run through `sh -c` on a click.
+    click: string,
+    /// Characters kept free for the text, so the module doesn't jump as it changes.
+    min-chars: int,
+    tooltip: string,
+}
+
+/// Commands the bar, the dropdowns and the launcher run, through `sh -c`; an empty one hides its
+/// button.
+export struct Commands {
+    /// Arranges outputs; the display dropdown's own arrangement works without it.
+    displays: string,
+    pavucontrol: string,
+    blueman: string,
+    nm-editor: string,
+    btop: string,
+    /// Lists extra launcher entries (`LauncherSearch`, windows/launcher.slint); empty: none.
+    launcher-search: string,
+    /// Opens a screenshot, the file being `$1`: `satty --filename "$1"` or `swappy -f "$1"`; empty:
+    /// the screenshot is saved to the pictures directory and copied.
+    screenshot-editor: string,
+}
+
+/// A tool disc entry's kind: a tool, or a built-in toggle (idle inhibitor, on-screen keyboard).
+export enum ToolKind { tool, idle-inhibitor, keyboard }
+
+/// A tool of the tool disc: it opens the dropdown `panel`, else runs `exec` through `sh -c`
+/// (`exec-right` on a right click); a toggle needs only its `kind`.
+export struct Tool {
+    kind: ToolKind,
+    icon: string,
+    /// The name in the disc's corner, and the button's text without an `icon`.
+    label: string,
+    description: string,
+    exec: string,
+    exec-right: string,
+    panel: string,
+    /// The key binding doing the same, shown in the disc's corner: `Print`, `Ctrl Shift p`.
+    key: string,
+}
+
+/// A spoke of the tool disc, its first tool nearest the corner.
+export struct ToolSpoke {
+    tools: [Tool],
+}
+
+/// The key bindings tooltips mention.
+export struct Keys {
+    notifications: string,
+    toolbar: string,
+}
+
+/// What a slice of the controller's wheel does.
+export enum WheelKind {
+    /// Runs `target` through `sh -c`.
+    exec,
+    /// Opens the dropdown named `target` on the focused output.
+    panel,
+    /// Switches desktop mode, where the sticks point and scroll.
+    desktop,
+    /// Opens the menu named `target`: power, bluetooth, or windows (the window select).
+    menu,
+    /// Opens or closes the on-screen keyboard, for another application's field.
+    keyboard,
+    /// Closes the focused window.
+    close,
+}
+
+/// A slice of the wheel; they run clockwise from the top.
+export struct WheelSlice {
+    name: string,
+    icon: string,
+    label: string,
+    kind: WheelKind,
+    target: string,
+    /// After `exec`, the controller drives what it opened (D-pad arrows, cross Return, circle
+    /// Escape) until circle, cross or 20 s idle: for a launcher outside the shell.
+    navigate: bool,
+}
+
+/// A button desktop mode leaves free, and what it does: a wheel slice's kinds and targets.
+export struct DesktopAction {
+    kind: WheelKind,
+    target: string,
+    /// Only after the button is held 0.6 s, for what can't be taken back.
+    hold: bool,
+}
+
+/// The buttons of desktop mode's actions; the others are the pointer, scrolling, clicks and keys.
+export struct DesktopActions {
+    triangle: DesktopAction,
+    square: DesktopAction,
+    l1: DesktopAction,
+    r1: DesktopAction,
+}
+
+export global Settings {
+    in property <ThemeValues> theme: {
+        background: #1E2227, raised: #252C34, highlight: #323842, selection: #364A62,
+        border: #383D46, foreground: #CDD6F4, muted: #99a1b7, accent: #70a5fa, critical: #f27296,
+        warning: #fada96, success: #92e38a,
+        font-family: "monospace",
+        font-size: 9, caption-size: 7.5, title-size: 13,
+        animation-duration: 120ms,
+    };
+
+    // accents beyond the theme
+    in property <Palette> palette: {
+        blue: #70a5fa, green: #92e38a, red: #f27296, orange: #faa46e,
+        yellow: #fada96, pink: #f5a9e1, purple: #bd8df7, cyan: #71d8eb,
+    };
+
+    // the wallpaper's colour around its picture, which shows in the compositor's gaps
+    in property <color> wallpaper: #040001;
+
+    // glyph fonts, picked by codepoint (Theme.family): Font Awesome's two, else the Nerd Font
+    /// Where screenshots are saved; empty is the XDG pictures directory.
+    in property <string> screenshot-dir: "";
+    in property <string> glyph-font: "CaskaydiaCove Nerd Font";
+    in property <string> solid-font: "Font Awesome 7 Free";
+    in property <string> brands-font: "Font Awesome 7 Brands";
+
+    // window icon rules, regexes (case-insensitive via a leading (?i)): the app id's first match
+    // wins, else the title's; each pattern's glyph has its index
+    in property <[string]> class-patterns;
+    in property <[string]> class-icons;
+    in property <[string]> title-patterns;
+    in property <[string]> title-icons;
+    in property <string> window-icon-default: "\u{f2d0}";
+
+    in property <[CustomModule]> custom-modules;
+
+    // the on-screen keyboard's letters: "us" (QWERTY) or "de" (QWERTZ), lib/key-layouts.slint
+    in property <string> keyboard-layout: "us";
+
+    // the tool disc's spokes, the topmost first; none: no disc, and its toggles are in the system dropdown
+    in property <[ToolSpoke]> toolbar;
+
+    // the temperature the system dropdown's gauge shows: a sensor of the system's (its device and
+    // label, as in /sys/class/hwmon), else the hottest
+    in property <string> temperature-sensor;
+    in property <string> temperature-label;
+    in property <int> temperature-critical: 80;
+    in property <Commands> commands: {
+        displays: "nwg-displays", pavucontrol: "pavucontrol", blueman: "blueman-manager",
+        nm-editor: "nm-connection-editor", btop: "foot -e btop",
+    };
+    in property <[WheelSlice]> wheel: [
+        { name: "launcher", icon: "\u{f002}", label: "Launcher", kind: WheelKind.menu, target: "launcher" },
+        { name: "power", icon: "\u{f011}", label: "Power", kind: WheelKind.menu, target: "power" },
+        { name: "bluetooth", icon: "\u{f294}", label: "Bluetooth", kind: WheelKind.menu, target: "bluetooth" },
+        { name: "windows", icon: "\u{f2d2}", label: "Windows", kind: WheelKind.menu, target: "windows" },
+        { name: "keyboard", icon: "\u{f11c}", label: "Keyboard", kind: WheelKind.keyboard },
+        { name: "desktop", icon: "\u{f245}", label: "Desktop mode", kind: WheelKind.desktop },
+        { name: "terminal", icon: "\u{f120}", label: "Terminal", kind: WheelKind.exec, target: "foot" },
+    ];
+    in property <DesktopActions> desktop: {
+        triangle: { kind: WheelKind.menu, target: "launcher" },
+        square: { kind: WheelKind.menu, target: "windows" },
+        l1: { kind: WheelKind.keyboard },
+        r1: { kind: WheelKind.close, hold: true },
+    };
+    // the key bindings tooltips mention
+    in property <Keys> keys;
+    // proportional, for prose: notification bodies, the dialogs' messages (Prose, lib/text.slint)
+    in property <string> body-font: "sans-serif";
+    // appearance.reduceMotion: nothing moves (Motion.still)
+    in property <bool> reduce-motion;
+}

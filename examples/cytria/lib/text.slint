@@ -1,0 +1,72 @@
+// Text in the bold mono font on whole-pixel advances, glyphs in their icon fonts, and prose in the
+// proportional body font.
+
+import { Strings } from "@atria/strings.slint";
+import { Theme } from "theme.slint";
+
+export component Label inherits Text {
+    color: Theme.foreground;
+    font-family: Theme.font-family;
+    font-size: Theme.label-size;
+    font-weight: 700;
+    letter-spacing: Theme.tracking(self.font-size);
+    vertical-alignment: center;
+}
+
+export component Caption inherits Label {
+    color: Theme.muted;
+    font-size: Theme.caption-size;
+}
+
+export component SectionLabel inherits VerticalLayout {
+    in property <string> label;
+    padding-top: 4px;
+    Caption {
+        text: Strings.upper(root.label);
+        letter-spacing: Theme.tracking(self.font-size) + 1px;
+        overflow: elide;
+    }
+}
+
+/// Running text read rather than scanned (a notification's body, a dialog's message), wrapped.
+export component Prose inherits Text {
+    color: Theme.foreground;
+    font-family: Theme.body-family;
+    font-size: Theme.font-size;
+    wrap: word-wrap;
+    vertical-alignment: top;
+}
+
+export component Glyph inherits Label {
+    font-family: Theme.family(self.text);
+    font-weight: Theme.weight(self.text);
+    letter-spacing: 0;
+}
+
+/// What a list shows while it has nothing: a large muted glyph, what's missing, and what to do.
+export component EmptyState inherits VerticalLayout {
+    in property <string> glyph;
+    in property <string> title;
+    in property <string> hint;
+    in property <length> glyph-size: 22pt;
+    alignment: center;
+    spacing: 6px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    Glyph {
+        horizontal-alignment: center;
+        text: root.glyph;
+        color: Theme.muted.with-alpha(0.6);
+        font-size: root.glyph-size;
+    }
+    Label {
+        horizontal-alignment: center;
+        text: root.title;
+        font-size: Theme.font-size;
+    }
+    if root.hint != "": Caption {
+        horizontal-alignment: center;
+        text: root.hint;
+        wrap: word-wrap;
+    }
+}

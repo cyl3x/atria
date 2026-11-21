@@ -1,0 +1,407 @@
+// The system dropdown (from the CPU, memory or temperature module): CPU, memory and temperature
+// gauges, the CPU's last minute and cores, each chip's hottest sensor, and the busiest processes.
+
+import { Lists } from "@atria/lib.slint";
+import { Strings } from "@atria/strings.slint";
+import { System, SystemCpu, SystemMemory, SystemProcess, SystemSignal, SystemSensor } from "@atria/system.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, ListGroup, ListRow, Segment, SegmentTrack } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { Reserve, ScrollColumn } from "../lib/layout.slint";
+import { Caption, Label, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { PanelFooter } from "parts.slint";
+import { Settings } from "../settings.slint";
+import { Keyboards, Panels, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+// a ring three quarters round, open at the bottom, filled as far as `fraction`, the value in it
+component Gauge inherits Rectangle {
+    in property <float> fraction;
+    in property <color> tint;
+    in property <string> value;
+    in property <string> label;
+    in property <string> detail;
+
+    property <float> f: clamp(root.fraction, 0, 1);
+    // the ring in a 64-unit box: radius 27, the stroke 6 wide
+    property <float> r: 27;
+    pure function at(turn: float) -> string {
+        let angle = 135deg + turn * 270deg;
+        return (32 + root.r * Math.cos(angle)) + " " + (32 + root.r * Math.sin(angle));
+    }
+
+    background: Theme.raised;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.5);
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
+    accessible-value: round(root.f * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+
+    VerticalLayout {
+        padding: 10px;
+        padding-bottom: 8px;
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 64px;
+                height: 64px;
+                Path {
+                    width: 64px;
+                    height: 64px;
+                    viewbox-width: 64;
+                    viewbox-height: 64;
+                    commands: "M " + root.at(0) + " A " + root.r + " " + root.r + " 0 1 1 " + root.at(1);
+                    stroke: Theme.highlight;
+                    stroke-width: 6px;
+                    stroke-line-cap: round;
+                }
+                if root.f > 0.005: Path {
+                    width: 64px;
+                    height: 64px;
+                    viewbox-width: 64;
+                    viewbox-height: 64;
+                    commands: "M " + root.at(0) + " A " + root.r + " " + root.r + " 0 " + (root.f > 2 / 3 ? 1 : 0) + " 1 " + root.at(root.f);
+                    stroke: root.tint;
+                    stroke-width: 6px;
+                    stroke-line-cap: round;
+                }
+                Label {
+                    width: parent.width;
+                    horizontal-alignment: center;
+                    text: root.value;
+                    font-size: 10pt;
+                }
+            }
+        }
+        Label {
+            horizontal-alignment: center;
+            text: root.label;
+            color: root.tint;
+            font-size: Theme.caption-size;
+        }
+        Caption {
+            horizontal-alignment: center;
+            text: root.detail;
+            font-weight: 400;
+            overflow: elide;
+        }
+    }
+}
+
+// a row for a chip's hottest sensor; the chip's other sensors collapse to nothing
+component Sensor inherits Rectangle {
+    in property <[SystemSensor]> list;
+    in property <int> index;
+    property <SystemSensor> sensor: root.list[root.index];
+    // the chip's temperatures, hottest first; the earlier of two equal ones comes first
+    property <[int]> hottest: Lists.sort-system-sensor(root.list, [Lists.equals("device", root.sensor.device)], "value", true);
+    property <bool> shown: root.hottest[0] == root.index;
+    property <bool> hot: root.sensor.value >= Settings.temperature-critical;
+
+    min-height: root.shown ? 26px : 0;
+    max-height: root.shown ? 26px : 0;
+
+    if root.shown: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 10px;
+        Label {
+            horizontal-stretch: 1;
+            text: root.sensor.device;
+            font-size: Theme.caption-size;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: temperature.preferred-width + 14px;
+                height: 18px;
+                border-radius: self.height / 2;
+                background: (root.hot ? Theme.palette.red : Theme.palette.pink).with-alpha(0.16);
+                temperature := Label {
+                    text: Fmt.celsius(root.sensor.value);
+                    color: root.hot ? Theme.palette.red : Theme.palette.pink;
+                    font-size: Theme.caption-size;
+                }
+            }
+        }
+    }
+}
+
+export component SystemPanel inherits Card {
+    // the process asked to end: a second click on it sends the signal
+    property <string> armed;
+    // order the applications by memory rather than CPU
+    property <bool> by-memory;
+    property <[SystemProcess]> processes: root.by-memory ? System.processes-by-memory-every(2s) : System.processes-every(2s);
+
+    // every second while the dropdown is open, instead of the bar's rate
+    property <SystemCpu> cpu: System.cpu-every(1s);
+    property <SystemMemory> memory: System.memory-every(1s);
+    property <float> used: System.has-memory && root.memory.total > 0 ? (root.memory.total - root.memory.available) / root.memory.total : 0;
+    // read only while the dropdown is open (host.slint): some drivers are slow
+    property <[SystemSensor]> sensors: System.sensors("*");
+    // the third gauge's sensor: Settings.temperature-sensor (and -label), else the hottest of all
+    property <[int]> hottest: Lists.sort-system-sensor(root.sensors, [], "value", true);
+    property <int> configured: Settings.temperature-sensor == "" ? -1
+        : Settings.temperature-label == "" ? Lists.find-system-sensor(root.sensors, [Lists.equals("device", Settings.temperature-sensor)])
+        : Lists.find-system-sensor(root.sensors, [Lists.equals("device", Settings.temperature-sensor), Lists.equals("label", Settings.temperature-label)]);
+    property <bool> has-temperature: root.configured >= 0 || root.hottest.length > 0;
+    property <SystemSensor> hottest-sensor: root.configured >= 0 ? root.sensors[root.configured]
+        : root.hottest.length > 0 ? root.sensors[root.hottest[0]] : { };
+    property <bool> hot: root.has-temperature && root.hottest-sensor.value >= Settings.temperature-critical;
+
+    accent: Theme.palette.orange;
+    width: Style.panel-width;
+    spacing: 12px;
+
+    disarm := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            root.armed = "";
+            self.running = false;
+        }
+    }
+
+    CardHeader {
+        glyph: "\u{f2db}";
+        title: "System";
+        accent: root.accent;
+        if System.has-uptime: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: uptime.preferred-width + 14px;
+                height: 20px;
+                border-radius: self.height / 2;
+                background: Theme.raised;
+                uptime := Caption { text: "Up " + Strings.duration(System.uptime); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Gauge {
+            horizontal-stretch: 1;
+            fraction: root.cpu.total;
+            tint: Theme.palette.orange;
+            value: Fmt.percent(root.cpu.total);
+            label: "CPU";
+            detail: System.has-load ? "Load " + Strings.number(System.load.one, 2) : root.cpu.cores.length + " cores";
+        }
+        Gauge {
+            horizontal-stretch: 1;
+            fraction: root.used;
+            tint: Theme.palette.purple;
+            value: Fmt.percent(root.used);
+            label: "Memory";
+            detail: System.has-memory ? Fmt.gib(root.memory.total - root.memory.available) + " / " + Fmt.gib(root.memory.total) + " G" : "";
+        }
+        // the sensors come a moment after opening: the gauge waits empty
+        Gauge {
+            horizontal-stretch: 1;
+            fraction: root.has-temperature ? root.hottest-sensor.value / max(Settings.temperature-critical, 1) : 0;
+            tint: root.hot ? Theme.palette.red : Theme.palette.pink;
+            value: root.has-temperature ? Fmt.celsius(root.hottest-sensor.value) : "–";
+            label: "Temp";
+            detail: root.has-temperature ? root.hottest-sensor.device : "";
+        }
+    }
+
+    // the CPU's last minute, and each core now
+    Rectangle {
+        background: Theme.raised;
+        border-radius: Theme.card-radius;
+        border-width: 1px;
+        border-color: Theme.border.with-alpha(0.5);
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            HorizontalLayout {
+                Caption { horizontal-stretch: 1; text: "Last minute"; }
+                if System.has-load: Caption {
+                    text: "Load " + Strings.number(System.load.one, 2) + " · " + Strings.number(System.load.five, 2) + " · " + Strings.number(System.load.fifteen, 2);
+                    font-weight: 400;
+                }
+            }
+            history := Rectangle {
+                height: 44px;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+                    for value in root.cpu.history: VerticalLayout {
+                        width: (history.width - 59 * 2px) / 60;
+                        alignment: end;
+                        Rectangle {
+                            height: max(2px, value * history.height);
+                            border-radius: min(self.width / 2, 2px);
+                            background: Theme.palette.orange.with-alpha(0.45 + 0.55 * value);
+                        }
+                    }
+                }
+            }
+            // a cell per core, as full as its load
+            HorizontalLayout {
+                height: 10px;
+                spacing: 3px;
+                for core in root.cpu.cores: Rectangle {
+                    background: Theme.highlight;
+                    border-radius: 3px;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(core, 0, 1);
+                        border-radius: 3px;
+                        background: Theme.palette.orange;
+                    }
+                }
+            }
+            if System.has-memory && root.memory.swap-total > 0: Caption {
+                text: "Swap " + Fmt.gib(root.memory.swap-total - root.memory.swap-free) + " / " + Fmt.gib(root.memory.swap-total) + " G · cache " + Fmt.gib(root.memory.cached) + " G";
+                font-weight: 400;
+            }
+        }
+    }
+
+    if root.sensors.length > 0 || State.sensors-height > 0: Reserve {
+        ready: root.sensors.length > 0;
+        last <=> State.sensors-height;
+
+        VerticalLayout {
+            spacing: 6px;
+            if root.sensors.length > 0: SectionLabel { label: "Sensors"; }
+            if root.sensors.length > 0: ListGroup {
+                spacing: 0;
+                for sensor[position] in root.sensors: Sensor {
+                    list: root.sensors;
+                    index: position;
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            SectionLabel {
+                horizontal-stretch: 1;
+                label: "Applications";
+            }
+            SegmentTrack {
+                slot: 4;
+                slide: Motion.morph;
+                Segment {
+                    slot: 4;
+                    id: "by-cpu";
+                    text: "CPU";
+                    chosen: !root.by-memory;
+                    accent: Theme.palette.orange;
+                    small: true;
+                    clicked => { root.by-memory = false; }
+                }
+                Segment {
+                    slot: 4;
+                    id: "by-memory";
+                    text: "Memory";
+                    chosen: root.by-memory;
+                    accent: Theme.palette.purple;
+                    small: true;
+                    clicked => { root.by-memory = true; }
+                }
+            }
+        }
+
+        if root.processes.length == 0: Caption {
+            font-size: Theme.font-size;
+            text: "Sampling…";
+        }
+
+        // the ten busiest, six at a time: the drawer stays on the screen
+        if root.processes.length > 0: ListGroup {
+            ScrollColumn {
+                limit: 6 * 33px;
+                spacing: 1px;
+                accent: root.by-memory ? Theme.palette.purple : Theme.palette.orange;
+                for process in root.processes: ListRow {
+                    title: process.name;
+                    subtitle: "PID " + process.pid;
+                    clickable: false;
+                    min-height: 32px;
+                    Label {
+                        width: 44px;
+                        horizontal-alignment: right;
+                        text: Fmt.percent(process.cpu * max(root.cpu.cores.length, 1));
+                        color: root.by-memory ? Theme.muted : Theme.palette.orange;
+                        font-size: 8pt;
+                    }
+                    Label {
+                        width: 60px;
+                        horizontal-alignment: right;
+                        text: Strings.bytes(process.memory);
+                        color: root.by-memory ? Theme.palette.purple : Theme.muted;
+                        font-size: 8pt;
+                    }
+                    // ends it on a second click
+                    Button {
+                        id: "end/" + process.id;
+                        enabled: process.signalable;
+                        glyph: "\u{f00d}";
+                        text: root.armed == process.id ? "End" : "";
+                        label: "End " + process.name;
+                        checked: root.armed == process.id;
+                        accent: Theme.palette.red;
+                        danger: true;
+                        flat: root.armed != process.id;
+                        small: true;
+                        hpad: 5px;
+                        clicked => {
+                            if root.armed == process.id {
+                                System.signal(process.id, SystemSignal.term);
+                                root.armed = "";
+                            } else {
+                                root.armed = process.id;
+                                if disarm.running { disarm.restart(); } else { disarm.start(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    PanelFooter {
+        glyph: "\u{f2db}";
+        text: "btop";
+        command: Settings.commands.btop;
+        // the bars keep the screen awake while this is on; the tool disc holds the toggles when
+        // there is one
+        if Settings.toolbar.length == 0: Button {
+            id: "idle-inhibitor";
+            glyph: State.idle-inhibited ? "\u{f0e7}" : "\u{f186}";
+            text: "Awake";
+            label: "Keep the screen awake";
+            checked: State.idle-inhibited;
+            clicked => { State.idle-inhibited = !State.idle-inhibited; }
+        }
+        // closed first, so the keyboard types into the focused window
+        if Settings.toolbar.length == 0: Button {
+            id: "keyboard";
+            glyph: "\u{f11c}";
+            text: "Keyboard";
+            label: "On-screen keyboard";
+            checked: State.keyboard-open;
+            clicked => {
+                Panels.close();
+                Keyboards.toggle();
+            }
+        }
+    }
+}

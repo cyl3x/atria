@@ -1,0 +1,207 @@
+// The media dropdown: a card for every player, with its cover, its track, a seek bar, and controls.
+
+import { Media, MediaPlaybackStatus, MediaPlayer } from "@atria/media.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, Slider } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { MediaGlyphs } from "../lib/glyphs.slint";
+import { ScrollColumn } from "../lib/layout.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Panels } from "../state.slint";
+import { Style } from "../style.slint";
+
+component PlayerCard inherits Rectangle {
+    in property <MediaPlayer> player;
+    in property <color> accent;
+    property <bool> playing: root.player.status == MediaPlaybackStatus.playing;
+    property <bool> has-length: root.player.reports-position && root.player.track.has-length && root.player.track.length > 0;
+    // a local cover only (remote ones aren't loaded), cropped square as the box shows it
+    property <image> art: root.player.track.art;
+    // a drag's target, sent a few times a second rather than per pixel
+    property <float> seek-to: -1;
+
+    background: Theme.raised;
+    border-radius: Theme.card-radius;
+    preferred-height: content.preferred-height;
+
+    seek-timer := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            Media.set-position(root.player.id, root.player.track.id, root.seek-to * root.player.track.length);
+            root.seek-to = -1;
+            self.running = false;
+        }
+    }
+
+    content := VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 64px;
+                height: 64px;
+                background: Theme.highlight;
+                border-radius: Theme.radius;
+                clip: true;
+                if root.art.width == 0: Glyph {
+                    text: MediaGlyphs.player(root.player);
+                    color: root.accent;
+                    font-size: 18pt;
+                    horizontal-alignment: center;
+                }
+                if root.art.width > 0: Image {
+                    source: root.art;
+                    image-fit: cover;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label {
+                    text: root.player.track.title != "" ? root.player.track.title : root.player.identity;
+                    font-size: 10pt;
+                    overflow: elide;
+                }
+                if root.player.track.artists.length > 0: Label {
+                    text: root.player.track.artists[0];
+                    font-size: Theme.font-size;
+                    opacity: 0.75;
+                    overflow: elide;
+                }
+                if root.player.track.album != "": Caption {
+                    text: root.player.track.album;
+                    overflow: elide;
+                }
+                if root.player.track.title != "": Caption {
+                    text: root.player.identity;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.has-length: VerticalLayout {
+            spacing: 4px;
+            Slider {
+                id: root.player.id + "/seek";
+                value: root.seek-to >= 0 ? root.seek-to : Media.position-of(root.player.id) / root.player.track.length;
+                accent: root.accent;
+                enabled: root.player.can.seek;
+                moved(value) => {
+                    root.seek-to = value;
+                    seek-timer.running = true;
+                }
+            }
+            HorizontalLayout {
+                Caption { text: Fmt.clock(Media.position-of(root.player.id)); }
+                Rectangle { horizontal-stretch: 1; }
+                Caption { text: Fmt.clock(root.player.track.length); }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            // as wide as the raise button on the right, so the transport stays centred
+            if root.player.can.raise: Rectangle { width: 44px; }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    id: root.player.id + "/previous";
+                    label: "Previous track";
+                    width: 34px;
+                    height: 34px;
+                    border-radius: self.width / 2;
+                    hpad: 0;
+                    vpad: 0;
+                    flat: true;
+                    glyph: "\u{f048}";
+                    enabled: root.player.can.previous;
+                    clicked => { Media.previous(root.player.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    id: root.player.id + "/play";
+                    label: root.playing ? "Pause" : "Play";
+                    width: 40px;
+                    height: 40px;
+                    border-radius: self.width / 2;
+                    hpad: 0;
+                    vpad: 0;
+                    glyph: root.playing ? "\u{f04c}" : "\u{f04b}";
+                    checked: true;
+                    accent: root.accent;
+                    enabled: root.playing ? root.player.can.pause : root.player.can.play;
+                    clicked => { Media.set-status(root.player.id, root.player.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    id: root.player.id + "/next";
+                    label: "Next track";
+                    width: 34px;
+                    height: 34px;
+                    border-radius: self.width / 2;
+                    hpad: 0;
+                    vpad: 0;
+                    flat: true;
+                    glyph: "\u{f051}";
+                    enabled: root.player.can.next;
+                    clicked => { Media.next(root.player.id); }
+                }
+            }
+            // the player's window, apart from the transport
+            if root.player.can.raise: VerticalLayout {
+                alignment: center;
+                padding-left: 10px;
+                Button {
+                    id: root.player.id + "/raise";
+                    label: "Show the player";
+                    width: 34px;
+                    height: 34px;
+                    border-radius: self.width / 2;
+                    hpad: 0;
+                    vpad: 0;
+                    flat: true;
+                    glyph: "\u{f2d0}";
+                    clicked => {
+                        Panels.close();
+                        Media.raise(root.player.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MediaPanel inherits Card {
+    accent: Theme.palette.green;
+    width: Style.panel-width;
+
+    CardHeader {
+        glyph: Media.players.length > 0 ? MediaGlyphs.player(Media.players[0]) : "\u{f04b}";
+        title: "Media";
+        accent: root.accent;
+    }
+
+    if Media.players.length == 0: Caption {
+        font-size: Theme.font-size;
+        text: "Nothing playing";
+    }
+
+    if Media.players.length > 0: ScrollColumn {
+        limit: 460px;
+        spacing: 10px;
+        for player in Media.players: PlayerCard {
+            player: player;
+            accent: root.accent;
+        }
+    }
+}

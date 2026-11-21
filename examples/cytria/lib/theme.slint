@@ -1,0 +1,65 @@
+// The look the shell draws with: settings.toml's theme and palette, the glyph fonts
+// and the mono text's metrics. It reads nothing outside lib/ but the config's Settings global
+// (values.slint says what that declares).
+
+import { Strings } from "@atria/strings.slint";
+import { Settings } from "../settings.slint";
+import { GlyphSets } from "glyph-sets.slint";
+import { Palette } from "values.slint";
+
+export global Theme {
+    out property <color> background: Settings.theme.background;
+    out property <color> raised: Settings.theme.raised;
+    out property <color> highlight: Settings.theme.highlight;
+    out property <color> selection: Settings.theme.selection;
+    out property <color> border: Settings.theme.border;
+    out property <color> foreground: Settings.theme.foreground;
+    out property <color> muted: Settings.theme.muted;
+    out property <color> accent: Settings.theme.accent;
+    out property <color> critical: Settings.theme.critical;
+    out property <color> warning: Settings.theme.warning;
+    out property <color> success: Settings.theme.success;
+    out property <Palette> palette: Settings.palette;
+
+    out property <string> font-family: Settings.theme.font-family;
+    // proportional, for Prose; labels and numbers stay mono
+    out property <string> body-family: Settings.body-font;
+    // Label's size: the bar's bold mono text
+    out property <length> label-size: 8.2pt;
+    out property <length> font-size: Settings.theme.font-size * 1pt;
+    out property <length> caption-size: Settings.theme.caption-size * 1pt;
+    out property <length> title-size: Settings.theme.title-size * 1pt;
+    out property <duration> animation-duration: Settings.theme.animation-duration;
+
+    // corners: a control's (button, field, row, chip) and a card's, kept equal to Style.radius
+    out property <length> radius: 6px;
+    out property <length> card-radius: 8px;
+
+    // a card's leading glyph column: the header's and rows' glyphs centre on one line
+    out property <length> glyph-column: 24px;
+
+    // the mono font's advance at label-size; the bar's probe measures it per window
+    in-out property <length> advance: 6.4px;
+
+    // letter spacing that puts text of `size` on whole-pixel advances (Cascadia's 6.4px on 6px)
+    public pure function tracking(size: length) -> length {
+        let advance = Theme.advance * size / Theme.label-size;
+        return round(advance / 1px) * 1px - advance;
+    }
+
+    // Font Awesome Brands, Free Solid, else the Nerd Font, by the first codepoint
+    public pure function family(glyph: string) -> string {
+        if Strings.matches(GlyphSets.brands, glyph) {
+            return Settings.brands-font;
+        }
+        if Strings.matches(GlyphSets.solid, glyph) {
+            return Settings.solid-font;
+        }
+        return Settings.glyph-font;
+    }
+
+    // Font Awesome's "Free" family holds Regular and Solid, weight 900 picks Solid
+    public pure function weight(glyph: string) -> int {
+        return !Strings.matches(GlyphSets.brands, glyph) && Strings.matches(GlyphSets.solid, glyph) ? 900 : 400;
+    }
+}

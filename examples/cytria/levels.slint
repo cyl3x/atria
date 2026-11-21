@@ -1,0 +1,17 @@
+// Volume and backlight steps, shared by the OSD's keys and the bar's wheel.
+// Not in lib/: lib/ uses no service.
+
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Calc } from "lib/calc.slint";
+
+export global Levels {
+    public function volume-by(by: float) {
+        if Audio.has-sink { Audio.set-volume(Audio.sink.id, Calc.step(Audio.sink.volume, by, 0)); }
+    }
+
+    // never down to off
+    public function brightness-by(by: float) {
+        if Backlight.available { Backlight.set-brightness(Backlight.screen.id, Calc.step(Backlight.screen.brightness, by, 0.01)); }
+    }
+}

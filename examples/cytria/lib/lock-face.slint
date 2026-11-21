@@ -1,0 +1,92 @@
+// What the lock screen (windows/lock.slint) is made of: the picture behind, the clock above the
+// card, a passive method's line in it.
+
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
+import { Caption, Glyph, Label } from "text.slint";
+import { Theme } from "theme.slint";
+
+/// The picture, dimmed, filling the component; nothing without one.
+export component Backdrop {
+    in property <bool> present;
+    in property <image> picture;
+
+    if root.present: Image {
+        width: root.width;
+        height: root.height;
+        source: root.picture;
+        image-fit: cover;
+    }
+    if root.present: Rectangle { background: #0505088c; }
+}
+
+/// The time and the date, centred.
+export component LockClock inherits VerticalLayout {
+    spacing: 4px;
+    Label {
+        horizontal-alignment: center;
+        text: Clock.format(Clock.now, "%H:%M");
+        font-size: 40pt;
+    }
+    Caption {
+        horizontal-alignment: center;
+        text: Clock.format(Clock.now, "%A, %-d. %B");
+        font-size: 11pt;
+    }
+}
+
+/// pam_fprintd's cues without the finger's name, to fit a line; other messages pass as they are.
+export global FingerprintCue {
+    public pure function short(text: string) -> string {
+        if Strings.matches("^Swipe your .+ across ", text) { return @tr("Swipe across the fingerprint reader"); }
+        if Strings.matches("^Place your .+ on .+ again$", text) { return @tr("Touch the reader again"); }
+        if Strings.matches("^Place your .+ on ", text) { return @tr("Touch the fingerprint reader"); }
+        return text;
+    }
+}
+
+/// The fingerprint line: a glyph and the reader's message, wrapped (PAM's run to 200 chars).
+export component FingerprintHint inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> color: Theme.muted;
+    /// The fingerprint's by default.
+    in property <string> glyph: "\u{f577}";
+    spacing: 6px;
+    Glyph {
+        text: root.glyph;
+        color: root.color;
+        font-size: 9pt;
+        vertical-alignment: top;
+    }
+    Caption {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: root.color;
+        wrap: word-wrap;
+        vertical-alignment: top;
+        // spelled out: a bare `text` is this component's property here
+        accessible-role: AccessibleRole.text;
+        accessible-label: "fingerprint";
+    }
+}
+
+/// A message under the card (what the password did, Caps Lock) on a pill that reads over the
+/// picture; outside the card, so the card keeps its size.
+export component StatusPill inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> color;
+    alignment: center;
+    Rectangle {
+        width: min(label.preferred-width + 20px, root.width);
+        height: label.preferred-height + 10px;
+        border-radius: self.height / 2;
+        background: Theme.background.with-alpha(0.85);
+        label := Caption {
+            width: parent.width - 20px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.text;
+            color: root.color;
+        }
+    }
+}

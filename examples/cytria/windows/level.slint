@@ -1,0 +1,133 @@
+// A level that changed (State.osd, from windows/osd.slint) on the focused output: the right edge
+// fills to it, with a tab that reads it. On the overlay layer, so it shows over fullscreen too.
+
+import { ExclusiveZone, Layer, Lists, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { SideFlare } from "../bar/island.slint";
+import { Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { OutputFocus, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+export component LevelEdge inherits ThemedWindow {
+    namespace: "atria-level";
+    layer: Layer.overlay;
+    // down the right edge: the strip, the tab beside it and room for its shadow
+    anchors: { top: true, bottom: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.none;
+    per-output: true;
+    starts-hidden: true;
+    // atria shows a per-output window on every output together: each is mapped while a level
+    // shows, and only the one on the focused output draws it
+    shown-while: State.osd != "";
+    // the edge and the tab fold back before it goes
+    linger: Motion.fold + 20ms;
+    width: 180px;
+
+    // the output with the keyboard's focus shows the level
+    property <bool> focused-here: OutputFocus.focused(Screen.name);
+    property <bool> level-here: State.osd != "" && root.focused-here;
+    // drawn out of the edge once the window is on screen, folded back as it goes
+    property <bool> up: root.level-here && Surface.visible;
+    // what changed, kept while the edge folds back
+    property <string> kind;
+    init => { root.kind = State.osd; }
+    changed level-here => { if root.level-here { root.kind = State.osd; } }
+    property <string> osd: State.osd;
+    changed osd => { if root.level-here { root.kind = root.osd; } }
+
+    property <float> value: clamp(root.kind == "brightness" ? Backlight.screen.brightness
+        : root.kind == "mic" ? Audio.source.volume : Audio.sink.volume, 0, 1);
+    property <bool> muted: root.kind == "mic" ? Audio.source.muted : root.kind == "volume" && Audio.sink.muted;
+    property <color> tint: root.muted ? Theme.muted : root.kind == "brightness" ? Theme.palette.red : Theme.palette.blue;
+    // Font Awesome 4 in the Nerd Font: sun, microphone(-slash), volume up/down/off
+    property <string> glyph: root.kind == "brightness" ? "\u{f185}"
+        : root.kind == "mic" ? (root.muted ? "\u{f131}" : "\u{f130}")
+        : root.muted ? "\u{f026}" : root.value > 0.5 ? "\u{f028}" : "\u{f027}";
+
+    // the right edge, thicker while it holds the level
+    property <length> right: root.up ? Style.bezel + Style.level-width : Style.bezel;
+    animate right { duration: root.up ? Motion.fade : Motion.fold; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    // the level's run: the work area's height, inside the corners
+    property <length> run-top: Style.bar-height + Style.radius;
+    property <length> run-bottom: root.height - Style.bezel - Style.radius;
+    property <length> level-top: root.run-bottom - root.value * (root.run-bottom - root.run-top);
+
+    // only while it's wider than the bezel's own strip: an output without the focus draws nothing
+    Rectangle {
+        visible: root.right > Style.bezel + 0.5px;
+        x: parent.width - root.right;
+        width: root.right;
+        background: Theme.background;
+
+        // the level up the edge, over its track
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.run-top;
+            width: Style.level-width;
+            height: root.run-bottom - root.run-top;
+            border-radius: self.width / 2;
+            background: Theme.highlight;
+            opacity: root.up ? 1 : 0;
+            animate opacity { duration: root.up ? Motion.fade : Motion.fold; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            Rectangle {
+                y: root.level-top - root.run-top;
+                height: root.run-bottom - root.level-top;
+                animate y, height { duration: Motion.morph; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                border-radius: self.width / 2;
+                background: root.tint;
+            }
+        }
+    }
+
+    // the reading, a tab out of the edge where the level stands
+    tab := Rectangle {
+        property <length> grown: content.preferred-width + 2 * Style.module-padding;
+        x: parent.width - root.right - self.width;
+        y: clamp(root.level-top - self.height / 2, root.run-top, root.run-bottom - self.height);
+        animate y { duration: Motion.morph; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        width: root.up ? self.grown : 0;
+        // the body grows out of the island or bezel it hangs from
+        // atria: allow(size-animated)
+        animate width {
+            duration: root.up ? Motion.grow : Motion.fold;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        height: Style.bar-height - 2 * Style.pill-inset;
+        background: Theme.background;
+        border-top-left-radius: Style.radius;
+        border-bottom-left-radius: Style.radius;
+        // the bezel's colour is the windows' too: a shadow lifts it off them
+        drop-shadow-blur: Style.lift-blur;
+        drop-shadow-offset-y: Style.lift-offset;
+        drop-shadow-color: self.width > 0 ? Style.lift : transparent;
+        clip: true;
+
+        content := HorizontalLayout {
+            x: Style.module-padding;
+            width: self.preferred-width;
+            spacing: Style.space;
+            Glyph {
+                text: root.glyph;
+                color: root.tint;
+            }
+            Label {
+                text: round(root.value * 100) + "%";
+                color: root.tint;
+                font-weight: 700;
+            }
+        }
+    }
+    if tab.width > 0: SideFlare {
+        x: tab.x + tab.width - self.width;
+        y: tab.y - self.height;
+    }
+    if tab.width > 0: SideFlare {
+        x: tab.x + tab.width - self.width;
+        y: tab.y + tab.height;
+        below: true;
+    }
+}

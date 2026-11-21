@@ -1,0 +1,119 @@
+// The battery dropdown: the charge, what's left, the power draw, and the power profile.
+
+import { Power, PowerChargeState, PowerDeviceKind } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, Fact, Segment, SegmentTrack, Slider } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { BatteryGlyphs } from "../lib/glyphs.slint";
+import { Caption, Label, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Motion, Style } from "../style.slint";
+
+export component BatteryPanel inherits Card {
+    property <float> level: Power.summary.level;
+    property <bool> charging: Power.summary.state == PowerChargeState.charging;
+    property <bool> discharging: Power.summary.state == PowerChargeState.discharging;
+    property <bool> critical: root.discharging && root.level <= 0.1;
+    // UPower keeps a stale estimate around while neither charging nor discharging
+    property <duration> time-left: root.charging && Power.summary.has-time-to-full ? Power.summary.time-to-full
+        : root.discharging && Power.summary.has-time-to-empty ? Power.summary.time-to-empty : 0;
+    property <string> state-text: Power.summary.state == PowerChargeState.charging ? "Charging"
+        : Power.summary.state == PowerChargeState.discharging ? "Discharging"
+        : Power.summary.state == PowerChargeState.full ? "Fully charged"
+        : Power.summary.state == PowerChargeState.empty ? "Empty"
+        // plugged in but not charging: a charge threshold holds it
+        : Power.summary.state == PowerChargeState.pending-charge ? "Holding charge"
+        : Power.summary.state == PowerChargeState.pending-discharge ? "Pending discharge" : "Unknown";
+    // what TLP switches to with the power source; a hand-picked one stays until the source matches
+    property <string> auto-profile: Power.on-battery ? "balanced" : "performance";
+    property <bool> by-hand: Power.profiles-available && Power.profile != root.auto-profile;
+
+    accent: Theme.palette.yellow;
+    width: Style.panel-width;
+
+    CardHeader {
+        glyph: BatteryGlyphs.charge(root.level);
+        title: "Battery";
+        accent: root.accent;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Label {
+            text: Fmt.percent(root.level);
+            color: root.critical ? Theme.palette.red : root.accent;
+            font-size: 22pt;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Label {
+                text: root.state-text;
+                font-size: Theme.font-size;
+            }
+            if root.time-left > 0: Caption {
+                text: Fmt.hours-minutes(root.time-left) + (root.charging ? " until full" : " left");
+            }
+        }
+    }
+
+    Slider {
+        value: root.level;
+        accent: root.critical ? Theme.palette.red : root.accent;
+        enabled: false;
+    }
+
+    Fact {
+        name: "Power draw";
+        value: Strings.number(Power.summary.energy-rate, 1) + " W";
+    }
+
+    VerticalLayout {
+        if Power.summary.energy-full > 0: Fact {
+            name: "Energy";
+            value: Strings.number(Power.summary.energy, 1) + " / " + Strings.number(Power.summary.energy-full, 1) + " Wh";
+        }
+        // the summary has no design capacity: the computer's own batteries do
+        for device in Power.devices: VerticalLayout {
+            property <bool> shown: device.kind == PowerDeviceKind.battery && device.charge.health > 0;
+            padding-top: self.shown ? 10px : 0;
+            if self.shown: Fact {
+                name: "Health";
+                value: Fmt.percent(device.charge.health) + " of its design capacity";
+            }
+        }
+    }
+
+    if Power.profiles-available: SectionLabel { label: "Power profile"; }
+
+    if Power.profiles-available: SegmentTrack {
+        slot: 3;
+        slide: Motion.morph;
+        for profile in Power.profiles: Segment {
+            slot: 3;
+            id: "profile/" + profile;
+            text: Fmt.sentence(Strings.replace("-", profile, " "));
+            chosen: Power.profile == profile;
+            accent: root.accent;
+            small: true;
+            clicked => { Power.set-profile(profile); }
+        }
+    }
+
+    if Power.profiles-available: HorizontalLayout {
+        spacing: 6px;
+        Caption {
+            horizontal-stretch: 1;
+            text: root.by-hand ? "Picked by hand, stays over plugging in or out" : "Follows the power source";
+            overflow: elide;
+        }
+        if root.by-hand: Button {
+            id: "automatic";
+            text: "Automatic";
+            small: true;
+            clicked => { Power.set-profile(root.auto-profile); }
+        }
+    }
+}

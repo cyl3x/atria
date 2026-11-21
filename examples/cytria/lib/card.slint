@@ -1,0 +1,80 @@
+// The card free-floating surfaces are drawn on (lock, tooltips, the controller's wheel):
+// rounded, a faint edge, a soft shadow; on a surface that frames it (CardFrame), just its column.
+
+import { Theme } from "theme.slint";
+import { Glyph, Label } from "text.slint";
+
+// the soft shadow under the card: Slint draws a child above its parent
+export component Shadow {
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+        border-radius: Theme.card-radius;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: #00000066;
+    }
+}
+
+/// `attached`: the window frames its cards (a bezel dropdown), so they draw no frame or shadow.
+export global CardFrame {
+    in-out property <bool> attached;
+}
+
+/// Its content in a padded column; as tall as the content where a layout places it.
+export component Card {
+    in property <color> accent: Theme.palette.blue;
+    in property <length> pad: 20px;
+    in property <length> spacing: 10px;
+    in property <bool> shadow: true;
+    // clicks between the controls stop here instead of reaching what's below
+    in property <bool> swallow: true;
+
+    property <bool> framed: !CardFrame.attached;
+
+    if root.shadow && root.framed: Shadow {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if root.framed: Rectangle {
+        background: Theme.background;
+        border-radius: Theme.card-radius;
+        border-width: 1px;
+        border-color: Theme.border.with-alpha(0.6);
+    }
+
+    if root.swallow: TouchArea { }
+
+    VerticalLayout {
+        padding: root.pad;
+        spacing: root.spacing;
+        @children
+    }
+}
+
+/// A card's title row: a glyph in the glyph column, the title, and its own controls after it.
+export component CardHeader inherits HorizontalLayout {
+    in property <string> glyph;
+    in property <string> title;
+    in property <color> accent: Theme.foreground;
+    spacing: 10px;
+    if root.glyph != "": Glyph {
+        width: Theme.glyph-column;
+        horizontal-alignment: center;
+        text: root.glyph;
+        color: root.accent;
+        font-size: Theme.title-size;
+    }
+    Label {
+        horizontal-stretch: 1;
+        text: root.title;
+        font-size: Theme.title-size;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        @children
+    }
+}

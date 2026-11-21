@@ -1,0 +1,123 @@
+// The calendar dropdown under the clock: a month with ISO week numbers, paged by the arrows.
+
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button } from "../lib/controls.slint";
+import { Caption, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Style } from "../style.slint";
+
+export component CalendarPanel inherits Card {
+    property <int> this-year: Clock.format(Clock.now, "%Y").to-float();
+    property <int> this-month: Clock.format(Clock.now, "%m").to-float();
+    // months from this one: the arrows move only this, so the calendar keeps following the clock
+    property <int> shifted;
+    // months since year 0, so a shift carries across years
+    property <int> index: root.this-year * 12 + root.this-month - 1 + root.shifted;
+    property <int> year: floor(root.index / 12);
+    property <int> month: Math.mod(root.index, 12) + 1;
+    property <float> first: Clock.date(root.year, root.month, 1);
+    // days from the locale's first weekday on or before the 1st
+    property <int> offset: Math.mod(Clock.parts(root.first + 43200).weekday - Clock.first-weekday + 7, 7);
+    property <string> today: Clock.format(Clock.now, "%F");
+    // one caption character for the week column, two for each day: 15 across
+    property <length> week-cell: (Style.panel-width - 2 * 20px - 7 * 2px) / 15;
+    property <length> cell: 2 * self.week-cell;
+
+    // noon: a day boundary moved by daylight saving time stays within the day
+    pure function day(index: int) -> float {
+        return root.first + (index - root.offset) * 86400 + 43200;
+    }
+
+    function shift(by: int) {
+        root.shifted += by;
+    }
+
+    accent: Theme.palette.blue;
+    width: Style.panel-width;
+
+    CardHeader {
+        glyph: "\u{f133}";
+        title: Clock.format(root.first + 43200, "%B %Y");
+        accent: root.accent;
+        Button {
+            id: "previous";
+            glyph: "\u{f053}";
+            label: "Previous month";
+            flat: true;
+            hpad: 6px;
+            clicked => { root.shift(-1); }
+        }
+        Button {
+            id: "today";
+            text: "Today";
+            flat: true;
+            small: true;
+            enabled: root.shifted != 0;
+            clicked => { root.shifted = 0; }
+        }
+        Button {
+            id: "next";
+            glyph: "\u{f054}";
+            label: "Next month";
+            flat: true;
+            hpad: 6px;
+            clicked => { root.shift(1); }
+        }
+    }
+
+    Caption {
+        text: Clock.format(Clock.now, "%A, %-d. %B %Y");
+        font-size: Theme.font-size;
+    }
+
+    VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 2px;
+            Caption {
+                width: root.week-cell;
+                horizontal-alignment: center;
+                text: "W";
+                opacity: 0.7;
+            }
+            // the seven days starting on the locale's first, named by the locale (1 January 2024 was a Monday)
+            for weekday in 7: Caption {
+                width: root.cell;
+                horizontal-alignment: center;
+                text: Strings.replace("^(..).*$", Clock.format(Clock.date(2024, 1, Clock.first-weekday + weekday) + 43200, "%a"), "$1");
+            }
+        }
+        for week in 6: HorizontalLayout {
+            spacing: 2px;
+            Rectangle {
+                width: root.week-cell;
+                height: 26px;
+                Label {
+                    text: Clock.format(root.day(week * 7), "%-V");
+                    color: root.accent;
+                    opacity: 0.6;
+                    font-size: Theme.caption-size;
+                }
+            }
+            for weekday in 7: Rectangle {
+                property <float> time: root.day(week * 7 + weekday);
+                property <bool> is-today: Clock.format(self.time, "%F") == root.today;
+                width: root.cell;
+                height: 26px;
+                // today, marked as the shell marks what's current
+                background: self.is-today ? root.accent.with-alpha(0.18) : transparent;
+                border-width: self.is-today ? 1px : 0;
+                border-color: root.accent.with-alpha(0.35);
+                border-radius: Theme.radius;
+                Label {
+                    text: Clock.format(parent.time, "%-d");
+                    color: parent.is-today ? root.accent : Theme.foreground;
+                    opacity: Clock.format(parent.time, "%m").to-float() == root.month ? 1 : 0.3;
+                    font-size: Theme.font-size;
+                }
+            }
+        }
+    }
+}

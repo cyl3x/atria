@@ -1,0 +1,86 @@
+// Glyphs for what services report (devices, levels, players) and the names that go with them.
+
+import { AudioBus, AudioDevice, AudioDeviceKind, AudioDirection } from "@atria/audio.slint";
+import { BluetoothDeviceKind } from "@atria/bluetooth.slint";
+import { MediaPlayer } from "@atria/media.slint";
+import { Strings } from "@atria/strings.slint";
+import { Calc } from "calc.slint";
+
+export global AudioGlyphs {
+    public pure function volume(volume: float) -> string {
+        return volume < 0.34 ? "\u{f026}" : volume < 0.67 ? "\u{f027}" : "\u{f028}";
+    }
+
+    // a headset profile (HSP/HFP, with the microphone) rather than A2DP
+    public pure function headset(profile: string) -> bool {
+        return Strings.matches("(?i)headset|hsp|hfp", profile);
+    }
+
+    public pure function sink(sink: AudioDevice) -> string {
+        return sink.bus == AudioBus.bluetooth
+            ? (AudioGlyphs.headset(sink.profile) ? "\u{f590}" : "\u{f58f}")
+            : AudioGlyphs.volume(sink.volume);
+    }
+
+    public pure function device(device: AudioDevice) -> string {
+        return device.bus == AudioBus.bluetooth ? "\u{f58f}"
+            : device.kind == AudioDeviceKind.hdmi ? "\u{f26c}"
+            : device.kind == AudioDeviceKind.headphones || device.kind == AudioDeviceKind.headset ? "\u{f025}"
+            : device.direction == AudioDirection.input ? "\u{f130}" : "\u{f028}";
+    }
+
+    // the profile tells one card's ports apart ("HDMI / DisplayPort 3 Output")
+    public pure function label(profile: string, description: string) -> string {
+        return profile != "" ? profile : description;
+    }
+
+    public pure function hint(profile: string, description: string) -> string {
+        return profile != "" && profile != description ? description : "";
+    }
+}
+
+export global BatteryGlyphs {
+    public pure function charge(level: float) -> string {
+        return ["\u{f244}", "\u{f243}", "\u{f242}", "\u{f241}", "\u{f240}"][Calc.bucket(level, 5)];
+    }
+}
+
+export global BluetoothGlyphs {
+    public pure function device(kind: BluetoothDeviceKind) -> string {
+        return kind == BluetoothDeviceKind.headset || kind == BluetoothDeviceKind.headphones ? "\u{f58f}"
+            : kind == BluetoothDeviceKind.speaker ? "\u{f028}"
+            : kind == BluetoothDeviceKind.mouse ? "\u{f8cc}"
+            : kind == BluetoothDeviceKind.keyboard ? "\u{f11c}"
+            : kind == BluetoothDeviceKind.gaming ? "\u{f11b}"
+            : kind == BluetoothDeviceKind.phone ? "\u{f3cd}"
+            : kind == BluetoothDeviceKind.computer ? "\u{f108}" : "\u{f294}";
+    }
+
+    public pure function audio(kind: BluetoothDeviceKind) -> bool {
+        return kind == BluetoothDeviceKind.headset || kind == BluetoothDeviceKind.headphones || kind == BluetoothDeviceKind.speaker;
+    }
+
+    // a nameless device's name: its address or a UUID
+    out property <string> junk-pattern: "(?i)^(([0-9a-f]{2}[:_-]){5}[0-9a-f]{2}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$";
+    public pure function junk(name: string) -> bool {
+        return Strings.matches(BluetoothGlyphs.junk-pattern, name);
+    }
+}
+
+export global MediaGlyphs {
+    public pure function player(player: MediaPlayer) -> string {
+        let id = Strings.lower(player.desktop-entry != "" ? player.desktop-entry : player.identity);
+        return Strings.matches("spotify", id) ? "\u{f1bc}" : Strings.matches("celluloid", id) ? "\u{f0567}"
+            : Strings.matches("mpv", id) ? "\u{f001}" : "\u{f04b}";
+    }
+
+}
+
+export global NetworkGlyphs {
+    public pure function signal(strength: float, locked: bool) -> string {
+        let level = clamp(ceil(strength * 5) - 1, 0, 4);
+        return locked ? ["\u{f092e}", "\u{f0921}", "\u{f0924}", "\u{f0927}", "\u{f092a}"][level]
+            : ["\u{f092f}", "\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"][level];
+    }
+
+}

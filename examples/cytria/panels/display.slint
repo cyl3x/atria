@@ -1,0 +1,414 @@
+// The display dropdown: the backlight, the output arrangement to drag around, and an output's
+// scale, rotation and power. Changes are applied at once and last until the compositor reloads its
+// config.
+// The arrangement handles the first four outputs: Slint has no loops to go over more.
+
+import { AttemptStatus, Lists, Screen } from "@atria/lib.slint";
+import { Outputs, OutputTransform } from "@atria/outputs.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, Segment, SegmentTrack } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { Caption, Label, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { BrightnessRow, PanelFooter } from "parts.slint";
+import { Settings } from "../settings.slint";
+import { Motion, Style } from "../style.slint";
+
+export component DisplayPanel inherits Card {
+    // the output chosen, by name: where the dropdown opened until another is picked
+    property <string> selected: Screen.name;
+    property <int> chosen: root.index-of(root.selected);
+    property <int> sel: root.chosen >= 0 ? root.chosen : 0;
+    property <bool> has-output: Outputs.heads.length > 0;
+    property <int> active-count: (root.on(0) ? 1 : 0) + (root.on(1) ? 1 : 0) + (root.on(2) ? 1 : 0) + (root.on(3) ? 1 : 0);
+
+    // the arrangement: the rectangle round the active outputs, drawn into the map
+    property <length> map-width: Style.panel-width - 2 * 20px;
+    property <length> map-height: 150px;
+    property <float> min-x: min((root.on(0) ? root.ox(0) : 100000), min((root.on(1) ? root.ox(1) : 100000), min((root.on(2) ? root.ox(2) : 100000), (root.on(3) ? root.ox(3) : 100000))));
+    property <float> min-y: min((root.on(0) ? root.oy(0) : 100000), min((root.on(1) ? root.oy(1) : 100000), min((root.on(2) ? root.oy(2) : 100000), (root.on(3) ? root.oy(3) : 100000))));
+    property <float> max-x: max((root.on(0) ? root.ox(0) + root.ow(0) : -100000), max((root.on(1) ? root.ox(1) + root.ow(1) : -100000), max((root.on(2) ? root.ox(2) + root.ow(2) : -100000), (root.on(3) ? root.ox(3) + root.ow(3) : -100000))));
+    property <float> max-y: max((root.on(0) ? root.oy(0) + root.oh(0) : -100000), max((root.on(1) ? root.oy(1) + root.oh(1) : -100000), max((root.on(2) ? root.oy(2) + root.oh(2) : -100000), (root.on(3) ? root.oy(3) + root.oh(3) : -100000))));
+    property <float> bounds-width: max(1, root.max-x - root.min-x);
+    property <float> bounds-height: max(1, root.max-y - root.min-y);
+    // map pixels per logical pixel
+    property <float> factor: min((root.map-width - 24px) / 1px / root.bounds-width, (root.map-height - 24px) / 1px / root.bounds-height);
+    property <length> off-x: (root.map-width - root.bounds-width * root.factor * 1px) / 2;
+    property <length> off-y: (root.map-height - root.bounds-height * root.factor * 1px) / 2;
+
+    // a drag: the tile pressed, whether it moved far enough to count, and how far; the tile
+    // stays where it was dropped while the compositor moves the output
+    property <int> grabbed: -1;
+    property <bool> moved;
+    property <int> lifted: -1;
+    property <length> shift-x;
+    property <length> shift-y;
+    property <string> layout: root.layout-of(0) + root.layout-of(1) + root.layout-of(2) + root.layout-of(3);
+    changed layout => { root.settle(); }
+
+    // the chosen output's mode, for the scales that fit it
+    property <int> mode: Lists.find-output-mode(Outputs.heads[root.sel].modes, [Lists.equals("id", Outputs.heads[root.sel].current-mode-id)]);
+    property <float> mode-width: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].width : 0;
+    property <float> mode-height: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].height : 0;
+    property <float> mode-refresh: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].refresh : 0;
+    property <float> scale: Outputs.heads[root.sel].scale;
+    property <int> rotation: root.degrees(Outputs.heads[root.sel].transform);
+    property <[float]> scales: [root.clean(1), root.clean(1.25), root.clean(1.5), root.clean(1.75), root.clean(2), root.clean(2.5), root.clean(3)];
+
+    pure function degrees(transform: OutputTransform) -> int {
+        return transform == OutputTransform.rotated-90 || transform == OutputTransform.flipped-90 ? 90
+            : transform == OutputTransform.rotated-180 || transform == OutputTransform.flipped-180 ? 180
+            : transform == OutputTransform.rotated-270 || transform == OutputTransform.flipped-270 ? 270 : 0;
+    }
+    pure function turned(degrees: int) -> OutputTransform {
+        return degrees == 90 ? OutputTransform.rotated-90 : degrees == 180 ? OutputTransform.rotated-180
+            : degrees == 270 ? OutputTransform.rotated-270 : OutputTransform.normal;
+    }
+
+    pure function on(i: int) -> bool {
+        return i < Outputs.heads.length && Outputs.heads[i].enabled;
+    }
+    pure function name(i: int) -> string { return Outputs.heads[i].id; }
+    pure function ox(i: int) -> float { return Outputs.heads[i].x; }
+    pure function oy(i: int) -> float { return Outputs.heads[i].y; }
+    pure function ow(i: int) -> float { return Outputs.heads[i].width; }
+    pure function oh(i: int) -> float { return Outputs.heads[i].height; }
+
+    pure function layout-of(i: int) -> string {
+        return root.on(i) ? root.name(i) + root.ox(i) + "," + root.oy(i) + "," + root.ow(i) + "," + root.oh(i) + "," + Outputs.heads[i].scale + ";" : "";
+    }
+
+    pure function index-of(name: string) -> int {
+        return root.name(0) == name ? 0 : root.name(1) == name ? 1 : root.name(2) == name ? 2 : root.name(3) == name ? 3 : -1;
+    }
+
+    pure function model-text(make: string, model: string, name: string) -> string {
+        let both = make != "" && model != "";
+        return make == "" && model == "" ? name : make + (both ? " " : "") + model;
+    }
+
+    // the map's tiles and hit testing
+    pure function tile-x(i: int) -> length {
+        return root.off-x + (root.ox(i) - root.min-x) * root.factor * 1px + (root.lifted == i ? root.shift-x : 0);
+    }
+    pure function tile-y(i: int) -> length {
+        return root.off-y + (root.oy(i) - root.min-y) * root.factor * 1px + (root.lifted == i ? root.shift-y : 0);
+    }
+    pure function hit-at(i: int, x: length, y: length) -> bool {
+        return root.on(i) && x >= root.tile-x(i) && x < root.tile-x(i) + root.ow(i) * root.factor * 1px
+            && y >= root.tile-y(i) && y < root.tile-y(i) + root.oh(i) * root.factor * 1px;
+    }
+    // the topmost tile, which is the last drawn
+    pure function tile-at(x: length, y: length) -> int {
+        return root.hit-at(3, x, y) ? 3 : root.hit-at(2, x, y) ? 2 : root.hit-at(1, x, y) ? 1 : root.hit-at(0, x, y) ? 0 : -1;
+    }
+
+    // a drop lands on another output's nearest edge, along it at start, centre or end when close
+    pure function along(pos: float, size: float, start: float, length: float) -> float {
+        let first = start;
+        let middle = start + (length - size) / 2;
+        let last = start + length - size;
+        let near = abs(last - pos) < abs((abs(middle - pos) < abs(first - pos) ? middle : first) - pos) ? last
+            : (abs(middle - pos) < abs(first - pos) ? middle : first);
+        return abs(near - pos) < 0.15 * max(size, length) ? near : clamp(pos, start - size + 1, start + length - 1);
+    }
+    pure function cand-x(k: int, side: int, moving: int, x: float, y: float) -> float {
+        return side == 0 ? root.ox(k) - root.ow(moving)
+            : side == 1 ? root.ox(k) + root.ow(k)
+            : root.along(x, root.ow(moving), root.ox(k), root.ow(k));
+    }
+    pure function cand-y(k: int, side: int, moving: int, x: float, y: float) -> float {
+        return side == 2 ? root.oy(k) - root.oh(moving)
+            : side == 3 ? root.oy(k) + root.oh(k)
+            : root.along(y, root.oh(moving), root.oy(k), root.oh(k));
+    }
+    pure function cand-distance(k: int, side: int, moving: int, x: float, y: float) -> float {
+        return !root.on(k) || k == moving ? 1000000
+            : Math.sqrt(Math.pow(root.cand-x(k, side, moving, x, y) - x, 2) + Math.pow(root.cand-y(k, side, moving, x, y) - y, 2));
+    }
+    // the side to land on as 4 * output + side, -1 when there's no other output
+    pure function snap(moving: int, x: float, y: float) -> int {
+        let best = min(root.cand-distance(0, 0, moving, x, y), min(root.cand-distance(0, 1, moving, x, y), min(root.cand-distance(0, 2, moving, x, y), min(root.cand-distance(0, 3, moving, x, y), min(root.cand-distance(1, 0, moving, x, y), min(root.cand-distance(1, 1, moving, x, y), min(root.cand-distance(1, 2, moving, x, y), min(root.cand-distance(1, 3, moving, x, y), min(root.cand-distance(2, 0, moving, x, y), min(root.cand-distance(2, 1, moving, x, y), min(root.cand-distance(2, 2, moving, x, y), min(root.cand-distance(2, 3, moving, x, y), min(root.cand-distance(3, 0, moving, x, y), min(root.cand-distance(3, 1, moving, x, y), min(root.cand-distance(3, 2, moving, x, y), root.cand-distance(3, 3, moving, x, y))))))))))))))));
+        return best >= 1000000 ? -1 : root.cand-distance(0, 0, moving, x, y) == best ? 0 : root.cand-distance(0, 1, moving, x, y) == best ? 1 : root.cand-distance(0, 2, moving, x, y) == best ? 2 : root.cand-distance(0, 3, moving, x, y) == best ? 3 : root.cand-distance(1, 0, moving, x, y) == best ? 4 : root.cand-distance(1, 1, moving, x, y) == best ? 5 : root.cand-distance(1, 2, moving, x, y) == best ? 6 : root.cand-distance(1, 3, moving, x, y) == best ? 7 : root.cand-distance(2, 0, moving, x, y) == best ? 8 : root.cand-distance(2, 1, moving, x, y) == best ? 9 : root.cand-distance(2, 2, moving, x, y) == best ? 10 : root.cand-distance(2, 3, moving, x, y) == best ? 11 : root.cand-distance(3, 0, moving, x, y) == best ? 12 : root.cand-distance(3, 1, moving, x, y) == best ? 13 : root.cand-distance(3, 2, moving, x, y) == best ? 14 : root.cand-distance(3, 3, moving, x, y) == best ? 15 : -1;
+    }
+
+    // stages the position of every output, from where they are with one change: kind 0 moves
+    // `moving` to (a, b), kind 1 puts it, enabled, right of the others, kind 2 gives it the logical
+    // size (a, b) and moves what lies right of or below it along
+    pure function included(i: int, kind: int, moving: int) -> bool {
+        return root.on(i) || (kind == 1 && i == moving);
+    }
+    pure function px(i: int, kind: int, moving: int, a: float, b: float) -> float {
+        return kind == 0 ? (i == moving ? a : root.ox(i))
+            : kind == 1 ? (i == moving ? root.max-x : root.ox(i))
+            : root.ox(i) + (i != moving && root.ox(i) >= root.ox(moving) + root.ow(moving) ? a - root.ow(moving) : 0);
+    }
+    pure function py(i: int, kind: int, moving: int, a: float, b: float) -> float {
+        return kind == 0 ? (i == moving ? b : root.oy(i))
+            : kind == 1 ? (i == moving ? 0 : root.oy(i))
+            : root.oy(i) + (i != moving && root.oy(i) >= root.oy(moving) + root.oh(moving) ? b - root.oh(moving) : 0);
+    }
+    function piece(i: int, kind: int, moving: int, a: float, b: float, left: float, top: float) {
+        if root.included(i, kind, moving) {
+            Outputs.set-position(root.name(i), round(root.px(i, kind, moving, a, b) - left), round(root.py(i, kind, moving, a, b) - top));
+        }
+    }
+    function place(kind: int, moving: int, a: float, b: float) {
+        let left = min((root.included(0, kind, moving) ? root.px(0, kind, moving, a, b) : 100000), min((root.included(1, kind, moving) ? root.px(1, kind, moving, a, b) : 100000), min((root.included(2, kind, moving) ? root.px(2, kind, moving, a, b) : 100000), (root.included(3, kind, moving) ? root.px(3, kind, moving, a, b) : 100000))));
+        let top = min((root.included(0, kind, moving) ? root.py(0, kind, moving, a, b) : 100000), min((root.included(1, kind, moving) ? root.py(1, kind, moving, a, b) : 100000), min((root.included(2, kind, moving) ? root.py(2, kind, moving, a, b) : 100000), (root.included(3, kind, moving) ? root.py(3, kind, moving, a, b) : 100000))));
+        root.piece(0, kind, moving, a, b, floor(left), floor(top));
+        root.piece(1, kind, moving, a, b, floor(left), floor(top));
+        root.piece(2, kind, moving, a, b, floor(left), floor(top));
+        root.piece(3, kind, moving, a, b, floor(left), floor(top));
+    }
+
+    // the logical size of the chosen output at a scale and rotation
+    pure function logical-width(scale: float, rotation: int) -> float {
+        return (rotation == 90 || rotation == 270 ? root.mode-height : root.mode-width) / scale;
+    }
+    pure function logical-height(scale: float, rotation: int) -> float {
+        return (rotation == 90 || rotation == 270 ? root.mode-width : root.mode-height) / scale;
+    }
+
+    // a preset raised in wayland's 1/120 steps until the mode divides into whole logical pixels
+    pure function divides(units: float, width: float, height: float) -> bool {
+        return Math.mod(width * 120, units) == 0 && Math.mod(height * 120, units) == 0;
+    }
+    pure function clean(preset: float) -> float {
+        let first = round(preset * 120);
+        let width = root.mode-width;
+        let height = root.mode-height;
+        return root.divides(first + 0, width, height) ? (first + 0) / 120 : root.divides(first + 1, width, height) ? (first + 1) / 120 : root.divides(first + 2, width, height) ? (first + 2) / 120 : root.divides(first + 3, width, height) ? (first + 3) / 120 : root.divides(first + 4, width, height) ? (first + 4) / 120 : root.divides(first + 5, width, height) ? (first + 5) / 120 : root.divides(first + 6, width, height) ? (first + 6) / 120 : root.divides(first + 7, width, height) ? (first + 7) / 120 : root.divides(first + 8, width, height) ? (first + 8) / 120 : root.divides(first + 9, width, height) ? (first + 9) / 120 : root.divides(first + 10, width, height) ? (first + 10) / 120 : root.divides(first + 11, width, height) ? (first + 11) / 120 : root.divides(first + 12, width, height) ? (first + 12) / 120 : root.divides(first + 13, width, height) ? (first + 13) / 120 : root.divides(first + 14, width, height) ? (first + 14) / 120 : root.divides(first + 15, width, height) ? (first + 15) / 120 : root.divides(first + 16, width, height) ? (first + 16) / 120 : root.divides(first + 17, width, height) ? (first + 17) / 120 : root.divides(first + 18, width, height) ? (first + 18) / 120 : root.divides(first + 19, width, height) ? (first + 19) / 120 : root.divides(first + 20, width, height) ? (first + 20) / 120 : root.divides(first + 21, width, height) ? (first + 21) / 120 : root.divides(first + 22, width, height) ? (first + 22) / 120 : root.divides(first + 23, width, height) ? (first + 23) / 120 : first / 120;
+    }
+
+    function drop() {
+        let moving = root.grabbed;
+        let x = root.ox(moving) + root.shift-x / (root.factor * 1px);
+        let y = root.oy(moving) + root.shift-y / (root.factor * 1px);
+        let side = root.snap(moving, x, y);
+        root.place(0, moving, side >= 0 ? root.cand-x(floor(side / 4), Math.mod(side, 4), moving, x, y) : x,
+            side >= 0 ? root.cand-y(floor(side / 4), Math.mod(side, 4), moving, x, y) : y);
+        Outputs.apply(0ms);
+        if hold.running { hold.restart(); } else { hold.start(); }
+    }
+
+    function settle() {
+        if !root.moved {
+            root.lifted = -1;
+            root.shift-x = 0;
+            root.shift-y = 0;
+        }
+    }
+
+    accent: Theme.palette.red;
+    width: Style.panel-width;
+
+    hold := Timer {
+        interval: 1500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.settle();
+        }
+    }
+
+    CardHeader {
+        glyph: "\u{f108}";
+        title: "Display";
+        accent: root.accent;
+    }
+
+    BrightnessRow { accent: root.accent; }
+
+    SectionLabel { label: "Arrangement"; }
+
+    Rectangle {
+        height: root.map-height;
+        background: Theme.raised;
+        border-radius: Theme.radius;
+
+        for output[index] in Outputs.heads: tile := Rectangle {
+            property <bool> chosen: index == root.sel;
+            property <bool> hovered: touch.has-hover && root.tile-at(touch.mouse-x, touch.mouse-y) == index;
+            visible: output.enabled && index < 4;
+            x: root.tile-x(index);
+            y: root.tile-y(index);
+            width: output.width * root.factor * 1px;
+            height: output.height * root.factor * 1px;
+            background: self.chosen ? root.accent : self.hovered ? Theme.foreground : Theme.highlight;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Theme.background;
+            opacity: root.lifted == index && root.moved ? 0.85 : 1;
+            VerticalLayout {
+                alignment: center;
+                padding-left: 4px;
+                padding-right: 4px;
+                Label {
+                    text: output.model != "" ? output.model : output.id;
+                    color: tile.chosen || tile.hovered ? Theme.background : Theme.foreground;
+                    font-size: Theme.caption-size;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                Label {
+                    text: output.id + " · ×" + Fmt.short(output.scale);
+                    color: tile.chosen || tile.hovered ? Theme.background : Theme.foreground;
+                    opacity: 0.6;
+                    font-size: Theme.caption-size;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: root.active-count > 1 ? MouseCursor.move : MouseCursor.pointer;
+            pointer-event(event) => {
+                if event.button != PointerEventButton.left { return; }
+                if event.kind == PointerEventKind.down {
+                    hold.running = false;
+                    root.settle();
+                    root.grabbed = root.tile-at(self.mouse-x, self.mouse-y);
+                    root.moved = false;
+                    // atria: allow(bound-assigned)
+                    if root.grabbed >= 0 { root.selected = root.name(root.grabbed); }
+                } else if event.kind == PointerEventKind.up {
+                    let dropped = root.moved && root.grabbed >= 0;
+                    root.moved = false;
+                    if dropped { root.drop(); }
+                    root.grabbed = -1;
+                }
+            }
+            moved => {
+                if root.grabbed >= 0 && self.pressed {
+                    let dx = self.mouse-x - self.pressed-x;
+                    let dy = self.mouse-y - self.pressed-y;
+                    if !root.moved && root.active-count > 1 && abs(dx) + abs(dy) > 4px {
+                        root.moved = true;
+                        root.lifted = root.grabbed;
+                    }
+                    if root.moved {
+                        root.shift-x = dx;
+                        root.shift-y = dy;
+                    }
+                }
+            }
+        }
+    }
+
+    // a choice only while there is one
+    if Outputs.heads.length > 1: SegmentTrack {
+        slot: 0;
+        slide: Motion.morph;
+        for output[index] in Outputs.heads: Segment {
+            slot: 0;
+            id: "output/" + output.id;
+            glyph: Strings.matches("^(eDP|LVDS|DSI)-", output.id) ? "\u{f109}" : "\u{f108}";
+            text: output.enabled ? output.id : output.id + " · off";
+            chosen: index == root.sel;
+            accent: root.accent;
+            small: true;
+            // atria: allow(bound-assigned)
+            clicked => { root.selected = output.id; }
+        }
+    }
+
+    if root.has-output: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Label {
+                text: root.model-text(Outputs.heads[root.sel].make, Outputs.heads[root.sel].model, Outputs.heads[root.sel].id);
+                font-size: Theme.font-size;
+                overflow: elide;
+            }
+            if Outputs.heads[root.sel].enabled: Caption {
+                text: root.mode-width + "×" + root.mode-height
+                    + (root.mode-refresh > 0 ? " @ " + round(root.mode-refresh) + "Hz" : "");
+                overflow: elide;
+            }
+        }
+        Button {
+            id: "output-power";
+            text: Outputs.heads[root.sel].enabled ? "Turn off" : "Turn on";
+            enabled: !(Outputs.heads[root.sel].enabled && root.active-count == 1);
+            danger: Outputs.heads[root.sel].enabled;
+            small: true;
+            clicked => {
+                if Outputs.heads[root.sel].enabled {
+                    Outputs.set-enabled(root.name(root.sel), false);
+                } else {
+                    Outputs.set-enabled(root.name(root.sel), true);
+                    root.place(1, root.sel, 0, 0);
+                }
+                Outputs.apply(0ms);
+            }
+        }
+    }
+
+    if root.has-output && Outputs.heads[root.sel].enabled: HorizontalLayout {
+        spacing: 4px;
+        Caption {
+            width: 64px;
+            text: "Scale";
+        }
+        SegmentTrack {
+            slot: 1;
+            slide: Motion.morph;
+            horizontal-stretch: 1;
+            for scale[index] in root.scales: Segment {
+                slot: 1;
+                id: "scale/" + index;
+                visible: index == 0 || scale != root.scales[index - 1];
+                text: Fmt.short(scale);
+                chosen: abs(scale - root.scale) < 0.005;
+                accent: root.accent;
+                small: true;
+                clicked => {
+                    Outputs.set-scale(root.name(root.sel), scale);
+                    root.place(2, root.sel, root.logical-width(scale, root.rotation), root.logical-height(scale, root.rotation));
+                    Outputs.apply(0ms);
+                }
+            }
+        }
+    }
+
+    if root.has-output && Outputs.heads[root.sel].enabled: HorizontalLayout {
+        spacing: 4px;
+        Caption {
+            width: 64px;
+            text: "Rotation";
+        }
+        SegmentTrack {
+            slot: 2;
+            slide: Motion.morph;
+            horizontal-stretch: 1;
+            for turn in [0, 90, 180, 270]: Segment {
+                slot: 2;
+                id: "turn/" + turn;
+                text: turn + "°";
+                chosen: root.rotation == turn;
+                accent: root.accent;
+                small: true;
+                clicked => {
+                    Outputs.set-transform(root.name(root.sel), root.turned(turn));
+                    root.place(2, root.sel, root.logical-width(root.scale, turn), root.logical-height(root.scale, turn));
+                    Outputs.apply(0ms);
+                }
+            }
+        }
+    }
+
+    PanelFooter {
+        glyph: "\u{f013}";
+        text: "Displays";
+        command: Settings.commands.displays;
+        Caption {
+            horizontal-stretch: 1;
+            text: Outputs.apply-attempt().status == AttemptStatus.failed ? "Failed: " + Outputs.apply-attempt().failure.detail : "Until the compositor reloads its config";
+        }
+    }
+}

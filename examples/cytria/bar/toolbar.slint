@@ -1,0 +1,366 @@
+// The tool disc: a quarter disc out of the bottom-left corner of the output it was opened on, a
+// spoke per entry of Settings.toolbar with its first tool nearest the corner. The bar's tools
+// button and `atria msg call toolbar-toggle` open it.
+
+import { ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { NotificationUrgency, Notifications } from "@atria/notifications.slint";
+import { Exec } from "@atria/exec.slint";
+import { Flare, SideFlare } from "island.slint";
+import { Vim } from "../lib/controls.slint";
+import { Hint } from "../lib/hints.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Settings, Tool, ToolKind } from "../settings.slint";
+import { Keyboards, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+// a tool on its spoke; yellow while a toggle is on
+component ToolButton inherits Rectangle {
+    in property <Tool> tool;
+    in property <string> name;
+    // while the keys lead, the one they're on is lit, else the one under the pointer
+    in property <bool> keyed;
+    in property <bool> cursor-on;
+    out property <bool> lit: root.keyed ? root.cursor-on : touch.has-hover;
+    callback picked(PointerEventButton);
+    // the pointer came onto it
+    callback hovered();
+
+    property <bool> idle: root.tool.kind == ToolKind.idle-inhibitor;
+    property <bool> keys: root.tool.kind == ToolKind.keyboard;
+    property <bool> on: root.idle ? State.idle-inhibited : root.keys && State.keyboard-open;
+
+    width: 36px;
+    height: 36px;
+    border-radius: self.width / 2;
+    background: root.on ? Theme.palette.yellow : root.lit ? Theme.palette.pink.with-alpha(0.2) : Theme.raised;
+    border-width: root.lit ? 1.5px : 0;
+    border-color: Theme.palette.pink.with-alpha(0.6);
+    animate background { duration: Theme.animation-duration; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.picked(PointerEventButton.left); }
+
+    Glyph {
+        horizontal-alignment: center;
+        text: root.keys ? "\u{f11c}" : root.idle ? (root.on ? "\u{f0e7}" : "\u{f186}")
+            : root.tool.icon != "" ? root.tool.icon : root.tool.label;
+        color: root.on ? Theme.background : Theme.foreground;
+        font-size: root.idle || root.keys || root.tool.icon != "" ? 12pt : Theme.caption-size;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.picked(PointerEventButton.left); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right { root.picked(event.button); }
+        }
+        changed has-hover => {
+            if self.has-hover { root.hovered(); }
+        }
+    }
+}
+
+export component Toolbar inherits ThemedWindow {
+    namespace: "atria-toolbar";
+    layer: Layer.overlay;
+    // the whole output while it's open here, so a click beside the disc closes it
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    per-output: true;
+    starts-hidden: true;
+    forward-focus: keys;
+
+    // IPC handler: `atria msg call toolbar-toggle`, called on the focused output's window
+    callback toolbar-toggle();
+    toolbar-toggle => {
+        if Settings.toolbar.length > 0 {
+            State.toolbar = !(State.toolbar && State.toolbar-output == Screen.name);
+            State.toolbar-output = Screen.name;
+        }
+    }
+
+    // mapped on every output; only the one it was opened on (`here`) swells and takes input
+    shown-while: State.toolbar;
+    // mapped while the disc folds back into the corner
+    linger: Motion.fold + 20ms;
+    property <bool> here: State.toolbar && State.toolbar-output == Screen.name;
+    property <bool> up: root.here && Surface.visible;
+    keyboard-focus: root.here ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    pointer-input: root.here ? PointerInput.all : PointerInput.none;
+    changed here => {
+        if root.here {
+            root.spoke-at = -1;
+            root.cursor = -1;
+            root.keyed = false;
+            keys.focus();
+        }
+    }
+
+    // the spokes fan out between the edges, a tool's width plus a gap apart where they start, and
+    // no nearer the corner than its text needs
+    property <int> spokes: Settings.toolbar.length;
+    property <angle> spread: root.spokes > 1 ? 62deg / (root.spokes - 1) : 0deg;
+    property <length> step: 44px;
+    property <length> first: root.spokes > 1 ? max(200px, 46px / (2 * Math.sin(root.spread / 2))) : 200px;
+    // the tools of the longest spoke: a layout's preferred height is its tallest child's
+    property <int> longest: Math.max(1, Math.round(longest-probe.preferred-height / 1px));
+    property <length> radius: root.first + (root.longest - 1) * root.step + 36px;
+    longest-probe := HorizontalLayout {
+        width: 0;
+        height: 0;
+        for spoke in Settings.toolbar: Rectangle { preferred-height: spoke.tools.length * 1px; }
+    }
+    // a spoke's angle up from the bottom edge: the first one's next to the left edge
+    pure function spoke(group: int) -> angle {
+        return root.spokes > 1 ? 76deg - group * root.spread : 45deg;
+    }
+
+    property <length> grown: root.up ? root.radius : 0;
+    animate grown {
+        duration: root.up ? Motion.grow : Motion.fold;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    // the keys' tool: its spoke (-1 before any) and its place on it, also moved by the pointer;
+    // `keyed` while the keys lead, until the pointer comes onto a tool
+    property <int> spoke-at: -1;
+    property <int> cursor: -1;
+    property <bool> keyed;
+
+    // the tools of a spoke, none for a spoke that isn't there
+    pure function count(spoke: int) -> int {
+        return spoke >= 0 && spoke < Settings.toolbar.length ? Settings.toolbar[spoke].tools.length : 0;
+    }
+
+    // Up/Down out and in along a spoke; Right/Left to the next spoke (towards the bottom edge) or
+    // the previous one, as far out as it reaches; Tab/Backtab through all
+    function move(key: string) {
+        let total = Settings.toolbar.length;
+        if total == 0 { return; }
+        root.keyed = true;
+        if root.spoke-at < 0 || root.spoke-at >= total {
+            root.spoke-at = key == Key.Backtab ? total - 1 : 0;
+            root.cursor = key == Key.Backtab ? max(root.count(total - 1) - 1, 0) : 0;
+            return;
+        }
+        if key == Key.Tab {
+            if root.cursor + 1 < root.count(root.spoke-at) {
+                root.cursor += 1;
+            } else {
+                root.spoke-at = Math.mod(root.spoke-at + 1, total);
+                root.cursor = 0;
+            }
+        } else if key == Key.Backtab {
+            if root.cursor > 0 {
+                root.cursor -= 1;
+            } else {
+                root.spoke-at = Math.mod(root.spoke-at + total - 1, total);
+                root.cursor = max(root.count(root.spoke-at) - 1, 0);
+            }
+        } else if key == Key.UpArrow {
+            if root.cursor + 1 < root.count(root.spoke-at) { root.cursor += 1; }
+        } else if key == Key.DownArrow {
+            if root.cursor > 0 { root.cursor -= 1; }
+        } else if key == Key.RightArrow {
+            if root.spoke-at + 1 < total {
+                root.spoke-at += 1;
+                root.cursor = max(min(root.cursor, root.count(root.spoke-at) - 1), 0);
+            }
+        } else if key == Key.LeftArrow {
+            if root.spoke-at > 0 {
+                root.spoke-at -= 1;
+                root.cursor = max(min(root.cursor, root.count(root.spoke-at) - 1), 0);
+            }
+        }
+    }
+
+    // what the corner names: the lit tool
+    property <int> lit-spoke: -1;
+    property <int> lit-index: -1;
+    property <Tool> named: root.lit-index >= 0 && root.lit-index < root.count(root.lit-spoke) ? Settings.toolbar[root.lit-spoke].tools[root.lit-index] : { };
+    pure function name(tool: Tool) -> string {
+        return tool.kind == ToolKind.idle-inhibitor ? "Idle" : tool.kind == ToolKind.keyboard ? "Keyboard" : tool.label;
+    }
+    pure function about(tool: Tool) -> string {
+        return tool.kind == ToolKind.idle-inhibitor
+            ? (State.idle-inhibited ? "Keeping the screen awake" : "The screen idles normally")
+            : tool.kind == ToolKind.keyboard
+            ? (State.keyboard-open ? "The on-screen keyboard is open" : "The on-screen keyboard, for the focused window's field")
+            : tool.description;
+    }
+
+    function pick(tool: Tool, button: PointerEventButton) {
+        if tool.kind == ToolKind.idle-inhibitor {
+            if button != PointerEventButton.left { return; }
+            State.idle-inhibited = !State.idle-inhibited;
+            Notifications.notify("Toggled idle inhibitor", "", "redeyes", NotificationUrgency.normal);
+        } else if tool.kind == ToolKind.keyboard {
+            if button != PointerEventButton.left { return; }
+            // closed first, so the keyboard types into the focused window
+            State.toolbar = false;
+            Keyboards.toggle();
+        } else if button == PointerEventButton.right {
+            if tool.exec-right != "" { root.launch(tool.exec-right); }
+        } else if tool.panel != "" {
+            // the bar opens the dropdown under its module
+            State.toolbar = false;
+            State.pad-panel = "";
+            State.pad-panel = Screen.name + "/" + tool.panel;
+        } else if tool.exec != "" {
+            root.launch(tool.exec);
+        }
+    }
+
+    // hidden first, so pickers and screenshots don't catch it: the tool starts once the fold is over
+    function launch(command: string) {
+        State.toolbar = false;
+        pending.command = command;
+        if pending.running { pending.restart(); } else { pending.start(); }
+    }
+
+    pending := Timer {
+        property <string> command;
+        // the linger, and a frame's margin after the unmap
+        interval: Motion.fold + 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            Exec.shell(self.command);
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if !root.here { return reject; }
+            if event.text == Key.Escape {
+                State.toolbar = false;
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                if root.cursor >= 0 && root.cursor < root.count(root.spoke-at) {
+                    root.pick(Settings.toolbar[root.spoke-at].tools[root.cursor], PointerEventButton.left);
+                }
+                return accept;
+            }
+            let key = Vim.arrow(event.text) != "" ? Vim.arrow(event.text) : event.text;
+            if key == Key.UpArrow || key == Key.DownArrow || key == Key.LeftArrow || key == Key.RightArrow
+                || key == Key.Tab || key == Key.Backtab {
+                root.move(key);
+                return accept;
+            }
+            reject
+        }
+
+        // a click beside the disc closes it
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { State.toolbar = false; }
+            }
+        }
+
+        // a circle round the corner: the output shows its quarter
+        Rectangle {
+            x: -root.grown;
+            y: root.height - root.grown;
+            width: 2 * root.grown;
+            height: self.width;
+            border-radius: root.grown;
+            background: Theme.background;
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-color: root.grown > 0 ? Style.lift : transparent;
+            // clicks on it stay with it
+            TouchArea { }
+        }
+        // where it leaves the side and the bottom
+        if root.grown > 0: SideFlare {
+            x: Style.bezel;
+            y: root.height - root.grown - self.height;
+            left: true;
+        }
+        if root.grown > 0: Flare {
+            x: root.grown;
+            y: root.height - Style.bezel - self.height;
+            up: true;
+        }
+
+        // what the disc holds, at its full size, scaled with it from the corner
+        Rectangle {
+            x: 0;
+            y: root.height - root.radius;
+            width: root.radius;
+            height: root.radius;
+            transform-origin: { x: 0px, y: self.height };
+            transform-scale: root.grown / root.radius;
+
+            for spoke[group] in Settings.toolbar: Rectangle {
+                property <angle> at: root.spoke(group);
+                // the line stringing a spoke's tools along it
+                for tool[position] in spoke.tools: Rectangle {
+                    property <length> mid: root.first + (position - 0.5) * root.step;
+                    visible: position > 0;
+                    x: self.mid * Math.cos(at) - self.width / 2;
+                    y: root.radius - self.mid * Math.sin(at) - self.height / 2;
+                    width: root.step;
+                    height: 2px;
+                    transform-rotation: -at;
+                    background: Theme.border;
+                }
+                for tool[position] in spoke.tools: ToolButton {
+                    property <length> along: root.first + position * root.step;
+                    x: self.along * Math.cos(at) - self.width / 2;
+                    y: root.radius - self.along * Math.sin(at) - self.height / 2;
+                    tool: tool;
+                    name: root.name(tool);
+                    keyed: root.keyed;
+                    cursor-on: root.spoke-at == group && root.cursor == position;
+                    picked(button) => { root.pick(tool, button); }
+                    hovered => {
+                        root.keyed = false;
+                        root.spoke-at = group;
+                        root.cursor = position;
+                    }
+                    changed lit => {
+                        if self.lit {
+                            root.lit-spoke = group;
+                            root.lit-index = position;
+                        } else if root.lit-spoke == group && root.lit-index == position {
+                            root.lit-index = -1;
+                        }
+                    }
+                }
+            }
+
+            // the corner: the lit tool's name, what it does and its key, else how to pick
+            VerticalLayout {
+                x: Style.bezel + Style.module-padding;
+                y: root.radius - Style.bezel - Style.module-padding - self.height;
+                width: 136px;
+                height: self.preferred-height;
+                alignment: end;
+                spacing: 2px;
+                Label {
+                    text: root.lit-index >= 0 ? root.name(root.named) : "Tools";
+                    font-size: Theme.title-size;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                if root.lit-index >= 0 && root.about(root.named) != "": Caption {
+                    text: root.about(root.named);
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 46px;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    padding-top: 4px;
+                    if root.lit-index >= 0 && root.named.key != "": Hint { hint: { key: root.named.key, label: "" }; }
+                    if root.lit-index < 0: Hint { hint: { key: "Return", label: "pick" }; }
+                    if root.lit-index < 0: Hint { hint: { key: "Escape", label: "close" }; }
+                }
+            }
+        }
+    }
+}

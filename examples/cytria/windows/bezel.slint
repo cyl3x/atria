@@ -1,0 +1,64 @@
+// The bezel down the sides and along the bottom of every output, and the work area's rounded
+// corners over the windows; the bar draws the top. No zone (sway's gaps keep windows clear), no
+// input. Three thin windows: one over the whole output would blend a mostly transparent buffer.
+
+import { ExclusiveZone, PointerInput } from "@atria/lib.slint";
+import { WorkCorner } from "../bar/island.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Style } from "../style.slint";
+
+// a side: its strip and its corners under the bar and at the bottom
+component Side inherits Rectangle {
+    in property <bool> right;
+
+    Rectangle {
+        x: root.right ? parent.width - self.width : 0;
+        width: Style.bezel;
+        background: Theme.background;
+    }
+    WorkCorner {
+        x: root.right ? 0 : Style.bezel;
+        y: Style.bar-height;
+        right: root.right;
+    }
+    WorkCorner {
+        x: root.right ? 0 : Style.bezel;
+        y: parent.height - Style.bezel - self.height;
+        right: root.right;
+        bottom: true;
+    }
+}
+
+export component BezelLeft inherits ThemedWindow {
+    namespace: "atria-bezel-left";
+    anchors: { top: true, bottom: true, left: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.none;
+    per-output: true;
+    width: Style.bezel + Style.work-radius;
+
+    Side { }
+}
+
+export component BezelRight inherits ThemedWindow {
+    namespace: "atria-bezel-right";
+    anchors: { top: true, bottom: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.none;
+    per-output: true;
+    width: Style.bezel + Style.work-radius;
+
+    Side { right: true; }
+}
+
+export component BezelBottom inherits ThemedWindow {
+    namespace: "atria-bezel-bottom";
+    anchors: { bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.none;
+    per-output: true;
+    height: Style.bezel;
+
+    Rectangle { background: Theme.background; }
+}

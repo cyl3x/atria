@@ -1,0 +1,195 @@
+// The screen-share chooser: xdg-desktop-portal-wlr's chooser_cmd runs `atria msg call
+// screencast-chooser` and reads `Monitor: <output>`, `Window: <id>` or nothing (declined) from
+// stdout. The screencast's only consent: nothing starts selected, and no answer counts until armed.
+
+import { Armed, ExclusiveZone, Ipc, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Outputs } from "@atria/outputs.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Calc } from "../lib/calc.slint";
+import { KeyHints } from "../lib/hints.slint";
+import { Scrollbar } from "../lib/layout.slint";
+import { Theme } from "../lib/theme.slint";
+import { PreviewTile } from "../lib/tiles.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Motion, Style } from "../style.slint";
+import { IslandDialog, Status } from "dialog.slint";
+
+// an output's or a window's picture, kept live while `live`
+component Tile inherits PreviewTile {
+    in property <CaptureTarget> target;
+    in property <bool> live;
+
+    image: root.live ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px);
+    has-image: root.image.width > 0;
+}
+
+export component Chooser inherits ThemedWindow {
+    namespace: "atria-chooser";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    // the fold back into the island, and a frame
+    linger: Motion.fold + 20ms;
+    forward-focus: keys;
+
+    // the id of the waiting call, 0 while none waits
+    property <int> call;
+    // -1 until an arrow key or the pointer chooses
+    property <int> selected: -1;
+    // a new request disarms it again
+    armed := Armed { key: "\{root.call}"; }
+    // whether the keyboard moved the selection since the pointer last moved
+    property <bool> keyboard-moved;
+    // how many tiles the pointer is over: a tile's touch area is in front of the frame's
+    property <int> hovered-tiles;
+    property <bool> pointer-in-frame: root.hovered-tiles > 0 || hover.has-hover;
+    // the enabled outputs, then the windows
+    property <[int]> outputs: Lists.filter-output-head(Outputs.heads, [Lists.equals("enabled", "true")]);
+    property <int> count: root.outputs.length + Toplevels.toplevels.length;
+    property <int> columns: 4;
+    property <length> tile-width: 210px;
+    property <length> tile-height: 180px;
+    property <int> rows: max(1, ceil(root.count / root.columns));
+    // the dialog's padding and its foot, and room under it to the bottom edge
+    property <length> chrome: 2 * 20px + 14px + 31px + 2 * Style.bar-height;
+    property <int> rows-fitting: max(1, floor((root.height - Style.bar-height - root.chrome) / root.tile-height));
+    property <bool> overflows: root.rows > root.rows-fitting;
+    property <length> area-height: min(root.rows, root.rows-fitting) * root.tile-height;
+    property <length> frame-width: root.columns * root.tile-width;
+    property <bool> up: root.call != 0 && Surface.visible;
+
+    // what xdg-desktop-portal-wlr's chooser_cmd calls
+    callback screencast-chooser() -> string;
+    screencast-chooser => {
+        // a second request while one is open declines the first
+        root.answer("");
+        root.call = Ipc.defer();
+        root.selected = -1;
+        root.keyboard-moved = false;
+        root.hovered-tiles = 0;
+        tiles.content-y = 0px;
+        if root.call != 0 { Shell.show(root.namespace); }
+        return "";
+    }
+
+    function answer(choice: string) {
+        if root.call != 0 {
+            Ipc.reply(root.call, choice);
+            root.call = 0;
+        }
+        Shell.hide(root.namespace);
+    }
+
+    function pick(index: int) {
+        if !armed.armed || index < 0 || index >= root.count { return; }
+        root.answer(index < root.outputs.length ? "Monitor: " + Outputs.heads[root.outputs[index]].id
+            : "Window: " + Toplevels.toplevels[index - root.outputs.length].id);
+    }
+
+    // moves the selection with the keyboard and scrolls it into view; a hovered tile never scrolls
+    function step(by: int) {
+        if root.count == 0 { return; }
+        root.selected = root.selected < 0 ? 0 : Calc.wrap(root.selected + by, root.count);
+        root.keyboard-moved = true;
+        tiles.content-y = Calc.reveal(floor(root.selected / root.columns) * root.tile-height, root.tile-height, tiles.content-y, tiles.height);
+    }
+
+    // only the selected tile is kept live, and only while someone is looking at it: the pointer is
+    // over the frame, or the keyboard moved the selection since the pointer last moved
+    property <bool> watching: root.pointer-in-frame || root.keyboard-moved;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.answer(""); return accept; }
+            // a held Return repeats into a window that arms under it
+            if event.text == Key.Return { if !event.repeat { root.pick(root.selected); } return accept; }
+            if event.text == Key.RightArrow || event.text == Key.Tab { root.step(1); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab { root.step(-1); return accept; }
+            if event.text == Key.DownArrow { root.step(root.columns); return accept; }
+            if event.text == Key.UpArrow { root.step(-root.columns); return accept; }
+            reject
+        }
+
+        // around the frame: hovered while the pointer is over the frame or a tile
+        hover := TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move { root.keyboard-moved = false; }
+            }
+
+            IslandDialog {
+                name: "chooser";
+                up: root.up;
+                glyph: "\u{f108}";
+                title: @tr("Share your screen");
+                accent: Theme.palette.green;
+                body-width: root.frame-width;
+
+                if !Capture.available: Status { text: @tr("No previews"); warning: true; }
+
+                Rectangle {
+                    height: root.area-height;
+                    tiles := Flickable {
+                        width: root.columns * root.tile-width;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: root.rows * root.tile-height;
+                        for head[index] in root.outputs: Tile {
+                            x: Math.mod(index, root.columns) * root.tile-width;
+                            y: floor(index / root.columns) * root.tile-height;
+                            width: root.tile-width;
+                            height: root.tile-height;
+                            target: { kind: CaptureKind.output, id: Outputs.heads[head].id };
+                            live: index == root.selected && root.watching;
+                            title: Outputs.heads[head].id;
+                            caption: @tr("screen");
+                            selected: index == root.selected;
+                            mark: Theme.palette.green;
+                            hovered => {
+                                root.selected = index;
+                                root.keyboard-moved = false;
+                            }
+                            hover-changed(over) => { root.hovered-tiles = max(0, root.hovered-tiles + (over ? 1 : -1)); }
+                            clicked => { root.pick(index); }
+                        }
+                        for toplevel[window] in Toplevels.toplevels: Tile {
+                            property <int> index: root.outputs.length + window;
+                            x: Math.mod(self.index, root.columns) * root.tile-width;
+                            y: floor(self.index / root.columns) * root.tile-height;
+                            width: root.tile-width;
+                            height: root.tile-height;
+                            target: { kind: CaptureKind.toplevel, id: toplevel.id };
+                            live: self.index == root.selected && root.watching;
+                            title: toplevel.title;
+                            caption: toplevel.app-id;
+                            selected: self.index == root.selected;
+                            mark: Theme.palette.green;
+                            hovered => {
+                                root.selected = self.index;
+                                root.keyboard-moved = false;
+                            }
+                            hover-changed(over) => { root.hovered-tiles = max(0, root.hovered-tiles + (over ? 1 : -1)); }
+                            clicked => { root.pick(self.index); }
+                        }
+                    }
+                    if root.overflows: Scrollbar {
+                        x: parent.width - self.width - 4px;
+                        height: parent.height;
+                        content-y: tiles.content-y;
+                        content-height: tiles.content-height;
+                        accent: Theme.palette.green;
+                        scrolled(y) => { tiles.content-y = clamp(y, -(tiles.content-height - tiles.height), 0px); }
+                    }
+                }
+
+                KeyHints {
+                    accent: Theme.palette.green;
+                    keys: [{ label: @tr("decline"), key: "Escape" }, { label: @tr("move"), key: "Left Right" }];
+                    actions: root.selected >= 0 ? [{ label: @tr("share"), key: "Return" }] : [];
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,298 @@
+// What only sway has, behind one file: the scratchpad's module and its peek, the binding mode's
+// module and the refresh of the workspaces' areas. Each part shows only while `Sway` is available,
+// so a config for another compositor replaces this file with one that exports the same names.
+//
+// The scratchpad's module and its peek: on hover, its windows unfold out of the workspace island as
+// a drawer down the left edge, and a click on one runs `scratchpad show` for it. The module's own
+// clicks cycle through them (left) and send the focused window in (right).
+
+import { Lists, Screen, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Sway, SwayScratchpad, SwayWindow } from "@atria/sway.slint";
+import { BarModule } from "module.slint";
+import { Flare, WorkCorner } from "island.slint";
+import { CardHeader } from "../lib/card.slint";
+import { KeyHints } from "../lib/hints.slint";
+import { ListGroup } from "../lib/controls.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+/// The workspace island's drawer: its `width` while out (else 0), the island's at rest in `face`.
+export global LeftDrawer {
+    in-out property <length> width;
+    in-out property <length> face;
+}
+
+// two-way to the global, so the bar can bind the island's width at rest to it
+export component LeftDrawerLink {
+    in-out property <length> face <=> LeftDrawer.face;
+}
+
+// a window's row: its glyph and title, where it is, and what a click does to it
+component Row inherits Rectangle {
+    in property <SwayWindow> window;
+    // the focused workspace, where `scratchpad show` puts a window and from where it takes one back
+    in property <string> here;
+    callback chosen();
+
+    property <bool> shown: root.window.scratchpad == SwayScratchpad.shown;
+    property <bool> hovered: touch.has-hover;
+    property <color> tint: root.window.urgent ? Theme.critical : root.shown ? Theme.palette.cyan : Theme.muted;
+
+    height: 44px;
+    background: root.hovered ? Theme.highlight : transparent;
+    border-radius: Theme.radius;
+    animate background { duration: Theme.animation-duration; }
+
+    HorizontalLayout {
+        padding: 6px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 32px;
+            border-radius: Theme.radius;
+            background: root.tint.with-alpha(0.14);
+            Glyph {
+                text: Style.window-icon(root.window.app-id, root.window.title);
+                color: root.tint;
+                font-size: 12pt;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Label {
+                text: root.window.title != "" ? root.window.title : root.window.app-id;
+                overflow: elide;
+            }
+            Caption {
+                text: !root.shown ? "Hidden" : root.window.workspace-id == root.here ? "Shown here" : "Shown on " + root.window.workspace-id;
+                color: root.shown ? Theme.palette.cyan : Theme.muted;
+                overflow: elide;
+            }
+        }
+        // what a click does, as a chip while hovered
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: action.preferred-width + 14px;
+                height: 20px;
+                border-radius: self.height / 2;
+                background: Theme.palette.cyan.with-alpha(0.16);
+                opacity: root.hovered ? 1 : 0;
+                animate opacity { duration: Theme.animation-duration; }
+                action := Caption {
+                    text: !root.shown ? "Bring out" : root.window.workspace-id == root.here ? "Put back" : "Fetch";
+                    color: Theme.palette.cyan;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+export component ScratchpadModule inherits BarModule {
+    glyph: "\u{f2d2}";
+    text: "" + Sway.scratchpad.length;
+    tint: Theme.palette.cyan;
+    pad: Style.tool-padding;
+    clickable: true;
+    base: root.peek-open ? Theme.highlight : transparent;
+    clicked(button) => {
+        root.close-peek();
+        Sway.run(button == PointerEventButton.right ? "move scratchpad" : "scratchpad show");
+    }
+
+    property <bool> peek-open;
+    // set from inside the popup: its elements can't be read from out here
+    property <bool> peek-hovered;
+    // never over a dropdown
+    property <bool> panel-here: State.panel != "" && State.panel-output == Screen.name;
+    property <int> here-index: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("focused", "true")]);
+    property <string> here: root.here-index >= 0 ? Compositor.workspaces[root.here-index].id : "";
+    // the drawer: from the screen's left edge, over the bezel, as wide as the island or its rows
+    property <length> grown: max(LeftDrawer.face, 340px + Style.bezel);
+    changed peek-open => { LeftDrawer.width = root.peek-open ? root.grown : 0; }
+    // a new module has no peek open; bar.slint folds a gone one's as the scratchpad empties
+    init => { LeftDrawer.width = 0; }
+
+    changed panel-here => { if root.panel-here { root.close-peek(); } }
+    changed hovered => {
+        if root.hovered {
+            hide.running = false;
+            if !root.peek-open { if show.running { show.restart(); } else { show.start(); } }
+        } else {
+            show.running = false;
+            if root.peek-open { if hide.running { hide.restart(); } else { hide.start(); } }
+        }
+    }
+    changed peek-hovered => {
+        if root.peek-hovered {
+            hide.running = false;
+        } else if root.peek-open {
+            if hide.running { hide.restart(); } else { hide.start(); }
+        }
+    }
+
+    function close-peek() {
+        show.running = false;
+        if root.peek-open {
+            root.peek-open = false;
+            if fold.running { fold.restart(); } else { fold.start(); }
+        }
+    }
+
+    show := Timer {
+        interval: 300ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.panel-here || !root.hovered { return; }
+            fold.running = false;
+            popup.show();
+            root.peek-open = true;
+        }
+    }
+
+    // time to cross from the module onto the peek
+    hide := Timer {
+        interval: 200ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !root.peek-hovered && !root.hovered { root.close-peek(); }
+        }
+    }
+
+    // the drawer folds back into the island before the popup goes
+    fold := Timer {
+        interval: Motion.fold + 20ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !root.peek-open { popup.close(); }
+        }
+    }
+
+    popup := PopupWindow {
+        close-policy: no-auto-close;
+        // from the screen's left edge, under the island; room for the shadow beside and below
+        x: -root.absolute-position.x;
+        y: root.height;
+        width: root.grown + Style.lift-blur;
+        height: column.preferred-height + Style.lift-blur + Style.lift-offset;
+
+        drawer := Rectangle {
+            x: 0;
+            y: 0;
+            width: root.peek-open ? root.grown : LeftDrawer.face;
+            height: root.peek-open ? column.preferred-height : 0;
+            // the body grows out of the island or bezel it hangs from
+            // atria: allow(size-animated)
+            animate width, height {
+                duration: root.peek-open ? Motion.grow : Motion.fold;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            background: Theme.background;
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-offset-y: Style.lift-offset;
+            drop-shadow-color: Style.lift;
+            border-bottom-right-radius: Style.grown-radius;
+            clip: true;
+
+            // its hover holds over the rows inside too
+            TouchArea {
+                changed has-hover => { root.peek-hovered = self.has-hover; }
+
+                column := VerticalLayout {
+                    x: Style.bezel;
+                    y: 0;
+                    width: root.grown - Style.bezel;
+                    padding: Style.inset-tight;
+                    padding-top: 10px;
+                    spacing: 10px;
+                    opacity: root.peek-open ? 1 : 0;
+                    animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+                    CardHeader {
+                        glyph: "\u{f2d2}";
+                        title: "Scratchpad";
+                        accent: Theme.palette.cyan;
+                        Caption {
+                            vertical-alignment: center;
+                            text: Sway.scratchpad.length == 1 ? "1 window" : Sway.scratchpad.length + " windows";
+                        }
+                    }
+
+                    ListGroup {
+                        for window in Sway.scratchpad: Row {
+                            window: window;
+                            here: root.here;
+                            chosen => {
+                                Sway.run("[con_id=" + window.id + "] scratchpad show");
+                                root.close-peek();
+                            }
+                        }
+                    }
+
+                    KeyHints {
+                        accent: Theme.palette.cyan;
+                        keys: [{ label: "cycle", key: "Click" }, { label: "send the focused window", key: "Right-click" }];
+                    }
+                }
+            }
+        }
+        // continuous, nothing above widens to it: it flares out of the bar's foot itself
+        if Style.continuous && drawer.height > 0: Flare {
+            x: drawer.x + drawer.width;
+            y: 0;
+        }
+        // the work area's corner rides the drawer's foot against the bezel
+        if drawer.height > 0: WorkCorner {
+            x: Style.bezel;
+            y: drawer.height;
+            ring: false;
+        }
+    }
+}
+
+/// The scratchpad's module; the island folds its drawer when the last window leaves.
+export component ScratchpadSlot inherits HorizontalLayout {
+    property <int> count: Sway.scratchpad.length;
+    changed count => { if root.count == 0 { LeftDrawer.width = 0; } }
+    if Sway.available && Sway.scratchpad.length > 0: ScratchpadModule { }
+}
+
+/// The binding mode's name, while it is not the default.
+export component ModeSlot inherits HorizontalLayout {
+    if Sway.available && Sway.mode != "": BarModule {
+        glyph: "\u{f0da}";
+        text: "Mode - " + Sway.mode;
+        tint: Theme.background;
+        base: Theme.palette.red;
+        tooltip: "Binding mode";
+    }
+}
+
+/// Asks again for the workspaces' areas: sway sends no event when a bar's zone changes them.
+export global WorkspaceAreas {
+    public function refresh() {
+        if Sway.available { Sway.refresh(); }
+    }
+}
+
+/// Asks for the workspaces' areas once the bar is mapped.
+export component ZoneRefresh inherits Rectangle {
+    width: 0;
+    height: 0;
+    property <bool> mapped: Surface.shown;
+    changed mapped => { if root.mapped { WorkspaceAreas.refresh(); } }
+}

@@ -1,0 +1,59 @@
+// Pieces more than one dropdown has.
+
+import { Exec } from "@atria/exec.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Button, Slider } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Panels } from "../state.slint";
+
+// a dropdown's last row: its own controls, and a button that closes it and runs a command
+export component PanelFooter inherits HorizontalLayout {
+    in property <string> glyph;
+    in property <string> text;
+    in property <string> command;
+    padding-top: 4px;
+    HorizontalLayout {
+        spacing: 6px;
+        @children
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if root.command != "": Button {
+        id: "footer";
+        glyph: root.glyph;
+        text: root.text;
+        clicked => {
+            Panels.close();
+            Exec.spawn(["sh", "-c", root.command]);
+        }
+    }
+}
+
+// the backlight's brightness, never down to off
+export component BrightnessRow inherits HorizontalLayout {
+    in property <color> accent: Theme.palette.blue;
+    in property <length> glyph-size: Theme.font-size;
+    visible: Backlight.available;
+    spacing: 10px;
+    Glyph {
+        width: Theme.glyph-column;
+        horizontal-alignment: center;
+        text: "\u{f185}";
+        font-size: root.glyph-size;
+    }
+    Slider {
+        id: "brightness";
+        horizontal-stretch: 1;
+        value: Backlight.screen.brightness;
+        accent: root.accent;
+        step: 0.01;
+        moved(value) => { Backlight.set-brightness(Backlight.screen.id, max(0.01, value)); }
+    }
+    Label {
+        width: 34px;
+        horizontal-alignment: right;
+        font-size: Theme.font-size;
+        text: Fmt.percent(Backlight.screen.brightness);
+    }
+}

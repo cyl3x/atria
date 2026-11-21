@@ -1,0 +1,42 @@
+// Tooltip lines listing a service's items, as elements: Slint expressions can't join a list.
+// A module picks one by its tooltip-kind (module.slint).
+
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Network, NetworkActiveState, NetworkConnectionKind } from "@atria/network.slint";
+import { Strings } from "@atria/strings.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { Label } from "../lib/text.slint";
+
+// the adapter, then the connected devices with their batteries
+export component BluetoothLines inherits VerticalLayout {
+    if Bluetooth.has-adapter: Label { text: Bluetooth.adapter.alias; }
+    for device in Bluetooth.devices: HorizontalLayout {
+        if device.connected: HorizontalLayout {
+            spacing: 24px;
+            Label { text: device.alias; horizontal-stretch: 1; }
+            if device.has-battery: Label { text: Fmt.percent(device.battery); }
+        }
+    }
+}
+
+// the network's name or interface, its global addresses, and the active VPNs
+export component NetworkLines inherits VerticalLayout {
+    if !Network.has-primary: Label { text: "Disconnected"; }
+    if Network.has-primary: Label {
+        text: Network.primary.kind == NetworkConnectionKind.wifi && Network.primary.has-access-point
+            ? Network.primary.access-point.ssid : Network.primary.device-id;
+    }
+    for device in Network.devices: VerticalLayout {
+        if Network.has-primary && device.id == Network.primary.device-id: VerticalLayout {
+            for address in device.ipv4: Label { text: address.address + "/" + address.prefix; }
+            for address in device.ipv6: VerticalLayout {
+                if !Strings.matches("^fe[89ab]", address.address): Label { text: address.address + "/" + address.prefix; }
+            }
+        }
+    }
+    for connection in Network.active-connections: VerticalLayout {
+        if (connection.kind == NetworkConnectionKind.vpn || connection.kind == NetworkConnectionKind.wireguard)
+            && connection.state == NetworkActiveState.activated: Label { text: "VPN " + connection.name; }
+    }
+}
+

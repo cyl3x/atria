@@ -1,0 +1,155 @@
+// The polkit authentication dialog, grown out of the centre island (dialog.slint) while
+// `Polkit.has-request`. Enter answers PAM's question once armed, so a Return meant for another
+// window can't; Escape cancels.
+
+import { Armed, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
+import { Polkit, PolkitPhase } from "@atria/polkit.slint";
+import { Strings } from "@atria/strings.slint";
+import { Button, ListGroup, ListRow, TextField } from "../lib/controls.slint";
+import { Caption, Label, Prose, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Motion } from "../style.slint";
+import { DialogFoot, Fact, Facts, IslandDialog, Status } from "dialog.slint";
+
+export component PolkitDialog inherits ThemedWindow {
+    namespace: "atria-polkit";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Polkit.has-request;
+    // the fold back into the island, and a frame
+    linger: Motion.fold + 20ms;
+    forward-focus: keys;
+
+    // the answer is cleared as soon as it is sent
+    property <string> answer;
+    property <bool> asking: Polkit.request.phase == PolkitPhase.prompt;
+    property <bool> several: Polkit.request.identities.length > 1;
+    // what PAM or the agent said last is a problem: the notices list it, and a refusal has no words of its own
+    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
+    property <int> facts: Lists.count-polkit-detail(Polkit.request.details, [Lists.one-of("key", ["program", "command_line"])]);
+    // what the field holds was typed for one request: polkitd may replace it meanwhile
+    property <string> request: Polkit.request.id;
+    changed request => { root.answer = ""; }
+    armed := Armed { key: Polkit.request.id; }
+
+    // an unarmed answer is dropped, not kept for later
+    function submit() {
+        if root.asking && armed.armed {
+            Polkit.answer(Polkit.request.id, root.answer);
+        }
+        root.answer = "";
+    }
+
+    function cancel() {
+        root.answer = "";
+        Polkit.cancel(Polkit.request.id);
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            reject
+        }
+
+        IslandDialog {
+            name: "polkit";
+            up: Polkit.has-request && Surface.visible;
+            glyph: "\u{f023}";
+            title: @tr("Authentication required");
+            note: Polkit.queued > 0 ? @tr("{} more waiting", Polkit.queued) : "";
+            accent: Theme.palette.yellow;
+
+            Prose {
+                text: Polkit.request.message;
+                accessible-role: text;
+                accessible-label: "message";
+            }
+            // for pkexec: the program and its command line; other details have nothing to show
+            if root.facts > 0: Facts {
+                for detail in Polkit.request.details: VerticalLayout {
+                    if detail.key == "program": Fact { name: @tr("Program"); value: detail.value; }
+                    if detail.key == "command_line": Fact { name: @tr("Command"); value: detail.value; }
+                }
+            }
+
+            if root.several: VerticalLayout {
+                spacing: 6px;
+                SectionLabel { label: @tr("Authenticate as"); }
+                ListGroup {
+                    for identity in Polkit.request.identities: ListRow {
+                        id: "identity/" + identity.id;
+                        title: identity.name;
+                        mark: "radio";
+                        marked: identity.id == Polkit.request.identity-id;
+                        accent: Theme.palette.yellow;
+                        clicked => { Polkit.select-identity(Polkit.request.id, identity.id); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                if root.asking: TextField {
+                    height: 40px;
+                    text <=> root.answer;
+                    input-type: Polkit.request.prompt-secret ? InputType.password : InputType.text;
+                    glyph: "\u{f084}";
+                    tag: root.several ? "" : Polkit.request.identity-id;
+                    // PAM's question ends in a colon, which a placeholder doesn't want
+                    placeholder: Polkit.request.prompt != "" ? Strings.replace("\\s*:\\s*$", Polkit.request.prompt, "") : @tr("Password");
+                    accent: Theme.palette.yellow;
+                    framed: true;
+                    init => { self.focus-input(); }
+                    // a held Return repeats into a dialog that arms under it
+                    key(event) => {
+                        if event.text == Key.Return && event.repeat {
+                            root.answer = "";
+                            return accept;
+                        }
+                        reject
+                    }
+                    accepted => { root.submit(); }
+                    cancelled => { root.cancel(); }
+                }
+                if !root.asking: Rectangle {
+                    height: 40px;
+                    background: Theme.raised;
+                    border-radius: Theme.radius;
+                    Caption {
+                        x: 14px;
+                        text: Polkit.request.phase == PolkitPhase.checking ? @tr("Checking…")
+                            : Polkit.request.phase == PolkitPhase.failed ? @tr("Cannot continue") : @tr("Waiting for polkit…");
+                    }
+                }
+                if Polkit.request.failures > 0 && !root.problem: Status {
+                    text: Polkit.request.failures > 1 ? @tr("Authentication failed, try again ({} refused)", Polkit.request.failures)
+                        : @tr("Authentication failed, try again");
+                    failure: true;
+                }
+                if root.asking && Keyboard.caps-lock: Status { text: @tr("Caps Lock is on"); warning: true; }
+                for notice in Polkit.request.notices: Status { text: notice.text; failure: notice.error; }
+            }
+
+            DialogFoot {
+                caption: Polkit.request.action-id;
+                Button {
+                    text: @tr("Cancel");
+                    flat: true;
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    glyph: "\u{f00c}";
+                    text: @tr("Authenticate");
+                    checked: true;
+                    accent: Theme.palette.yellow;
+                    enabled: root.asking;
+                    clicked => { root.submit(); }
+                }
+            }
+        }
+    }
+}

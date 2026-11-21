@@ -1,0 +1,221 @@
+// GnuPG's pinentry, grown out of the centre island (dialog.slint): gpg-agent runs `pinentry-atria`,
+// which asks this shell for a passphrase, PIN or confirmation. Shows while `Pinentry.has-request`; Escape cancels, Return answers once armed.
+
+import { Armed, AttemptStatus, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Surface } from "@atria/lib.slint";
+import { Pinentry, PinentryFailureReason, PinentryMode } from "@atria/pinentry.slint";
+import { Strings } from "@atria/strings.slint";
+import { Button, Switch, TextField } from "../lib/controls.slint";
+import { Caption, Label, Prose } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Motion } from "../style.slint";
+import { DialogFoot, Fact, Facts, IslandDialog, Status } from "dialog.slint";
+
+export component PinentryDialog inherits ThemedWindow {
+    namespace: "atria-pinentry";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Pinentry.has-request;
+    // the fold back into the island, and a frame
+    linger: Motion.fold + 20ms;
+    forward-focus: keys;
+
+    pure function or(text: string, fallback: string) -> string {
+        return text != "" ? text : fallback;
+    }
+    // gpg's labels end in a colon, which a placeholder doesn't want
+    pure function bare(text: string) -> string {
+        return Strings.replace("\\s*:\\s*$", text, "");
+    }
+
+    // the answers are cleared as soon as they are sent
+    property <string> secret;
+    property <string> repeated;
+    // off for every request: saving a passphrase is asked each time
+    property <bool> store;
+    property <bool> asking: Pinentry.has-request && Pinentry.request.mode == PinentryMode.pin;
+    // the password prompts' colour, polkit's too
+    property <color> accent: Theme.palette.yellow;
+
+    // a new request disarms it again: keys typed for another window as it appears are dropped
+    armed := Armed { key: Pinentry.request.id; }
+
+    // busy while gpg-agent checks the answer; failed `mismatch` for two fields that differ
+    property <AttemptStatus> attempt: Pinentry.answer-attempt(Pinentry.request.id).status;
+
+    function submit() {
+        if armed.armed && root.attempt != AttemptStatus.busy { Pinentry.answer(Pinentry.request.id, root.secret, root.repeated, root.store && Pinentry.request.store-offered); }
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+    }
+
+    function cancel() {
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+        Pinentry.cancel(Pinentry.request.id);
+    }
+
+    // what the fields hold was typed for one request; gpg asks anew after a wrong passphrase
+    property <string> request: Pinentry.request.id;
+    changed request => {
+        root.secret = "";
+        root.repeated = "";
+        root.store = false;
+    }
+
+    // the strength bar follows what is typed (gpg-agent scores it)
+    changed secret => { if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, root.secret); } }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if Pinentry.request.cancel-offered { root.cancel(); } else { Pinentry.confirm(Pinentry.request.id, true); }
+                return accept;
+            }
+            if event.text == Key.Return && !root.asking {
+                if armed.armed && !event.repeat { Pinentry.confirm(Pinentry.request.id, true); }
+                return accept;
+            }
+            reject
+        }
+
+        IslandDialog {
+            name: "pinentry";
+            up: Pinentry.has-request && Surface.visible;
+            glyph: root.asking ? "\u{f084}" : "\u{f059}";
+            title: root.or(Pinentry.request.title, root.asking ? @tr("Unlock the key") : @tr("GnuPG"));
+            note: Pinentry.queued > 0 ? @tr("{} more waiting", Pinentry.queued) : "";
+            accent: root.accent;
+
+            if Pinentry.request.description != "": Prose {
+                text: Pinentry.request.description;
+                accessible-role: text;
+                accessible-label: "description";
+            }
+            // who asks, as gpg-agent says it: any program of the user can ask for a passphrase
+            Facts {
+                Fact {
+                    name: @tr("Asked by");
+                    value: Pinentry.request.has-requested-by ? Pinentry.request.requested-by : @tr("not gpg-agent: be careful what you type");
+                }
+            }
+
+            if root.asking: VerticalLayout {
+                spacing: 8px;
+                TextField {
+                    height: 40px;
+                    text <=> root.secret;
+                    input-type: InputType.password;
+                    glyph: "\u{f084}";
+                    placeholder: root.or(root.bare(Pinentry.request.prompt), @tr("Passphrase"));
+                    accent: root.accent;
+                    framed: true;
+                    // a focused field blinks its cursor: the fields exist only while asked
+                    init => { self.focus-input(); }
+                    key(event) => {
+                        if event.text == Key.Return && event.repeat {
+                            root.secret = "";
+                            return accept;
+                        }
+                        reject
+                    }
+                    accepted => {
+                        if Pinentry.request.has-repeat-prompt { Keyboard.send(Key.Tab, {}); } else { root.submit(); }
+                    }
+                    cancelled => { root.cancel(); }
+                }
+                if Pinentry.request.has-repeat-prompt: TextField {
+                    height: 40px;
+                    text <=> root.repeated;
+                    input-type: InputType.password;
+                    glyph: "\u{f01e}";
+                    placeholder: root.or(root.bare(Pinentry.request.repeat-prompt), @tr("Repeat"));
+                    accent: root.accent;
+                    framed: true;
+                    accepted => { root.submit(); }
+                    cancelled => { root.cancel(); }
+                }
+                // the strength bar
+                if Pinentry.request.has-quality-bar: HorizontalLayout {
+                    spacing: 10px;
+                    Caption { text: root.bare(Pinentry.request.quality-bar); }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.highlight;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * (Pinentry.request.has-quality ? clamp(Pinentry.request.quality, 0, 1) : 0);
+                                animate width { duration: Motion.morph; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                border-radius: 3px;
+                                background: Pinentry.request.quality-poor ? Theme.critical : Theme.success;
+                            }
+                            accessible-role: progress-indicator;
+                            accessible-label: "quality";
+                            accessible-value: Pinentry.request.has-quality ? Math.round(Pinentry.request.quality * 100) : 0;
+                            accessible-value-minimum: 0;
+                            accessible-value-maximum: 100;
+                        }
+                    }
+                }
+                // only where gpg-agent allows an external cache and a password manager answers
+                if Pinentry.request.store-offered: HorizontalLayout {
+                    height: 24px;
+                    spacing: 10px;
+                    Label {
+                        text: @tr("Save in password manager");
+                        font-size: Theme.font-size;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            id: "store";
+                            label: @tr("Save in password manager");
+                            on: root.store;
+                            toggled => { root.store = !root.store; }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            if root.attempt == AttemptStatus.busy: Status { text: @tr("Checking…"); }
+            if root.attempt == AttemptStatus.failed: Status {
+                text: Pinentry.answer-attempt(Pinentry.request.id).failure.reason == PinentryFailureReason.mismatch ? @tr("The two passphrases differ")
+                    : Pinentry.answer-attempt(Pinentry.request.id).failure.detail;
+                failure: true;
+            }
+            // what gpg-agent said for this prompt, such as `Bad Passphrase (try 2 of 3)`
+            if Pinentry.request.error != "" && root.attempt != AttemptStatus.busy: Status { text: Pinentry.request.error; failure: true; }
+            if root.asking && Keyboard.caps-lock: Status { text: @tr("Caps Lock is on"); warning: true; }
+
+            DialogFoot {
+                if Pinentry.request.cancel-offered: Button {
+                    text: root.or(Pinentry.request.cancel-label, @tr("Cancel"));
+                    flat: true;
+                    clicked => { root.cancel(); }
+                }
+                if Pinentry.request.has-not-ok-label: Button {
+                    text: root.or(Pinentry.request.not-ok-label, @tr("No"));
+                    clicked => { Pinentry.confirm(Pinentry.request.id, false); }
+                }
+                Button {
+                    glyph: root.asking ? "\u{f09c}" : "\u{f00c}";
+                    text: root.or(Pinentry.request.ok-label, root.asking ? @tr("Unlock") : @tr("OK"));
+                    checked: true;
+                    accent: root.accent;
+                    clicked => {
+                        if root.asking { root.submit(); } else { Pinentry.confirm(Pinentry.request.id, true); }
+                    }
+                }
+            }
+        }
+    }
+}

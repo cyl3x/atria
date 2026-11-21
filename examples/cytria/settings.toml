@@ -1,0 +1,278 @@
+# Every setting of the shell with its default (settings.slint declares them); delete a line to
+# get the default back. `atria msg reload` applies a change.
+
+# Where screenshots are saved, such as "~/Bilder/Shots"; empty: the XDG pictures directory.
+screenshot-dir = ""
+
+# The glyph fonts, picked by codepoint: Font Awesome's two, else the Nerd Font. Install them.
+glyph-font = "CaskaydiaCove Nerd Font"
+solid-font = "Font Awesome 7 Free"
+brands-font = "Font Awesome 7 Brands"
+
+# The proportional font of notification bodies and dialog messages; the theme's font is the mono one.
+body-font = "sans-serif"
+
+# The colour of the wallpaper around its picture, which shows in the compositor's gaps.
+wallpaper = "#040001"
+
+# The on-screen keyboard's layout: `us` (QWERTY) or `de` (QWERTZ).
+keyboard-layout = "us"
+
+# No motion at all (the power-saver profile has the same effect).
+reduce-motion = false
+
+# The sensor of the system dropdown's temperature gauge: a hwmon device name (`coretemp`) and
+# optionally its label; empty: the hottest sensor.
+temperature-sensor = ""
+temperature-label = ""
+# The temperature at which the gauge turns red, in °C.
+temperature-critical = 80
+
+# The icon of a window with no matching rule below, a Font Awesome glyph.
+window-icon-default = ""
+
+# Window icon rules: regular expressions (a leading `(?i)` ignores case) against the application id
+# first, the title second; the first match wins and its glyph is the one of the same position in
+# the icons list.
+class-patterns = [
+    '(?i)^(firefox|librewolf|zen|floorp)',
+    '(?i)^(chromium|google-chrome|brave|vivaldi)',
+    '(?i)^(foot|footclient|alacritty|kitty|wezterm|ghostty|konsole|xterm|gnome-terminal|org\.gnome\.console)',
+    '(?i)^(code|codium|vscodium|code-oss|zed|jetbrains)',
+    '(?i)^(gedit|kate|mousepad|org\.gnome\.texteditor|gnome-text-editor|neovide)',
+    '(?i)^(org\.gnome\.nautilus|nautilus|thunar|dolphin|pcmanfm|nemo|org\.kde\.dolphin)',
+    '(?i)^(discord|vesktop|webcord)',
+    '(?i)telegram',
+    '(?i)^slack',
+    '(?i)^(signal|element|fractal|org\.gnome\.fractal)',
+    '(?i)^(thunderbird|evolution|geary|org\.gnome\.geary)',
+    '(?i)^(spotify|spotify-launcher)',
+    '(?i)^(mpv|vlc|celluloid|io\.github\.celluloid_player\.celluloid|totem)',
+    '(?i)^(rhythmbox|lollypop|amberol|strawberry)',
+    '(?i)^(org\.pwmt\.zathura|zathura|evince|okular|org\.gnome\.evince)',
+    '(?i)^(imv|eog|loupe|gwenview|org\.gnome\.loupe)',
+    '(?i)^steam',
+    '(?i)^(pavucontrol|blueman|nm-connection-editor|org\.gnome\.settings)',
+    '(?i)^(libreoffice|soffice)',
+    '(?i)^(keepassxc|org\.keepassxc)',
+]
+class-icons = [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+]
+title-patterns = [
+    '(?i)^(btop|htop|top)\b',
+]
+title-icons = [
+    "",
+]
+
+# Bar modules of your own: a source's value after a glyph, hidden while it is empty.
+# `position` is `left` (after the scratchpad), `right` (first on the right) or `stats` (after
+# the system module); `outputs` reads the source again when an output is plugged or unplugged;
+# `format` puts the value where `{}` is; `click` runs through `sh -c`; `min-chars` keeps room so
+# the module doesn't jump. Sources are documented in the library (`Source`).
+custom-modules = []
+# [[custom-modules]]
+# name = "weather"
+# source = { command = "curl -s 'wttr.in?format=%t'", interval = "15m", watch = false, follow = false, file = "", input = "" }
+# position = "right"
+# outputs = false
+# icon = ""
+# format = "{}"
+# color = "#fada96"
+# click = "xdg-open https://wttr.in"
+# min-chars = 4
+# tooltip = "Weather"
+
+# The tool disc, a quarter disc out of the bottom-left corner that the bar's tools button and
+# `atria msg call toolbar-toggle` open: one `[[toolbar]]` per spoke, the topmost first, with its
+# tools, the first nearest the corner. The spokes' angles and length follow from how many there are.
+# A tool opens the dropdown `panel`, else runs `exec` through `sh -c` (`exec-right` on a right
+# click); `icon` is a glyph (else `label` is its text), `description` and `key` (the binding that
+# does the same) show in the corner. `kind` is `tool` (the default), `idle-inhibitor` or `keyboard`,
+# the two toggles. Without a `[[toolbar]]` there is no disc, and the toggles are in the system dropdown.
+[[toolbar]]
+tools = [
+    { icon = "", label = "Screenshot", description = "Pick a region, a window or the screen", exec = "atria msg call screenshot tools", key = "Shift Print" },
+    # a colour picker (hyprpicker), copying the colour
+    # { icon = "\uf1fb", label = "Colour", description = "Pick a colour from the screen", exec = "hyprpicker -a" },
+    # text from the screen (grim, slurp, tesseract, wl-clipboard), copied
+    # { icon = "\uf031", label = "Text", description = "Copy the text of a region", exec = "grim -g \"$(slurp)\" - | tesseract stdin stdout | wl-copy" },
+]
+
+[[toolbar]]
+tools = [{ kind = "idle-inhibitor" }, { kind = "keyboard" }]
+
+# More spokes, for programs you may have:
+# a screen recorder (wf-recorder): the click starts it, and stops it when it runs; each recording
+# is a new file, since wf-recorder asks before it overwrites and has no terminal to ask on
+# [[toolbar]]
+# tools = [{ icon = "\uf03d", label = "Record", description = "Record the screen, again to stop", exec = "pkill -INT wf-recorder || wf-recorder -f ~/Videos/recording-$(date +%s).mp4" }]
+# a drawing overlay (gromit-mpx), toggled
+# [[toolbar]]
+# tools = [{ icon = "\uf1fc", label = "Draw", description = "Draw on the screen", exec = "gromit-mpx --toggle" }]
+
+# The key bindings the tooltips mention; empty: no key is named.
+[keys]
+notifications = ""
+toolbar = ""
+
+# What the buttons run, through `sh -c`; an empty command hides its button.
+[commands]
+# arranges outputs (the display dropdown's own arrangement works without it)
+displays = "nwg-displays"
+# the audio dropdown's and the bar's mixer
+pavucontrol = "pavucontrol"
+# the Bluetooth dropdown's manager
+blueman = "blueman-manager"
+# the network dropdown's connection editor
+nm-editor = "nm-connection-editor"
+# the system dropdown's monitor
+btop = "foot -e btop"
+# a program that lists clipboard history for the launcher's `:`: the settings.slint comment on
+# `LauncherSearch` gives its line protocol; empty: the history is searched for the typed text
+launcher-search = ""
+# opens a screenshot with its file as `$1` (`satty --filename "$1"`, `swappy -f "$1"`); empty: the
+# screenshot is saved to the pictures directory and copied
+screenshot-editor = ""
+
+# The controller's wheel: slices clockwise from the top. `kind` is `exec` (runs `target`), `panel`
+# (opens the dropdown `target`), `menu` (opens the menu `target`: launcher, calculator, power,
+# bluetooth or windows), `keyboard` or `desktop`; `navigate` lets the controller drive what an
+# `exec` slice opened (D-pad arrows, cross Return, circle Escape) until circle, cross or 20 s idle.
+[[wheel]]
+name = "launcher"
+icon = ""
+label = "Launcher"
+kind = "menu"
+target = "launcher"
+navigate = false
+
+[[wheel]]
+name = "power"
+icon = ""
+label = "Power"
+kind = "menu"
+target = "power"
+navigate = false
+
+[[wheel]]
+name = "bluetooth"
+icon = ""
+label = "Bluetooth"
+kind = "menu"
+target = "bluetooth"
+navigate = false
+
+[[wheel]]
+name = "windows"
+icon = ""
+label = "Windows"
+kind = "menu"
+target = "windows"
+navigate = false
+
+[[wheel]]
+name = "keyboard"
+icon = ""
+label = "Keyboard"
+kind = "keyboard"
+target = ""
+navigate = false
+
+[[wheel]]
+name = "desktop"
+icon = ""
+label = "Desktop mode"
+kind = "desktop"
+target = ""
+navigate = false
+
+[[wheel]]
+name = "terminal"
+icon = ""
+label = "Terminal"
+kind = "exec"
+target = "foot"
+navigate = false
+
+# Desktop mode's buttons: what the controller does with the four it leaves free. The kinds are the
+# wheel's, and `close` closes the focused window; `hold` waits 0.6 s of holding first.
+[desktop.triangle]
+kind = "menu"
+target = "launcher"
+hold = false
+
+[desktop.square]
+kind = "menu"
+target = "windows"
+hold = false
+
+[desktop.l1]
+kind = "keyboard"
+target = ""
+hold = false
+
+[desktop.r1]
+kind = "close"
+target = ""
+hold = true
+
+# The accents beyond the theme.
+[palette]
+blue = "#70a5fa"
+green = "#92e38a"
+red = "#f27296"
+orange = "#faa46e"
+yellow = "#fada96"
+pink = "#f5a9e1"
+purple = "#bd8df7"
+cyan = "#71d8eb"
+
+# The colours and type of the shell; sizes are in points, durations in milliseconds.
+[theme]
+background = "#1E2227"
+raised = "#252C34"
+highlight = "#323842"
+selection = "#364A62"
+border = "#383D46"
+foreground = "#CDD6F4"
+muted = "#99a1b7"
+accent = "#70a5fa"
+critical = "#f27296"
+warning = "#fada96"
+success = "#92e38a"
+# the mono font of labels and numbers
+font-family = "monospace"
+font-size = 9.0
+caption-size = 7.5
+title-size = 13.0
+animation-duration = "120ms"
+
+# The lock screen's authentication methods: the password is the default. A passive method, a
+# fingerprint reader for one, runs beside it while locked and needs a PAM service of its own.
+# [atria.lock.methods.password]
+# label = "Password"
+# [atria.lock.methods.fingerprint]
+# label = "Fingerprint"
+# passive = true
+# pam-service = "atria-lock-fingerprint"

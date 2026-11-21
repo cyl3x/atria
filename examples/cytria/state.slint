@@ -1,0 +1,203 @@
+// State shared by every window and kept across reloads, and the globals that act on it.
+
+import { Keyboard, Lists } from "@atria/lib.slint";
+import { Strings } from "@atria/strings.slint";
+import { Compositor } from "@atria/compositor.slint";
+
+/// Which output has the focus.
+export global OutputFocus {
+    /// Whether the output `name` has the keyboard's focus: its workspace is the focused one.
+    public pure function focused(name: string) -> bool {
+        return Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", name), Lists.equals("focused", "true")]) >= 0;
+    }
+}
+
+export global State {
+    // the open dropdown: its name, output, its module's x, and what it's about (a tray item);
+    // output and x stay while it fades out
+    in-out property <string> panel;
+    in-out property <string> panel-output;
+    in-out property <length> panel-x;
+    in-out property <string> panel-data;
+    // the x of each dropdown's module (Panels.order) on the dropdown's output, -1px while hidden
+    in-out property <[length]> panel-anchors;
+    // the dropdown output's islands: the centre one's middle and width at rest, the right's start
+    in-out property <length> island-centre;
+    in-out property <length> island-face;
+    in-out property <length> island-right;
+    // the focused output's islands, which its bar publishes: the centre one's middle and width,
+    // the workspace island's width
+    in-out property <string> focus-output;
+    in-out property <length> focus-centre;
+    in-out property <length> focus-face;
+    in-out property <length> focus-left;
+    // the output a launcher, dialog or switcher opened on and its islands, kept up to date by that
+    // output's bar; focus moving away moves nothing (Anchor.pin)
+    in-out property <string> anchor-output;
+    in-out property <length> anchor-centre;
+    in-out property <length> anchor-face;
+    in-out property <length> anchor-left;
+    // the window switcher's width while it's unfolded, 0 while it's closed, and the workspace of
+    // the window it has selected, which the bar rings
+    in-out property <length> switcher-width;
+    in-out property <string> switcher-workspace;
+    // the width of a dialog (polkit, pinentry, the screencast chooser) the bar widens the centre
+    // island to; 0 while none is up
+    in-out property <length> dialog-width;
+    in-out property <string> dialog-owner;
+    // the open drawer sits flush with the right island's left side (panels/host.slint)
+    in-out property <bool> panel-flush;
+
+    // what the OSD shows in the focused output's centre island: "volume", "mic", "brightness", or
+    // empty (windows/osd.slint)
+    in-out property <string> osd;
+    // the system dropdown's sensors, as tall as they were last time (Reserve)
+    in-out property <length> sensors-height;
+
+    // the open menu: "power", "bluetooth", a launcher view (Menus.launches), or "windows" (the
+    // window select, windows/switcher.slint); empty while none is
+    in-out property <string> menu;
+
+    // Bluetooth's scan button: on only while its dropdown or menu is open
+    in-out property <bool> bluetooth-scan;
+
+    // the address of a headset just connected, as its sink's name spells it (`AA_BB_CC_DD_EE_FF`)
+    in-out property <string> following;
+
+    // a launcher the controller drives: desktop mode is on for its keys, `typing-desktop` says it
+    // wasn't before
+    in-out property <bool> typing;
+    in-out property <bool> typing-desktop;
+
+    // the on-screen keyboard (windows/keyboard.slint): open by hand, open for the controller in a
+    // launcher view, and shown, which takes the controller's keys from menus and desktop mode
+    in-out property <bool> keyboard-open;
+    in-out property <bool> keyboard-pad;
+    in-out property <bool> keyboard-shown;
+    // a dropdown the wheel asks for, as "<output>/<name>": the bar of that output opens it, for
+    // it knows where the module is
+    in-out property <string> pad-panel;
+
+    // desktop mode (windows/wheel.slint), which lasts while the watcher places a pointer
+    in-out property <bool> pad-desktop;
+    // the bars stay shown while this is on; the tool disc toggles it
+    in-out property <bool> idle-inhibited: true;
+
+    // the tool disc (bar/toolbar.slint) is open, on this output
+    in-out property <bool> toolbar;
+    in-out property <string> toolbar-output;
+}
+
+/// The dropdowns, hanging from their bar modules in the panel host (panels/host.slint).
+export global Panels {
+    out property <string> namespace: "atria-panel";
+    // the bar's dropdown modules from left to right, for Tab
+    out property <[string]> order: [
+        "calendar", "media", "system", "display", "audio", "battery", "bluetooth", "network",
+        "notifications",
+    ];
+
+    // whether `name` has a dropdown: one in `order`, or the tray's menu
+    public pure function ported(name: string) -> bool {
+        return Panels.index(name) >= 0 || name == "tray";
+    }
+
+    public pure function is-open(name: string, output: string, data: string) -> bool {
+        return State.panel == name && State.panel-output == output && State.panel-data == data;
+    }
+
+    public function toggle(name: string, output: string, x: length, data: string) {
+        if Panels.is-open(name, output, data) {
+            Panels.close();
+            return;
+        }
+        if !Panels.ported(name) {
+            return;
+        }
+        State.panel-output = output;
+        State.panel-x = x;
+        State.panel-data = data;
+        State.bluetooth-scan = false;
+        State.menu = "";
+        State.panel = name;
+    }
+
+    // the host hides once nothing is open, and fades it out
+    public function close() {
+        State.panel = "";
+        State.bluetooth-scan = false;
+        State.panel-data = "";
+    }
+
+    public pure function index(name: string) -> int {
+        return Lists.index-of(Panels.order, name);
+    }
+}
+
+/// Brings an application's window forward, by its app id.
+export global Raise {
+    /// The name as a case-insensitive regular expression of the whole id.
+    public pure function pattern(name: string) -> string {
+        let quoted = Strings.replace("[\\\\^$.*+?()\\[\\]{}|]", Strings.replace("\"", name, ""), "\\$0");
+        return quoted == "" ? "" : "(?i)^" + quoted + "$";
+    }
+    public function now(pattern: string) {
+        if pattern != "" {
+            let index = Lists.find-compositor-window(Compositor.windows, [Lists.matches("app-id", pattern)]);
+            if index >= 0 { Compositor.activate(Compositor.windows[index].id); }
+        }
+    }
+}
+
+/// Pins what opens now to the focused output's islands (State.anchor-*): the windows that hang from
+/// an island call it as they open.
+export global Anchor {
+    public function pin() {
+        State.anchor-output = State.focus-output;
+        State.anchor-centre = State.focus-centre;
+        State.anchor-face = State.focus-face;
+        State.anchor-left = State.focus-left;
+    }
+}
+
+/// The focused output's menus (windows/menu.slint) and the window select (windows/switcher.slint).
+export global Menus {
+    out property <string> namespace: "atria-menu";
+    out property <string> switcher: "atria-switcher";
+
+    // the launcher's views, which hang from the centre island
+    public pure function launches(menu: string) -> bool {
+        return menu == "launcher" || menu == "calculator";
+    }
+
+    // opens the menu `name`, or closes it when it's the open one
+    public function toggle(name: string) {
+        if State.menu == name {
+            Menus.close();
+            return;
+        }
+        if State.panel != "" { Panels.close(); }
+        State.bluetooth-scan = false;
+        State.menu = name;
+    }
+
+    // the menu's window hides once nothing is open, and fades it out
+    public function close() {
+        State.menu = "";
+        State.bluetooth-scan = false;
+    }
+}
+
+/// The on-screen keyboard by hand: the tool disc, the wheel, `atria call toggle-keyboard`.
+export global Keyboards {
+    public function toggle() {
+        if State.keyboard-open { Keyboards.close(); } else { State.keyboard-open = true; }
+    }
+
+    // however it was opened; a tap on a field of the shell shows it again
+    public function close() {
+        State.keyboard-open = false;
+        State.keyboard-pad = false;
+        Keyboard.dismiss();
+    }
+}

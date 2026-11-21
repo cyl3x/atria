@@ -1,0 +1,83 @@
+// The on-screen keyboard's layouts, a table each: `Settings.keyboard-layout` picks one by name.
+// A third layout is one more entry in `names` and `tables`, in the same order.
+
+import { Lists } from "@atria/lib.slint";
+import { Settings } from "../settings.slint";
+
+export struct KeyLayout {
+    // the four rows above the bottom one; a row is at most eleven keys, one more than a row of
+    // keys needs room for beside the two-key-wide Shift and Backspace of its last
+    letters: [[string]],
+    symbols: [[string]],
+    // what Shift makes of a key: `shift-from[i]` types `shift-to[i]`, any other key its upper case
+    shift-from: [string],
+    shift-to: [string],
+    // a long press on `choice-keys[i]` offers `choices[i]`; `Layouts` has those every layout shares
+    choice-keys: [string],
+    choices: [[string]],
+    // the keys that show their first choice in the corner (an AltGr symbol)
+    hinted: [string],
+}
+
+export global Layouts {
+    out property <[string]> names: ["us", "de"];
+    out property <[KeyLayout]> tables: [
+        {
+            letters: [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+                ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+                ["⇧", "z", "x", "c", "v", "b", "n", "m", "⌫"],
+            ],
+            symbols: [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                ["@", "#", "$", "%", "&", "*", "-", "+", "(", ")"],
+                ["!", "\"", "'", ":", ";", "/", "\\", "?", "=", "|"],
+                ["_", "~", "^", "<", ">", "{", "}", "[", "]", "⌫"],
+            ],
+            shift-from: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ",", "."],
+            shift-to: ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "<", ">"],
+            choice-keys: ["1", "2", "3", "e", "a", "o", "u", "i", "s", "c", "n", "y"],
+            choices: [
+                ["¹", "½", "¼"], ["²"], ["³", "¾"], ["é", "è", "ê", "ë", "ē"], ["à", "á", "â", "æ", "å"],
+                ["ò", "ó", "ô", "ø", "œ"], ["ù", "ú", "û", "ü"], ["ì", "í", "î", "ï"], ["ß", "š", "ś"],
+                ["ç", "č", "ć"], ["ñ", "ń"], ["ý", "ÿ"],
+            ],
+            hinted: [],
+        },
+        {
+            letters: [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ß"],
+                ["q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü"],
+                ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä"],
+                ["⇧", "y", "x", "c", "v", "b", "n", "m", "⌫"],
+            ],
+            symbols: [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "§"],
+                ["@", "#", "€", "$", "%", "&", "*", "-", "+", "(", ")"],
+                ["!", "\"", "'", ":", ";", "/", "\\", "?", "=", "[", "]"],
+                ["_", "~", "^", "°", "|", "<", ">", "{", "}", "⌫"],
+            ],
+            shift-from: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ß", ",", "."],
+            shift-to: ["!", "\"", "§", "$", "%", "&", "/", "(", ")", "=", "?", ";", ":"],
+            // the AltGr symbol of a German keyboard first, then accents
+            choice-keys: ["1", "2", "3", "7", "8", "9", "0", "ß", "q", "e", "m", "a", "o", "u", "i", "s", "c", "n"],
+            choices: [
+                ["¹", "½", "¼"], ["²"], ["³", "¾"], ["{"], ["["], ["]"], ["}"], ["\\"], ["@"],
+                ["€", "é", "è", "ê", "ë"], ["µ"], ["à", "á", "â", "æ", "å"], ["ò", "ó", "ô", "ø", "œ"],
+                ["ù", "ú", "û"], ["ì", "í", "î", "ï"], ["ß", "š", "ś"], ["ç", "č", "ć"], ["ñ", "ń"],
+            ],
+            hinted: ["1", "2", "3", "7", "8", "9", "0", "ß", "q", "e", "m"],
+        },
+    ];
+    // the picked layout, the first (US) for a name that isn't one
+    out property <KeyLayout> current: Layouts.tables[max(Lists.index-of(Layouts.names, Settings.keyboard-layout), 0)];
+
+    // the choices of the symbols and punctuation, the same on every layout
+    out property <[string]> shared-keys: ["$", ",", ".", "-", "\"", "'", "€", "%", "?", "!", "=", "+", "*", "/", "<", ">", "^", "§"];
+    out property <[[string]]> shared-choices: [
+        ["€", "£", "¥", "¢"], ["'", "\"", ";"], ["?", "!", "…", ":", "-"], ["–", "—"], ["„", "“", "”"],
+        ["‚", "‘", "’"], ["£", "¥", "¢"], ["‰"], ["¿"], ["¡"], ["≠", "≈"], ["±"], ["×", "•"], ["÷"],
+        ["≤", "«", "‹"], ["≥", "»", "›"], ["´", "`"], ["¶"],
+    ];
+}

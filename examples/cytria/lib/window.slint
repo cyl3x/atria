@@ -1,0 +1,8 @@
+import { LayerWindow } from "@atria/lib.slint";
+import { Theme } from "theme.slint";
+
+/// A layer window in the theme's font.
+export component ThemedWindow inherits LayerWindow {
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-size;
+}

@@ -1,0 +1,168 @@
+// The audio dropdown: the default output and input to choose, their volume, and the volume of each
+// application playing.
+
+import { Audio, AudioDevice, AudioDirection } from "@atria/audio.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Folds, ListGroup, ListRow, VolumeRow } from "../lib/controls.slint";
+import { AudioGlyphs } from "../lib/glyphs.slint";
+import { ScrollColumn } from "../lib/layout.slint";
+import { Caption, Glyph, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { PanelFooter } from "parts.slint";
+import { Settings } from "../settings.slint";
+import { Style } from "../style.slint";
+
+component DeviceDropdown inherits VerticalLayout {
+    // every device, outputs first, then inputs; the dropdown shows its own direction's
+    in property <[AudioDevice]> devices;
+    in property <AudioDevice> current;
+    in property <bool> has-current;
+    in property <bool> is-sink;
+    callback picked(string);
+
+    property <AudioDirection> direction: root.is-sink ? AudioDirection.output : AudioDirection.input;
+    // a second device of this direction: row 1 for outputs, the one before the last for inputs
+    property <bool> several: root.devices.length > 1
+        && (root.is-sink ? root.devices[1].direction == AudioDirection.output : root.devices[root.devices.length - 2].direction == AudioDirection.input);
+
+    property <bool> open;
+    property <int> fold: Folds.fold;
+    changed fold => {
+        if root.open {
+            root.open = false;
+            Folds.folded = true;
+        }
+    }
+    // the cursor's stops: the current device as "output" or "input", the others below it
+    property <string> id: root.is-sink ? "output" : "input";
+
+    ListGroup {
+        ListRow {
+            id: root.id;
+            glyph: root.has-current ? AudioGlyphs.device(root.current) : "";
+            title: root.has-current ? AudioGlyphs.label(root.current.profile, root.current.description) : "None";
+            subtitle: root.has-current ? AudioGlyphs.hint(root.current.profile, root.current.description) : "";
+            clickable: root.several;
+            accent: Theme.palette.blue;
+            clicked => { root.open = !root.open; }
+            if root.several: Glyph {
+                text: root.open ? "\u{f077}" : "\u{f078}";
+                opacity: 0.6;
+                font-size: Theme.caption-size;
+            }
+        }
+
+        // the others under a hairline, the current one marked
+        if root.open: Rectangle {
+            height: 1px;
+            background: Theme.border.with-alpha(0.5);
+        }
+        // no spacing: the loop keeps an empty slot for every device of the other direction
+        if root.open: VerticalLayout {
+            for device in root.devices: VerticalLayout {
+                property <bool> shown: device.direction == root.direction && (device.id == root.current.id || !device.unplugged);
+                if self.shown: ListRow {
+                    id: root.id + "/" + device.id;
+                    title: AudioGlyphs.label(device.profile, device.description);
+                    subtitle: AudioGlyphs.hint(device.profile, device.description);
+                    mark: "radio";
+                    marked: root.has-current && device.id == root.current.id;
+                    accent: Theme.palette.blue;
+                    min-height: self.subtitle != "" ? 34px : 28px;
+                    clicked => {
+                        root.open = false;
+                        if !self.marked { root.picked(device.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AudioPanel inherits Card {
+    accent: Theme.palette.blue;
+    width: Style.panel-width;
+
+    CardHeader {
+        glyph: AudioGlyphs.volume(Audio.sink.volume);
+        title: "Audio";
+        accent: root.accent;
+    }
+
+    SectionLabel { label: "Output"; }
+
+    DeviceDropdown {
+        devices: Audio.devices;
+        current: Audio.sink;
+        has-current: Audio.has-sink;
+        is-sink: true;
+        picked(id) => { Audio.set-default(id); }
+    }
+
+    VolumeRow {
+        id: "output-volume";
+        volume: Audio.sink.volume;
+        muted: Audio.sink.muted;
+        glyph: AudioGlyphs.sink(Audio.sink);
+        set-volume(value) => {
+            if Audio.sink.muted { Audio.set-muted(Audio.sink.id, false); }
+            Audio.set-volume(Audio.sink.id, value);
+        }
+        toggle-mute => { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+    }
+
+    if Audio.has-source: SectionLabel { label: "Input"; }
+
+    if Audio.has-source: DeviceDropdown {
+        devices: Audio.devices;
+        current: Audio.source;
+        has-current: true;
+        is-sink: false;
+        picked(id) => { Audio.set-default(id); }
+    }
+
+    if Audio.has-source: VolumeRow {
+        id: "input-volume";
+        volume: Audio.source.volume;
+        muted: Audio.source.muted;
+        glyph: "\u{f130}";
+        muted-glyph: "\u{f131}";
+        set-volume(value) => {
+            if Audio.source.muted { Audio.set-muted(Audio.source.id, false); }
+            Audio.set-volume(Audio.source.id, value);
+        }
+        toggle-mute => { Audio.set-muted(Audio.source.id, !Audio.source.muted); }
+    }
+
+    if Audio.streams.length > 0: SectionLabel { label: "Applications"; }
+
+    if Audio.streams.length > 0: ScrollColumn {
+        limit: 300px;
+        spacing: 8px;
+        for stream in Audio.streams: VerticalLayout {
+            spacing: 2px;
+            Caption {
+                text: stream.app + (stream.media != "" ? " · " + stream.media : "");
+                overflow: elide;
+            }
+            if stream.known: VolumeRow {
+                id: "stream/" + stream.id;
+                volume: stream.volume;
+                muted: stream.muted;
+                glyph: stream.direction == AudioDirection.input ? "\u{f130}" : "\u{f028}";
+                muted-glyph: stream.direction == AudioDirection.input ? "\u{f131}" : "\u{f6a9}";
+                set-volume(value) => {
+                    if stream.muted { Audio.set-muted(stream.id, false); }
+                    Audio.set-volume(stream.id, value);
+                }
+                toggle-mute => { Audio.set-muted(stream.id, !stream.muted); }
+            }
+        }
+    }
+
+    PanelFooter {
+        glyph: "\u{f1de}";
+        text: "Mixer";
+        command: Settings.commands.pavucontrol;
+    }
+}

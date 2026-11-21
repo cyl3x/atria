@@ -1,0 +1,145 @@
+// The tray: the items' icons in the bar, and the dropdown with the open item's menu.
+
+import { Icons } from "@atria/icons.slint";
+import { Lists } from "@atria/lists.slint";
+import { Strings } from "@atria/strings.slint";
+import { Tray, TrayItem, TrayMenuEntry, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
+import { BarModule } from "../bar/module.slint";
+import { Card } from "../lib/card.slint";
+import { Folds, ListRow } from "../lib/controls.slint";
+import { ScrollColumn } from "../lib/layout.slint";
+import { Glyph } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Panels } from "../state.slint";
+import { Style } from "../style.slint";
+
+// the bar's tray icons; passive items ask to be hidden, active counts the rest
+export component TrayItems inherits HorizontalLayout {
+    in property <int> active;
+    // the item a left click went to last and its x: its menu opens there, should it ask for one
+    out property <string> clicked-item;
+    out property <length> clicked-x;
+
+    padding-left: self.active > 0 ? Style.module-padding - 5px : 0;
+    padding-right: self.active > 0 ? Style.module-padding - 5px : 0;
+
+    for item in Tray.items: HorizontalLayout {
+        if item.status != TrayStatus.passive: entry := BarModule {
+            property <image> named: Icons.icon(item.icon.name, 16px);
+            pad: 5px;
+            panel: item.menu-offered ? "tray" : "";
+            panel-data: item.id;
+            panel-button: PointerEventButton.right;
+            panel-any-button: item.menu-only;
+            tooltip: item.tooltip-title != "" ? item.tooltip-title : item.title;
+            clickable: true;
+            clicked(button) => {
+                if button == PointerEventButton.left {
+                    root.clicked-item = item.id;
+                    root.clicked-x = self.centre;
+                    Tray.activate(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px);
+                } else if button == PointerEventButton.middle {
+                    Tray.secondary-activate(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px);
+                } else if button == PointerEventButton.right && !item.menu-offered {
+                    Tray.context-menu(item.id, self.absolute-position.x / 1px, self.absolute-position.y / 1px);
+                }
+            }
+            scrolled(steps) => { Tray.scroll(item.id, steps, Orientation.vertical); }
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    source: entry.named.width > 0 ? entry.named : item.icon.pixels;
+                }
+            }
+        }
+    }
+}
+
+export component TrayMenu inherits Card {
+    // the item whose menu this is; reading it is the request, so the menu is open while shown
+    in property <string> item;
+    property <[TrayMenuEntry]> entries: Tray.menu(root.item).entries;
+    changed item => { root.depth = 0; }
+
+    // the opened submenus from the top: trail[depth] is the entry whose submenu shows, 0 the menu
+    property <[int]> trail: [0, 0, 0, 0, 0, 0, 0, 0];
+    property <int> depth;
+    property <int> shown: root.trail[root.depth];
+    // a level with a check box or radio button keeps their column on every row, so labels line up
+    property <bool> toggles: Lists.count-tray-menu-entry(root.entries,
+        [Lists.equals("parent-id", "\{root.shown}"), Lists.differs("toggle", "none")]) > 0;
+
+    pure function label(text: string) -> string {
+        // a single underscore marks a mnemonic
+        return Strings.replace("_([^_])", text, "$1");
+    }
+
+    // Escape goes a level back before it closes the dropdown
+    property <int> fold: Folds.fold;
+    changed fold => {
+        if root.depth > 0 {
+            root.depth -= 1;
+            Folds.folded = true;
+        }
+    }
+
+    accent: Theme.foreground;
+    pad: 8px;
+    spacing: 0;
+    width: Style.tray-width;
+
+    if root.depth > 0: ListRow {
+        id: "back";
+        glyph: "\u{f053}";
+        title: "Back";
+        dim: true;
+        min-height: 28px;
+        clicked => { root.depth -= 1; }
+    }
+
+    ScrollColumn {
+        limit: 420px;
+        spacing: 0;
+        // the menu's card is padded 8px
+        bar-gap: 2px;
+        for entry in root.entries: VerticalLayout {
+            property <bool> shown: entry.parent-id == root.shown;
+            if self.shown && entry.kind == TrayMenuEntryKind.separator: Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 4px;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+            if self.shown && entry.kind == TrayMenuEntryKind.standard: row := ListRow {
+                id: "entry/" + entry.id;
+                mark: entry.toggle == TrayToggle.radio ? "radio" : entry.toggle == TrayToggle.checkmark ? "check" : "";
+                marked: entry.toggle-state == TrayToggleState.on;
+                // a blank glyph holds the toggle column
+                glyph: entry.toggle == TrayToggle.none && root.toggles ? " " : "";
+                title: root.label(entry.label);
+                clickable: entry.enabled;
+                dim: !entry.enabled;
+                min-height: 28px;
+                clicked => {
+                    if entry.submenu-offered {
+                        Tray.menu-about-to-show(root.item, entry.id);
+                        root.depth += 1;
+                        root.trail[root.depth] = entry.id;
+                    } else {
+                        Tray.menu-clicked(root.item, entry.id);
+                        Panels.close();
+                    }
+                }
+                if entry.submenu-offered: Glyph {
+                    text: "\u{f054}";
+                    color: Theme.foreground;
+                    font-size: 7pt;
+                }
+            }
+        }
+    }
+}

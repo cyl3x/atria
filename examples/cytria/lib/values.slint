@@ -1,0 +1,24 @@
+// The settings.toml tables lib/ reads: a config's Settings global (../settings.slint) declares
+// `theme` and `palette` with these structs, and `glyph-font`, `solid-font`, `brands-font` and
+// `body-font`.
+
+/// The `[theme]` table: sizes in points, durations in ms.
+export struct ThemeValues {
+    background: color, raised: color, highlight: color, selection: color, border: color,
+    foreground: color, muted: color, accent: color, critical: color, warning: color, success: color,
+    font-family: string,
+    font-size: float, caption-size: float, title-size: float,
+    animation-duration: duration,
+}
+
+/// Accents of the palette beyond the theme.
+export struct Palette {
+    blue: color,
+    green: color,
+    red: color,
+    orange: color,
+    yellow: color,
+    pink: color,
+    purple: color,
+    cyan: color,
+}

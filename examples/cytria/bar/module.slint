@@ -1,0 +1,369 @@
+// The bar's parts: text on its baseline, the module (dropdown, tooltip, clicks, wheel steps), and
+// the probe that measures the bar font.
+
+import { Appear, Screen } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { BarScrollArea } from "scroll.slint";
+import { BluetoothLines, NetworkLines } from "tooltips.slint";
+import { Flare } from "island.slint";
+import { Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Panels, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+// two-way to the globals, so BarProbe can bind them: Slint can't bind a global's property directly
+component MetricsLink {
+    in-out property <length> baseline <=> Style.baseline;
+    in-out property <length> advance <=> Theme.advance;
+    in-out property <length> space <=> Style.space;
+}
+
+/// Where this bar window's islands end, for the tooltips: the bar binds them (IslandsLink).
+export global Islands {
+    in-out property <length> left-end;
+    in-out property <length> centre-start;
+    in-out property <length> centre-end;
+    in-out property <length> right-start;
+    in-out property <length> right-end;
+}
+
+// two-way to the global, so the bar can bind its islands to it
+export component IslandsLink {
+    in-out property <length> left-end <=> Islands.left-end;
+    in-out property <length> centre-start <=> Islands.centre-start;
+    in-out property <length> centre-end <=> Islands.centre-end;
+    in-out property <length> right-start <=> Islands.right-start;
+    in-out property <length> right-end <=> Islands.right-end;
+}
+
+// text on the bar's baseline, in a parent as tall as the bar
+export component BarText {
+    in property <string> text;
+    in property <color> color: Theme.foreground;
+    in property <string> font-family: Theme.font-family;
+    in property <int> font-weight: 700;
+    in property <length> font-size: Theme.label-size;
+    in property <bool> italic;
+    in property <TextHorizontalAlignment> horizontal-alignment;
+    in property <length> tracking: Theme.tracking(root.font-size);
+    in property <float> scale: 1;
+    // room on both sides for a glyph drawn wider than its advance, which Slint would clip
+    in property <length> overhang: 0;
+    // a scaled glyph keeps its unscaled advance: the scale enlarges the outline only
+    min-width: label.preferred-width / root.scale;
+    preferred-width: label.preferred-width / root.scale;
+    height: Style.bar-height;
+
+    label := Text {
+        x: (parent.width - self.width) / 2;
+        width: max(parent.width, self.preferred-width) + 2 * root.overhang;
+        y: Style.baseline - self.font-metrics.ascent;
+        height: self.preferred-height;
+        vertical-alignment: top;
+        horizontal-alignment: root.horizontal-alignment;
+        text: root.text;
+        color: root.color;
+        font-family: root.font-family;
+        font-weight: root.font-weight;
+        font-size: root.font-size * root.scale;
+        font-italic: root.italic;
+        letter-spacing: root.tracking;
+    }
+}
+
+export component BarGlyph inherits BarText {
+    font-family: Theme.family(self.text);
+    font-weight: Theme.weight(self.text);
+    tracking: 0;
+    scale: Style.glyph-scale;
+    horizontal-alignment: center;
+    overhang: self.font-size;
+}
+
+// measures the bar font for this window's BarTexts, which all sit on its baseline (icon fonts'
+// line heights differ); one in every window with bar modules
+export component BarProbe {
+    // measures only: an explicit x keeps them out of the probe's size
+    probe := Text {
+        x: 0;
+        text: "0000000000";
+        font-family: Theme.font-family;
+        font-size: Theme.label-size;
+        font-weight: 700;
+        opacity: 0;
+    }
+    // twice as long: the difference leaves out what a text's width adds beyond its advances
+    double := Text {
+        x: 0;
+        text: "00000000000000000000";
+        font-family: Theme.font-family;
+        font-size: Theme.label-size;
+        font-weight: 700;
+        opacity: 0;
+    }
+    MetricsLink {
+        baseline: round((Style.bar-height + probe.font-metrics.ascent + probe.font-metrics.descent) / 2px) * 1px;
+        advance: (double.preferred-width - probe.preferred-width) / 10;
+        space: round((double.preferred-width - probe.preferred-width) / 10px) * 1px;
+    }
+}
+
+export enum Alert { none, warning, critical }
+
+// a bar module: a glyph, a text and its children; opens its dropdown, shows its tooltip, and
+// reports clicks and wheel steps
+export component BarModule inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    in property <color> tint: Theme.foreground;
+    in property <color> base: transparent;
+    in property <color> hover-base: Theme.highlight;
+    in property <length> pad: Style.module-padding;
+    in property <length> glyph-size: Theme.label-size;
+    in property <bool> italic;
+    in property <string> tooltip;
+    in property <string> hint;
+    // a service's list shown above the hint (tooltips.slint): "bluetooth" or "network"
+    in property <string> tooltip-kind;
+    // room against jumping values, in monospace characters
+    in property <int> min-chars;
+    in property <Alert> alert;
+    // shown instead when the bar runs out of room ("" leaves the glyph), see bar.slint
+    in property <string> compact-text: root.text;
+    in property <bool> compact;
+    in property <string> panel;
+    in property <string> panel-data;
+    // the button that opens the dropdown; a tray item with only a menu opens it with any
+    in property <PointerEventButton> panel-button: PointerEventButton.left;
+    in property <bool> panel-any-button;
+    in property <string> right-command;
+    // only marks it interactive: clicked is called either way
+    in property <bool> clickable;
+
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> has-panel: root.panel != "" && Panels.ported(root.panel);
+    out property <bool> panel-open: root.has-panel && Panels.is-open(root.panel, Screen.name, root.panel-data);
+    out property <length> centre: self.absolute-position.x + self.width / 2;
+    // the room compact frees, the same whether it's on: the bar decides by it
+    out property <length> compact-saving: root.text == root.compact-text ? 0 : root.room(full-measure.preferred-width, root.text) - root.room(compact-measure.preferred-width, root.compact-text);
+    out property <color> foreground: root.alert == Alert.critical ? Theme.background : root.tint;
+
+    callback clicked(PointerEventButton);
+    // names the module's wheel action, so a gesture stays with it (scroll.slint)
+    in property <string> scroll-key;
+    callback scrolled(int);
+
+    property <bool> interactive: root.has-panel || root.clickable || root.right-command != "";
+    property <string> tooltip-text: root.tooltip != "" && root.hint != "" ? root.tooltip + "\n" + root.hint : root.tooltip + root.hint;
+    property <bool> wants-tooltip: !root.clicked-since-enter && (root.tooltip-text != "" || root.tooltip-kind != "") && !root.panel-open;
+    property <bool> clicked-since-enter;
+    property <color> alert-fill: root.alert == Alert.critical ? Theme.critical : Theme.critical.with-alpha(0.3);
+    property <bool> raised: root.panel-open || (root.interactive && root.hovered);
+    property <string> shown-text: root.compact ? root.compact-text : root.text;
+
+    pure function room(width: length, text: string) -> length {
+        return text != "" ? max(width, root.min-chars * Style.space) + Style.space : 0;
+    }
+
+    changed hovered => { if !root.hovered { root.clicked-since-enter = false; } }
+
+    function click(button: PointerEventButton) {
+        root.clicked-since-enter = true;
+        if root.has-panel && (button == root.panel-button || root.panel-any-button) {
+            Panels.toggle(root.panel, Screen.name, root.centre, root.panel-data);
+            return;
+        }
+        // closes an open dropdown, unless the click opened, switched, or closed one itself
+        let panel = State.panel;
+        let output = State.panel-output;
+        if button == PointerEventButton.right && root.right-command != "" {
+            Exec.spawn(["sh", "-c", root.right-command]);
+        }
+        root.clicked(button);
+        if State.panel == panel && State.panel-output == output {
+            Panels.close();
+        }
+    }
+
+    height: Style.bar-height;
+
+    // the highlight: a pill inside the island
+    pill := Rectangle {
+        y: Style.pill-inset;
+        height: root.height - 2 * Style.pill-inset;
+        border-radius: Style.pill-radius;
+        background: root.alert != Alert.none ? (root.raised ? root.alert-fill.brighter(0.15) : root.alert-fill)
+            : root.panel-open ? Theme.highlight : root.raised ? root.hover-base : root.base;
+        animate background { duration: Theme.animation-duration; }
+    }
+
+    // measures only: an explicit x keeps them out of the module's size, else compact frees nothing
+    full-measure := Text {
+        x: 0;
+        opacity: 0;
+        text: root.text == root.compact-text ? "" : root.text;
+        font-family: Theme.font-family;
+        font-size: Theme.label-size;
+        font-weight: 700;
+        font-italic: root.italic;
+        letter-spacing: Theme.tracking(Theme.label-size);
+    }
+
+    compact-measure := Text {
+        x: 0;
+        opacity: 0;
+        text: root.text == root.compact-text ? "" : root.compact-text;
+        font-family: Theme.font-family;
+        font-size: Theme.label-size;
+        font-weight: 700;
+        font-italic: root.italic;
+        letter-spacing: Theme.tracking(Theme.label-size);
+    }
+
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: Style.space;
+        alignment: center;
+
+        if root.glyph != "": BarGlyph {
+            text: root.glyph;
+            color: root.foreground;
+            font-size: root.glyph-size;
+            animate color { duration: Theme.animation-duration; }
+        }
+
+        if root.shown-text != "": BarText {
+            // `min-chars` advances and the text's width beyond its advances (Reading, bar.slint)
+            min-width: max(self.preferred-width, root.min-chars * Style.space + self.preferred-width - root.shown-text.character-count * Style.space);
+            horizontal-alignment: right;
+            text: root.shown-text;
+            color: root.foreground;
+            italic: root.italic;
+            animate color { duration: Theme.animation-duration; }
+        }
+
+        @children
+    }
+
+    Rectangle {
+        y: pill.y;
+        height: pill.height;
+        border-radius: pill.border-radius;
+        background: black;
+        opacity: root.interactive && touch.pressed ? 0.12 : 0;
+    }
+
+    touch := BarScrollArea {
+        scroll-key: root.scroll-key;
+        mouse-cursor: root.interactive ? MouseCursor.pointer : MouseCursor.default;
+        clicked-with(button) => { root.click(button); }
+        latched(steps) => { root.scrolled(steps); }
+    }
+
+    // the tooltip: after a moment's rest, a tab flared out of the island's foot and kept within the
+    // island (Islands); one wider than its island floats under the bar as a card
+    property <bool> tip-wanted: root.wants-tooltip && root.hovered;
+    // the card fades in after the popup opens and out before it closes: a popup closes at once
+    property <bool> tip-up;
+    changed tip-wanted => {
+        if root.tip-wanted {
+            if tip-wait.running { tip-wait.restart(); } else { tip-wait.start(); }
+        } else {
+            tip-wait.running = false;
+            if root.tip-up {
+                root.tip-up = false;
+                if tip-gone.running { tip-gone.restart(); } else { tip-gone.start(); }
+            }
+        }
+    }
+    tip-wait := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.tip-wanted {
+                tip-gone.running = false;
+                tip.show();
+                root.tip-up = true;
+            }
+        }
+    }
+    tip-gone := Timer {
+        interval: Motion.fade + 20ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !root.tip-up { tip.close(); }
+        }
+    }
+
+    // the island the module is in, from its middle
+    property <length> mid: self.absolute-position.x + self.width / 2;
+    property <length> island-start: root.mid < Islands.left-end ? 0
+        : root.mid < Islands.centre-end && root.mid >= Islands.centre-start ? Islands.centre-start : Islands.right-start;
+    property <length> island-end: root.mid < Islands.left-end ? Islands.left-end
+        : root.mid < Islands.centre-end && root.mid >= Islands.centre-start ? Islands.centre-end : Islands.right-end;
+
+    tip := PopupWindow {
+        close-policy: no-auto-close;
+        // under the island's straight foot, clear of its rounded corners
+        property <length> margin: Style.island-radius + Style.flare-width;
+        property <length> w: card.width;
+        property <bool> fits: self.w <= root.island-end - root.island-start - 2 * self.margin;
+        // the tab's left edge on the screen
+        property <length> at: self.fits
+            ? clamp(root.mid - self.w / 2, root.island-start + self.margin, root.island-end - self.margin - self.w)
+            : root.mid - self.w / 2;
+        property <length> room: Style.flare-width + 12px;
+        x: self.at - root.absolute-position.x - self.room;
+        y: root.height + (self.fits ? 0 : 6px);
+        width: self.w + 2 * self.room;
+        height: card.height + 2 * self.room;
+
+        card := Rectangle {
+            appear := Appear { }
+            opacity: appear.appeared && root.tip-up ? 1 : 0;
+            animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            x: tip.room;
+            width: min(lines.preferred-width, 420px);
+            height: lines.preferred-height;
+            background: Theme.background;
+            border-radius: Style.radius;
+            border-top-left-radius: tip.fits ? 0 : Style.radius;
+            border-top-right-radius: tip.fits ? 0 : Style.radius;
+            border-width: tip.fits ? 0 : 1px;
+            border-color: Theme.border.with-alpha(0.6);
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: #00000066;
+
+            lines := VerticalLayout {
+                width: parent.width;
+                padding: 10px;
+                padding-top: 8px;
+                spacing: 2px;
+                if root.tooltip-kind == "bluetooth": BluetoothLines { }
+                if root.tooltip-kind == "network": NetworkLines { }
+                if root.tooltip-text != "": Label {
+                    text: root.tooltip-text;
+                    wrap: word-wrap;
+                    font-size: Theme.caption-size + 0.5pt;
+                    line-height-factor: 1.15;
+                }
+            }
+        }
+        // where it leaves the island's foot
+        if tip.fits: Flare {
+            x: card.x - self.width;
+            y: 0;
+            left: true;
+            opacity: card.opacity;
+        }
+        if tip.fits: Flare {
+            x: card.x + card.width;
+            y: 0;
+            opacity: card.opacity;
+        }
+    }
+}

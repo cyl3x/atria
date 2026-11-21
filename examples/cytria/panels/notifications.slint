@@ -1,0 +1,730 @@
+// Notifications: the card, the grouped list the popups and the dropdown share, the dropdown, and
+// the popup window, a drawer in the same place. An application's others fold under its newest as
+// peeking sheets; the chip in the card's head unfolds them.
+
+import { Appear, ClickArea, Cursor, Layer, Lists, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Icons } from "@atria/icons.slint";
+import { Notification, NotificationUrgency, Notifications } from "@atria/notifications.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardFrame } from "../lib/card.slint";
+import { Button, Lit, Switch, TextField } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { CursorScroll } from "../lib/layout.slint";
+import { Caption, EmptyState, Glyph, Label, Prose } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Flare, WorkCorner } from "../bar/island.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { OutputFocus, Raise, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+global NotificationText {
+    // the application a notification belongs to
+    public pure function key(notification: Notification) -> string {
+        return notification.desktop-entry != "" ? notification.desktop-entry
+            : notification.app-name != "" ? notification.app-name : "Other";
+    }
+
+    // image-icon is a theme icon name (`notify-send -i`): it heads the card; a path is a picture
+    public pure function named-icon(notification: Notification) -> bool {
+        return notification.image-icon != "" && !notification.image-icon.starts-with("/")
+            && !notification.image-icon.starts-with("file:");
+    }
+
+    public pure function label(notification: Notification) -> string {
+        return notification.app-name != "" ? notification.app-name
+            : notification.desktop-entry != "" ? notification.desktop-entry : "Other";
+    }
+}
+
+// the application's icon, small, else a bell
+component AppIcon {
+    in property <Notification> notification;
+    in property <length> size: 16px;
+    in property <color> tint: Theme.muted;
+    property <image> icon: Icons.notification-icon(NotificationText.named-icon(root.notification) ? root.notification.image-icon : "",
+        root.notification.icon, root.notification.desktop-entry, root.size);
+    width: root.size;
+    height: root.size;
+    if root.icon.width > 0: Image {
+        width: root.size;
+        height: root.size;
+        source: root.icon;
+        image-fit: contain;
+    }
+    if root.icon.width == 0: Glyph {
+        width: root.size;
+        horizontal-alignment: center;
+        text: "\u{f0f3}";
+        color: root.tint;
+        font-size: Theme.caption-size;
+    }
+}
+
+export component NotificationCard inherits Rectangle {
+    in property <Notification> notification;
+    in property <bool> popup;
+    // the others of its application folded under it, shown on the chip; 0 for none
+    in property <int> more;
+    in property <bool> expanded;
+    // on its folded others: a shadow sets it off them
+    in property <bool> lifted;
+    callback toggle-expanded();
+    // after its action ran or it was dismissed
+    callback activated();
+    // close, a right click, or a default action that only raises its window; the list decides when
+    // the service hears it (a popup leaves first)
+    callback dismiss-requested();
+
+    property <bool> critical: root.notification.urgency == NotificationUrgency.critical;
+    // the picture it came with, not its application's icon, which heads the card
+    property <image> picture: root.notification.image.width > 0 ? root.notification.image
+        : root.notification.image-icon != "" && !NotificationText.named-icon(root.notification)
+            ? Icons.notification-icon(root.notification.image-icon, "", "", 80px)
+        : @image-url("");
+    // where the cursor stops: the card, and its own controls only while the cursor is in it
+    property <string> key: "notification/" + root.notification.id;
+    property <bool> lit: Lit.at(root.key, false);
+    property <bool> hovered: touch.has-hover || Lit.within(root.key);
+    property <int> default-actions: Lists.count-notification-action(root.notification.actions, [Lists.equals("id", "default")]);
+    property <[int]> buttons: Lists.filter-notification-action(root.notification.actions, [Lists.differs("id", "default")]);
+    property <color> tone: root.critical ? Theme.palette.red : Theme.muted;
+
+    // the application's own default action, else its window comes forward
+    function invoke-default() {
+        if root.default-actions > 0 {
+            Notifications.invoke(root.notification.id, "default");
+        } else {
+            Raise.now(Raise.pattern(root.notification.desktop-entry != "" ? root.notification.desktop-entry : root.notification.app-name));
+            root.dismiss-requested();
+        }
+        root.activated();
+    }
+
+    function dismiss() {
+        root.dismiss-requested();
+        root.activated();
+    }
+
+    function send(text: string) {
+        if text != "" {
+            Notifications.reply(root.notification.id, text);
+            root.activated();
+        }
+    }
+
+    preferred-height: content.preferred-height;
+    background: root.critical ? Theme.raised.mix(Theme.palette.red, 0.9)
+        : root.hovered ? Theme.raised.brighter(0.08) : Theme.raised;
+    animate background { duration: Theme.animation-duration; }
+    border-radius: Theme.card-radius;
+    clip: true;
+    drop-shadow-blur: root.lifted ? 8px : 0;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: root.lifted ? #00000059 : transparent;
+    // the cursor's ring; a critical one keeps an outline of its red, a popup one of the accent
+    property <color> mark: root.critical ? Theme.palette.red : Theme.palette.orange;
+    border-width: root.lit && Cursor.visible ? 1.5px : root.critical || root.popup ? 1px : 0;
+    border-color: root.lit && Cursor.visible ? Theme.foreground : root.mark.with-alpha(root.critical ? 0.5 : 0.35);
+
+    // a popup's mark down its left edge
+    if root.popup: Rectangle {
+        x: 0;
+        width: 3px;
+        background: root.mark;
+    }
+
+    // the cursor's stop: the card's head as far as its own controls, so Right reaches those and
+    // Down the reply and the actions below
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: lead.absolute-position.x + lead.width - root.absolute-position.x;
+        height: head.absolute-position.y + head.height - root.absolute-position.y + 6px;
+        accessible-role: button;
+        accessible-id: root.key;
+        accessible-label: root.notification.summary;
+        accessible-action-default => { root.invoke-default(); }
+    }
+
+    // around the content, so the card stays hovered while the pointer is on its own controls
+    touch := ClickArea {
+        clicked-with(button) => {
+            if button == PointerEventButton.left { root.invoke-default(); }
+            else if button == PointerEventButton.right { root.dismiss(); }
+        }
+
+        content := VerticalLayout {
+            padding: 12px;
+            padding-top: 9px;
+            spacing: 6px;
+
+            head := HorizontalLayout {
+                height: 20px;
+                spacing: 6px;
+
+                // as wide as its text: the room after it is the spacer's
+                lead := HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        AppIcon { notification: root.notification; tint: root.tone; }
+                    }
+                    Caption {
+                        horizontal-stretch: 0;
+                        text: NotificationText.label(root.notification);
+                        color: root.tone;
+                        overflow: elide;
+                    }
+                    Caption {
+                        horizontal-stretch: 0;
+                        text: "·";
+                    }
+                    Caption {
+                        horizontal-stretch: 0;
+                        text: Fmt.ago(root.notification.time, Clock.now);
+                        min-width: self.preferred-width;
+                    }
+                }
+
+                // the others of its application: the chip unfolds them
+                if root.more > 0 || root.expanded: VerticalLayout {
+                    alignment: center;
+                    Button {
+                        id: root.key + "/group";
+                        navigable: Lit.within(root.key);
+                        glyph: root.expanded ? "\u{f077}" : "\u{f078}";
+                        text: root.expanded ? "" : "+" + root.more;
+                        label: root.expanded ? "Show less" : "Show " + root.more + " more";
+                        small: true;
+                        height: 18px;
+                        vpad: 0;
+                        hpad: 7px;
+                        border-radius: self.height / 2;
+                        font-size: Theme.caption-size;
+                        accent: Theme.palette.orange;
+                        clicked => { root.toggle-expanded(); }
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                // hidden by opacity: its room stays, so nothing beside it jumps
+                VerticalLayout {
+                    alignment: center;
+                    close := Button {
+                        id: root.key + "/close";
+                        navigable: Lit.within(root.key);
+                        glyph: "\u{f00d}";
+                        label: "Dismiss";
+                        danger: true;
+                        width: 20px;
+                        height: 20px;
+                        hpad: 0;
+                        vpad: 0;
+                        border-radius: self.width / 2;
+                        font-size: 7.5pt;
+                        opacity: root.hovered ? 1 : 0;
+                        animate opacity { duration: Theme.animation-duration; }
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                if root.picture.width > 0: VerticalLayout {
+                    alignment: start;
+                    padding-top: 2px;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: Theme.radius;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.picture;
+                            image-fit: cover;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    alignment: start;
+
+                    if root.notification.summary != "": Label {
+                        text: root.notification.summary;
+                        font-size: 10pt;
+                        overflow: elide;
+                    }
+                    if root.notification.body != "": Prose {
+                        text: root.notification.body;
+                        color: Theme.foreground.mix(Theme.muted, 0.7);
+                        overflow: elide;
+                        height: min(self.preferred-height, (root.popup ? 3 : 6) * Theme.font-size * 1.3);
+                    }
+                }
+            }
+
+            if root.notification.reply-accepted: HorizontalLayout {
+                padding-top: 2px;
+                spacing: 6px;
+                reply := TextField {
+                    horizontal-stretch: 1;
+                    height: 30px;
+                    font-size: 9pt;
+                    placeholder: root.notification.reply-placeholder != "" ? root.notification.reply-placeholder : "Reply";
+                    placeholder-size: 9pt;
+                    accent: Theme.palette.orange;
+                    framed: true;
+                    accepted => {
+                        root.send(self.text);
+                        self.text = "";
+                    }
+                }
+                Button {
+                    id: root.key + "/reply";
+                    navigable: Lit.within(root.key);
+                    glyph: "\u{f1d8}";
+                    text: root.notification.reply-label;
+                    small: true;
+                    checked: reply.text != "";
+                    accent: Theme.palette.orange;
+                    clicked => {
+                        root.send(reply.text);
+                        reply.text = "";
+                    }
+                }
+            }
+
+            if root.buttons.length > 0: HorizontalLayout {
+                padding-top: 2px;
+                spacing: 6px;
+                for index in root.buttons: Button {
+                    property <string> action: root.notification.actions[index].id;
+                    id: root.key + "/action/" + self.action;
+                    navigable: Lit.within(root.key);
+                    // equal shares, whatever their labels
+                    horizontal-stretch: 1;
+                    preferred-width: 0;
+                    text: root.notification.actions[index].label;
+                    font-size: 8.5pt;
+                    vpad: 6px;
+                    // invoking closes it, unless the application keeps it
+                    clicked => {
+                        Notifications.invoke(root.notification.id, self.action);
+                        root.activated();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// a sheet of the stack under a group's newest card: `level` 1 nearest, narrower and darker below
+component Sheet inherits Rectangle {
+    in property <int> level;
+    in property <length> card-height;
+    in property <length> span;
+    x: root.level * 8px;
+    y: root.level * 6px;
+    width: root.span - 2 * root.level * 8px;
+    height: root.card-height;
+    border-radius: Theme.card-radius;
+    background: Theme.raised.mix(Theme.background, root.level == 1 ? 0.8 : 0.55);
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(root.level == 1 ? 0.8 : 0.5);
+}
+
+// an application's newest notification, its others folded under it until expanded
+component Group inherits Rectangle {
+    in property <Notification> first;
+    in property <[Notification]> list;
+    in property <bool> popup;
+    in property <bool> expanded;
+    in property <length> card-width;
+    // an expired or closed popup: it slides into the edge and fades, then its room folds
+    in property <bool> leaving;
+    callback toggle-expanded();
+    callback dismiss-requested(/* id */ int);
+
+    property <int> total: root.first.group-size;
+    property <string> app: NotificationText.key(root.first);
+    // folded: the others as sheets under the newest, two at most
+    property <int> sheets: root.expanded ? 0 : min(2, root.total - 1);
+    // the centre heads an unfolded group with its application, and folds it from there
+    property <bool> headed: root.expanded && !root.popup && root.total > 1;
+
+    min-height: root.leaving ? 0 : column.preferred-height;
+    max-height: root.leaving ? 0 : column.preferred-height;
+    animate min-height, max-height {
+        delay: root.leaving ? Motion.fade : 0;
+        duration: root.leaving ? Motion.fold : 0;
+        easing: cubic-bezier(0.65, 0, 0.35, 1);
+    }
+
+    // a popup fades in as it appears (the first as its window comes up) and out as the window goes
+    appear := Appear { }
+
+    column := VerticalLayout {
+        width: root.card-width;
+        x: root.leaving ? root.card-width + 4 * Style.island-padding : 0;
+        animate x { duration: Motion.fade; easing: cubic-bezier(0.32, 0, 0.67, 0); }
+        opacity: !root.popup || (appear.appeared && !root.leaving && Surface.visible) ? 1 : 0;
+        animate opacity { duration: root.popup ? Motion.fade : 0; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        padding-bottom: 8px;
+        spacing: 6px;
+
+        if root.headed: HorizontalLayout {
+            height: 22px;
+            padding-left: 4px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                AppIcon { notification: root.first; size: 14px; }
+            }
+            Label {
+                horizontal-stretch: 1;
+                text: NotificationText.label(root.first) + "  " + root.total;
+                font-size: Theme.caption-size;
+                overflow: elide;
+            }
+            Button {
+                id: "group/" + root.first.id + "/expand";
+                glyph: "\u{f077}";
+                text: "Show less";
+                small: true;
+                flat: true;
+                accent: Theme.palette.orange;
+                clicked => { root.toggle-expanded(); }
+            }
+            Button {
+                id: "group/" + root.first.id + "/dismiss";
+                glyph: "\u{f2ed}";
+                label: "Dismiss all";
+                danger: true;
+                small: true;
+                flat: true;
+                clicked => { Notifications.dismiss-group(root.first.id); }
+            }
+        }
+
+        Rectangle {
+            height: newest.preferred-height + root.sheets * 6px;
+            if root.sheets >= 2: Sheet { level: 2; card-height: newest.height; span: root.card-width; }
+            if root.sheets >= 1: Sheet { level: 1; card-height: newest.height; span: root.card-width; }
+            newest := NotificationCard {
+                y: 0;
+                height: self.preferred-height;
+                notification: root.first;
+                popup: root.popup;
+                more: root.headed ? 0 : root.total - 1;
+                expanded: root.expanded && !root.headed;
+                lifted: root.sheets > 0;
+                toggle-expanded => { root.toggle-expanded(); }
+                dismiss-requested => { root.dismiss-requested(root.first.id); }
+            }
+        }
+
+        // the others of its application (NotificationText.key), only while expanded; the rest's
+        // slots stay empty, without spacing, so the gaps stay even
+        if root.expanded: VerticalLayout {
+            padding-top: -6px;
+            for other in root.list: VerticalLayout {
+                property <bool> shown: other.group-index > 0 && NotificationText.key(other) == root.app;
+                padding-top: self.shown ? 6px : 0;
+                if self.shown: NotificationCard {
+                    notification: other;
+                    popup: root.popup;
+                    dismiss-requested => { root.dismiss-requested(other.id); }
+                }
+            }
+        }
+    }
+}
+
+// the applications that have expanded their group, as `|app|app|`
+component Groups inherits VerticalLayout {
+    // the history, whose rows head the groups: they outlive a popup's expiry, so it can animate out
+    in property <[Notification]> heads;
+    // what an expanded group lists
+    in property <[Notification]> list;
+    in property <bool> popup;
+    in property <length> card-width;
+    in-out property <string> expanded: "|";
+
+    // one group per application, at its newest notification
+    for notification in root.heads: slot := VerticalLayout {
+        property <bool> up: notification.banner;
+        property <bool> leaving;
+        // closed here: the service hears it once the popup has left
+        property <bool> dismissing;
+        changed up => {
+            if !root.popup {
+                return;
+            }
+            // up again: replaced under the same id
+            slot.leaving = !slot.up;
+            if slot.up {
+                slot.dismissing = false;
+                leave.running = false;
+            } else if leave.running {
+                leave.restart();
+            } else {
+                leave.start();
+            }
+        }
+
+        leave := Timer {
+            interval: Motion.leave;
+            running: false;
+            triggered => {
+                self.running = false;
+                // a dismissed one stays gone until the service drops its row, or it would come back
+                if slot.dismissing {
+                    Notifications.dismiss(notification.id);
+                } else {
+                    slot.leaving = false;
+                }
+            }
+        }
+
+        if notification.group-index == 0 && (!root.popup || notification.banner || slot.leaving): Group {
+            first: notification;
+            list: root.list;
+            popup: root.popup;
+            leaving: slot.leaving;
+            card-width: root.card-width;
+            dismiss-requested(id) => {
+                if !root.popup || id != notification.id {
+                    Notifications.dismiss(id);
+                    return;
+                }
+                slot.dismissing = true;
+                slot.leaving = true;
+                if !leave.running { leave.start(); }
+            }
+            expanded: Strings.matches("[|]" + Strings.replace("[^A-Za-z0-9]", NotificationText.key(notification), ".") + "[|]", root.expanded);
+            toggle-expanded => {
+                if self.expanded {
+                    root.expanded = Strings.replace("[|]" + Strings.replace("[^A-Za-z0-9]", NotificationText.key(notification), ".") + "[|]", root.expanded, "|");
+                } else {
+                    root.expanded = root.expanded + NotificationText.key(notification) + "|";
+                }
+            }
+        }
+    }
+}
+
+// the notification centre: the groups newest first; do not disturb and clear all at its foot
+export component NotificationCenter inherits Card {
+    accent: Theme.palette.orange;
+    pad: 20px;
+    spacing: 12px;
+    width: Style.panel-width;
+
+    property <int> count: Notifications.notifications.length;
+    property <length> list-height: root.count == 0 ? empty.height : groups.preferred-height;
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        height: 26px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                width: Theme.glyph-column;
+                horizontal-alignment: center;
+                text: "\u{f0f3}";
+                color: root.accent;
+                font-size: Theme.title-size;
+            }
+        }
+        Label {
+            text: "Notifications";
+            font-size: Theme.title-size;
+        }
+        if root.count > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: max(self.height, number.preferred-width + 12px);
+                border-radius: self.height / 2;
+                background: root.accent.with-alpha(0.18);
+                number := Label {
+                    text: root.count;
+                    color: root.accent;
+                    font-size: Theme.caption-size;
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    CursorScroll {
+        vertical-stretch: 1;
+        // a Flickable takes its own preferred height from its content, which the empty state isn't
+        min-height: root.count == 0 ? empty.height : min(root.list-height, 120px);
+        preferred-height: root.list-height;
+        content-height: root.list-height;
+        interactive: self.content-height > self.height;
+
+        empty := Rectangle {
+            visible: root.count == 0;
+            width: parent.width;
+            height: 140px;
+            EmptyState {
+                glyph: "\u{f1f6}";
+                title: "No notifications";
+                hint: "You're all caught up";
+                glyph-size: 26pt;
+            }
+        }
+
+        groups := Groups {
+            width: parent.width;
+            heads: Notifications.notifications;
+            list: Notifications.notifications;
+            card-width: self.width;
+        }
+    }
+
+    VerticalLayout {
+        vertical-stretch: 0;
+        spacing: 10px;
+        Rectangle {
+            height: 1px;
+            background: Theme.border.with-alpha(0.5);
+        }
+        HorizontalLayout {
+            height: 24px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Glyph {
+                    width: Theme.glyph-column;
+                    horizontal-alignment: center;
+                    text: Notifications.do-not-disturb ? "\u{f186}" : "\u{f0f3}";
+                    color: Notifications.do-not-disturb ? Theme.palette.orange : Theme.muted;
+                    font-size: Theme.font-size;
+                }
+            }
+            Label {
+                text: "Do not disturb";
+                font-size: Theme.font-size;
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch {
+                    id: "do-not-disturb";
+                    label: "Do not disturb";
+                    on: Notifications.do-not-disturb;
+                    accent: Theme.palette.orange;
+                    toggled => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.count > 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    id: "dismiss-all";
+                    glyph: "\u{f2ed}";
+                    text: "Clear all";
+                    danger: true;
+                    small: true;
+                    flat: true;
+                    clicked => { Notifications.dismiss-all(); }
+                }
+            }
+        }
+    }
+}
+
+// the popups, in a drawer grown out of the focused output's right island where the centre opens;
+// held back (their time too) while a dropdown is open; on every output so they follow the focus
+export component NotificationPopups inherits ThemedWindow {
+    namespace: "atria-notifications";
+    layer: Layer.overlay;
+    // under the bar, against the right edge: the window starts below the bar's zone
+    anchors: { top: true, right: true };
+    per-output: true;
+    starts-hidden: true;
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: body.x, y: body.y, width: body.width, height: body.height }];
+
+    shown-while: Notifications.banners.length > 0 && State.panel == "";
+    // mapped while the last popup leaves, or while the drawer folds for a dropdown
+    linger: Motion.leave;
+    // the body is their frame: no card shadows of their own
+    init => { CardFrame.attached = true; }
+
+    // the output with the keyboard's focus, as for the bar (bar/bar.slint)
+    property <bool> focused-here: OutputFocus.focused(Screen.name);
+    property <bool> up: Surface.visible && root.focused-here && Notifications.banners.length > 0 && State.panel == "";
+    // room round the cards inside the body; the last group's own foot adds to the bottom one
+    property <length> inset: Style.inset-tight;
+    // as deep as the centre's drawer may run; the oldest fade out under its foot
+    property <length> natural: popups.preferred-height + 2 * root.inset - 8px;
+    property <length> room: Screen.height > 0px
+        ? Screen.height - Style.bar-height - Style.bezel - 4 * Style.work-radius
+        : root.natural;
+    // the drawer the centre opens in, as wide, with the flare at its foot and room for its shadow
+    property <length> drawer-width: Style.panel-width + Style.bezel;
+    width: root.drawer-width + Style.flare-width + Style.lift-blur;
+    height: min(root.natural, root.room) + Style.work-radius + Style.lift-blur + Style.lift-offset;
+
+    // deeper as popups come, shallower as they go
+    body := Rectangle {
+        x: root.width - self.width;
+        y: 0;
+        width: root.drawer-width;
+        height: root.up ? min(root.natural, root.room) : 0;
+        // the body grows out of the island or bezel it hangs from
+        // atria: allow(size-animated)
+        animate height {
+            duration: root.up ? Motion.grow : Motion.fold;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        background: Theme.background;
+        drop-shadow-blur: Style.lift-blur;
+        drop-shadow-offset-y: Style.lift-offset;
+        drop-shadow-color: self.height > 0 ? Style.lift : transparent;
+        border-bottom-left-radius: Style.grown-radius;
+        clip: true;
+
+        popups := Groups {
+            x: root.inset;
+            y: root.inset;
+            width: Style.panel-width - 2 * root.inset;
+            opacity: root.up ? 1 : 0;
+            animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            // only the focused output's drawer builds its cards: the others stay folded
+            heads: root.focused-here ? Notifications.notifications : [];
+            list: root.focused-here ? Notifications.banners : [];
+            popup: true;
+            card-width: self.width;
+        }
+        if root.natural > root.room: Rectangle {
+            y: parent.height - self.height;
+            height: 32px;
+            background: @linear-gradient(180deg, Theme.background.with-alpha(0) 0%, Theme.background 100%);
+        }
+    }
+    // where it leaves the island's foot, and the work area's corner riding its own foot
+    if body.height > 0: Flare {
+        x: body.x - self.width;
+        y: 0;
+        left: true;
+    }
+    if body.height > 0: WorkCorner {
+        x: root.width - Style.bezel - self.width;
+        y: body.height;
+        right: true;
+        ring: false;
+    }
+}

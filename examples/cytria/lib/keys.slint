@@ -1,0 +1,575 @@
+// The on-screen keyboard's keys: the letters of the layout `Settings.keyboard-layout` names
+// (lib/key-layouts.slint) under a number row, a symbols page and a number pad. It only reports keys: the shell's windows/keyboard.slint routes them, the lock screen
+// types them with `TypedKeys`.
+
+import { ClickArea, Keyboard, Lists } from "@atria/lib.slint";
+import { KeyLayout, Layouts } from "key-layouts.slint";
+import { Glyph } from "text.slint";
+import { Theme } from "theme.slint";
+
+/// The keyboard's size, the same on every page; what makes room for it reads it here.
+export global KeySizes {
+    out property <length> key-width: 52px;
+    out property <length> key-height: 46px;
+    out property <length> gap: 6px;
+    out property <length> padding: 12px;
+    // eleven keys to a row, five rows
+    out property <length> width: 11 * KeySizes.key-width + 10 * KeySizes.gap + 2 * KeySizes.padding;
+    out property <length> height: 5 * KeySizes.key-height + 4 * KeySizes.gap + 2 * KeySizes.padding;
+}
+
+// the pressed key's preview or long-press choices, drawn by the grid above every row
+struct KeyOverlay {
+    preview: bool,
+    choosing: bool,
+    label: string,
+    variants: [string],
+    upper: bool,
+    grow-left: bool,
+    // 0 is the key itself, 1 the nearest choice
+    cell: int,
+    // the key, in window coordinates
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+// one key: `activated` is a tap (for a key that `repeats`, the touch and each repeat), `picked` a
+// long press's choice, `slid` the space bar's steps, `overlay` what it shows while pressed
+component KeyCap inherits Rectangle {
+    in property <string> id;
+    in property <string> label;
+    // drawn instead of the label
+    in property <string> glyph;
+    in property <string> hint;
+    in property <string> description;
+    in property <[string]> variants;
+    in property <bool> upper;
+    in property <bool> grow-left;
+    in property <bool> repeats;
+    in property <bool> slides;
+    in property <bool> previews;
+    // 0 a character, 1 a function key, 2 Enter
+    in property <int> kind;
+    // Shift latched, and locked
+    in property <bool> active;
+    in property <bool> locked;
+    // a controller's highlight
+    in property <bool> pointed;
+    callback activated();
+    callback picked(text: string);
+    callback slid(steps: int);
+    callback overlay(state: KeyOverlay);
+
+    property <bool> choosing;
+    property <length> pitch: root.width + KeySizes.gap;
+    // how far the finger is from the key's near edge, toward the side the choices open on
+    property <length> reach: root.grow-left ? root.width - touch.mouse-x : touch.mouse-x;
+    property <int> cell: root.choosing ? clamp(Math.floor(root.reach / root.pitch), 0, root.variants.length) : 0;
+
+    // the space bar: a step per half key the finger moved since it landed
+    property <length> slide-from;
+    property <int> slide-sent;
+    property <bool> slid-any;
+    property <float> slide-travel: root.slides && touch.pressed ? (touch.mouse-x - root.slide-from) / (KeySizes.key-width / 2) : 0;
+    property <int> slide-steps: root.slide-travel >= 0 ? Math.floor(root.slide-travel) : Math.ceil(root.slide-travel);
+    changed slide-steps => {
+        if touch.pressed && root.slide-steps != root.slide-sent {
+            root.slid(root.slide-steps - root.slide-sent);
+            root.slide-sent = root.slide-steps;
+            root.slid-any = true;
+        }
+    }
+
+    property <color> face: root.locked || root.kind == 2 ? Theme.accent
+        : root.active ? Theme.selection
+        : root.kind == 1 ? Theme.highlight
+        : Theme.raised;
+    property <color> ink: root.locked || root.kind == 2 ? Theme.background : Theme.foreground;
+    property <bool> down: touch.pressed && !root.slid-any;
+
+    // only the key under the finger reports, and once more as it lets go
+    property <KeyOverlay> shows: {
+        preview: root.previews && root.down && !root.choosing,
+        choosing: root.choosing,
+        label: root.label,
+        variants: root.variants,
+        upper: root.upper,
+        grow-left: root.grow-left,
+        cell: root.cell,
+        x: root.absolute-position.x,
+        y: root.absolute-position.y,
+        width: root.width,
+        height: root.height,
+    };
+    property <bool> engaged: root.shows.preview || root.shows.choosing;
+    changed shows => { if root.engaged { root.overlay(root.shows); } }
+    changed engaged => { if !root.engaged { root.overlay(root.shows); } }
+
+    preferred-width: 0;
+    border-radius: Theme.radius;
+    background: !root.down ? root.face : root.locked || root.kind == 2 ? root.face.brighter(0.25) : Theme.selection;
+    border-color: Theme.accent;
+    border-width: root.pointed ? 2px : root.active && !root.locked ? 1px : 0;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.description != "" ? root.description : root.label;
+    accessible-action-default => { root.activated(); }
+
+    // the key's size: Slint clips a glyph wider than its advance to a Text of its own size
+    if root.glyph != "": Glyph {
+        width: root.width;
+        height: root.height;
+        text: root.glyph;
+        color: root.ink;
+        font-size: 13pt;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.glyph == "": Text {
+        width: root.width;
+        height: root.height;
+        text: root.label;
+        color: root.ink;
+        font-size: root.kind == 1 ? Theme.font-size : Theme.font-size * 1.4;
+        font-weight: root.kind == 1 ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.hint != "": Text {
+        x: root.width - self.width - 5px;
+        y: 3px;
+        text: root.hint;
+        color: Theme.muted;
+        font-size: Theme.caption-size;
+    }
+
+    touch := ClickArea {
+        hold-interval: root.repeats ? 40ms : 0ms;
+        pressed-with(button) => {
+            if root.slides {
+                root.slide-from = self.mouse-x;
+                root.slide-sent = 0;
+                root.slid-any = false;
+            }
+            if root.repeats { root.activated(); }
+        }
+        held(button) => {
+            if root.repeats {
+                root.activated();
+            } else if root.variants.length > 0 {
+                root.choosing = true;
+            }
+        }
+        released-with(button) => {
+            if root.choosing {
+                if root.cell > 0 {
+                    root.picked(root.variants[root.cell - 1]);
+                } else {
+                    root.activated();
+                }
+                root.choosing = false;
+            } else if root.slid-any {
+                root.slid-any = false;
+            } else if !root.repeats && self.mouse-x >= 0 && self.mouse-x <= root.width && self.mouse-y >= 0 && self.mouse-y <= root.height {
+                root.activated();
+            }
+        }
+    }
+}
+
+/// The keys with Shift and the page, `KeySizes` large, framed flush with the bottom edge;
+/// `character` gets text with Shift applied, `key` a `Key` code (Backspace, Enter, an arrow).
+export component KeyGrid inherits Rectangle {
+    in property <bool> numeric;
+    in property <bool> can-hide: true;
+    callback character(text: string);
+    callback key(key: string);
+    callback hide();
+    /// A controller's key; `pad-count` goes up with each, so the same key twice is two events.
+    /// `up`, `down`, `left`, `right` and `confirm` drive the highlight; `backspace`, `space`,
+    /// `shift`, `page`, `cursor-left`, `cursor-right` and `enter` act directly.
+    in property <string> pad-name;
+    in property <int> pad-count;
+
+    /// Back to the letters with Shift off, for a window that keeps the keyboard between uses.
+    public function reset() {
+        root.page = 0;
+        root.shift = 0;
+        root.shift-recent = false;
+    }
+
+    // 0 letters, 1 symbols
+    property <int> page;
+    // 0 off, 1 for the next character, 2 locked
+    property <int> shift;
+    // a second tap on Shift within the timer locks it
+    property <bool> shift-recent;
+
+    // the highlight a controller moves, shown from its first key until the next tap
+    property <bool> pad-shown;
+    property <bool> pad-placed;
+    property <int> pad-row;
+    property <int> pad-col;
+
+    // a key is a token: a character itself, the others their symbol; one `KeyCap` serves all, as
+    // each use of a component compiles a copy of its tree
+    pure function rows(page: int, numeric: bool, can-hide: bool) -> [[string]] {
+        if numeric {
+            return [
+                ["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["±", "0", "⌫"],
+                can-hide ? ["▾", "⏎"] : ["⏎"],
+            ];
+        }
+        let rows = page == 1 ? root.layout.symbols : root.layout.letters;
+        return [
+            rows[0], rows[1], rows[2], rows[3],
+            can-hide ? [page == 1 ? "abc" : "?123", ",", " ", ".", "←", "→", "⏎", "▾"] : [page == 1 ? "abc" : "?123", ",", " ", ".", "←", "→", "⏎"],
+        ];
+    }
+
+    pure function is-character(token: string) -> bool {
+        return token.character-count == 1 && token != "⇧" && token != "⌫" && token != "←" && token != "→"
+            && token != "⏎" && token != "▾" && token != "±" && token != " ";
+    }
+
+    // what Shift makes of a key on the letters
+    pure function shifted(token: string) -> string {
+        let at = Lists.index-of(root.layout.shift-from, token);
+        return at >= 0 ? root.layout.shift-to[at] : token.to-uppercase();
+    }
+
+    // what a key types, and shows
+    pure function typed(token: string) -> string {
+        if token == "±" { return Keyboard.input-type == InputType.decimal ? "." : "-"; }
+        return !root.numeric && root.page == 0 && root.shift > 0 && root.is-character(token) ? root.shifted(token) : token;
+    }
+
+    // the keys that aren't characters are named for their ids and accessible labels
+    pure function token-name(token: string) -> string {
+        if token == "⇧" { return "shift"; }
+        if token == "⌫" { return "backspace"; }
+        if token == "?123" || token == "abc" { return "page"; }
+        if token == "←" { return "left"; }
+        if token == "→" { return "right"; }
+        if token == " " { return "space"; }
+        if token == "⏎" { return "enter"; }
+        if token == "▾" { return "hide"; }
+        if token == "±" { return "sign"; }
+        return token;
+    }
+
+    pure function description-of(token: string) -> string {
+        if token == "?123" { return "symbols"; }
+        if token == "abc" { return "letters"; }
+        if token == "▾" { return "hide keyboard"; }
+        if token == "±" { return ""; }
+        return root.is-character(token) ? "" : root.token-name(token);
+    }
+
+    pure function glyph-of(token: string, shift: int) -> string {
+        if token == "⇧" { return shift == 2 ? "\u{f0632}" : "\u{f0636}"; }
+        if token == "⌫" { return "\u{f006e}"; }
+        if token == "⏎" { return "\u{f0311}"; }
+        if token == "▾" { return "\u{f030f}"; }
+        if token == "←" { return "\u{f004d}"; }
+        if token == "→" { return "\u{f0054}"; }
+        return "";
+    }
+
+    pure function label-of(token: string) -> string {
+        if token == "?123" { return "?123"; }
+        if token == "abc" { return "ABC"; }
+        if token == " " { return ""; }
+        return root.typed(token);
+    }
+
+    pure function kind-of(token: string) -> int {
+        return token == "⏎" ? 2 : root.is-character(token) || token == " " || token == "±" ? 0 : 1;
+    }
+
+    // a key's width in keys, 0 for the space bar, which takes what's left
+    pure function span(token: string) -> float {
+        if token == "⇧" || token == "⌫" { return 2; }
+        if token == "?123" || token == "abc" || token == "⏎" { return 1.5; }
+        if token == " " { return 0; }
+        return 1;
+    }
+
+    // the stretch of a key in the number pad, whose keys fill the width
+    pure function weight(token: string) -> float {
+        return token == "⏎" ? 2 : 1;
+    }
+
+    // a long press's choices: the layout's, then the shared ones
+    pure function variants-of(token: string) -> [string] {
+        let at = Lists.index-of(root.layout.choice-keys, token);
+        if at >= 0 { return root.layout.choices[at]; }
+        let shared = Lists.index-of(Layouts.shared-keys, token);
+        return shared >= 0 ? Layouts.shared-choices[shared] : [];
+    }
+
+    // the AltGr symbol in the key's corner, on the letters
+    pure function hint-of(token: string) -> string {
+        return Lists.index-of(root.layout.hinted, token) >= 0 ? root.variants-of(token)[0] : "";
+    }
+
+    property <KeyLayout> layout: Layouts.current;
+    property <[[string]]> key-rows: root.rows(root.page, root.numeric, root.can-hide);
+    property <length> unit: KeySizes.key-width;
+
+    function type(text: string) {
+        root.character(text);
+        if root.shift == 1 { root.shift = 0; }
+        root.shift-recent = false;
+    }
+
+    function slide(steps: int) {
+        // a fast slide can jump a few steps between two moves
+        if steps != 0 { root.key(steps > 0 ? Key.RightArrow : Key.LeftArrow); }
+        if steps >= 2 || steps <= -2 { root.key(steps > 0 ? Key.RightArrow : Key.LeftArrow); }
+        if steps >= 3 || steps <= -3 { root.key(steps > 0 ? Key.RightArrow : Key.LeftArrow); }
+    }
+
+    // how far a row of fewer than eleven keys starts from the left, in keys
+    pure function indent(row: int) -> float {
+        return (11 - root.key-rows[row].length) / 2;
+    }
+
+    // a key's centre along its row, in keys from the left: Up and Down go to the key under it
+    property <[float]> bottom-centres: root.can-hide ? [0.75, 2, 4, 6, 7, 8, 9.25, 10.5] : [0.75, 2, 4.5, 7, 8, 9, 10.25];
+    pure function centre(row: int, col: int) -> float {
+        if root.numeric {
+            if row < 4 { return (col + 0.5) * 11 / 3; }
+            return root.can-hide ? (col == 0 ? 1.8333 : 7.3333) : 5.5;
+        }
+        if row < 3 { return col + 0.5 + root.indent(row); }
+        if row == 3 && root.page == 0 { return col == 0 ? 1 : col == 8 ? 10 : col + 1.5; }
+        if row == 3 { return col == 9 ? 10 : col + 0.5; }
+        return root.bottom-centres[col];
+    }
+
+    // the key of `row` under `at`, in keys from the left
+    pure function col-at(row: int, at: float) -> int {
+        if root.numeric {
+            if row < 4 { return clamp(Math.floor(at * 3 / 11), 0, 2); }
+            return root.can-hide && at >= 3.6667 ? 1 : 0;
+        }
+        if row < 3 { return clamp(Math.floor(at - root.indent(row)), 0, root.key-rows[row].length - 1); }
+        if row == 3 && root.page == 0 { return at < 2 ? 0 : at >= 9 ? 8 : Math.floor(at) - 1; }
+        if row == 3 { return at >= 9 ? 9 : clamp(Math.floor(at), 0, 8); }
+        if root.can-hide {
+            return (at >= 1.5 ? 1 : 0) + (at >= 2.5 ? 1 : 0) + (at >= 5.5 ? 1 : 0) + (at >= 6.5 ? 1 : 0)
+                + (at >= 7.5 ? 1 : 0) + (at >= 8.5 ? 1 : 0) + (at >= 10 ? 1 : 0);
+        }
+        return (at >= 1.5 ? 1 : 0) + (at >= 2.5 ? 1 : 0) + (at >= 6.5 ? 1 : 0) + (at >= 7.5 ? 1 : 0)
+            + (at >= 8.5 ? 1 : 0) + (at >= 9.5 ? 1 : 0);
+    }
+
+    function pad(name: string) {
+        let moves = name == "up" || name == "down" || name == "left" || name == "right" || name == "confirm";
+        // the first D-pad key only shows the highlight, in the middle the first time
+        if moves && !root.pad-shown {
+            root.pad-shown = true;
+            if !root.pad-placed {
+                root.pad-row = root.numeric ? 1 : 2;
+                root.pad-col = root.numeric ? 1 : 5;
+                root.pad-placed = true;
+            }
+            return;
+        }
+        root.pad-row = clamp(root.pad-row, 0, root.key-rows.length - 1);
+        root.pad-col = clamp(root.pad-col, 0, root.key-rows[root.pad-row].length - 1);
+        if name == "left" {
+            root.pad-col = max(root.pad-col - 1, 0);
+        } else if name == "right" {
+            root.pad-col = min(root.pad-col + 1, root.key-rows[root.pad-row].length - 1);
+        } else if name == "up" || name == "down" {
+            let row = clamp(root.pad-row + (name == "up" ? -1 : 1), 0, root.key-rows.length - 1);
+            if row != root.pad-row {
+                root.pad-col = root.col-at(row, root.centre(root.pad-row, root.pad-col));
+                root.pad-row = row;
+            }
+        } else if name == "confirm" {
+            root.press(root.key-rows[root.pad-row][root.pad-col]);
+            // a page change leaves the place past the end of a shorter row
+            root.pad-col = min(root.pad-col, root.key-rows[root.pad-row].length - 1);
+        } else if name == "backspace" {
+            root.key(Key.Backspace);
+        } else if name == "space" {
+            root.type(" ");
+        } else if name == "shift" {
+            if !root.numeric && root.page == 0 { root.toggle-shift(); }
+        } else if name == "page" {
+            if !root.numeric { root.toggle-page(); }
+        } else if name == "cursor-left" {
+            root.key(Key.LeftArrow);
+        } else if name == "cursor-right" {
+            root.key(Key.RightArrow);
+        } else if name == "enter" {
+            root.key(Key.Return);
+        }
+    }
+
+    changed pad-count => { root.pad(root.pad-name); }
+
+    function toggle-shift() {
+        if root.shift == 0 {
+            root.shift = 1;
+            root.shift-recent = true;
+        } else if root.shift == 1 && root.shift-recent {
+            root.shift = 2;
+            root.shift-recent = false;
+        } else {
+            root.shift = 0;
+            root.shift-recent = false;
+        }
+    }
+
+    function toggle-page() {
+        root.page = 1 - root.page;
+        root.shift = 0;
+    }
+
+    function press(token: string) {
+        if token == "⇧" {
+            root.toggle-shift();
+        } else if token == "⌫" {
+            root.key(Key.Backspace);
+        } else if token == "?123" || token == "abc" {
+            root.toggle-page();
+        } else if token == "←" {
+            root.key(Key.LeftArrow);
+        } else if token == "→" {
+            root.key(Key.RightArrow);
+        } else if token == "⏎" {
+            root.key(Key.Return);
+        } else if token == "▾" {
+            root.hide();
+        } else {
+            root.type(root.typed(token));
+        }
+    }
+
+    width: KeySizes.width;
+    height: KeySizes.height;
+    background: Theme.background;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-top-left-radius: Theme.card-radius;
+    border-top-right-radius: Theme.card-radius;
+
+    Timer {
+        running: root.shift-recent;
+        interval: 350ms;
+        triggered => { root.shift-recent = false; }
+    }
+
+    VerticalLayout {
+        padding: KeySizes.padding;
+        spacing: KeySizes.gap;
+        for row[r] in root.key-rows: HorizontalLayout {
+            // the last row has the key that takes what's left; the rest keep their widths
+            alignment: root.numeric || r == root.key-rows.length - 1 ? stretch : center;
+            spacing: KeySizes.gap;
+            for key[index] in row: KeyCap {
+                id: "key-" + root.token-name(key);
+                label: root.label-of(key);
+                glyph: root.glyph-of(key, root.shift);
+                hint: !root.numeric && root.page == 0 && root.shift == 0 ? root.hint-of(key) : "";
+                description: root.description-of(key);
+                kind: root.kind-of(key);
+                upper: !root.numeric && root.page == 0 && root.shift > 0;
+                // Shift changes what a digit types: the AltGr symbols are the unshifted key's
+                variants: root.numeric || (root.label-of(key) != key && root.label-of(key) != key.to-uppercase()) ? [] : root.variants-of(key);
+                grow-left: index >= row.length / 2;
+                active: key == "⇧" && root.shift > 0;
+                locked: key == "⇧" && root.shift == 2;
+                pointed: root.pad-shown && r == root.pad-row && index == root.pad-col;
+                repeats: key == "⌫" || key == "←" || key == "→";
+                slides: key == " ";
+                previews: root.is-character(key);
+                preferred-width: root.numeric || root.span(key) == 0 ? 0 : root.unit * root.span(key) + KeySizes.gap * (root.span(key) - 1);
+                horizontal-stretch: root.numeric ? root.weight(key) : root.span(key) == 0 ? 1 : 0;
+                height: KeySizes.key-height;
+                activated => {
+                    root.pad-shown = false;
+                    root.press(key);
+                }
+                picked(text) => {
+                    root.pad-shown = false;
+                    root.type(text);
+                }
+                slid(steps) => { root.slide(steps); }
+                overlay(state) => { root.shown-over = state; }
+            }
+        }
+    }
+
+    // the pressed key's overlay, in the frame: a layer surface draws nothing above its top edge
+    property <KeyOverlay> shown-over;
+    property <length> over-x: root.shown-over.x - root.absolute-position.x;
+    property <length> over-y: root.shown-over.y - root.absolute-position.y;
+    property <length> over-pitch: root.shown-over.width + KeySizes.gap;
+
+    if root.shown-over.preview: Rectangle {
+        width: root.shown-over.width + 10px;
+        height: root.shown-over.height * 1.15;
+        x: root.over-x - 5px;
+        y: max(root.over-y - self.height - KeySizes.gap, 2px);
+        border-radius: Theme.radius;
+        background: Theme.selection;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000080;
+        Text {
+            text: root.shown-over.label;
+            color: Theme.foreground;
+            font-size: Theme.font-size * 2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.shown-over.choosing: Rectangle {
+        x: root.over-x;
+        y: root.over-y;
+        width: 0;
+        height: 0;
+        for variant[index] in root.shown-over.variants: Rectangle {
+            x: (root.shown-over.grow-left ? -(index + 1) : index + 1) * root.over-pitch;
+            // Slint centres a sized child in its parent, which has no size here
+            y: 0;
+            width: root.shown-over.width;
+            height: root.shown-over.height;
+            border-radius: Theme.radius;
+            background: root.shown-over.cell == index + 1 ? Theme.accent : Theme.selection;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000060;
+            accessible-role: button;
+            accessible-id: "accent-" + variant;
+            accessible-label: root.cap(variant);
+            Text {
+                text: root.cap(variant);
+                color: root.shown-over.cell == index + 1 ? Theme.background : Theme.foreground;
+                font-size: Theme.font-size * 1.4;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    pure function cap(text: string) -> string {
+        return root.shown-over.upper && text != "ß" && text != "µ" ? text.to-uppercase() : text;
+    }
+}
+
+/// Keys sent only to the keyboard's own window with `Keyboard.send` (lock screen), so
+/// nothing reaches another program. No hide key: they show while the field is touched.
+export component TypedKeys inherits KeyGrid {
+    can-hide: false;
+    numeric: Keyboard.input-type == InputType.number || Keyboard.input-type == InputType.decimal;
+    character(text) => { Keyboard.send(text, {}); }
+    key(key) => { Keyboard.send(key, {}); }
+}

@@ -1,0 +1,87 @@
+// A footer of key hints, each its keys as caps and a word: the window's keys on the left, the
+// selected row's on the right.
+
+import { Strings } from "@atria/strings.slint";
+import { Theme } from "theme.slint";
+import { Label } from "text.slint";
+
+export struct KeyHint {
+    label: string,
+    // the keys held together, by name and space-separated: "Ctrl Shift d", "Return", "="
+    key: string,
+}
+
+// a key as its cap reads: symbols for the named keys, letters upper case
+export global Keycaps {
+    public pure function cap(key: string) -> string {
+        return key == "Return" ? "⏎" : key == "Escape" ? "Esc" : key == "Up" ? "↑" : key == "Down" ? "↓"
+            : key == "Left" ? "←" : key == "Right" ? "→" : key == "Delete" ? "Del"
+            : key.character-count == 1 ? Strings.upper(key) : key;
+    }
+}
+
+/// One key's cap: a raised key with a lip under it.
+export component Keycap inherits Rectangle {
+    in property <string> key;
+    in property <color> tint: Theme.foreground;
+    width: max(self.height, label.preferred-width + 10px);
+    height: 18px;
+    border-radius: 4px;
+    background: Theme.highlight;
+    border-width: 1px;
+    border-color: Theme.border;
+    // the lip: a darker edge along the bottom
+    drop-shadow-offset-y: 1.5px;
+    drop-shadow-color: Theme.background.darker(0.5);
+
+    label := Label {
+        x: (parent.width - self.width) / 2;
+        width: self.preferred-width;
+        text: Keycaps.cap(root.key);
+        color: root.tint;
+        // Cascadia draws its symbols small beside its letters
+        font-size: self.text == "⏎" ? Theme.caption-size * 1.7
+            : self.text == "↑" || self.text == "↓" || self.text == "←" || self.text == "→" ? Theme.caption-size * 1.35
+            : Theme.caption-size;
+    }
+}
+
+/// A hint: its keys as caps, none for `key: ""`, and what they do; the primary one in the accent.
+export component Hint inherits HorizontalLayout {
+    in property <KeyHint> hint;
+    in property <bool> primary;
+    in property <color> accent: Theme.accent;
+    horizontal-stretch: 0;
+    spacing: 4px;
+    for key in Strings.split(root.hint.key, " "): VerticalLayout {
+        alignment: center;
+        if key != "": Keycap {
+            key: key;
+            tint: root.primary ? root.accent : Theme.foreground;
+        }
+    }
+    Label {
+        text: root.hint.label;
+        color: root.primary ? Theme.foreground : Theme.muted;
+        font-size: Theme.caption-size;
+    }
+}
+
+export component KeyHints inherits VerticalLayout {
+    in property <[KeyHint]> keys;
+    in property <[KeyHint]> actions;
+    // the selected row's first action: its caps in the accent
+    in property <color> accent: Theme.accent;
+    spacing: 10px;
+    Rectangle {
+        height: 1px;
+        background: Theme.border.with-alpha(0.5);
+    }
+    HorizontalLayout {
+        height: 20px;
+        spacing: 14px;
+        for hint in root.keys: Hint { hint: hint; accent: root.accent; }
+        Rectangle { horizontal-stretch: 1; }
+        for hint[index] in root.actions: Hint { hint: hint; primary: index == 0; accent: root.accent; }
+    }
+}

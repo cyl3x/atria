@@ -1,0 +1,328 @@
+// The window switcher: windows most recently used first, as live pictures (their workspace drawn
+// as boxes until one comes), unfolding out of the focused output's workspace island.
+//
+// Alt+Tab, Alt+Shift+Tab: releasing Alt focuses the selected window. switcher-show or the wheel's
+// windows slice: open until Return, a click or Escape. Tab steps in the order of use, the arrows
+// through the grid; a controller's D-pad, cross, circle, R1 and L1 arrive as those keys.
+
+import { ExclusiveZone, PointerInput, Keyboard, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Calc } from "../lib/calc.slint";
+import { Card, CardFrame, CardHeader } from "../lib/card.slint";
+import { Flare, WorkCorner } from "../bar/island.slint";
+import { KeyHints } from "../lib/hints.slint";
+import { Scrollbar } from "../lib/layout.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { PreviewTile } from "../lib/tiles.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Anchor, Menus, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+// the window's workspace scaled to fit, the window lit among the others
+component Miniature {
+    in property <CompositorWorkspace> workspace;
+    in property <CompositorWindow> window;
+    in property <bool> selected;
+
+    property <[CompositorWindow]> windows: Compositor.windows-of(root.workspace.id);
+    property <float> scale: min((root.width - 16px) / 1px / max(root.workspace.width, 1), (root.height - 16px) / 1px / max(root.workspace.height, 1));
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: max(root.workspace.width, 1) * root.scale * 1px;
+        height: max(root.workspace.height, 1) * root.scale * 1px;
+        background: Theme.raised;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        for other in root.windows: Rectangle {
+            visible: other.visible;
+            // floating and fullscreen windows may reach beyond the workspace: moved inside
+            property <float> across: clamp(other.width / max(root.workspace.width, 1), 0, 1);
+            property <float> down: clamp(other.height / max(root.workspace.height, 1), 0, 1);
+            property <bool> target: other.id == root.window.id || other.group == root.window.group;
+            x: 2px + clamp(other.x / max(root.workspace.width, 1), 0, 1 - self.across) * (parent.width - 4px);
+            y: 2px + clamp(other.y / max(root.workspace.height, 1), 0, 1 - self.down) * (parent.height - 4px);
+            width: max(3px, self.across * (parent.width - 4px) - 1px);
+            height: max(3px, self.down * (parent.height - 4px) - 1px);
+            z: other.z;
+            background: self.target && root.selected ? Theme.selection : Theme.highlight;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: !self.target ? (other.floating ? Theme.muted : Theme.border)
+                : root.window.urgent ? Theme.critical : root.selected ? Theme.palette.blue : Theme.foreground;
+            animate background, border-color { duration: Theme.animation-duration; }
+
+            if self.target: Glyph {
+                horizontal-alignment: center;
+                text: Style.window-icon(root.window.app-id, root.window.title);
+                color: root.selected ? Theme.foreground : Theme.muted;
+                font-size: 12pt;
+            }
+        }
+    }
+}
+
+// a window's tile: its picture, else its workspace
+component WindowTile inherits PreviewTile {
+    in property <CompositorWindow> window;
+
+    // the selected tile is kept live; the others are taken once
+    property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
+    // a window is captured once its toplevel is known: reading the list is what makes it so
+    property <bool> known: Toplevels.toplevels.length > 0;
+    image: Capture.windows-supported && root.known ? (root.selected ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px)) : @image-url("");
+    has-image: root.image.width > 0;
+    title: root.window.title;
+    caption: root.window.app-id + (root.window.has-workspace-index ? "  ·  " + root.window.workspace-id : "");
+    mark: root.window.urgent ? Theme.critical : Theme.palette.blue;
+
+    if root.window.has-workspace-index: Miniature {
+        width: parent.width;
+        height: parent.height;
+        workspace: Compositor.workspaces[root.window.workspace-index];
+        window: root.window;
+        selected: root.selected;
+    }
+}
+
+export component Switcher inherits ThemedWindow {
+    namespace: Menus.switcher;
+    layer: Layer.overlay;
+    // the whole output, the bar's zone too: the frame hangs from the centre island
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    // follows the open state, not the fold, so the keys go back right away
+    keyboard-focus: root.open ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    starts-hidden: true;
+    // the fold back into the island, and a frame
+    linger: Motion.fold + 20ms;
+    forward-focus: keys;
+    // only the frame takes clicks: elsewhere they reach the windows
+    pointer-input: root.open ? PointerInput.regions : PointerInput.none;
+    pointer-regions: [{ x: body.x, y: Style.bar-height, width: body.width, height: body.height }];
+
+    property <int> count: Compositor.windows.length;
+    property <int> selected;
+    property <bool> open;
+    property <bool> sticky;
+
+    property <int> columns: clamp(root.count, 1, 4);
+    property <length> tile-width: 232px;
+    property <length> tile-height: 190px;
+    property <int> rows: max(1, ceil(root.count / root.columns));
+    // room under the frame for its shadow
+    property <length> shadow-room: 48px;
+    // the card's padding above and below, and its spacing under the header
+    property <length> chrome: 2 * Style.inset-tight + 2 * 6px + header.preferred-height + hints.preferred-height;
+    property <int> rows-fitting: max(1, floor((root.height - Style.bar-height - root.shadow-room - root.chrome) / root.tile-height));
+    property <bool> overflows: root.rows > root.rows-fitting;
+    property <length> area-height: min(root.rows, root.rows-fitting) * root.tile-height;
+    // not in a layout: a layout would make the window's height depend on its content, and the
+    // tiles' height on the window's
+    property <length> frame-width: root.columns * root.tile-width + 20px;
+    property <length> frame-height: root.area-height + root.chrome;
+    // grown from its first frame on screen
+    property <bool> up: root.open && Surface.visible;
+    // the body against the left edge, the bezel's strip under it: at least as wide as the island
+    property <length> grown: max(State.anchor-left, root.frame-width + Style.bezel);
+    // the bar widens the island to the body while it's up, and rings the selected window's
+    // workspace; an Alt+Tab let go before the first frame never grows it
+    property <length> published: root.up ? root.grown : 0;
+    changed published => { State.switcher-width = root.published; }
+    property <string> marked: root.up && root.selected < root.count ? Compositor.windows[root.selected].workspace-id : "";
+    changed marked => { State.switcher-workspace = root.marked; }
+
+    init => {
+        // the grown island is the frame's card
+        CardFrame.attached = true;
+        // State outlives a reload, this window doesn't
+        State.switcher-width = 0;
+        State.switcher-workspace = "";
+    }
+
+    // what the key bindings call
+    callback switcher-next();
+    callback switcher-prev();
+    callback switcher-show();
+    switcher-next => { root.step(1); }
+    switcher-prev => { root.step(-1); }
+    switcher-show => {
+        if root.open { root.dismiss(); } else { root.start(1, true); }
+    }
+
+    // the wheel opens it as a menu
+    property <string> menu: State.menu;
+    changed menu => {
+        if root.menu == "windows" && !root.open { root.start(1, true); }
+        if root.menu != "windows" && root.open && root.sticky { root.dismiss(); }
+    }
+
+    // 1 is the window before the focused one, -1 the least recently used
+    function start(index: int, sticky: bool) {
+        if root.count == 0 {
+            if State.menu == "windows" { Menus.close(); }
+            return;
+        }
+        root.selected = Calc.wrap(index, root.count);
+        root.sticky = sticky;
+        // it stays with the output it opened on
+        Anchor.pin();
+        root.open = true;
+        tiles.content-y = 0px;
+        root.reveal();
+        Shell.show(root.namespace);
+    }
+
+    function step(by: int) {
+        if !root.open {
+            root.start(by > 0 ? 1 : -1, false);
+        } else if root.count > 0 {
+            root.selected = Calc.wrap(root.selected + by, root.count);
+            root.reveal();
+        }
+    }
+
+    function reveal() {
+        tiles.content-y = Calc.reveal(floor(root.selected / root.columns) * root.tile-height, root.tile-height, tiles.content-y, tiles.height);
+    }
+
+    function activate() {
+        if root.selected < root.count { Compositor.activate(Compositor.windows[root.selected].id); }
+        root.dismiss();
+    }
+
+    function dismiss() {
+        root.open = false;
+        if State.menu == "windows" { Menus.close(); }
+        Shell.hide(root.namespace);
+    }
+
+    // a quick Alt+Tab: Alt was let go before the window had the keyboard, so key-released never
+    // fires; `open` keeps it from committing twice
+    property <bool> released: root.open && Surface.keyboard-focused && !Keyboard.modifiers.alt && !root.sticky;
+    changed released => {
+        if root.released { root.activate(); }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            // folding: the keys aren't for it any more
+            if !root.open { return reject; }
+            if event.text == Key.Tab || event.text == Key.RightArrow { root.step(1); return accept; }
+            if event.text == Key.Backtab || event.text == Key.LeftArrow { root.step(-1); return accept; }
+            if event.text == Key.DownArrow { root.step(root.columns); return accept; }
+            if event.text == Key.UpArrow { root.step(-root.columns); return accept; }
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            if event.text == Key.Return { root.activate(); return accept; }
+            reject
+        }
+        key-released(event) => {
+            if root.open && !root.sticky && event.text == Key.Alt { root.activate(); return accept; }
+            reject
+        }
+
+        // below the bar: the frame's shadow stays off the island it hangs from
+        Rectangle {
+            y: Style.bar-height;
+            height: root.height - self.y;
+            clip: true;
+
+            // the workspace island, deeper: the bar widens the island above to the same width
+            body := Rectangle {
+                x: 0;
+                y: 0;
+                width: root.up ? root.grown : State.anchor-left;
+                height: root.up ? root.frame-height : 0;
+                // the body grows out of the island or bezel it hangs from
+                // atria: allow(size-animated)
+                animate width, height {
+                    duration: root.up ? Motion.grow : Motion.fold;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                background: Theme.background;
+                drop-shadow-blur: Style.lift-blur;
+                drop-shadow-offset-y: Style.lift-offset;
+                drop-shadow-color: Style.lift;
+                border-bottom-right-radius: Style.grown-radius;
+                clip: true;
+
+                frame := Card {
+                    x: Style.bezel;
+                    y: 0;
+                    width: root.frame-width;
+                    height: root.frame-height;
+                    opacity: root.up ? 1 : 0;
+                    animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                    accent: Theme.palette.blue;
+                    pad: Style.inset-tight;
+                    spacing: 6px;
+
+                    // the drawers' title row
+                    header := CardHeader {
+                        glyph: "\u{f2d2}";
+                        title: "Windows";
+                        accent: Theme.palette.blue;
+                        Caption {
+                            vertical-alignment: center;
+                            text: root.count == 1 ? "1 window" : root.count + " windows";
+                        }
+                    }
+
+                    Rectangle {
+                        height: root.area-height;
+                        tiles := Flickable {
+                            width: root.columns * root.tile-width;
+                            height: parent.height;
+                            content-width: self.width;
+                            content-height: root.rows * root.tile-height;
+                            for window[index] in Compositor.windows: WindowTile {
+                                x: Math.mod(index, root.columns) * root.tile-width;
+                                y: floor(index / root.columns) * root.tile-height;
+                                width: root.tile-width;
+                                height: root.tile-height;
+                                window: window;
+                                selected: index == root.selected;
+                                hovered => { root.selected = index; }
+                                clicked => {
+                                    root.selected = index;
+                                    root.activate();
+                                }
+                            }
+                        }
+                        if root.overflows: Scrollbar {
+                            x: parent.width - self.width - 4px;
+                            height: parent.height;
+                            content-y: tiles.content-y;
+                            content-height: tiles.content-height;
+                            accent: Theme.palette.blue;
+                            scrolled(y) => { tiles.content-y = clamp(y, -(tiles.content-height - tiles.height), 0px); }
+                        }
+                    }
+
+                    hints := KeyHints {
+                        accent: Theme.palette.blue;
+                        keys: [{ label: "close", key: "Escape" }, { label: "next", key: "Tab" }];
+                        actions: [{ label: "focus", key: "Return" }];
+                    }
+                }
+            }
+            // continuous style: it flares out of the bar's foot itself
+            if Style.continuous && body.height > 0: Flare {
+                x: body.x + body.width;
+                y: 0;
+            }
+            // the work area's corner rides the body's foot against the bezel
+            if body.height > 0: WorkCorner {
+                x: Style.bezel;
+                y: body.height;
+                ring: false;
+            }
+        }
+    }
+}

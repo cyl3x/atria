@@ -1,0 +1,102 @@
+// Scrolling and reserved room: what lists need beyond Slint's layouts.
+
+import { Cursor } from "@atria/lib.slint";
+import { Theme } from "theme.slint";
+
+// a list that scrolls the cursor's control into view when the cursor moves within it; it watches
+// the control, not its rectangle, so its own scrolling doesn't feed back
+export component CursorScroll inherits Flickable {
+    property <string> cursor: Cursor.at;
+    changed cursor => {
+        let top = root.absolute-position.y;
+        let bottom = Cursor.y + Cursor.height;
+        let inside = Cursor.y >= top + root.content-y && bottom <= top + root.content-y + root.content-height;
+        if !inside { return; }
+        if Cursor.y < top {
+            root.content-y = min(0px, root.content-y + top - Cursor.y);
+        } else if bottom > top + root.height {
+            root.content-y = max(root.height - root.content-height, root.content-y - (bottom - top - root.height));
+        }
+    }
+}
+
+// a thin bar beside a list, only while it overflows; it follows the view and can be dragged
+export component Scrollbar inherits Rectangle {
+    in property <length> content-y;
+    // the thumb's colour: the surface's accent, full under the pointer
+    in property <color> accent: Theme.accent;
+    in property <length> content-height;
+    callback scrolled(length);
+
+    property <length> range: max(0px, root.content-height - root.height);
+    property <length> thumb: root.content-height > 0px ? max(24px, root.height * root.height / root.content-height) : root.height;
+    property <length> grabbed;
+
+    width: 4px;
+    background: Theme.raised;
+    border-radius: self.width / 2;
+    visible: root.range > 0px;
+
+    Rectangle {
+        y: root.range > 0px ? -root.content-y / root.range * (root.height - root.thumb) : 0px;
+        height: root.thumb;
+        background: area.pressed || area.has-hover ? root.accent : root.accent.with-alpha(0.45);
+        animate background { duration: Theme.animation-duration; }
+        border-radius: root.border-radius;
+    }
+    area := TouchArea {
+        // a wider target than the bar
+        x: -4px;
+        width: parent.width + 8px;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.grabbed = root.content-y; }
+        }
+        moved => {
+            if root.height > root.thumb {
+                root.scrolled(root.grabbed - (self.mouse-y - self.pressed-y) * root.range / (root.height - root.thumb));
+            }
+        }
+    }
+}
+
+// a column at most `limit` tall that scrolls the rest, its bar in the card's padding
+export component ScrollColumn inherits Rectangle {
+    in property <length> limit: 360px;
+    in property <length> spacing: 2px;
+    // from the column's right edge to the bar, within the card's padding
+    in property <length> bar-gap: 8px;
+    in property <color> accent: Theme.accent;
+    height: min(column.preferred-height, root.limit);
+
+    list := CursorScroll {
+        content-height: column.preferred-height;
+        interactive: self.content-height > self.height;
+        column := VerticalLayout {
+            width: list.width;
+            spacing: root.spacing;
+            @children
+        }
+    }
+
+    Scrollbar {
+        x: root.width + root.bar-gap;
+        height: root.height;
+        content-y: list.content-y;
+        content-height: list.content-height;
+        accent: root.accent;
+        scrolled(y) => { list.content-y = clamp(y, -(list.content-height - list.height), 0px); }
+    }
+}
+
+// a section whose data arrives after its first frame: until `ready` it keeps its last ready
+// height, so what's below doesn't move; `last` belongs in State, which outlives the content
+export component Reserve inherits VerticalLayout {
+    in property <bool> ready;
+    in-out property <length> last;
+    property <length> natural: content.preferred-height;
+    changed natural => {
+        if root.ready { root.last = root.natural; }
+    }
+    content := VerticalLayout { @children }
+    Rectangle { height: root.ready ? 0px : max(0px, root.last - root.natural); }
+}

@@ -1,0 +1,129 @@
+// The on-screen keyboard (lib/keys.slint), docked to the focused output's bottom edge without
+// taking the keyboard or reserving room. Shows while touch-typing in the shell, while opened by
+// hand (`State.keyboard-open`) and with the wheel's launcher (`State.keyboard-pad`).
+//
+// Controller: the D-pad moves, cross presses, circle hides, square is Backspace, triangle space,
+// L1 Shift, R1 the symbols, L2 and R2 move the cursor, start is Enter.
+
+import { Keyboard, Layer, Surface } from "@atria/lib.slint";
+import { InputMethod, InputMethodPurpose } from "@atria/inputmethod.slint";
+import { PadButton, PadKey, PadKeysToShell } from "@atria/pad.slint";
+import { KeyGrid } from "../lib/keys.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Keyboards, Menus, State } from "../state.slint";
+
+export component OnScreenKeyboardWindow inherits ThemedWindow {
+    namespace: "keyboard";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    starts-hidden: true;
+    shown-while: Keyboard.touch-typing || State.keyboard-open || State.keyboard-pad;
+
+    callback shown();
+    callback hidden();
+    shown => { State.keyboard-shown = true; }
+    hidden => {
+        State.keyboard-shown = false;
+        root.held = "";
+    }
+
+    // where a key goes: 0 `Keyboard.send`, 1 text committed to another application, 2 keys to it
+    property <int> mode: Keyboard.touch-typing || State.keyboard-pad ? 0
+        : InputMethod.active ? 1
+        : State.keyboard-open && InputMethod.available ? 2
+        : 0;
+    property <bool> numeric: root.mode == 0
+        ? Keyboard.input-type == InputType.number || Keyboard.input-type == InputType.decimal
+        : root.mode == 1 && (InputMethod.purpose == InputMethodPurpose.digits || InputMethod.purpose == InputMethodPurpose.number || InputMethod.purpose == InputMethodPurpose.pin);
+
+    // the wheel's launcher ends with its view
+    property <string> menu: State.menu;
+    changed menu => { if !Menus.launches(root.menu) { State.keyboard-pad = false; } }
+
+    // `atria call toggle-keyboard`: the keyboard by hand, for another application's field
+    callback toggle-keyboard();
+    toggle-keyboard => { Keyboards.toggle(); }
+
+    // the controllers' keys while it shows: the D-pad and cross come as `pad-key` (taken, so the
+    // field doesn't move too), the rest as buttons
+    property <string> pad-name;
+    property <int> pad-count;
+    function pad(name: string) {
+        root.pad-name = name;
+        root.pad-count += 1;
+    }
+    pure function key-name(key: PadKey) -> string {
+        return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left"
+            : key == PadKey.right ? "right" : "confirm";
+    }
+    callback pad-key-pressed(/* key */ PadKey) -> EventResult;
+    pad-key-pressed(key) => {
+        if !Surface.shown { return EventResult.reject; }
+        if key == PadKey.back {
+            Keyboards.close();
+        } else if key != PadKey.prev && key != PadKey.next {
+            // L1 and R1 are buttons of their own here
+            root.pad(root.key-name(key));
+        }
+        return EventResult.accept;
+    }
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    pad-button-changed(button, pressed) => {
+        let name = button == PadButton.square ? "backspace" : button == PadButton.triangle ? "space"
+            : button == PadButton.l1 ? "shift" : button == PadButton.r1 ? "page"
+            : button == PadButton.l2 ? "cursor-left" : button == PadButton.r2 ? "cursor-right"
+            : button == PadButton.start ? "enter" : "";
+        if !Surface.shown || name == "" { return; }
+        if pressed {
+            root.pad(name);
+            if name == "backspace" || name == "cursor-left" || name == "cursor-right" { root.held = name; }
+        } else if root.held == name {
+            root.held = "";
+        }
+    }
+    // a held Backspace or cursor key repeats
+    property <string> held;
+    property <bool> repeating;
+    changed held => { root.repeating = false; }
+    Timer {
+        running: root.held != "" && Surface.shown;
+        interval: root.repeating ? 50ms : 400ms;
+        triggered => {
+            root.repeating = true;
+            root.pad(root.held);
+        }
+    }
+
+    // while it shows, desktop mode sends the D-pad here, not to the applications
+    PadKeysToShell { }
+
+    // made at each show and dropped at each hide: hidden, the window costs no keys, and every
+    // show starts on the letters with Shift off
+    HorizontalLayout {
+        if Surface.shown: KeyGrid {
+            numeric: root.numeric;
+            pad-name: root.pad-name;
+            pad-count: root.pad-count;
+            character(text) => {
+                if root.mode == 1 {
+                    InputMethod.commit(text);
+                } else if root.mode == 2 {
+                    InputMethod.press(text);
+                    InputMethod.release(text);
+                } else {
+                    Keyboard.send(text, {});
+                }
+            }
+            // Backspace, Enter and the arrows are keys wherever they go
+            key(key) => {
+                if root.mode == 0 {
+                    Keyboard.send(key, {});
+                } else {
+                    InputMethod.press(key);
+                    InputMethod.release(key);
+                }
+            }
+            hide => { Keyboards.close(); }
+        }
+    }
+}

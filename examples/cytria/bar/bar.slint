@@ -1,0 +1,624 @@
+// The bar along the top of every output: one strip, or a thin strip with three islands hanging
+// from it (Style.continuous). A module's dropdown opens in the panel host (panels/host.slint).
+
+import { ExclusiveZone, Lists, Screen, Surface } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { Outputs } from "@atria/outputs.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Bluetooth } from "@atria/bluetooth.slint";
+import { Clock } from "@atria/clock.slint";
+import { Media, MediaPlaybackStatus, MediaPlayer } from "@atria/media.slint";
+import { Network, NetworkConnectionKind, NetworkConnectivity } from "@atria/network.slint";
+import { Notifications } from "@atria/notifications.slint";
+import { Power, PowerChargeState } from "@atria/power.slint";
+import { Privacy, PrivacyKind } from "@atria/privacy.slint";
+import { Sources } from "@atria/sources.slint";
+import { Strings } from "@atria/strings.slint";
+import { System } from "@atria/system.slint";
+import { Tray } from "@atria/tray.slint";
+import { Flare } from "island.slint";
+import { Alert, BarGlyph, BarModule, BarProbe, BarText, IslandsLink } from "module.slint";
+import { LeftDrawer, LeftDrawerLink, ModeSlot, ScratchpadSlot, ZoneRefresh } from "compositor.slint";
+import { BarScrollArea } from "scroll.slint";
+import { Workspaces } from "workspaces.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { AudioGlyphs, BatteryGlyphs, MediaGlyphs } from "../lib/glyphs.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { TrayItems } from "../panels/tray.slint";
+import { Levels } from "../levels.slint";
+import { CustomModule, CustomPosition, Settings } from "../settings.slint";
+import { Menus, OutputFocus, Panels, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+import { Palette } from "std-widgets.slint";
+
+// a module of Settings.custom-modules: its source's value, hidden while that's empty
+component Custom inherits HorizontalLayout {
+    in property <CustomModule> module;
+    // the call runs the source while the bar is shown
+    property <string> value: Sources.output(root.module.source).text;
+    // plug and unplug: rows update in place, so only the count tells
+    property <int> outputs: Outputs.heads.length;
+    changed outputs => {
+        if root.module.outputs { Sources.refresh(root.module.source); }
+    }
+    if root.value != "": BarModule {
+        glyph: root.module.icon;
+        text: Strings.replace("[{][}]", root.module.format, root.value);
+        tint: root.module.color;
+        tooltip: root.module.tooltip;
+        clickable: root.module.click != "";
+        pad: root.module.position == CustomPosition.left ? Style.tool-padding : Style.module-padding;
+        min-chars: root.module.min-chars;
+        clicked(button) => {
+            if button == PointerEventButton.left && root.module.click != "" { Exec.spawn(["sh", "-c", root.module.click]); }
+        }
+    }
+}
+
+component CustomModules inherits HorizontalLayout {
+    in property <CustomPosition> position;
+    for module in Settings.custom-modules: HorizontalLayout {
+        if module.position == root.position: Custom { module: module; }
+    }
+}
+
+// a reading of the system module: a glyph and a value in its colour; compact, the glyph alone
+component Reading inherits HorizontalLayout {
+    in property <string> glyph;
+    in property <string> text;
+    in property <color> tint: Theme.foreground;
+    in property <bool> compact;
+    // the room compact frees: the value (at least `min-chars` wide) and the gap
+    out property <length> compact-saving: max(root.min-chars, root.text.character-count) * Theme.advance + Style.space;
+    // room against a jumping value, in monospace characters
+    in property <int> min-chars;
+    spacing: Style.space;
+    BarGlyph {
+        text: root.glyph;
+        color: root.tint;
+        animate color { duration: Theme.animation-duration; }
+    }
+    if !root.compact: BarText {
+        // `min-chars` advances plus the bold face's overhang beyond the text's own advances
+        min-width: max(self.preferred-width, root.min-chars * Style.space + self.preferred-width - root.text.character-count * Style.space);
+        horizontal-alignment: right;
+        text: root.text;
+        color: root.tint;
+        animate color { duration: Theme.animation-duration; }
+    }
+}
+
+
+export component Bar inherits ThemedWindow {
+    namespace: "atria-bar";
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    ZoneRefresh { }
+    per-output: true;
+    // any bar counts: they stay shown
+    inhibit-idle: State.idle-inhibited;
+    init => {
+        // the frame Slint draws around a tooltip comes from its palette
+        Palette.color-scheme = ColorScheme.dark;
+    }
+
+    // from the tray: an item refusing activation (nm-applet) wants its menu, in the clicked bar
+    callback tray-menu-requested(id: string);
+    tray-menu-requested(id) => {
+        if id == tray.clicked-item { Panels.toggle("tray", Screen.name, tray.clicked-x, id); }
+    }
+
+    // IPC handlers: `atria msg call panel-toggle calendar`, `… panel-close`
+    callback panel-toggle(string);
+    callback panel-close();
+    panel-toggle(name) => { root.toggle-panel(name); }
+    function toggle-panel(name: string) {
+        let index = Panels.index(name);
+        let anchor = index >= 0 && index < root.panel-anchors.length ? root.panel-anchors[index] : -1px;
+        // a hidden module's dropdown opens mid-output
+        Panels.toggle(name, Screen.name, anchor >= 0 ? anchor : root.width / 2, "");
+    }
+
+    // a dropdown the wheel asks for (State.pad-panel)
+    property <string> pad-panel: State.pad-panel;
+    // the first application the screen is shared with, -1 while none
+    property <int> screen-use: Lists.find-privacy-use(Privacy.uses, [Lists.equals("kind", "screen")]);
+    changed pad-panel => {
+        if root.pad-panel != "" && Strings.matches("^" + Screen.name + "/", root.pad-panel) {
+            let name = Strings.replace("^[^/]*/", root.pad-panel, "");
+            State.pad-panel = "";
+            if !Panels.is-open(name, Screen.name, "") { root.toggle-panel(name); }
+        }
+    }
+    panel-close => { Panels.close(); }
+
+    // short of room, these drop text in order until all fits: network, date, CPU, brightness; past
+    // that the right side runs off the edge
+    property <length> needed: left.preferred-width + centre.preferred-width + right.preferred-width
+        + 2 * Style.island-padding + 2 * root.between;
+    property <length> saving-network: network.compact-saving;
+    property <length> saving-date: date.compact-saving;
+    property <length> saving-cpu;
+    property <length> saving-brightness: display.compact-saving;
+    property <int> squeeze;
+    // what keeps two islands' rows apart: both islands' padding and flares
+    property <length> between: 2 * Style.island-padding + 2 * Style.flare-width;
+    changed needed => { root.fit(); }
+    changed width => { root.fit(); }
+    changed saving-network => { root.fit(); }
+    changed saving-date => { root.fit(); }
+    changed saving-cpu => { root.fit(); }
+    changed saving-brightness => { root.fit(); }
+    function fit() {
+        // what everything would need without squeezing: the savings don't depend on it
+        let over = root.needed - root.width + (root.squeeze > 0 ? root.saving-network : 0)
+            + (root.squeeze > 1 ? root.saving-date : 0) + (root.squeeze > 2 ? root.saving-cpu : 0)
+            + (root.squeeze > 3 ? root.saving-brightness : 0);
+        let past-network = over - root.saving-network;
+        let past-date = past-network - root.saving-date;
+        let past-cpu = past-date - root.saving-cpu;
+        root.squeeze = over <= 0 ? 0 : past-network <= 0 ? 1 : past-date <= 0 ? 2 : past-cpu <= 0 ? 3 : 4;
+    }
+
+    // the dropdowns' modules by Panels.order, for the host's Tab and for panel-toggle
+    property <[length]> panel-anchors: [
+        date.centre, (player.width > 0 ? player.absolute-position.x + player.width / 2 : -1px),
+        (system.width > 0 ? system.absolute-position.x + system.width / 2 : -1px), display.centre, audio.centre,
+        (battery.width > 0 ? battery.absolute-position.x + battery.width / 2 : -1px), (bluetooth.width > 0 ? bluetooth.absolute-position.x + bluetooth.width / 2 : -1px), network.centre,
+        notifications.centre,
+    ];
+    property <bool> holds-panel: State.panel-output == Screen.name;
+    // what the host grows its dropdowns out of, from the bar of their output
+    property <length> island-centre: centre.x + centre.width / 2;
+    property <length> island-face: centre.width + 2 * Style.island-padding;
+    property <length> island-right: right.x - Style.island-padding;
+    function publish() {
+        State.panel-anchors = root.panel-anchors;
+        State.island-centre = root.island-centre;
+        State.island-face = root.island-face;
+        State.island-right = root.island-right;
+    }
+    changed panel-anchors => { if root.holds-panel { root.publish(); } }
+    changed holds-panel => { if root.holds-panel { root.publish(); } }
+    changed island-centre => {
+        if root.holds-panel { root.publish(); }
+        if root.focused-here { root.publish-focus(); }
+        if root.anchor-here { root.publish-anchor(); }
+    }
+    changed island-face => {
+        if root.holds-panel { root.publish(); }
+        if root.focused-here { root.publish-focus(); }
+        if root.anchor-here { root.publish-anchor(); }
+    }
+    changed island-right => { if root.holds-panel { root.publish(); } }
+    // a drawer flush with the right island (State.panel-flush) squares the island's corner
+    property <bool> drawer-flush: root.holds-panel && State.panel != "" && State.panel-flush;
+
+    // the focused output's bar publishes its islands for the OSD and the notification popups
+    property <bool> focused-here: OutputFocus.focused(Screen.name);
+    function publish-focus() {
+        State.focus-output = Screen.name;
+        State.focus-centre = root.island-centre;
+        State.focus-face = root.island-face;
+        State.focus-left = root.left-face;
+    }
+    changed focused-here => { if root.focused-here { root.publish-focus(); } }
+    // what hangs from an island stays on the output it opened on; that bar publishes State.anchor-*
+    property <bool> anchor-here: State.anchor-output == Screen.name;
+    function publish-anchor() {
+        State.anchor-centre = root.island-centre;
+        State.anchor-face = root.island-face;
+        State.anchor-left = root.left-face;
+    }
+    changed anchor-here => { if root.anchor-here { root.publish-anchor(); } }
+    // a launcher view hangs from the centre island (windows/launcher.slint)
+    property <bool> menu-here: Menus.launches(State.menu) && root.anchor-here;
+    // a dialog hangs from the centre island, its title in the island's row (windows/dialog.slint)
+    property <bool> dialog-here: State.dialog-width > 0 && root.anchor-here;
+    // the workspaces leave the island's row to the launcher's field or the dialog's title
+    property <bool> row-taken: root.menu-here || root.dialog-here;
+    // the window switcher unfolds out of the workspace island (windows/switcher.slint)
+    property <bool> switcher-here: State.switcher-width > 0 && root.anchor-here;
+    // the workspace island's width at rest
+    property <length> left-face: left.x + left.width + Style.island-padding;
+    changed left-face => {
+        if root.focused-here { root.publish-focus(); }
+        if root.anchor-here { root.publish-anchor(); }
+    }
+    LeftDrawerLink { face: root.left-face; }
+    // where the islands end, for the tooltips (module.slint); continuous, the bar is one island
+    IslandsLink {
+        left-end: Style.continuous ? root.width : left-island.width;
+        centre-start: Style.continuous ? 0 : centre-island.x;
+        centre-end: Style.continuous ? root.width : centre-island.x + centre-island.width;
+        right-start: Style.continuous ? 0 : right-island.x;
+        right-end: root.width;
+    }
+    // the handlers above publish only changes and State outlives a reload: publish once settled
+    settled := Timer {
+        interval: 100ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            if root.holds-panel { root.publish(); }
+            if root.focused-here { root.publish-focus(); }
+            if root.anchor-here { root.publish-anchor(); }
+        }
+    }
+    // the switcher or the scratchpad's peek (scratchpad.slint) widens the workspace island
+    property <bool> left-grown: root.switcher-here || LeftDrawer.width > 0;
+    property <length> left-extra: max(0, max(root.switcher-here ? State.switcher-width : 0, LeftDrawer.width)
+        - root.left-face);
+    animate left-extra {
+        duration: root.left-grown ? Motion.grow : Motion.fold;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+
+    property <bool> on-wifi: Network.has-primary && Network.primary.kind == NetworkConnectionKind.wifi && Network.primary.has-access-point;
+    property <string> signal: Fmt.percent(Network.primary.access-point.strength);
+    property <bool> bluetooth-sink: Strings.matches("^bluez_output[.]", Audio.sink.id);
+    property <float> level: Power.summary.level;
+    property <bool> discharging: Power.summary.state == PowerChargeState.discharging;
+    property <bool> charging: Power.summary.state == PowerChargeState.charging;
+    property <bool> full: Power.summary.state == PowerChargeState.full;
+    // UPower keeps a stale estimate around while neither charging nor discharging
+    property <duration> time-left: root.charging && Power.summary.has-time-to-full ? Power.summary.time-to-full
+        : root.discharging && Power.summary.has-time-to-empty ? Power.summary.time-to-empty : 0;
+    property <int> bluetooth-connected: Lists.count-bluetooth-device(Bluetooth.devices, [Lists.equals("connected", "true")]);
+    property <int> tray-active: Lists.count-tray-item(Tray.items, [Lists.differs("status", "passive")]);
+    property <int> vpns: Lists.count-network-active-connection(Network.active-connections, [Lists.one-of("kind", ["vpn", "wireguard"]), Lists.equals("state", "activated")]);
+    // the battery's right click: the next power profile down, wrapping round
+    property <string> next-profile: Power.profile == "performance" ? "balanced" : Power.profile == "balanced" ? "power-saver" : "performance";
+
+    BarProbe { }
+
+    // the player's glyph by the window icon rules, else by its name, else a music note
+    pure function player-glyph(player: MediaPlayer) -> string {
+        let id = Strings.lower(player.desktop-entry != "" ? player.desktop-entry : player.identity);
+        let by-rule = Style.window-icon(id, "");
+        let by-name = MediaGlyphs.player(player);
+        return by-rule != Settings.window-icon-default ? by-rule : by-name != "\u{f04b}" ? by-name : "\u{f001}";
+    }
+
+    // the workspaces measured at levels 0 and 1 (an explicit x keeps them out of the window's size):
+    // the widest that leaves Style.workspace-room both sides when centred is shown; once texts drop
+    // (squeeze) they stay tight, so squeeze and level never feed each other
+    workspaces-full := Workspaces { x: 0; visible: false; level: 0; }
+    workspaces-merged := Workspaces { x: 0; visible: false; level: 1; }
+    pure function room-beside(w: length) -> length {
+        return min((root.width - w) / 2 - (left.x + left.width),
+            root.width - Style.island-padding - right.width - (root.width + w) / 2);
+    }
+    property <int> workspace-level: root.squeeze > 0 ? 2
+        : root.room-beside(workspaces-full.preferred-width) >= Style.workspace-room ? 0
+        : root.room-beside(workspaces-merged.preferred-width) >= Style.workspace-room ? 1 : 2;
+
+    HorizontalLayout {
+        Rectangle {
+            height: Style.bar-height;
+
+            // a click between the modules closes a dropdown; a step there goes to the module holding
+            // the gesture
+            BarScrollArea {
+                clicked-with(button) => { Panels.close(); }
+            }
+
+            // the strip and the islands with their flares; continuous, the strip is the bar's height
+            // and the islands merge into it
+            Rectangle {
+                y: 0;
+                height: Style.continuous ? Style.bar-height : Style.bezel;
+                background: Theme.background;
+            }
+            left-island := Rectangle {
+                property <length> radius: root.left-grown ? 0 : Style.island-radius;
+                animate radius { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                x: 0;
+                width: root.left-face + root.left-extra;
+                background: Theme.background;
+                border-bottom-right-radius: self.radius;
+            }
+            Flare {
+                x: left-island.width;
+                y: Style.bezel;
+            }
+            centre-island := Rectangle {
+                property <length> w: root.dialog-here ? max(root.island-face, State.dialog-width)
+                    : root.menu-here ? max(root.island-face, Style.menu-width) : root.island-face;
+                property <bool> grown: root.menu-here || root.dialog-here;
+                property <length> radius: self.grown ? 0 : Style.island-radius;
+                animate w {
+                    duration: self.grown ? Motion.grow : Motion.fold;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                animate radius { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                x: root.island-centre - self.w / 2;
+                width: self.w;
+                background: Theme.background;
+                border-bottom-left-radius: self.radius;
+                border-bottom-right-radius: self.radius;
+            }
+            Flare {
+                x: centre-island.x - self.width;
+                y: Style.bezel;
+                left: true;
+            }
+            Flare {
+                x: centre-island.x + centre-island.width;
+                y: Style.bezel;
+            }
+            right-island := Rectangle {
+                property <length> radius: root.drawer-flush ? 0 : Style.island-radius;
+                animate radius { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                x: right.x - Style.island-padding;
+                width: parent.width - self.x;
+                background: Theme.background;
+                border-bottom-left-radius: self.radius;
+            }
+            Flare {
+                x: right-island.x - self.width;
+                y: Style.bezel;
+                left: true;
+            }
+
+            left := HorizontalLayout {
+                x: Style.island-padding;
+                width: self.preferred-width;
+                date := BarModule {
+                    glyph: "\u{f017}";
+                    text: Clock.format(Clock.now, "%a, %d.%m, %H:%M");
+                    compact-text: Clock.format(Clock.now, "%H:%M");
+                    compact: root.squeeze > 1;
+                    tint: Theme.palette.blue;
+                    panel: "calendar";
+                    tooltip: Clock.format(Clock.now, "%A, %-d. %B %Y") + "\nWeek " + Clock.format(Clock.now, "%-V");
+                }
+                player := HorizontalLayout {
+                    if Media.has-active: BarModule {
+                        property <bool> is-paused: Media.active.status == MediaPlaybackStatus.paused;
+                        property <string> title: Media.active.track.title;
+                        property <string> artist: Media.active.track.artists.length > 0 ? Media.active.track.artists[0] : "";
+                        // state and player glyphs in one-em cells: pause is narrower than play
+                        tint: self.is-paused ? Theme.palette.green.brighter(0.3).with-alpha(0.5) : Theme.palette.green;
+                        panel: "media";
+                        tooltip: self.title != "" && self.artist != "" ? self.title + " - " + self.artist : self.title + self.artist;
+                        hint: "Middle click: play/pause · right click: next";
+                        clicked(button) => {
+                            if button == PointerEventButton.middle {
+                                Media.set-status(Media.active.id, Media.active.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing);
+                            } else if button == PointerEventButton.right {
+                                Media.next(Media.active.id);
+                            }
+                        }
+                        BarGlyph {
+                            width: max(self.preferred-width, Theme.label-size * Style.glyph-scale);
+                            text: Media.active.status == MediaPlaybackStatus.paused ? "\u{f04c}" : "\u{f04b}";
+                            color: Media.active.status == MediaPlaybackStatus.paused ? Theme.palette.green.brighter(0.3).with-alpha(0.5) : Theme.palette.green;
+                        }
+                        BarGlyph {
+                            width: max(self.preferred-width, Theme.label-size * Style.glyph-scale);
+                            text: root.player-glyph(Media.active);
+                            color: Media.active.status == MediaPlaybackStatus.paused ? Theme.palette.green.brighter(0.3).with-alpha(0.5) : Theme.palette.green;
+                        }
+                    }
+                }
+                // CPU and RAM as one module; its dropdown has the temperatures too
+                system := HorizontalLayout {
+                    if System.has-cpu || System.has-memory: BarModule {
+                        panel: "system";
+                        right-command: Settings.commands.btop;
+                        tooltip: "RAM " + Fmt.gib(System.memory.total - System.memory.available)
+                            + "G | Swap " + Fmt.gib(System.memory.swap-total - System.memory.swap-free) + "G";
+                        hint: "Right click: btop";
+
+                        HorizontalLayout {
+                            // as far apart as two modules
+                            spacing: 2 * Style.module-padding;
+                            if System.has-cpu: Reading {
+                                glyph: "\u{f2db}";
+                                text: Fmt.percent(System.cpu-every(3s).total);
+                                // 9% and 10% alike; 100% may be wider
+                                min-chars: 3;
+                                compact: root.squeeze > 2;
+                                init => { root.saving-cpu = self.compact-saving; }
+                                changed compact-saving => { root.saving-cpu = self.compact-saving; }
+                                tint: Theme.palette.orange;
+                            }
+                            if System.has-memory: Reading {
+                                glyph: "\u{f538}";
+                                text: Fmt.gib(System.memory-every(3s).total - System.memory-every(3s).available) + "G";
+                                tint: Theme.palette.purple;
+                            }
+                        }
+                    }
+                }
+                CustomModules { position: CustomPosition.stats; }
+                ScratchpadSlot { }
+                if Settings.toolbar.length > 0: BarModule {
+                    glyph: "\u{f552}";
+                    tint: Theme.palette.pink;
+                    pad: Style.tool-padding;
+                    tooltip: Settings.keys.toolbar != "" ? "Tools (" + Settings.keys.toolbar + ")" : "Tools";
+                    clickable: true;
+                    base: State.toolbar && State.toolbar-output == Screen.name ? Theme.highlight : transparent;
+                    // on this output, or closed when it's open here
+                    clicked(button) => {
+                        State.toolbar = !(State.toolbar && State.toolbar-output == Screen.name);
+                        State.toolbar-output = Screen.name;
+                    }
+                }
+                CustomModules { position: CustomPosition.left; }
+            }
+
+            // the workspaces, centred until a side's island reaches in, then they give way; the left
+            // side wins if neither fits
+            centre := HorizontalLayout {
+                x: max(left.x + left.width + root.between,
+                    min((parent.width - self.width) / 2, parent.width - Style.island-padding - right.width - root.between - self.width));
+                width: self.preferred-width;
+                // the launcher's field or a dialog's title takes the row: the workspaces slide up
+                y: root.row-taken ? -Style.bar-height : 0;
+                height: Style.bar-height;
+                animate y {
+                    duration: root.row-taken ? Motion.fold : Motion.morph;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                opacity: root.row-taken ? 0 : 1;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                ModeSlot { }
+                Workspaces { level: root.workspace-level; }
+            }
+
+            // against the right edge, unless the centre pushes it past
+            right := HorizontalLayout {
+                x: max(parent.width - Style.island-padding - self.width, centre.x + centre.width + root.between);
+                width: self.preferred-width;
+
+                CustomModules { position: CustomPosition.right; }
+
+                // a module for the shared screen and one per recording application; both open the
+                // audio dropdown
+                if root.screen-use >= 0: BarModule {
+                    clickable: true;
+                    tooltip: "Screen shared with " + Privacy.uses[root.screen-use].app;
+                    clicked(button) => { Panels.toggle("audio", Screen.name, audio.centre, ""); }
+                    BarGlyph {
+                        text: "\u{f108}";
+                        color: Theme.palette.green;
+                    }
+                }
+                // Privacy, not Audio.streams: that fills only while a window reads the mixer
+                for capture in Privacy.uses: HorizontalLayout {
+                    if capture.kind == PrivacyKind.microphone: BarModule {
+                        clickable: true;
+                        tooltip: "Microphone: " + capture.app;
+                        clicked(button) => { Panels.toggle("audio", Screen.name, audio.centre, ""); }
+                        BarGlyph {
+                            text: "\u{f130}";
+                            color: Theme.palette.green;
+                        }
+                    }
+                }
+
+                display := BarModule {
+                    panel: "display";
+                    right-command: Settings.commands.displays;
+                    tooltip: Backlight.available ? "Brightness and displays" : "Displays";
+                    hint: Backlight.available ? "Right click: displays · scroll: brightness" : "Right click: displays";
+                    glyph: Backlight.available ? "\u{f185}" : "\u{f108}";
+                    text: Backlight.available ? Fmt.percent(Backlight.screen.brightness) : "";
+                    compact-text: "";
+                    compact: root.squeeze > 3;
+                    tint: Theme.palette.red;
+                    scroll-key: "brightness";
+                    scrolled(steps) => {
+                        Levels.brightness-by(steps / 100);
+                    }
+                }
+
+                // on Bluetooth the sink's glyphs follow the volume
+                audio := BarModule {
+                    glyph: Audio.sink.muted ? "\u{f6a9}" : root.bluetooth-sink ? "" : AudioGlyphs.volume(Audio.sink.volume);
+                    text: Audio.sink.muted ? "" : Fmt.percent(Audio.sink.volume);
+                    tint: Theme.palette.blue;
+                    panel: "audio";
+                    right-command: Settings.commands.pavucontrol;
+                    tooltip: Fmt.percent(Audio.sink.volume) + " " + Audio.sink.description;
+                    hint: "Middle click: mute · right click: mixer · scroll: volume";
+                    clicked(button) => {
+                        if button == PointerEventButton.middle && Audio.has-sink { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); }
+                    }
+                    scroll-key: "volume";
+                    // past 100% only where it already is: a step from 150% doesn't drop to 100%
+                    scrolled(steps) => {
+                        if Audio.has-sink {
+                            if Audio.sink.muted { Audio.set-muted(Audio.sink.id, false); }
+                            Levels.volume-by(steps / 100);
+                        }
+                    }
+                    if root.bluetooth-sink: BarGlyph {
+                        text: AudioGlyphs.sink(Audio.sink);
+                        color: Theme.palette.blue;
+                    }
+                    if root.bluetooth-sink: BarGlyph {
+                        text: "\u{f294}";
+                        color: Theme.palette.blue;
+                    }
+                    // the microphone only while muted: one in use has its own module (above)
+                    if Audio.has-source && Audio.source.muted: BarGlyph {
+                        text: "\u{f131}";
+                        color: Theme.palette.blue;
+                    }
+                }
+
+
+                battery := HorizontalLayout {
+                    if Power.has-summary: BarModule {
+                        glyph: BatteryGlyphs.charge(root.level);
+                        text: root.full || root.time-left <= 0 ? "" : (root.charging ? "+" : "") + Fmt.hours-clock(root.time-left);
+                        glyph-size: root.full ? 9pt : Theme.label-size;
+                        tint: Theme.palette.yellow;
+                        alert: root.discharging && root.level <= 0.1 ? Alert.critical : root.discharging && root.level <= 0.3 ? Alert.warning : Alert.none;
+                        panel: "battery";
+                        tooltip: Fmt.percent(root.level) + (root.time-left > 0
+                            ? ", " + Fmt.hours-minutes(root.time-left) + (root.charging ? " until full" : " left") : "");
+                        hint: Power.profiles-available ? "Right click: " + Strings.replace("-", root.next-profile, " ") : "";
+                        clicked(button) => {
+                            if button == PointerEventButton.right && Power.profiles-available { Power.set-profile(root.next-profile); }
+                        }
+                    }
+                }
+
+                bluetooth := HorizontalLayout {
+                    if Bluetooth.available && Bluetooth.has-adapter: BarModule {
+                        glyph: "\u{f294}";
+                        text: root.bluetooth-connected > 0 ? "" + root.bluetooth-connected : "";
+                        tint: Theme.palette.cyan;
+                        opacity: Bluetooth.adapter.powered ? 1 : 0.5;
+                        panel: "bluetooth";
+                        right-command: Settings.commands.blueman;
+                        tooltip-kind: "bluetooth";
+                        hint: "Right click: Blueman";
+                    }
+                }
+
+                network := BarModule {
+                    glyph: Network.has-primary && Network.primary.kind == NetworkConnectionKind.ethernet ? "\u{f796}"
+                        : root.on-wifi ? "\u{f1eb}" : "\u{f127}";
+                    // the network's name; its signal is the dropdown's
+                    text: root.on-wifi ? Fmt.elide(Network.primary.access-point.ssid, 16) : "";
+                    compact-text: "";
+                    compact: root.squeeze > 0;
+                    tint: Network.has-primary && Network.connectivity != NetworkConnectivity.portal
+                        && Network.connectivity != NetworkConnectivity.limited ? Theme.palette.cyan : Theme.palette.yellow;
+                    panel: "network";
+                    right-command: Settings.commands.nm-editor;
+                    tooltip-kind: "network";
+                    hint: "Right click: connections";
+                    if root.vpns > 0: BarGlyph {
+                        text: "\u{f3ed}";
+                        color: network.tint;
+                    }
+                }
+
+                notifications := BarModule {
+                    glyph: Notifications.do-not-disturb ? "\u{f1f6}" : "\u{f0f3}";
+                    text: Notifications.notifications.length > 0 ? "" + Notifications.notifications.length : "";
+                    tint: Notifications.notifications.length > 0 || Notifications.do-not-disturb ? Theme.palette.orange : Theme.muted;
+                    panel: "notifications";
+                    tooltip: Settings.keys.notifications != "" ? "Notifications (" + Settings.keys.notifications + ")" : "Notifications";
+                    hint: "Right click: do not disturb";
+                    clicked(button) => {
+                        if button == PointerEventButton.right { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); }
+                    }
+                }
+
+                tray := TrayItems { active: root.tray-active; }
+            }
+
+        }
+    }
+}

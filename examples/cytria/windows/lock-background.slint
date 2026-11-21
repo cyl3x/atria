@@ -1,0 +1,8 @@
+// The picture behind the lock screen, dimmed: none until `present` is true and `picture()` names
+// one (`@image-url("lockscreen.jpg")` for a file beside this one).
+
+export global LockBackground {
+    out property <bool> present: false;
+    // a function: a property would keep the decoded picture for as long as the shell runs
+    public pure function picture() -> image { return @image-url(""); }
+}

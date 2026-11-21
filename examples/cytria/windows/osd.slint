@@ -1,0 +1,68 @@
+// The OSD: volume, microphone and brightness keys (`volume-up`, `brightness-down`, … are handlers a key binding calls) and outside
+// changes. Never maps; what changed fills the focused output's right edge (windows/level.slint)
+// through State.osd.
+
+import { Logic } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Levels } from "../levels.slint";
+import { State } from "../state.slint";
+
+export component Osd inherits Logic {
+    // State outlives a reload, the timer that clears it doesn't
+    init => { State.osd = ""; }
+
+    callback volume-up();
+    callback volume-down();
+    callback volume-mute();
+    callback mic-mute();
+    callback brightness-up();
+    callback brightness-down();
+    volume-up => { Levels.volume-by(0.02); root.flash("volume"); }
+    volume-down => { Levels.volume-by(-0.02); root.flash("volume"); }
+    volume-mute => {
+        if !bounce.running { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); bounce.start(); }
+        root.flash("volume");
+    }
+    mic-mute => {
+        if !bounce.running { Audio.set-muted(Audio.source.id, !Audio.source.muted); bounce.start(); }
+        root.flash("mic");
+    }
+    // without a backlight, nothing to show
+    brightness-up => {
+        if Backlight.available { Levels.brightness-by(0.02); root.flash("brightness"); }
+    }
+    brightness-down => {
+        if Backlight.available { Levels.brightness-by(-0.02); root.flash("brightness"); }
+    }
+
+    // outside changes (a mixer) show too; the microphone only its mute, as calls move its volume
+    callback audio-sink-changed(volume: float, muted: bool);
+    audio-sink-changed(volume, muted) => { root.flash("volume"); }
+    callback audio-source-mute-changed(muted: bool);
+    audio-source-mute-changed(muted) => { root.flash("mic"); }
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => { root.flash("brightness"); }
+
+    function flash(kind: string) {
+        State.osd = kind;
+        // restart() does nothing on a stopped timer
+        if hide.running { hide.restart(); } else { hide.start(); }
+    }
+
+    hide := Timer {
+        interval: 1500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            State.osd = "";
+        }
+    }
+
+    // a bouncing mute key would toggle twice
+    bounce := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => { self.running = false; }
+    }
+}

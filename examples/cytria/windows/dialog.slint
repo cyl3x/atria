@@ -1,0 +1,202 @@
+// A dialog grown out of the focused output's centre island (polkit, pinentry, the screencast
+// chooser); the bar widens the island to it (State.dialog-width).
+
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Anchor, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+import { Flare } from "../bar/island.slint";
+
+export component IslandDialog inherits Rectangle {
+    // on screen: grown out of the island, else folding back into it
+    in property <bool> up;
+    // which dialog it is (State.dialog-owner)
+    in property <string> name;
+    in property <string> glyph;
+    in property <string> title;
+    // beside the title, muted: "2 more waiting"
+    in property <string> note;
+    in property <color> accent: Theme.accent;
+    in property <length> body-width: 460px;
+    in property <length> pad: Style.inset;
+    in property <length> spacing: 14px;
+
+    property <length> grown: max(State.anchor-face, root.body-width + 2 * root.pad);
+    // clears the island's width only if it set it last: another dialog may still be up
+    function publish() {
+        if root.up {
+            State.dialog-owner = root.name;
+            State.dialog-width = root.grown;
+        } else if State.dialog-owner == root.name {
+            State.dialog-owner = "";
+            State.dialog-width = 0;
+        }
+    }
+    init => { root.publish(); }
+    // it stays with the output it opened on
+    changed up => {
+        if root.up { Anchor.pin(); }
+        root.publish();
+    }
+    changed grown => { root.publish(); }
+
+    // the work area behind it, dimmed inside the bezel
+    Rectangle {
+        x: Style.bezel;
+        y: Style.bar-height;
+        width: parent.width - 2 * Style.bezel;
+        height: parent.height - Style.bar-height - Style.bezel;
+        border-radius: Style.work-radius;
+        background: #00000059;
+        opacity: root.up ? 1 : 0;
+        animate opacity { duration: root.up ? Motion.grow : Motion.fold; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    }
+
+    // under the bar: the body's shadow stays off the island it hangs from
+    Rectangle {
+        y: Style.bar-height;
+        height: root.height - self.y;
+        clip: true;
+
+        body := Rectangle {
+            x: State.anchor-centre - self.width / 2;
+            y: 0;
+            width: root.up ? root.grown : State.anchor-face;
+            height: root.up ? column.preferred-height : 0;
+            // the body grows out of the island or bezel it hangs from
+            // atria: allow(size-animated)
+            animate width, height {
+                duration: root.up ? Motion.grow : Motion.fold;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            background: Theme.background;
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-offset-y: Style.lift-offset;
+            drop-shadow-color: Style.lift;
+            border-bottom-left-radius: Style.grown-radius;
+            border-bottom-right-radius: Style.grown-radius;
+            clip: true;
+            // clicks on it stay with it
+            TouchArea { }
+
+            column := VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                width: root.body-width + 2 * root.pad;
+                padding: root.pad;
+                padding-top: root.pad - 4px;
+                spacing: root.spacing;
+                opacity: root.up ? 1 : 0;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                @children
+            }
+        }
+        // continuous style: it flares out of the bar's foot itself
+        if Style.continuous && body.height > 0: Flare {
+            x: body.x - self.width;
+            y: 0;
+            left: true;
+        }
+        if Style.continuous && body.height > 0: Flare {
+            x: body.x + body.width;
+            y: 0;
+        }
+    }
+
+    // the title in the island's row, rising into it as the clock leaves
+    title-row := HorizontalLayout {
+        x: State.anchor-centre - self.width / 2;
+        y: root.up ? 0 : Style.bar-height;
+        animate y {
+            duration: root.up ? Motion.morph : Motion.fold;
+            delay: root.up ? Motion.fade / 2 : 0;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        width: self.preferred-width;
+        height: Style.bar-height;
+        spacing: 8px;
+        opacity: root.up ? 1 : 0;
+        animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        Glyph {
+            text: root.glyph;
+            color: root.accent;
+            font-size: Theme.font-size;
+        }
+        Label {
+            text: root.title;
+            font-size: Theme.font-size;
+        }
+        if root.note != "": Label {
+            text: "· " + root.note;
+            color: Theme.muted;
+            font-size: Theme.caption-size;
+        }
+    }
+}
+
+/// A dialog's row of buttons: what it is about on the left, the answers on the right.
+export component DialogFoot inherits HorizontalLayout {
+    in property <string> caption;
+    spacing: 8px;
+    padding-top: 2px;
+    Label {
+        horizontal-stretch: 1;
+        text: root.caption;
+        color: Theme.muted;
+        font-size: Theme.caption-size;
+        font-weight: 400;
+        overflow: elide;
+    }
+    @children
+}
+
+// a line of the request's facts, such as what it runs
+export component Fact inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    spacing: 10px;
+    Caption { width: 70px; text: root.name; vertical-alignment: top; }
+    Label {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: Theme.caption-size;
+        font-weight: 400;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+}
+
+// the facts in a recessed box
+export component Facts inherits Rectangle {
+    background: Theme.background.darker(0.15);
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.5);
+    VerticalLayout {
+        padding: 10px;
+        spacing: 4px;
+        @children
+    }
+}
+
+// a status under the field: a failure or warning in its colour, else muted
+export component Status inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> failure;
+    in property <bool> warning;
+    spacing: 8px;
+    Glyph {
+        text: root.failure ? "\u{f071}" : root.warning ? "\u{f0e7}" : "\u{f05a}";
+        color: root.failure ? Theme.critical : root.warning ? Theme.warning : Theme.muted;
+        font-size: Theme.caption-size;
+        vertical-alignment: top;
+    }
+    Label {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: root.failure ? Theme.critical : root.warning ? Theme.warning : Theme.muted;
+        font-size: Theme.caption-size;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+}

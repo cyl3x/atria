@@ -1,0 +1,25 @@
+// A complete shell: a bar of islands with dropdowns, a launcher, a window switcher, notifications,
+// an OSD, a lock screen and the dialogs of the system's agents. The runtime loads the globals and
+// windows exported here; settings.toml fills `Settings` (README.md lists them).
+
+export { Settings } from "settings.slint";
+export { State } from "state.slint";
+export { BezelBottom, BezelLeft, BezelRight } from "windows/bezel.slint";
+export { Bar } from "bar/bar.slint";
+export { Toolbar } from "bar/toolbar.slint";
+export { PanelHost } from "panels/host.slint";
+export { Osd } from "windows/osd.slint";
+export { LevelEdge } from "windows/level.slint";
+export { NotificationPopups } from "panels/notifications.slint";
+export { Watcher } from "windows/watcher.slint";
+export { Switcher } from "windows/switcher.slint";
+export { Chooser } from "windows/chooser.slint";
+export { Menu } from "windows/menu.slint";
+// script globals: the runtime finds them among the exports
+export { LauncherSearch } from "windows/launcher.slint";
+export { PolkitDialog } from "windows/polkit.slint";
+export { PinentryDialog } from "windows/pinentry.slint";
+export { PadKeys, PadWheel } from "windows/wheel.slint";
+export { LockScreen } from "windows/lock.slint";
+export { Screenshot } from "windows/screenshot.slint";
+export { OnScreenKeyboardWindow } from "windows/keyboard.slint";

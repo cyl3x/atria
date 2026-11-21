@@ -1,0 +1,29 @@
+// Numbers Slint's expressions make long-winded.
+
+export global Calc {
+    // which of `count` equal steps (0 to count - 1) a 0–1 fraction falls in: a level's glyph
+    public pure function bucket(fraction: float, count: int) -> int {
+        return clamp(floor(fraction * count), 0, count - 1);
+    }
+
+    // an index stepped past either end of a list of `count` coming in at the other
+    public pure function wrap(index: int, count: int) -> int {
+        return count > 0 ? Math.mod(Math.mod(index, count) + count, count) : 0;
+    }
+
+    // rounded to whole logical pixels
+    public pure function snap(value: length) -> length {
+        return round(value / 1px) * 1px;
+    }
+
+    // a level `by` further in whole percent, from `minimum` to 1; 150% isn't pulled back to 100%
+    public pure function step(value: float, by: float, minimum: float) -> float {
+        return clamp(round((value + by) * 100) / 100, minimum, max(1, value));
+    }
+
+    // a Flickable's content-y showing the item at `top`, `size` tall, in a view `view` tall at
+    // `offset`: unchanged while it's in view, else scrolled just far enough
+    public pure function reveal(top: length, size: length, offset: length, view: length) -> length {
+        return top < -offset ? -top : top + size > -offset + view ? -(top + size - view) : offset;
+    }
+}

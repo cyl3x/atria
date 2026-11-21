@@ -1,0 +1,63 @@
+// Latches a scroll gesture on the bar to the module it began on while its steps come less than
+// `idle` apart, even as the bar shifts under the pointer. Not off the bar: sway locks the pointer
+// only for the keyboard-focused surface.
+
+import { ClickArea, Screen } from "@atria/lib.slint";
+
+global ScrollLatch {
+    // "output/key" of the module holding the gesture, "" between gestures
+    in-out property <string> owner;
+    // steps that landed elsewhere, for the module holding the gesture to take; `serial` tells it
+    in-out property <int> handed;
+    in-out property <int> serial;
+    // counts every step, so only the last step's idle ends the gesture
+    in-out property <int> tick;
+}
+
+/// A ClickArea whose steps are latched: use `latched`, not `stepped`.
+export component BarScrollArea inherits ClickArea {
+    // the module's wheel action; empty: a gesture begun here scrolls nothing
+    in property <string> scroll-key;
+    // whole steps for this module, its own and those handed over during its gesture
+    callback latched(/* steps */ int);
+
+    property <string> me: Screen.name + "/" + (root.scroll-key != "" ? root.scroll-key : "none");
+
+    stepped(steps) => {
+        ScrollLatch.tick += 1;
+        idle.armed = ScrollLatch.tick;
+        if idle.running { idle.restart(); } else { idle.start(); }
+        if ScrollLatch.owner == "" {
+            ScrollLatch.owner = root.me;
+        }
+        if ScrollLatch.owner == root.me {
+            root.latched(steps);
+        } else {
+            ScrollLatch.handed += steps;
+            ScrollLatch.serial += 1;
+        }
+    }
+
+    property <int> serial: ScrollLatch.serial;
+    changed serial => {
+        if ScrollLatch.owner == root.me && ScrollLatch.handed != 0 {
+            let steps = ScrollLatch.handed;
+            ScrollLatch.handed = 0;
+            root.latched(steps);
+        }
+    }
+
+    // the area under the pointer arms it, so a gesture ends even if its owner went away
+    idle := Timer {
+        property <int> armed;
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if ScrollLatch.tick == self.armed {
+                ScrollLatch.owner = "";
+                ScrollLatch.handed = 0;
+            }
+        }
+    }
+}

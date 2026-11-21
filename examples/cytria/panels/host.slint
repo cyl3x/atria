@@ -1,0 +1,274 @@
+// The panel host: while a dropdown is open, an overlay on every output below the bar, so a click
+// anywhere closes it; on its module's output the dropdown grows out of the bar as a drawer.
+// Arrows and hjkl move the cursor, Enter/Space press, Escape folds then closes, Tab/Shift+Tab step
+// through the bar's dropdowns; a controller's D-pad, cross, circle, R1 and L1 arrive as these keys.
+// A dropdown plugs in with its Card, an `if` below and its name in Panels.order (state.slint).
+
+import { Cursor, Keyboard, KeyboardFocus, Layer, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Bluetooth, BluetoothDiscovery } from "@atria/bluetooth.slint";
+import { Notifications, NotificationHold } from "@atria/notifications.slint";
+import { Calc } from "../lib/calc.slint";
+import { CardFrame } from "../lib/card.slint";
+import { Folds, Vim } from "../lib/controls.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { Flare, WorkCorner } from "../bar/island.slint";
+import { AudioPanel } from "audio.slint";
+import { BatteryPanel } from "battery.slint";
+import { BluetoothPanel } from "bluetooth.slint";
+import { CalendarPanel } from "calendar.slint";
+import { DisplayPanel } from "display.slint";
+import { MediaPanel } from "media.slint";
+import { NetworkPanel } from "network.slint";
+import { NotificationCenter } from "notifications.slint";
+import { SystemPanel } from "system.slint";
+import { TrayMenu } from "tray.slint";
+import { Panels, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+// the drawer grows out of the bar by an animated size
+// atria: allow(size-animated)
+export component PanelHost inherits ThemedWindow {
+    namespace: Panels.namespace;
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    per-output: true;
+    starts-hidden: true;
+    shown-while: State.panel != "";
+    // the fold back into the island, and a frame
+    linger: Motion.fold + 20ms;
+    // the dropdowns' cards: the grown island is their frame
+    init => { CardFrame.attached = true; }
+    // follows the open state, not the fade, so input goes back right away
+    keyboard-focus: root.own ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    pointer-input: State.panel != "" ? PointerInput.all : PointerInput.none;
+    forward-focus: keys;
+    key-navigation: true;
+
+    property <string> panel: State.panel;
+    property <string> panel-output: State.panel-output;
+    property <bool> own: root.panel != "" && root.panel-output == Screen.name;
+    // what's on screen, kept while it fades out
+    property <string> shown;
+    // what the drawer shows, kept while it folds back
+    property <string> right-shown;
+    // the next change of size is from one dropdown to another
+    property <bool> morph;
+    // the drawer's module and tray item, kept while it folds back
+    property <length> right-x;
+    property <string> right-data;
+    property <bool> open: root.own && Surface.visible;
+    property <bool> right-open: root.open && root.panel != "";
+    // the drawer under its module, within the bezels or, for a right island's module, that island
+    property <length> drawer-width: root.right-shown == "tray" ? Style.tray-width : Style.panel-width;
+    property <length> drawer-left-most: Style.bezel;
+    property <length> drawer-right-most: root.width - Style.bezel - root.drawer-width;
+    property <bool> in-right-island: !Style.continuous && root.right-x >= State.island-right;
+    property <length> drawer-x: Calc.snap(clamp(root.right-x - root.drawer-width / 2,
+        root.in-right-island ? min(State.island-right, root.drawer-right-most) : root.drawer-left-most,
+        root.drawer-right-most));
+    property <bool> drawer-flush-left: root.in-right-island && root.drawer-x <= State.island-right;
+    property <bool> drawer-flush-right: root.drawer-x >= root.drawer-right-most;
+    // against the left bezel, as against the right one: it covers the bezel's strip
+    property <bool> drawer-at-left: root.drawer-x <= root.drawer-left-most;
+    changed drawer-flush-left => { if root.own && root.right-open { State.panel-flush = root.drawer-flush-left; } }
+    // the drawer's depth: its dropdown's, the notification centre's at most nearly to the bottom
+    property <length> room: root.height - Style.bezel - 4 * Style.work-radius;
+    property <length> drawer-content: root.right-shown == "notifications"
+        ? min(right-content.preferred-height, root.room)
+        : right-content.preferred-height;
+
+    // the popups wait behind an open dropdown: their time waits with them
+    if State.panel != "": NotificationHold { }
+    if root.shown == "bluetooth" && State.bluetooth-scan: BluetoothDiscovery { }
+
+    changed panel => { root.sync(); }
+    // another tray item's menu in place of the open one
+    property <string> panel-data: State.panel-data;
+    changed panel-data => { if root.panel != "" { root.sync(); } }
+    changed own => { root.sync(); }
+
+    // what the centre showed doesn't pop up again once it's closed
+    property <bool> centre: State.panel == "notifications";
+    changed centre => {
+        if !root.centre { Notifications.mark-seen(); }
+    }
+
+    // Escape folds first; the folds answer in their change handlers, which run after this key
+    function escape() {
+        Folds.folded = false;
+        Folds.fold += 1;
+        if settle.running { settle.restart(); } else { settle.start(); }
+    }
+    settle := Timer {
+        interval: 20ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !Folds.folded { Panels.close(); }
+        }
+    }
+
+    // a dropdown moved to another output leaves this one at once: no hide follows to end it;
+    // the cursor restarts at the top of the dropdown shown
+    function sync() {
+        // a second call for one change (a dropdown moving here sets panel and own): keep the morph
+        if root.own && root.panel != "" && root.panel == root.shown
+            && root.right-shown == root.panel && root.right-x == State.panel-x && root.right-data == State.panel-data {
+            keys.focus();
+            return;
+        }
+        Cursor.reset();
+        if root.own {
+            root.morph = root.open && root.shown != "";
+            root.shown = root.panel;
+            root.right-x = State.panel-x;
+            root.right-data = State.panel-data;
+            root.right-shown = root.panel;
+            // the bar squares the right island's corner over a drawer flush with its side
+            State.panel-flush = root.drawer-flush-left;
+            keys.focus();
+        } else if root.panel != "" {
+            root.shown = "";
+            root.right-shown = "";
+        }
+    }
+
+    property <bool> mapped: Surface.shown;
+    changed mapped => {
+        if !root.mapped && !root.own {
+            root.shown = "";
+            root.right-shown = "";
+        }
+    }
+
+    // the next shown dropdown in Panels.order; unrolled: Slint functions neither loop nor recurse
+    pure function usable(index: int) -> bool {
+        return index < State.panel-anchors.length && State.panel-anchors[index] >= 0
+            && Panels.ported(Panels.order[index]);
+    }
+    pure function wrap(index: int) -> int {
+        return Calc.wrap(index, Panels.order.length);
+    }
+    pure function next(from: int, by: int) -> int {
+        return root.usable(root.wrap(from + by)) ? root.wrap(from + by)
+            : root.usable(root.wrap(from + 2 * by)) ? root.wrap(from + 2 * by)
+            : root.usable(root.wrap(from + 3 * by)) ? root.wrap(from + 3 * by)
+            : root.usable(root.wrap(from + 4 * by)) ? root.wrap(from + 4 * by)
+            : root.usable(root.wrap(from + 5 * by)) ? root.wrap(from + 5 * by)
+            : root.usable(root.wrap(from + 6 * by)) ? root.wrap(from + 6 * by)
+            : root.usable(root.wrap(from + 7 * by)) ? root.wrap(from + 7 * by)
+            : root.usable(root.wrap(from + 8 * by)) ? root.wrap(from + 8 * by)
+            : root.usable(root.wrap(from + 9 * by)) ? root.wrap(from + 9 * by)
+            : root.usable(root.wrap(from + 10 * by)) ? root.wrap(from + 10 * by)
+            : -1;
+    }
+
+    // a tray menu has no module of its own: Tab goes to the first or the last
+    function step(by: int) {
+        let current = Panels.index(State.panel);
+        let next = root.next(current >= 0 ? current : by > 0 ? -1 : Panels.order.length, by);
+        if next >= 0 && next != current {
+            Panels.toggle(Panels.order[next], State.panel-output, State.panel-anchors[next], "");
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if !root.own { return reject; }
+            if event.text == Key.Tab {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.Backtab {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            if Vim.arrow(event.text) != "" {
+                Keyboard.send(Vim.arrow(event.text), {});
+                return accept;
+            }
+            reject
+        }
+
+        // a click outside the drawer, on any output, closes it
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { Panels.close(); }
+            }
+        }
+
+        // the drawer, the work area's corner riding its foot where it meets the bezel
+        drawer := Rectangle {
+            x: root.drawer-at-left ? 0 : root.drawer-x;
+            y: 0;
+            // against the bezel it covers the bezel's strip too
+            width: root.drawer-width + (root.drawer-flush-right ? Style.bezel : 0) + (root.drawer-at-left ? Style.bezel : 0);
+            // the body grows out of the island or bezel it hangs from
+            animate x, width {
+                duration: root.right-open && root.morph ? Motion.morph : 0;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            height: root.right-open ? root.drawer-content : 0;
+            // the body grows out of the island or bezel it hangs from
+            animate height {
+                duration: root.right-open ? (root.morph ? Motion.morph : Motion.grow) : Motion.fold;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            background: Theme.background;
+            // the bezel's colour is the windows' too: a shadow lifts the drawer off them
+            drop-shadow-blur: Style.lift-blur;
+            drop-shadow-offset-y: Style.lift-offset;
+            drop-shadow-color: self.height > 0 ? Style.lift : transparent;
+            border-bottom-left-radius: root.drawer-at-left ? 0 : Style.grown-radius;
+            border-bottom-right-radius: root.drawer-flush-right ? 0 : Style.grown-radius;
+            clip: true;
+
+            right-content := VerticalLayout {
+                x: root.drawer-at-left ? Style.bezel : 0;
+                y: 0;
+                width: root.drawer-width;
+                height: root.right-shown == "notifications" ? root.drawer-content : self.preferred-height;
+                opacity: root.right-open ? 1 : 0;
+                animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                if root.right-shown == "calendar": CalendarPanel { }
+                if root.right-shown == "media": MediaPanel { }
+                if root.right-shown == "display": DisplayPanel { }
+                if root.right-shown == "audio": AudioPanel { }
+                if root.right-shown == "system": SystemPanel { }
+                if root.right-shown == "battery": BatteryPanel { }
+                if root.right-shown == "bluetooth": BluetoothPanel { }
+                if root.right-shown == "network": NetworkPanel { }
+                if root.right-shown == "notifications": NotificationCenter { }
+                if root.right-shown == "tray": TrayMenu { item: root.right-data; }
+            }
+        }
+        // flares where it leaves the bar's foot; none where flush with an island's side or a bezel
+        if drawer.height > 0 && !root.drawer-flush-left && !root.drawer-at-left: Flare {
+            x: drawer.x - self.width;
+            y: 0;
+            left: true;
+        }
+        if drawer.height > 0 && !root.drawer-flush-right: Flare {
+            x: drawer.x + drawer.width;
+            y: 0;
+        }
+        if drawer.height > 0 && root.drawer-flush-right: WorkCorner {
+            x: root.width - Style.bezel - self.width;
+            y: drawer.height;
+            right: true;
+            ring: false;
+        }
+        if drawer.height > 0 && root.drawer-at-left: WorkCorner {
+            x: Style.bezel;
+            y: drawer.height;
+            ring: false;
+        }
+
+    }
+}

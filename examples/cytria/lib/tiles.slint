@@ -1,0 +1,69 @@
+// A tile of a grid of pictures: the screen-share chooser's and the window select's.
+
+import { Theme } from "theme.slint";
+import { Caption, Label } from "text.slint";
+
+/// A picture over a title and a caption; its children stand in until the picture fades in.
+export component PreviewTile inherits Rectangle {
+    in property <image> image;
+    in property <bool> has-image;
+    in property <string> title;
+    in property <string> caption;
+    in property <bool> selected;
+    // the selection's colour: the accent, or what calls for attention
+    in property <color> mark: Theme.accent;
+    callback hovered();
+    callback hover-changed(bool);
+    callback clicked();
+
+    property <bool> lit: area.has-hover && !root.selected;
+    background: root.selected ? root.mark.with-alpha(0.12) : root.lit ? Theme.raised : transparent;
+    animate background { duration: Theme.animation-duration; easing: ease-out; }
+    border-radius: Theme.card-radius + 4px;
+    border-width: root.selected ? 1.5px : 0;
+    border-color: root.mark;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+        alignment: start;
+        Rectangle {
+            height: root.height * 0.62;
+            background: Theme.highlight;
+            border-radius: Theme.card-radius;
+            clip: true;
+            Rectangle {
+                opacity: root.has-image ? 0 : 1;
+                animate opacity { duration: Theme.animation-duration; }
+                @children
+            }
+            Image {
+                source: root.image;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+                opacity: root.has-image ? 1 : 0;
+                animate opacity { duration: Theme.animation-duration; }
+            }
+        }
+        Rectangle { height: 2px; }
+        Label {
+            text: root.title;
+            font-size: Theme.font-size;
+            color: root.selected ? root.mark : Theme.foreground;
+            overflow: elide;
+        }
+        Caption { text: root.caption; overflow: elide; }
+    }
+
+    area := TouchArea {
+        changed has-hover => { root.hover-changed(self.has-hover); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move { root.hovered(); }
+        }
+        clicked => { root.clicked(); }
+    }
+}

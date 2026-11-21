@@ -1,0 +1,297 @@
+// The Bluetooth dropdown: adapter power, paired devices to connect, trust or forget, and found
+// devices to pair. roomy: the Bluetooth menu's (windows/menu.slint) wider form, with key hints.
+
+import { AttemptStatus, Lists } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+import { Bluetooth, BluetoothAttempt, BluetoothDevice, BluetoothFailureReason, BluetoothRequestKind } from "@atria/bluetooth.slint";
+import { Strings } from "@atria/strings.slint";
+import { Card, CardHeader } from "../lib/card.slint";
+import { Button, ListGroup, ListRow, Switch, TextField } from "../lib/controls.slint";
+import { Fmt } from "../lib/fmt.slint";
+import { BluetoothGlyphs } from "../lib/glyphs.slint";
+import { KeyHint, KeyHints } from "../lib/hints.slint";
+import { ScrollColumn } from "../lib/layout.slint";
+import { Caption, EmptyState, Label, SectionLabel } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { Settings } from "../settings.slint";
+import { Menus, Panels, State } from "../state.slint";
+import { Style } from "../style.slint";
+
+export component BluetoothPanel inherits VerticalLayout {
+    in property <bool> roomy;
+    // the id of the device whose row is lit, for the menu's keys
+    in-out property <string> lit-device;
+    property <int> lit: Lists.find-bluetooth-device(Bluetooth.devices, [Lists.equals("id", root.lit-device)]);
+    property <length> title-size: root.roomy ? Style.menu-title-size : Theme.font-size;
+    property <length> subtitle-size: root.roomy ? Style.menu-subtitle-size : Theme.caption-size;
+    property <length> icon-size: root.roomy ? Style.menu-icon-size : 18px;
+    property <length> glyph-size: root.roomy ? Style.menu-glyph-size : 10pt;
+
+    property <bool> on: Bluetooth.has-adapter && Bluetooth.adapter.powered;
+    property <bool> blocked: Bluetooth.has-rfkill && (Bluetooth.rfkill.soft-blocked || Bluetooth.rfkill.hard-blocked);
+    property <bool> scanning: Bluetooth.has-adapter && Bluetooth.adapter.discovering;
+    property <int> paired: root.on ? Lists.count-bluetooth-device(Bluetooth.devices,
+        [Lists.either(1, Lists.equals("paired", "true")), Lists.either(1, Lists.equals("bonded", "true"))]) : 0;
+    // unpaired and named, less those named only by their address
+    property <int> found: root.on ? Lists.count-bluetooth-device(Bluetooth.devices,
+            [Lists.equals("paired", "false"), Lists.equals("bonded", "false"), Lists.equals("has-name", "true")])
+        - Lists.count-bluetooth-device(Bluetooth.devices,
+            [Lists.equals("paired", "false"), Lists.equals("bonded", "false"), Lists.equals("has-name", "true"), Lists.matches("name", BluetoothGlyphs.junk-pattern)])
+        : 0;
+
+    pure function working(attempt: BluetoothAttempt) -> bool {
+        return attempt.status == AttemptStatus.busy || attempt.status == AttemptStatus.waiting;
+    }
+
+    pure function busy(device: BluetoothDevice) -> bool {
+        return root.working(Bluetooth.pair-attempt(device.id)) || root.working(Bluetooth.set-connected-attempt(device.id));
+    }
+
+    pure function state-text(device: BluetoothDevice) -> string {
+        return root.working(Bluetooth.pair-attempt(device.id)) ? "Pairing…"
+            : root.working(Bluetooth.set-connected-attempt(device.id)) ? (device.connected ? "Disconnecting…" : "Connecting…")
+            : root.failure-text(device) != "" ? root.failure-text(device)
+            : (device.blocked ? "Blocked" : device.connected ? "Connected" : "Paired")
+                + (device.trusted ? "" : " · untrusted") + (device.has-battery ? " · " + Fmt.percent(device.battery) : "");
+    }
+
+    // what the lit row's keys do in the menu
+    pure function actions(device: BluetoothDevice) -> [KeyHint] {
+        if !root.is-paired(device) {
+            return [{ label: "pair", key: "Return" }];
+        }
+        return [
+            { label: device.connected ? "disconnect" : "connect", key: "Return" },
+            { label: device.trusted ? "untrust" : "trust", key: "t" },
+            { label: "forget", key: "Ctrl d" },
+        ];
+    }
+
+    // a pairing the person cancelled is no error to show
+    pure function reason-text(attempt: BluetoothAttempt, fallback: string) -> string {
+        return attempt.status != AttemptStatus.failed || attempt.failure.reason == BluetoothFailureReason.cancelled ? ""
+            : attempt.failure.reason == BluetoothFailureReason.rejected ? "Rejected"
+            : attempt.failure.reason == BluetoothFailureReason.authentication-failed ? "Authentication failed"
+            : attempt.failure.reason == BluetoothFailureReason.timed-out ? "Timed out"
+            : attempt.failure.reason == BluetoothFailureReason.unreachable ? "Out of reach"
+            : fallback;
+    }
+
+    pure function failure-text(device: BluetoothDevice) -> string {
+        return root.reason-text(Bluetooth.pair-attempt(device.id), "Pairing failed") != "" ? root.reason-text(Bluetooth.pair-attempt(device.id), "Pairing failed")
+            : root.reason-text(Bluetooth.set-connected-attempt(device.id), "Connecting failed");
+    }
+
+    function light(id: string, lit: bool) {
+        if lit {
+            root.lit-device = id;
+        } else if root.lit-device == id {
+            root.lit-device = "";
+        }
+    }
+
+    pure function is-paired(device: BluetoothDevice) -> bool {
+        return device.paired || device.bonded;
+    }
+
+    pure function is-found(device: BluetoothDevice) -> bool {
+        return !(device.paired || device.bonded) && device.has-name && !BluetoothGlyphs.junk(device.name);
+    }
+
+    property <color> accent: Theme.palette.cyan;
+    spacing: 0;
+
+    Card {
+        accent: root.accent;
+        width: root.roomy ? Style.menu-width : Style.panel-width;
+
+        CardHeader {
+            glyph: "\u{f294}";
+            title: "Bluetooth";
+            accent: root.accent;
+            if Bluetooth.has-adapter: Switch {
+                id: "power";
+                label: "Bluetooth";
+                on: root.on;
+                accent: root.accent;
+                toggled => { Bluetooth.set-powered(Bluetooth.adapter.id, !root.on); }
+            }
+        }
+
+        // pairing's question; the keys it asks for are typed here
+        if Bluetooth.has-request: Rectangle {
+            background: Theme.raised;
+            border-radius: Theme.radius;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                Label {
+                    text: Bluetooth.request.kind == BluetoothRequestKind.confirm ? "Pair with " + Bluetooth.request.alias + "? Its code: " + Bluetooth.request.passkey
+                        : Bluetooth.request.kind == BluetoothRequestKind.authorize ? Bluetooth.request.alias + " wants to pair"
+                        : Bluetooth.request.kind == BluetoothRequestKind.authorize-service ? Bluetooth.request.alias + " wants to connect a service"
+                        : Bluetooth.request.kind == BluetoothRequestKind.enter-passkey ? "Passkey " + Bluetooth.request.alias + " shows"
+                        : Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code ? "PIN code of " + Bluetooth.request.alias
+                        : Bluetooth.request.kind == BluetoothRequestKind.display-passkey ? "Type " + Bluetooth.request.passkey + " on " + Bluetooth.request.alias
+                        : "Type " + Bluetooth.request.pin-code + " on " + Bluetooth.request.alias;
+                    font-size: Theme.font-size;
+                    wrap: word-wrap;
+                }
+                if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey || Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code: code := TextField {
+                    placeholder: "Code";
+                    accepted => {
+                        if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey {
+                            Bluetooth.enter-passkey(Bluetooth.request.id, self.text);
+                        } else {
+                            Bluetooth.enter-pin-code(Bluetooth.request.id, self.text);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    if Bluetooth.request.kind == BluetoothRequestKind.confirm || Bluetooth.request.kind == BluetoothRequestKind.authorize
+                        || Bluetooth.request.kind == BluetoothRequestKind.authorize-service: Button {
+                        id: "accept";
+                        text: "Yes";
+                        small: true;
+                        checked: true;
+                        accent: root.accent;
+                        clicked => { Bluetooth.accept(Bluetooth.request.id); }
+                    }
+                    Button {
+                        id: "reject";
+                        text: "No";
+                        small: true;
+                        danger: true;
+                        clicked => { Bluetooth.reject(Bluetooth.request.id); }
+                    }
+                }
+            }
+        }
+
+        if !root.on || (root.paired == 0 && root.found == 0 && !root.scanning): EmptyState {
+            glyph: "\u{f294}";
+            title: !Bluetooth.has-adapter ? "No adapter" : root.blocked ? "Blocked by rfkill" : !root.on ? "Bluetooth is off" : "No paired devices";
+            hint: !Bluetooth.has-adapter || root.blocked ? "" : !root.on ? "Turn it on above" : "Scan for new ones";
+        }
+
+        if root.on && root.paired > 0: SectionLabel { label: "Devices"; }
+
+        if root.on && root.paired > 0: ListGroup {
+            ScrollColumn {
+                limit: root.roomy ? 300px : 260px;
+                spacing: 0;
+                for device in Bluetooth.devices: VerticalLayout {
+                    property <bool> shown: root.is-paired(device);
+                    padding-bottom: self.shown ? 1px : 0;
+                    if self.shown: row := ListRow {
+                        id: "device/" + device.id;
+                        height: root.roomy ? Style.menu-row-height : self.min-height;
+                        glyph: BluetoothGlyphs.device(device.kind);
+                        title: device.alias;
+                        subtitle: root.state-text(device);
+                        selected: device.connected;
+                        dim: root.busy(device) || device.blocked;
+                        accent: root.accent;
+                        title-size: root.title-size;
+                        subtitle-size: root.subtitle-size;
+                        icon-size: root.icon-size;
+                        glyph-size: root.glyph-size;
+                        changed lit => { root.light(device.id, self.lit); }
+                        clicked => {
+                            if root.busy(device) { return; }
+                            Bluetooth.set-connected(device.id, !device.connected);
+                            if !device.connected && BluetoothGlyphs.audio(device.kind) { State.following = Strings.replace(":", device.address, "_"); }
+                        }
+                        trust := Button {
+                            id: row.id + "/trust";
+                            navigable: row.holds-cursor;
+                            visible: (row.lit || trust.lit || forget.lit) && !root.busy(device);
+                            glyph: "\u{f132}";
+                            text: device.trusted ? "Untrust" : "Trust";
+                            small: true;
+                            clicked => { Bluetooth.set-trusted(device.id, !device.trusted); }
+                        }
+                        forget := Button {
+                            id: row.id + "/forget";
+                            label: "Forget " + device.name;
+                            navigable: row.holds-cursor;
+                            visible: (row.lit || trust.lit || forget.lit) && !root.busy(device);
+                            glyph: "\u{f2ed}";
+                            danger: true;
+                            small: true;
+                            clicked => { Bluetooth.forget(device.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.on && (root.scanning || root.found > 0): SectionLabel {
+            label: root.scanning ? "Available · scanning" : "Available";
+        }
+
+        if root.on && root.found > 0: ListGroup {
+            ScrollColumn {
+                limit: root.roomy ? 300px : 240px;
+                spacing: 0;
+                for device in Bluetooth.devices: VerticalLayout {
+                    property <bool> shown: root.is-found(device);
+                    padding-bottom: self.shown ? 2px : 0;
+                    if self.shown: ListRow {
+                        id: "device/" + device.id;
+                        height: root.roomy ? Style.menu-row-height : self.min-height;
+                        glyph: BluetoothGlyphs.device(device.kind);
+                        title: device.alias;
+                        subtitle: root.working(Bluetooth.pair-attempt(device.id)) ? "Pairing…"
+                            : root.failure-text(device) != "" ? root.failure-text(device)
+                            : device.address + (device.has-rssi ? " · " + device.rssi + " dBm" : "");
+                        dim: true;
+                        accent: root.accent;
+                        title-size: root.title-size;
+                        subtitle-size: root.subtitle-size;
+                        icon-size: root.icon-size;
+                        glyph-size: root.glyph-size;
+                        changed lit => { root.light(device.id, self.lit); }
+                        clicked => {
+                            if !root.busy(device) { Bluetooth.pair(device.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 6px;
+            alignment: start;
+            if root.on: Button {
+                id: "scan";
+                glyph: "\u{f002}";
+                text: State.bluetooth-scan ? "Scanning" : "Scan";
+                checked: State.bluetooth-scan;
+                accent: root.accent;
+                clicked => { State.bluetooth-scan = !State.bluetooth-scan; }
+            }
+            if Settings.commands.blueman != "": Button {
+                id: "blueman";
+                glyph: "\u{f013}";
+                text: "Manager";
+                clicked => {
+                    Panels.close();
+                    Menus.close();
+                    Exec.spawn(["sh", "-c", Settings.commands.blueman]);
+                }
+            }
+        }
+
+        if root.roomy: KeyHints {
+            keys: [
+                { label: State.bluetooth-scan ? "stop scan" : "scan", key: "s" },
+                { label: root.on ? "power off" : "power on", key: "p" },
+                { label: "close", key: "Escape" },
+            ];
+            actions: root.lit >= 0 ? root.actions(Bluetooth.devices[root.lit]) : [];
+        }
+    }
+}

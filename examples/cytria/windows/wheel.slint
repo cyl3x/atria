@@ -1,0 +1,370 @@
+// The controller's wheel: a disc of actions round a hub, held open with the PS or guide button and
+// pointed with the left stick; cross (A) opens, circle (B) closes. Only the focused output's window
+// gets `pad-wheel`; the dropdowns' controller keys are panels/host.slint's.
+
+import { Logic, Lists, Screen, Surface, PointerInput, Layer, Shell } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { NotificationUrgency, Notifications } from "@atria/notifications.slint";
+import { Exec } from "@atria/exec.slint";
+import { Pad, PadButton, PadDesktop, PadKey, PadLayout, PadKeysToShell, PadPointer } from "@atria/pad.slint";
+import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { DesktopAction, Settings, WheelKind } from "../settings.slint";
+import { WheelAim, WheelWedge } from "../lib/wheel.slint";
+import { Keyboards, Menus, State } from "../state.slint";
+import { Motion } from "../style.slint";
+
+// desktop mode lasts while its pointer is placed; its D-pad, cross and circle go to the shell
+// while the wheel, a dropdown or a menu is open. A Logic window, as a hidden window's reads
+// don't count and the wheel's hides.
+export component PadKeys inherits Logic {
+    if State.pad-desktop: PadPointer { }
+    if Pad.wheel-open || State.panel != "" || State.menu != "": PadKeysToShell { }
+}
+
+// a controller button as a round cap, and what it does
+component PadHint inherits HorizontalLayout {
+    in property <string> button;
+    in property <string> label;
+    in property <color> tint;
+    spacing: 4px;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.highlight;
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.6);
+        Label {
+            text: root.button;
+            color: root.tint;
+            font-size: Theme.caption-size;
+        }
+    }
+    Caption { text: root.label; vertical-alignment: center; }
+}
+
+export component PadWheel inherits ThemedWindow {
+    namespace: "atria-wheel";
+    layer: Layer.overlay;
+    pointer-input: PointerInput.none;
+    starts-hidden: true;
+    per-output: true;
+    // the fade and zoom out, and a frame; nothing on the power-saver profile (Motion)
+    linger: Motion.fade + 20ms;
+    // the disc and room for its shadow
+    preferred-width: 2 * disc + 80px;
+    preferred-height: 2 * disc + 80px;
+
+    // the actions' ring, their tiles, the disc round them and the hub in its middle
+    property <length> ring: 168px;
+    property <length> tile-width: 96px;
+    property <length> tile-height: 60px;
+    property <length> disc: root.ring + root.tile-height / 2 + 24px;
+    property <length> hub: 74px;
+    property <int> count: Settings.wheel.length;
+    // the ring is on screen: opened here, and fading out
+    property <bool> shown;
+    property <bool> open: root.shown && Pad.wheel-open;
+    // the slice the stick points at; it stays when the stick returns to the middle
+    property <int> selected: -1;
+    // this window handled the pick of the desktop slice, so it tells if desktop mode fails
+    property <bool> asked-desktop;
+
+    // the controllers are grabbed while modal, so a game doesn't get the presses too
+    property <bool> modal: Pad.wheel-open || State.typing || Pad.desktop == PadDesktop.on || State.panel != "" || State.keyboard-shown;
+    property <bool> to-shell: Pad.wheel-open || State.panel != "" || State.menu != "";
+    property <bool> wheel-open: Pad.wheel-open;
+    property <PadDesktop> desktop: Pad.desktop;
+    property <int> controllers: Pad.controllers.length;
+    property <float> stick-x: Pad.stick-x;
+    property <float> stick-y: Pad.stick-y;
+    property <bool> typing: State.typing;
+
+    // IPC-style handlers the runtime calls for the controllers
+    callback pad-key-pressed(/* key */ PadKey);
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    callback pad-wheel-changed(/* open */ bool);
+
+    pad-wheel-changed(open) => {
+        if !open { return; }
+        if root.count == 0 {
+            Pad.close-wheel();
+            return;
+        }
+        root.selected = -1;
+        State.typing = false;
+        root.shown = true;
+        Shell.show(root.namespace);
+    }
+
+    pad-key-pressed(key) => {
+        if !root.open { return; }
+        if key == PadKey.confirm {
+            root.pick();
+        } else if key == PadKey.back {
+            Pad.close-wheel();
+        }
+    }
+
+    pad-button-changed(button, pressed) => {
+        // the on-screen keyboard's buttons while it shows
+        if State.keyboard-shown { return; }
+        if State.typing {
+            if pressed && (button == PadButton.cross || button == PadButton.circle) { if typing-end.running { typing-end.restart(); } else { typing-end.start(); } }
+            return;
+        }
+        if Pad.desktop != PadDesktop.on || root.to-shell { return; }
+        let action = root.action(button);
+        if action.kind == WheelKind.exec && action.target == "" { return; }
+        if !action.hold {
+            if pressed { root.run(action.kind, action.target); }
+        } else if pressed {
+            root.hold-action = action;
+            root.hold-button = button;
+            if hold.running { hold.restart(); } else { hold.start(); }
+        } else if root.hold-button == button {
+            hold.running = false;
+        }
+    }
+
+    // however the wheel closed (a pick, circle, its controller leaving), every window ends with it
+    changed wheel-open => {
+        if !root.wheel-open && root.shown { Shell.hide(root.namespace); }
+    }
+    property <bool> mapped: Surface.shown;
+    changed mapped => {
+        if !root.mapped && !root.open { root.shown = false; }
+    }
+
+    changed modal => { Pad.set-grabbed(root.modal); }
+    changed controllers => {
+        if root.controllers == 0 && State.pad-desktop { State.pad-desktop = false; }
+    }
+    changed desktop => {
+        if root.desktop == PadDesktop.failed && root.asked-desktop {
+            root.asked-desktop = false;
+            State.typing = false;
+            State.pad-desktop = false;
+            Notifications.notify("Desktop mode", "No virtual pointer" + (Pad.has-desktop-failure ? ": " + Pad.desktop-failure.detail : ""), "input-gaming", NotificationUrgency.normal);
+        }
+    }
+
+    // the selection follows the stick; a small push keeps the last, and the next needs a bit past
+    // the boundary so it doesn't flick between two
+    changed stick-x => { root.point(); }
+    changed stick-y => { root.point(); }
+    function point() {
+        if !root.open { return; }
+        root.selected = WheelAim.slice(root.stick-x, root.stick-y, root.count, root.selected, 0.5);
+    }
+
+    function pick() {
+        if root.selected < 0 || root.selected >= root.count { return; }
+        let slice = Settings.wheel[root.selected];
+        Pad.close-wheel();
+        if slice.kind == WheelKind.exec && slice.navigate {
+            Exec.spawn(["sh", "-c", slice.target]);
+            // in desktop mode the keys reach whatever has the focus anyway
+            if Pad.desktop != PadDesktop.on {
+                State.typing-desktop = true;
+                State.typing = true;
+                root.asked-desktop = true;
+                State.pad-desktop = true;
+            } else {
+                State.typing-desktop = false;
+                State.typing = true;
+            }
+        } else {
+            root.run(slice.kind, slice.target);
+        }
+    }
+
+    // what a slice or a desktop action does
+    function run(kind: WheelKind, target: string) {
+        if kind == WheelKind.desktop {
+            root.asked-desktop = !State.pad-desktop;
+            State.pad-desktop = !State.pad-desktop;
+        } else if kind == WheelKind.panel {
+            State.pad-panel = "";
+            State.pad-panel = Screen.name + "/" + target;
+        } else if kind == WheelKind.menu {
+            if State.menu != target { Menus.toggle(target); }
+            // a launcher view comes with the on-screen keyboard, the controller's way to type
+            if Menus.launches(target) { State.keyboard-pad = true; }
+        } else if kind == WheelKind.keyboard {
+            Keyboards.toggle();
+        } else if kind == WheelKind.close {
+            let focused = Lists.find-compositor-window(Compositor.windows, [Lists.equals("focused", "true")]);
+            if focused >= 0 { Compositor.close(Compositor.windows[focused].id); }
+        } else if target != "" {
+            Exec.spawn(["sh", "-c", target]);
+        }
+    }
+
+    // a launcher is surely gone after a while without a press
+    changed typing => {
+        if root.typing { if typing-idle.running { typing-idle.restart(); } else { typing-idle.start(); } } else { typing-idle.running = false; }
+    }
+    typing-idle := Timer {
+        interval: 20s;
+        running: false;
+        triggered => { root.end-typing(); }
+    }
+    // Return and Escape both end the launcher, after they reached it
+    typing-end := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => { root.end-typing(); }
+    }
+    function end-typing() {
+        typing-idle.running = false;
+        typing-end.running = false;
+        if State.typing && State.typing-desktop { State.pad-desktop = false; }
+        State.typing = false;
+    }
+
+    pure function action(button: PadButton) -> DesktopAction {
+        if button == PadButton.triangle { return Settings.desktop.triangle; }
+        if button == PadButton.square { return Settings.desktop.square; }
+        if button == PadButton.l1 { return Settings.desktop.l1; }
+        if button == PadButton.r1 { return Settings.desktop.r1; }
+        return { kind: WheelKind.exec, target: "", hold: false };
+    }
+
+    // a hold action (closing a window) runs only once held long enough
+    property <DesktopAction> hold-action;
+    property <PadButton> hold-button;
+    hold := Timer {
+        interval: 600ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if Pad.desktop == PadDesktop.on && !root.to-shell { root.run(root.hold-action.kind, root.hold-action.target); }
+        }
+    }
+
+    if root.shown: Rectangle {
+        width: root.width;
+        height: root.height;
+        opacity: Surface.visible ? 1 : 0;
+        transform-scale: Surface.visible ? 1 : 0.94;
+        animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        animate transform-scale { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+
+        // the disc the actions sit on
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: 2 * root.disc;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.border.with-alpha(0.6);
+            drop-shadow-offset-y: 10px;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000066;
+        }
+
+        // the pointed slice, a wedge of the disc in the accent
+        if root.selected >= 0: WheelWedge {
+            width: root.width;
+            height: root.height;
+            index: root.selected;
+            count: root.count;
+            cx: root.width / 2;
+            cy: root.height / 2;
+            inner: root.hub + 8px;
+            outer: root.disc - 6px;
+            color: Theme.palette.blue.with-alpha(0.22);
+        }
+
+        for slice[index] in Settings.wheel: tile := Rectangle {
+            property <angle> angle: index / root.count * 360deg;
+            property <bool> pointed: index == root.selected;
+            property <bool> active: slice.kind == WheelKind.desktop && Pad.desktop == PadDesktop.on;
+            property <color> fg: self.pointed ? Theme.palette.blue : self.active ? Theme.palette.orange : Theme.foreground;
+            x: (root.width - self.width) / 2 + root.ring * Math.sin(self.angle);
+            y: (root.height - self.height) / 2 - root.ring * Math.cos(self.angle);
+            width: root.tile-width;
+            height: root.tile-height;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Glyph {
+                    text: slice.icon;
+                    color: tile.active ? Theme.palette.orange : Theme.palette.blue;
+                    font-size: 14pt;
+                    horizontal-alignment: center;
+                }
+                Label {
+                    text: slice.label;
+                    color: tile.fg;
+                    font-weight: tile.pointed ? 700 : 400;
+                    font-size: Theme.caption-size;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // the hub: what's pointed, the buttons, and where the stick is
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: 2 * root.hub;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.border.with-alpha(0.6);
+
+            // the stick's dot, inside a ring as far as it reaches
+            Rectangle {
+                width: parent.width - 16px;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: Theme.border.with-alpha(0.5);
+            }
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.selected >= 0 ? Theme.palette.blue : Theme.muted;
+                // only once the stick leaves the middle, where the hub's words are
+                opacity: Pad.stick-x * Pad.stick-x + Pad.stick-y * Pad.stick-y > 0.04 ? 1 : 0;
+                x: (parent.width - self.width) / 2 + Pad.stick-x * (parent.width / 2 - 12px);
+                y: (parent.height - self.height) / 2 + Pad.stick-y * (parent.height / 2 - 12px);
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Label {
+                    text: root.selected >= 0 ? Settings.wheel[root.selected].label : "Point the stick";
+                    font-size: Theme.font-size;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    if root.selected >= 0: PadHint {
+                        button: Pad.layout == PadLayout.xbox ? "A" : "×";
+                        label: "open";
+                        tint: Pad.layout == PadLayout.xbox ? Theme.palette.green : Theme.palette.blue;
+                    }
+                    PadHint {
+                        button: Pad.layout == PadLayout.xbox ? "B" : "○";
+                        label: "close";
+                        tint: Theme.palette.red;
+                    }
+                }
+            }
+        }
+    }
+}

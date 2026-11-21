@@ -1,0 +1,78 @@
+// Numbers and durations as the shell writes them.
+
+import { Strings } from "@atria/strings.slint";
+
+export global Fmt {
+    // a label in sentence case: "power saver" is "Power saver"
+    public pure function sentence(text: string) -> string {
+        return Strings.upper(Strings.capture("^(.)", text)) + Strings.replace("^.", text, "");
+    }
+
+    // a fraction as whole percent: 0.425 is "43%"
+    public pure function percent(fraction: float) -> string {
+        return round(fraction * 100) + "%";
+    }
+
+    public pure function celsius(degrees: float) -> string {
+        return round(degrees) + "°C";
+    }
+
+    // bytes in GiB with one decimal, without the unit: "15.2"
+    public pure function gib(bytes: float) -> string {
+        return Strings.number(bytes / (1024 * 1024 * 1024), 1);
+    }
+
+    // "3h 49m"
+    public pure function hours-minutes(time: duration) -> string {
+        let minutes = round(time / 60s);
+        return floor(minutes / 60) + "h " + Math.mod(minutes, 60) + "m";
+    }
+
+    // hours and minutes as a clock reads them: "3:49"
+    public pure function hours-clock(time: duration) -> string {
+        let minutes = round(time / 60s);
+        let rest = Math.mod(minutes, 60);
+        return floor(minutes / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    // a place in a track: "4:07", "1:02:09"
+    public pure function clock(time: duration) -> string {
+        let seconds = max(0, floor(time / 1s));
+        let hours = floor(seconds / 3600);
+        let minutes = Math.mod(floor(seconds / 60), 60);
+        let rest = Math.mod(seconds, 60);
+        return hours > 0 ? hours + ":" + (minutes < 10 ? "0" : "") + minutes + ":" + (rest < 10 ? "0" : "") + rest
+            : floor(seconds / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    // how long before `now` `time` was, both in seconds: "now", "5m ago", "3h ago", "2d ago"
+    public pure function ago(time: float, now: float) -> string {
+        let minutes = floor((now - time) / 60);
+        return minutes < 1 ? "now" : minutes < 60 ? minutes + "m ago"
+            : minutes < 1440 ? floor(minutes / 60) + "h ago" : floor(minutes / 1440) + "d ago";
+    }
+
+    // a rate in bytes per second as bits, in 1000s: "840b/s", "1.2Mb/s"
+    public pure function rate(bytes: float) -> string {
+        let bits = bytes * 8;
+        return bits < 1000 ? round(bits) + "b/s"
+            : bits < 1000000 ? Strings.number(bits / 1000, bits < 10000 ? 1 : 0) + "kb/s"
+            : bits < 1000000000 ? Strings.number(bits / 1000000, bits < 10000000 ? 1 : 0) + "Mb/s"
+            : Strings.number(bits / 1000000000, bits < 10000000000 ? 1 : 0) + "Gb/s";
+    }
+
+    // a link's speed in Mb/s: "100 Mb/s", "2.5 Gb/s"
+    public pure function link-speed(megabits: int) -> string {
+        return megabits >= 1000 ? Strings.number(megabits / 1000, megabits >= 10000 ? 0 : 1) + " Gb/s" : megabits + " Mb/s";
+    }
+
+    // at most two decimals, without trailing zeros: 1.25, 1.5, 2
+    public pure function short(value: float) -> string {
+        return Strings.replace("(?:([.][0-9]*[1-9])|[.])0*$", Strings.number(round(value * 100) / 100, 2), "$1");
+    }
+
+    // cut to `length` characters, the last one an ellipsis
+    public pure function elide(text: string, length: int) -> string {
+        return Strings.replace("^(.{" + (length - 1) + "}).{2,}$", text, "$1…");
+    }
+}

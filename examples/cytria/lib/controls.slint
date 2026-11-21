@@ -1,0 +1,830 @@
+// Tonal controls, lifted a shade under the pointer and ringed under the keyboard's cursor. The
+// cursor is the runtime's key navigation (`key-navigation` on the window): a control with an `id`
+// is one of its stops.
+
+import { ClickArea, Cursor, SliderArea } from "@atria/lib.slint";
+import { Theme } from "theme.slint";
+import { Fmt } from "fmt.slint";
+import { Caption, Glyph, Label } from "text.slint";
+
+export global Lit {
+    // the control `id` is lit: under the cursor while keys lead, else under the pointer
+    public pure function at(id: string, hovered: bool) -> bool {
+        return Cursor.visible ? id != "" && Cursor.at == id : hovered;
+    }
+
+    // the cursor is on row `id` or one of its controls (`id/…`); those are stops only then, so Up
+    // and Down go from row to row
+    public pure function within(id: string) -> bool {
+        return id != "" && (Cursor.at == id || Cursor.at.starts-with(id + "/"));
+    }
+}
+
+export global Vim {
+    // the arrow h, j, k or l stands for, "" for another key: the cursor takes only the arrows
+    public pure function arrow(text: string) -> string {
+        return text == "h" ? Key.LeftArrow : text == "j" ? Key.DownArrow
+            : text == "k" ? Key.UpArrow : text == "l" ? Key.RightArrow : "";
+    }
+}
+
+/// Escape folds what a dropdown unfolded (a device list, a tray submenu) before closing it;
+/// `fold` asks, whatever folded sets `folded`.
+export global Folds {
+    in-out property <int> fold;
+    in-out property <bool> folded;
+}
+
+export component Button inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    // what a screen reader says for a glyph alone: "Next month", "End process"
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> danger;
+    in property <bool> flat;
+    in property <bool> small;
+    in property <bool> enabled: true;
+    // lit as by the cursor: a FocusButton's focus
+    in property <bool> highlighted;
+    in property <color> accent: Theme.palette.yellow;
+    in property <length> font-size: root.small ? Theme.caption-size : Theme.font-size;
+    in property <length> hpad: root.small ? 6px : 10px;
+    in property <length> vpad: root.small ? 3px : 5px;
+    in property <string> id;
+    // a row's own button takes part only while the cursor is in the row (Lit.within)
+    in property <bool> navigable: true;
+    out property <bool> lit: root.enabled && (root.highlighted || Lit.at(root.id, touch.has-hover));
+    callback clicked();
+
+    // the keyboard's cursor on it, not the pointer
+    property <bool> keyed: root.lit && (Cursor.visible || root.highlighted);
+    property <color> fg: root.checked ? Theme.background : root.danger && root.lit ? Theme.palette.red : Theme.foreground;
+
+    background: root.checked ? (root.lit ? root.accent.brighter(0.12) : root.accent)
+        : root.lit ? (root.danger ? Theme.palette.red.with-alpha(0.18) : Theme.highlight.brighter(0.25))
+        : root.flat ? transparent : Theme.highlight;
+    border-radius: Theme.radius;
+    border-width: root.keyed ? 1.5px : 0;
+    border-color: root.checked ? Theme.foreground : root.accent;
+    animate background { duration: Theme.animation-duration; }
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-enabled: root.enabled && root.navigable;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: root.hpad;
+        padding-right: root.hpad;
+        padding-top: root.vpad;
+        padding-bottom: root.vpad;
+        spacing: 6px;
+        alignment: center;
+        if root.glyph != "": Glyph {
+            text: root.glyph;
+            color: root.fg;
+            font-size: root.font-size;
+        }
+        if root.text != "": Label {
+            text: root.text;
+            color: root.fg;
+            font-size: root.font-size;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: black;
+        opacity: touch.pressed ? 0.12 : 0;
+    }
+
+    // a small button's target reaches 28px, centred on it, beyond what it draws
+    touch := TouchArea {
+        x: min(0, (root.width - 28px) / 2);
+        y: min(0, (root.height - 28px) / 2);
+        width: max(root.width, 28px);
+        height: max(root.height, 28px);
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A Button that Tab reaches and Return or Space presses; separate, as a focus scope in every
+/// Button bloats the compiled config.
+export component FocusButton inherits FocusScope {
+    in property <string> glyph;
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> danger;
+    in property <color> accent: Theme.palette.yellow;
+    callback clicked();
+
+    focus-on-tab-navigation: true;
+    preferred-width: face.preferred-width;
+    preferred-height: face.preferred-height;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == " " {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    face := Button {
+        width: 100%;
+        height: 100%;
+        glyph: root.glyph;
+        text: root.text;
+        checked: root.checked;
+        danger: root.danger;
+        accent: root.accent;
+        highlighted: root.has-focus;
+        clicked => {
+            root.focus();
+            root.clicked();
+        }
+    }
+}
+
+/// An on/off pill, the knob on the on side in the accent; `pending` holds the knob in the middle
+/// until the change lands.
+export component Switch inherits Rectangle {
+    in property <string> id;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> pending;
+    in property <bool> enabled: true;
+    // a row's own switch takes part only while the cursor is in the row (Lit.within)
+    in property <bool> navigable: true;
+    in property <color> accent: Theme.accent;
+    out property <bool> lit: root.enabled && Lit.at(root.id, touch.has-hover);
+    callback toggled();
+
+    width: 34px;
+    height: 18px;
+    border-radius: self.height / 2;
+    background: root.on ? (root.lit ? root.accent.brighter(0.12) : root.accent)
+        : root.lit ? Theme.highlight.brighter(0.35) : Theme.highlight.brighter(0.1);
+    animate background { duration: Theme.animation-duration; }
+    border-width: root.lit && Cursor.visible ? 1.5px : 0;
+    border-color: Theme.foreground;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: switch;
+    accessible-checked: root.on;
+    accessible-id: root.id;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled && root.navigable;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+
+    Rectangle {
+        y: (root.height - self.height) / 2;
+        width: root.height - 4px;
+        height: self.width;
+        x: root.pending ? (root.width - self.width) / 2 : root.on ? root.width - self.width - 2px : 2px;
+        animate x { duration: 2 * Theme.animation-duration; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        border-radius: self.width / 2;
+        background: root.on ? Theme.background : Theme.foreground;
+        animate background { duration: Theme.animation-duration; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+/// Each SegmentTrack's pill by `slot`, written by its chosen Segment: a track can't read its
+/// children's geometry.
+export global SegmentPills {
+    in-out property <[length]> x: [0px, 0px, 0px, 0px, 0px, 0px, 0px, 0px];
+    in-out property <[length]> width: [0px, 0px, 0px, 0px, 0px, 0px, 0px, 0px];
+    in-out property <[color]> color: [transparent, transparent, transparent, transparent, transparent, transparent, transparent, transparent];
+}
+
+/// One of a few choices as one control: a recessed track of Segments, the chosen one on a pill.
+export component SegmentTrack inherits Rectangle {
+    // unique per window, 0 to 7; its segments carry the same
+    in property <int> slot;
+    // the pill's travel between choices; the shell passes Motion.morph, which lib/ can't import
+    in property <duration> slide: 240ms;
+    background: Theme.background.darker(0.15);
+    border-radius: Theme.radius + 2px;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.6);
+
+    // the first placement doesn't slide
+    property <bool> settled;
+    settle := Timer {
+        interval: 80ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            root.settled = true;
+        }
+    }
+    Rectangle {
+        x: SegmentPills.x[root.slot];
+        y: 3px;
+        width: SegmentPills.width[root.slot];
+        height: parent.height - 6px;
+        border-radius: Theme.radius;
+        background: SegmentPills.color[root.slot];
+        animate x, width {
+            duration: root.settled ? root.slide : 0ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate background { duration: root.settled ? root.slide : 0ms; }
+    }
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        @children
+    }
+}
+
+/// A choice in a SegmentTrack, on the track's pill while chosen.
+export component Segment inherits Rectangle {
+    in property <string> id;
+    // its track's slot
+    in property <int> slot;
+    in property <string> glyph;
+    in property <string> text;
+    in property <bool> chosen;
+    in property <bool> enabled: true;
+    in property <bool> small;
+    // the pill's colour; the chosen one's text is the background's on it
+    in property <color> accent: Theme.foreground;
+    out property <bool> lit: root.enabled && Lit.at(root.id, touch.has-hover);
+    callback clicked();
+
+    // the chosen one reports where the pill goes; x is the track's, as the layout fills the track
+    function publish() {
+        if root.chosen {
+            SegmentPills.x[root.slot] = self.x;
+            SegmentPills.width[root.slot] = self.width;
+            SegmentPills.color[root.slot] = root.accent;
+        }
+    }
+    init => { root.publish(); }
+    changed chosen => { root.publish(); }
+    changed x => { root.publish(); }
+    changed width => { root.publish(); }
+    changed accent => { root.publish(); }
+
+    property <color> fg: root.chosen ? Theme.background : root.lit ? Theme.foreground : Theme.muted;
+    property <length> font-size: root.small ? Theme.caption-size : Theme.font-size;
+
+    horizontal-stretch: 1;
+    min-width: content.preferred-width;
+    min-height: root.small ? 22px : 26px;
+    border-radius: Theme.radius;
+    // the chosen one's pill is the track's, sliding under it
+    background: !root.chosen && root.lit ? Theme.highlight : transparent;
+    animate background { duration: Theme.animation-duration; }
+    border-width: root.lit && Cursor.visible ? 1.5px : 0;
+    border-color: root.chosen ? Theme.background : Theme.foreground;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: radio-button;
+    accessible-checked: root.chosen;
+    accessible-id: root.id;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        padding-left: root.small ? 6px : 9px;
+        padding-right: root.small ? 6px : 9px;
+        if root.glyph != "": Glyph {
+            text: root.glyph;
+            color: root.fg;
+            font-size: root.font-size;
+            animate color { duration: Theme.animation-duration; }
+        }
+        if root.text != "": Label {
+            text: root.text;
+            color: root.fg;
+            font-size: root.font-size;
+            overflow: elide;
+            animate color { duration: Theme.animation-duration; }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Rows in one raised container; a row draws nothing of its own until lit or selected.
+export component ListGroup inherits Rectangle {
+    in property <length> spacing: 1px;
+    background: Theme.raised;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.5);
+    // no padding: a lit or selected row fills the group, so a one-row group is a row's height
+    VerticalLayout {
+        spacing: root.spacing;
+        @children
+    }
+}
+
+/// A check box or a radio button as a row's leading mark (a tray menu's toggles).
+export component CheckMark inherits Rectangle {
+    in property <bool> radio;
+    in property <bool> checked;
+    in property <color> accent: Theme.accent;
+    width: 14px;
+    height: 14px;
+    border-radius: root.radio ? self.width / 2 : 4px;
+    border-width: root.checked ? 0 : 1.5px;
+    border-color: Theme.muted;
+    background: root.checked ? root.accent : transparent;
+    if root.checked && root.radio: Rectangle {
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.background;
+    }
+    if root.checked && !root.radio: Path {
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M 1.5 5.2 L 4 7.6 L 8.6 2.6";
+        stroke: Theme.background;
+        stroke-width: 1.8px;
+    }
+}
+
+// a row of a list: glyph, title and subtitle, and the row's own controls after them
+export component ListRow inherits Rectangle {
+    in property <string> id;
+    in property <string> glyph;
+    // replaces the glyph when it has pixels; the glyph covers icons the theme lacks
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> selected;
+    in property <bool> dim;
+    in property <bool> clickable: true;
+    in property <color> accent: Theme.palette.cyan;
+    in property <color> base: transparent;
+    in property <length> title-size: Theme.font-size;
+    in property <length> subtitle-size: Theme.caption-size;
+    in property <length> icon-size: 18px;
+    in property <length> glyph-size: 10pt;
+    // a check box or a radio button in the glyph's place: "check" or "radio", and whether it's on
+    in property <string> mark;
+    in property <bool> marked;
+    out property <bool> lit: root.clickable && Lit.at(root.id, touch.has-hover);
+    out property <bool> holds-cursor: Lit.within(root.id);
+    // the text colour on the row's background, for the controls in it
+    out property <color> fg: Theme.foreground;
+    callback clicked();
+
+    min-height: max(34px, row.preferred-height + 10px);
+    // selected (connected, chosen, the launcher's pick): tinted, glyph and subtitle in the accent
+    background: root.selected ? root.accent.with-alpha(root.lit ? 0.26 : 0.18)
+        : root.lit ? Theme.highlight : root.base;
+    border-radius: Theme.radius;
+    animate background { duration: Theme.animation-duration; }
+    border-width: root.lit && Cursor.visible ? 1.5px : root.selected ? 1px : 0;
+    border-color: root.lit && Cursor.visible ? Theme.foreground : root.accent.with-alpha(0.35);
+    opacity: root.dim && !root.lit && !root.selected ? 0.5 : 1;
+
+    // the cursor's stop ends where the row's own controls begin, so Right reaches them
+    Rectangle {
+        x: 0;
+        width: controls.x;
+        accessible-role: button;
+        accessible-id: root.id;
+        accessible-enabled: root.clickable;
+        accessible-label: root.title;
+        accessible-action-default => { if root.clickable { root.clicked(); } }
+    }
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: black;
+        opacity: touch.pressed ? 0.12 : 0;
+    }
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 10px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                width: root.icon-size;
+                height: root.icon-size;
+                source: root.icon;
+            }
+        }
+        if root.mark != "": VerticalLayout {
+            width: root.icon-size;
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                CheckMark {
+                    radio: root.mark == "radio";
+                    checked: root.marked;
+                }
+            }
+        }
+        // icon-sized whatever its font: Font Awesome's lines are taller than the Nerd Font's
+        if root.glyph != "" && root.icon.width == 0 && root.mark == "": VerticalLayout {
+            alignment: center;
+            Glyph {
+                width: root.icon-size;
+                height: root.icon-size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.glyph;
+                color: root.selected ? root.accent : root.fg;
+                font-size: root.glyph-size;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Label {
+                text: root.title;
+                color: root.fg;
+                font-size: root.title-size;
+                overflow: elide;
+            }
+            if root.subtitle != "": Label {
+                text: root.subtitle;
+                // unselected, the muted grey: 4.5:1 on every fill a row has
+                color: root.selected ? root.accent : Theme.muted;
+                font-size: root.subtitle-size;
+                overflow: elide;
+            }
+        }
+        // centred on the row: a control keeps its own height instead of filling the row's
+        controls := VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+                @children
+            }
+        }
+    }
+}
+
+// a level from 0 to 1 to press, drag, scroll or step with Left and Right; disabled, a meter
+// a step doesn't pull a volume set past 100% elsewhere back to 100%
+export component Slider inherits SliderArea {
+    in property <string> id;
+    in property <color> accent: Theme.palette.blue;
+    in property <bool> muted;
+    in property <bool> animated;
+    property <bool> lit: Lit.at(root.id, false);
+
+    preferred-width: 160px;
+    height: 18px;
+    step: 0.02;
+    mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+    opacity: root.muted ? 0.5 : 1;
+    accessible-id: root.id;
+
+    Rectangle {
+        y: (root.height - self.height) / 2;
+        height: root.enabled ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Theme.highlight;
+        Rectangle {
+            x: 0;
+            width: max(parent.height, clamp(root.shown-value, 0, 1) * parent.width);
+            border-radius: parent.border-radius;
+            background: root.accent;
+            visible: root.shown-value > 0;
+            animate width { duration: root.animated ? 80ms : 0; }
+        }
+    }
+
+    // a round knob, a ring of the accent under the cursor
+    if root.enabled: Rectangle {
+        x: min(1, root.shown-value) * (root.width - self.width);
+        y: (root.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: self.width / 2;
+        background: Theme.foreground;
+        border-width: root.lit ? 3px : 0;
+        border-color: root.accent;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000066;
+    }
+}
+
+export component Meter inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <float> fraction;
+    in property <color> color: Theme.palette.blue;
+    spacing: 4px;
+    HorizontalLayout {
+        Label {
+            horizontal-stretch: 1;
+            text: root.label;
+            font-size: Theme.font-size;
+        }
+        Caption { text: root.value; }
+    }
+    Slider {
+        value: root.fraction;
+        accent: root.color;
+        enabled: false;
+    }
+}
+
+export component Fact inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    Label {
+        horizontal-stretch: 1;
+        text: root.name;
+        color: Theme.muted;
+        font-size: Theme.font-size;
+    }
+    Label {
+        text: root.value;
+        font-size: Theme.font-size;
+    }
+}
+
+// a device's volume: the mute button (`id/mute`), the slider (`id`), the percentage
+export component VolumeRow inherits HorizontalLayout {
+    in property <string> id;
+    in property <float> volume;
+    in property <bool> muted;
+    in property <string> glyph;
+    in property <string> muted-glyph: "\u{f6a9}";
+    in property <length> glyph-size: Theme.font-size;
+    callback set-volume(float);
+    callback toggle-mute();
+    spacing: 10px;
+    Button {
+        id: root.id + "/mute";
+        label: root.muted ? "Unmute" : "Mute";
+        width: Theme.glyph-column;
+        glyph: root.muted ? root.muted-glyph : root.glyph;
+        checked: root.muted;
+        accent: Theme.palette.red;
+        flat: true;
+        hpad: 0;
+        font-size: root.glyph-size;
+        clicked => { root.toggle-mute(); }
+    }
+    Slider {
+        id: root.id;
+        horizontal-stretch: 1;
+        value: root.volume;
+        muted: root.muted;
+        step: 0.01;
+        moved(value) => { root.set-volume(value); }
+    }
+    Label {
+        width: 34px;
+        horizontal-alignment: right;
+        font-size: Theme.font-size;
+        text: Fmt.percent(root.volume);
+    }
+}
+
+/// A raised text field: a hint while empty; a glyph before and a tag after, both in the accent.
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <InputType> input-type: InputType.text;
+    in property <string> placeholder;
+    in property <length> placeholder-size: 11pt;
+    in property <length> font-size: 11pt;
+    // ringed while focused, or always where `active` (a launcher's field)
+    in property <bool> framed;
+    in property <bool> active;
+    in property <bool> editable: true;
+    in property <color> accent: Theme.accent;
+    in property <string> glyph;
+    in property <string> tag;
+    // Up and Down stay in the field instead of reaching what's around it
+    in property <bool> keeps-arrows;
+    callback accepted();
+    callback cancelled();
+    // the text changed by typing, not by a binding
+    callback edited();
+    // sees each key first; accept keeps it from the field (a launcher's Up and Down)
+    callback key(event: KeyEvent) -> EventResult;
+
+    public function focus-input() { input.focus(); }
+    /// Appends text with the cursor after it; setting `text` leaves the cursor where it was.
+    public function append(text: string) {
+        input.text += text;
+        input.select-all();
+        input.clear-selection();
+    }
+
+    property <length> pad: 10px;
+    property <length> lead: root.glyph != "" ? root.pad + lead-glyph.preferred-width + 10px : root.pad;
+    property <length> trail: root.tag != "" ? tag-chip.width + 2 * root.pad - 4px : root.pad;
+
+    preferred-width: 200px;
+    height: input.preferred-height + 20px;
+    background: Theme.raised;
+    border-radius: Theme.radius;
+    border-width: root.framed && (input.has-focus || root.active) ? 1.5px : 0;
+    border-color: root.accent;
+
+    lead-glyph := Glyph {
+        visible: root.glyph != "";
+        x: root.pad + 2px;
+        text: root.glyph;
+        color: root.accent;
+        font-size: root.font-size;
+    }
+
+    input := TextInput {
+        x: root.lead;
+        width: parent.width - root.lead - root.trail;
+        color: Theme.foreground;
+        selection-background-color: root.accent.with-alpha(0.35);
+        selection-foreground-color: Theme.foreground;
+        enabled: root.editable;
+        input-type: root.input-type;
+        font-family: Theme.font-family;
+        font-size: root.font-size;
+        font-weight: 700;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-label: root.placeholder;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+        key-pressed(event) => {
+            if root.key(event) == EventResult.accept {
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            if root.keeps-arrows && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if input.text == "": Label {
+        x: root.lead;
+        width: parent.width - root.lead - root.trail;
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: root.placeholder-size;
+        overflow: elide;
+    }
+
+    tag-chip := Rectangle {
+        visible: root.tag != "";
+        x: parent.width - self.width - root.pad + 4px;
+        y: (parent.height - self.height) / 2;
+        width: tag-label.preferred-width + 14px;
+        height: min(22px, parent.height - 10px);
+        border-radius: self.height / 2;
+        background: root.accent.with-alpha(0.16);
+        tag-label := Label {
+            text: root.tag;
+            color: root.accent;
+            font-size: Theme.caption-size;
+        }
+    }
+}
+
+// a step back or on at a Selector's end: a chevron in a round button
+component Chevron inherits Rectangle {
+    in property <bool> back;
+    in property <bool> enabled;
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    border-radius: self.width / 2;
+    background: touch.has-hover && root.enabled ? Theme.foreground.with-alpha(0.08) : transparent;
+    animate background { duration: Theme.animation-duration; }
+    Glyph {
+        horizontal-alignment: center;
+        text: root.back ? "\u{f053}" : "\u{f054}";
+        color: touch.has-hover && root.enabled ? Theme.foreground : Theme.muted;
+        font-size: Theme.caption-size;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A field that steps through choices, drawn like a TextField so the two stack as one form;
+/// chevrons, Left and Right, a click (right button back) or the wheel step it.
+export component Selector inherits FocusScope {
+    in property <string> glyph;
+    in property <string> text;
+    in property <int> count;
+    in property <color> accent: Theme.accent;
+    callback step(int);
+
+    focus-on-tab-navigation: true;
+    property <bool> steppable: root.count > 1 && root.enabled;
+    // TextField's
+    property <length> pad: 10px;
+
+    preferred-height: 40px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    key-pressed(event) => {
+        if event.text == Key.LeftArrow {
+            root.step(-1);
+            return accept;
+        }
+        if event.text == Key.RightArrow {
+            root.step(1);
+            return accept;
+        }
+        return reject;
+    }
+
+    Rectangle {
+        background: root.steppable && body.has-hover ? Theme.highlight : Theme.raised;
+        border-radius: Theme.radius;
+        border-width: root.has-focus ? 1.5px : 0;
+        border-color: root.accent;
+        animate background { duration: Theme.animation-duration; }
+    }
+
+    body := ClickArea {
+        enabled: root.steppable;
+        mouse-cursor: root.steppable ? MouseCursor.pointer : MouseCursor.default;
+        clicked-with(button) => {
+            if button == PointerEventButton.left || button == PointerEventButton.right {
+                root.focus();
+                root.step(button == PointerEventButton.left ? 1 : -1);
+            }
+        }
+        // one option per notch, whatever the event carried
+        stepped(steps) => { root.step(steps > 0 ? -1 : 1); }
+    }
+
+    lead-glyph := Glyph {
+        x: root.pad + 2px;
+        text: root.glyph;
+        color: root.accent;
+        font-size: 11pt;
+    }
+    Label {
+        x: root.pad + lead-glyph.preferred-width + 10px;
+        width: (root.count > 1 ? back.x - 4px : root.width - root.pad) - self.x;
+        text: root.text;
+        font-size: 11pt;
+        overflow: elide;
+    }
+    back := Chevron {
+        visible: root.count > 1;
+        x: forward.x - self.width;
+        back: true;
+        enabled: root.steppable;
+        clicked => {
+            root.focus();
+            root.step(-1);
+        }
+    }
+    forward := Chevron {
+        visible: root.count > 1;
+        x: root.width - self.width - 7px;
+        enabled: root.steppable;
+        clicked => {
+            root.focus();
+            root.step(1);
+        }
+    }
+}

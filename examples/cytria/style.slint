@@ -1,0 +1,112 @@
+// The shell's own sizes beyond the library's theme, and window icons.
+
+import { Power } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { Settings } from "settings.slint";
+
+// The shell's durations. Curves go inline (Slint has no easing values): grow and morph OutQuint
+// cubic-bezier(0.22, 1, 0.36, 1), fold and fade OutCubic cubic-bezier(0.33, 1, 0.68, 1).
+// `still` with reduce-motion or on power-saver; `reduced` stills a window by hand.
+export global Motion {
+    in-out property <bool> reduced;
+    out property <bool> still: Motion.reduced || Settings.reduce-motion || Power.profile == "power-saver";
+    out property <duration> grow: Motion.still ? 0ms : 280ms;
+    out property <duration> fold: Motion.still ? 0ms : 180ms;
+    // from one surface on an edge to another: Tab between dropdowns
+    out property <duration> morph: Motion.still ? 0ms : 240ms;
+    out property <duration> fade: Motion.still ? 0ms : 120ms;
+    // a notification popup leaving: slide out, fold its room, a frame; never 0, a timer ends it
+    out property <duration> leave: Motion.still ? 20ms : Motion.fade + Motion.fold + 20ms;
+}
+
+// The colours: a surface (its header glyph and controls) takes the colour of what opens it.
+// - blue: the clock, sound, apps and their windows (launcher, window select), the wheel, and the
+//   theme's accent for the lock
+// - cyan: network, Bluetooth, the scratchpad
+// - green: the player, a shared screen (the chooser)
+// - purple: memory, the clipboard
+// - red: brightness and displays, and what ends something (power, a process, a dismissal)
+// - yellow: the battery, the password prompts (polkit, pinentry)
+// - orange: the CPU, notifications
+// - pink: the screenshot tool, the calculator, temperatures
+// The bar's left alternates cool and warm: blue, green, orange, purple, cyan, pink.
+export global Style {
+    out property <length> bar-height: 30px;
+
+    // the frame round the output; it, the islands and all grown out of them fill Theme.background
+    out property <length> bezel: 6px;
+    // the bar as one strip the bar's height; false: a thin strip with three islands hanging from it
+    out property <bool> continuous: true;
+    // one radius for the whole shell: the compositor's gap (the one set in its config), so a
+    // work-area corner rounded by it clears the square window inside
+    out property <length> radius: 8px;
+    // the wallpaper sway leaves between a window and the bezel or an island, carried round the
+    // work area's corners
+    out property <length> edge-gap: Style.radius;
+    // where an island leaves the strip: a Bézier flare (handles 0.45, 0.55) as deep as the radius
+    out property <length> flare-width: Style.radius + 2px;
+    out property <length> flare-height: Style.radius;
+    out property <length> island-radius: Style.radius;
+    // room inside an island before its first and after its last module
+    out property <length> island-padding: 4px;
+    // a drawer's corner, and an island's once it has grown
+    out property <length> grown-radius: Style.radius;
+    // the work area's outer corners, drawn over sway's square windows
+    out property <length> work-radius: Style.radius;
+    // what sits in sway's gap: the wallpaper's colour around the picture
+    out property <color> ink: Settings.wallpaper;
+    // the shadow under what grows out over the windows, which share the bezel's colour
+    out property <color> lift: #00000073;
+    out property <length> lift-blur: 24px;
+    out property <length> lift-offset: 6px;
+    // padding in what grows out of the frame: round content (drawers, dialogs), and tighter round a
+    // stack of cards or tiles (the popups, the window select, the scratchpad's peek)
+    out property <length> inset: 20px;
+    out property <length> inset-tight: 12px;
+    // a module's highlight inside an island
+    out property <length> pill-inset: 3px;
+    out property <length> pill-radius: 6px;
+    // whole pixels
+    out property <length> module-padding: 8px;
+    out property <length> tool-padding: 8px;
+    // a workspace button's room beside its content, and between its glyphs: roomy while the bar has
+    // space, tight once it hasn't (bar.slint picks the level)
+    out property <length> workspace-padding: 13px;
+    out property <length> workspace-padding-tight: 8px;
+    // the least room kept between the workspaces and the modules either side before they tighten
+    out property <length> workspace-room: 48px;
+    // the distance of floating surfaces from the bar and the edge
+    out property <length> gap: 3px;
+    // every dropdown is as wide, so Tab between them doesn't jump
+    out property <length> panel-width: 380px;
+    // the tray's menus, narrower: a word or two a row
+    out property <length> tray-width: 260px;
+    // a level that changed fills the right edge this much wider (windows/bezel.slint)
+    out property <length> level-width: 4px;
+    // the power menu's quarter disc out of the bottom-right corner
+    out property <length> power-radius: 300px;
+    // the menus' cards (windows/menu.slint): the box, the list's height, and the rows
+    out property <length> menu-width: 600px;
+    out property <length> menu-list-height: 400px;
+    out property <length> menu-title-size: 11pt;
+    out property <length> menu-subtitle-size: 9pt;
+    out property <length> menu-icon-size: 32px;
+    out property <length> menu-glyph-size: 16pt;
+    out property <length> menu-row-height: 44px;
+    out property <length> menu-row-gap: 4px;
+
+    // the bar font's baseline in a bar-high row and its whole-pixel advance; BarProbe sets them
+    // per window
+    in-out property <length> baseline: 20px;
+    in-out property <length> space: 6px;
+    // the bar's glyphs, a touch larger than their font size
+    out property <float> glyph-scale: 1.08;
+
+    // the glyph of a window by the first matching rule: the app id's rules, then the title's
+    public pure function window-icon(app-id: string, title: string) -> string {
+        let by-class = Strings.first-match(Settings.class-patterns, app-id);
+        let by-title = Strings.first-match(Settings.title-patterns, title);
+        return by-class >= 0 ? Settings.class-icons[by-class]
+            : by-title >= 0 ? Settings.title-icons[by-title] : Settings.window-icon-default;
+    }
+}

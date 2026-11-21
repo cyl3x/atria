@@ -1,0 +1,75 @@
+// The bezel's concave shapes: the flare where an island or a drawer leaves an edge, and the work
+// area's rounded corner. Islands are plain rectangles; these fill the corners beside them.
+
+import { Theme } from "../lib/theme.slint";
+import { Style } from "../style.slint";
+
+// the fillet between an edge and the side of what leaves it: `left` sits to its left (else right),
+// `up` for an edge below (else above)
+export component Flare inherits Path {
+    in property <bool> left;
+    in property <bool> up;
+    width: Style.flare-width;
+    height: Style.flare-height;
+    viewbox-width: 14;
+    viewbox-height: 12;
+    fill: Theme.background;
+    commands: root.left
+        ? (root.up ? "M 14 12 L 0 12 C 7.7 12 14 6.6 14 0 Z" : "M 14 0 L 0 0 C 7.7 0 14 5.4 14 12 Z")
+        : (root.up ? "M 0 12 L 14 12 C 6.3 12 0 6.6 0 0 Z" : "M 0 0 L 14 0 C 6.3 0 0 5.4 0 12 Z");
+}
+
+// a work-area corner: bezel outside a quarter circle, inside it a ring of sway's edge gap in the
+// wallpaper's colour so the gap follows the curve; `right` and `bottom` pick the corner
+export component WorkCorner {
+    in property <bool> right;
+    in property <bool> bottom;
+    // off where only bezel surrounds it, as below a drawer
+    in property <bool> ring: true;
+    width: Style.work-radius;
+    height: Style.work-radius;
+
+    property <float> r: Style.work-radius / 1px;
+    property <float> g: Style.edge-gap / 1px;
+    // the top-left arc runs anticlockwise; one mirror flips it
+    property <int> sweep: root.right != root.bottom ? 1 : 0;
+
+    pure function px(x: float) -> float { return root.right ? root.r - x : x; }
+    pure function py(y: float) -> float { return root.bottom ? root.r - y : y; }
+    pure function at(x: float, y: float) -> string { return root.px(x) + " " + root.py(y); }
+
+    if root.ring: Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.r;
+        viewbox-height: root.r;
+        fill: Style.ink;
+        commands: "M " + root.at(0, 0) + " L " + root.at(root.r, 0) + " L " + root.at(root.r, root.g)
+            + " A " + (root.r - root.g) + " " + (root.r - root.g) + " 0 0 " + root.sweep + " " + root.at(root.g, root.r)
+            + " L " + root.at(0, root.r) + " Z";
+    }
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.r;
+        viewbox-height: root.r;
+        fill: Theme.background;
+        commands: "M " + root.at(0, 0) + " L " + root.at(root.r, 0)
+            + " A " + root.r + " " + root.r + " 0 0 " + root.sweep + " " + root.at(0, root.r) + " Z";
+    }
+}
+
+// a Flare on its side, between a side bezel and what leaves it (a value tab, the notification
+// popups, a disc): `left` for the left bezel, `below` under what leaves it, else above
+export component SideFlare inherits Path {
+    in property <bool> left;
+    in property <bool> below;
+    width: Style.flare-height;
+    height: Style.flare-width;
+    viewbox-width: 12;
+    viewbox-height: 14;
+    fill: Theme.background;
+    commands: root.left
+        ? (root.below ? "M 0 0 L 0 14 C 0 6.3 5.4 0 12 0 Z" : "M 0 14 L 0 0 C 0 7.7 5.4 14 12 14 Z")
+        : (root.below ? "M 12 0 L 12 14 C 12 6.3 6.6 0 0 0 Z" : "M 12 14 L 12 0 C 12 7.7 6.6 14 0 14 Z");
+}

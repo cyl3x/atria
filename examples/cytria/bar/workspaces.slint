@@ -1,0 +1,176 @@
+// An output's workspace buttons in the compositor's order; one pill marks its visible workspace, bright
+// while the output has the focus, and slides to the next one shown.
+
+import { Lists, Screen } from "@atria/lib.slint";
+import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
+import { BarGlyph, BarText } from "module.slint";
+import { BarScrollArea } from "scroll.slint";
+import { Theme } from "../lib/theme.slint";
+import { Panels, State } from "../state.slint";
+import { Motion, Style } from "../style.slint";
+
+component WorkspaceButton inherits Rectangle {
+    in property <CompositorWorkspace> workspace;
+    // how tight (Workspaces.level): 0 every window's glyph, 1 an application's once with a count,
+    // 2 that with less room
+    in property <int> level;
+    // the switcher has a window of it selected (windows/switcher.slint)
+    in property <bool> marked;
+    callback clicked();
+    callback stepped(int);
+
+    property <[CompositorWindow]> windows: Compositor.windows-of(root.workspace.id);
+    property <bool> lit: root.workspace.focused || root.workspace.urgent;
+    property <color> fg: root.lit ? Theme.background : Theme.foreground;
+    // with the pill sliding in or away
+    animate fg { duration: Motion.morph; }
+
+    property <length> pad: root.level >= 2 ? Style.workspace-padding-tight : Style.workspace-padding;
+    property <length> gap: root.level >= 2 ? Style.space : 2 * Style.space;
+    preferred-width: max(content.preferred-width, 32px) + 2 * root.pad;
+    height: Style.bar-height;
+    accessible-role: button;
+    accessible-label: "workspace " + root.workspace.id;
+    accessible-action-default => { root.clicked(); }
+
+    // the urgent and hover pill; the visible workspace's is Workspaces' own, sliding
+    Rectangle {
+        y: Style.pill-inset;
+        height: root.height - 2 * Style.pill-inset;
+        border-radius: Style.pill-radius;
+        border-width: root.marked ? 1.5px : 0;
+        border-color: Theme.palette.blue;
+        background: root.workspace.urgent ? Theme.palette.red
+            : touch.has-hover && !root.workspace.visible ? Theme.highlight : transparent;
+        animate background { duration: Theme.animation-duration; }
+    }
+
+    content := HorizontalLayout {
+        x: (root.width - self.preferred-width) / 2;
+        width: self.preferred-width;
+        spacing: Style.space;
+        // the number, faint beside the glyphs
+        BarText {
+            text: root.workspace.has-number ? "" + root.workspace.number : root.workspace.id;
+            color: root.fg;
+            opacity: root.lit ? 0.55 : 0.25;
+        }
+        // every window's glyph in one-em cells: some icons (VS Code's) draw wider than their advance
+        if root.level == 0: HorizontalLayout {
+            spacing: root.gap;
+            for window in root.windows: BarGlyph {
+                width: max(self.preferred-width, Theme.label-size * Style.glyph-scale);
+                text: Style.window-icon(window.app-id, window.title);
+                color: root.fg;
+            }
+        }
+        // a glyph per application, its first window's, and how many windows it has past one
+        if root.level > 0: HorizontalLayout {
+            spacing: root.gap;
+            for app in Lists.distinct-compositor-window(root.windows, [], "app-id"): group := HorizontalLayout {
+                property <int> first: Lists.find-compositor-window(root.windows, [Lists.equals("app-id", app)]);
+                property <int> count: Lists.count-compositor-window(root.windows, [Lists.equals("app-id", app)]);
+                spacing: 2px;
+                // a one-em cell, else a wide icon runs into the count
+                BarGlyph {
+                    width: max(self.preferred-width, Theme.label-size * Style.glyph-scale);
+                    text: Style.window-icon(app, group.first >= 0 ? root.windows[group.first].title : "");
+                    color: root.fg;
+                }
+                if group.count > 1: BarText {
+                    text: group.count;
+                    color: root.fg;
+                    opacity: root.lit ? 0.7 : 0.5;
+                    font-size: Theme.caption-size;
+                }
+            }
+        }
+    }
+
+    // the strip is one module for a scroll gesture
+    touch := BarScrollArea {
+        scroll-key: "workspaces";
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+        latched(steps) => { root.stepped(steps); }
+    }
+}
+
+export component Workspaces inherits Rectangle {
+    // how tight its buttons are, 0 to 2 (WorkspaceButton.level)
+    in property <int> level;
+    // the output's visible workspace's place, which its slot writes, and whether it has the focus
+    property <length> pill-x;
+    property <length> pill-width;
+    property <bool> pill-focused;
+    // the pill appears where it is; once settled, it slides
+    property <bool> settled;
+    settle := Timer {
+        interval: 80ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            root.settled = true;
+        }
+    }
+
+    height: Style.bar-height;
+
+    Rectangle {
+        x: root.pill-x;
+        y: Style.pill-inset;
+        width: root.pill-width;
+        height: root.height - 2 * Style.pill-inset;
+        border-radius: Style.pill-radius;
+        background: root.pill-focused ? Theme.foreground : Theme.highlight;
+        animate x, width {
+            duration: root.settled ? Motion.morph : 0ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate background { duration: Theme.animation-duration; }
+    }
+
+    // this output's workspaces, as indices of the list, in order
+    property <[int]> mine: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
+    // the visible workspace's place among them
+    property <int> visible-at;
+    // a workspace per notch, also from a touchpad: the previous or the next on this output, wrapping
+    function step(steps: int) {
+        if root.mine.length < 2 { return; }
+        let at = Math.mod(root.visible-at + (steps > 0 ? -1 : 1) + root.mine.length, root.mine.length);
+        Compositor.activate-workspace(Compositor.workspaces[root.mine[at]].id);
+    }
+
+    HorizontalLayout {
+        for position[place] in root.mine: slot := HorizontalLayout {
+            property <CompositorWorkspace> workspace: Compositor.workspaces[position];
+            // the output's visible workspace says where the pill goes
+            property <bool> shown-here: slot.workspace.visible;
+            function publish() {
+                if slot.shown-here {
+                    root.visible-at = place;
+                    root.pill-x = slot.x;
+                    root.pill-width = slot.width;
+                    root.pill-focused = slot.workspace.focused;
+                }
+            }
+            init => { slot.publish(); }
+            changed shown-here => { slot.publish(); }
+            changed x => { slot.publish(); }
+            changed width => { slot.publish(); }
+            property <bool> focused: slot.workspace.focused;
+            changed focused => { slot.publish(); }
+
+            WorkspaceButton {
+                workspace: slot.workspace;
+                level: root.level;
+                marked: State.switcher-workspace != "" && State.switcher-workspace == slot.workspace.id;
+                clicked => {
+                    Panels.close();
+                    Compositor.activate-workspace(slot.workspace.id);
+                }
+                stepped(steps) => { root.step(steps); }
+            }
+        }
+    }
+}
