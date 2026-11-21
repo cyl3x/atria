@@ -1,0 +1,262 @@
+// Input elements that draw nothing: a config draws inside or beneath them. The library has no
+// style, so these are behaviour only.
+
+import { Surface } from "window.slint";
+
+// A wheel notch is 60 logical pixels of `scroll-event` delta, whatever the wheel.
+global Wheel {
+    out property <length> notch: 60px;
+    // The whole notches in `pending`, toward zero.
+    pure public function whole(pending: length) -> int {
+        return pending >= 0px ? Math.floor(pending / notch) : Math.ceil(pending / notch);
+    }
+}
+
+/// A TouchArea that reports clicks with any button, presses, releases, a press that lasts, and
+/// wheel steps. Use `clicked-with`, `pressed-with`, `released-with`, `held`, `stepped` and
+/// `clicked`, and leave `pointer-event` and `scroll-event` to it: a handler set there replaces
+/// the one that makes these work.
+export component ClickArea inherits TouchArea {
+    /// A click (press and release inside) with `button`: left, right or middle. A left click calls
+    /// `clicked` too.
+    callback clicked-with(button: PointerEventButton);
+    /// A button went down in the area (a second button pressed meanwhile is ignored): a key that acts when touched, not when lifted.
+    callback pressed-with(button: PointerEventButton);
+    /// The press ended: the button was released, wherever the pointer is, or the system cancelled
+    /// a touch. Every `pressed-with` is followed by one, so a key pressed there is never left down.
+    callback released-with(button: PointerEventButton);
+    /// The press has lasted `hold-delay`, and then again every `hold-interval` while it goes on:
+    /// a long press, a key that repeats.
+    callback held(button: PointerEventButton);
+    /// Whole wheel notches: positive when the wheel turns away from the user (up), negative
+    /// toward. Touchpad scrolling adds up until a notch's worth.
+    callback stepped(steps: int);
+
+    /// How long a press lasts before `held` is called.
+    in property <duration> hold-delay: 400ms;
+    /// The time between the calls of `held` after the first. Zero calls it once per press.
+    in property <duration> hold-interval: 40ms;
+
+    property <PointerEventButton> pressed-button: PointerEventButton.other;
+    property <bool> repeating;
+    property <length> pending;
+
+    // runs only while a button is down, so an idle area costs no wakeup
+    hold := Timer {
+        // not `root.pressed`: Slint sets it for the left button only
+        running: pressed-button != PointerEventButton.other && (!repeating || root.hold-interval > 0ms);
+        interval: repeating ? root.hold-interval : root.hold-delay;
+        triggered => {
+            repeating = true;
+            root.held(pressed-button);
+        }
+    }
+
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && pressed-button == PointerEventButton.other {
+            pressed-button = event.button;
+            repeating = false;
+            root.pressed-with(event.button);
+        } else if event.kind == PointerEventKind.up {
+            if event.button == pressed-button && self.mouse-x >= 0px && self.mouse-x <= self.width && self.mouse-y >= 0px && self.mouse-y <= self.height {
+                root.clicked-with(event.button);
+            }
+            if event.button == pressed-button {
+                root.released-with(event.button);
+            }
+            pressed-button = PointerEventButton.other;
+        } else if event.kind == PointerEventKind.cancel {
+            if pressed-button != PointerEventButton.other {
+                root.released-with(pressed-button);
+            }
+            pressed-button = PointerEventButton.other;
+        }
+    }
+
+    scroll-event(event) => {
+        pending += event.delta-y;
+        let steps = Wheel.whole(pending);
+        pending -= steps * Wheel.notch;
+        if steps != 0 {
+            root.stepped(steps);
+        }
+        // a vertical scroll is this element's whether or not it made a notch yet, so a list
+        // beneath doesn't also move by the part of a notch
+        return event.delta-y != 0px ? EventResult.accept : EventResult.reject;
+    }
+}
+
+/// Turns presses, drags, the wheel and accessible increments into a value from 0 to `maximum`
+/// (1 by default), without drawing anything and without assigning its own `value`, so `value` can stay bound to a service.
+/// What it contains is drawn beneath its input. Set `accessible-label` on it. It takes no keyboard
+/// focus: keys stay the config's.
+///
+/// It is a Rectangle around a TouchArea and not a TouchArea itself, because a TouchArea's own
+/// `moved` callback has no parameter and this one carries the value.
+export component SliderArea inherits Rectangle {
+    /// The value to show, bound to the service. Never assigned inside.
+    in property <float> value;
+    /// Whether it answers the pointer, the wheel and the accessible increment and decrement. False
+    /// for a meter or a player that can't seek: it asks for nothing, and key navigation skips it
+    /// (`accessible-enabled` follows). What it draws is the config's, as always.
+    in property <bool> enabled: true;
+    /// One wheel notch or one accessible increment.
+    in property <float> step: 0.05;
+    /// The top of the slider's range, 0 to `maximum`: a press at the far end asks for it. 1.5
+    /// suits a volume that can go to 150 %. A `value` above it, set elsewhere, steps down by
+    /// one `step` instead of jumping to `maximum`; stepping up never passes the larger of the two.
+    in property <float> maximum: 1;
+    /// The direction the value grows in: left to right, or bottom to top.
+    in property <Orientation> orientation: Orientation.horizontal;
+    /// The cursor over the slider.
+    in property <MouseCursor> mouse-cursor: MouseCursor.default;
+    /// What to draw: the pointer's value while dragging, `value` otherwise, so a drawing doesn't
+    /// lag behind the service's answer.
+    out property <float> shown-value: touch.pressed ? dragged : value;
+    /// Whether the pointer is over the slider.
+    out property <bool> has-hover: touch.has-hover;
+    /// Whether the left button is held on the slider.
+    out property <bool> pressed: touch.pressed;
+    /// The value the person asked for, in 0 to `maximum`. The bound property changes only when
+    /// the config handles this and the service answers.
+    callback moved(value: float);
+
+    property <float> dragged;
+    property <length> pending;
+
+    accessible-role: slider;
+    accessible-enabled: root.enabled;
+    accessible-value: "" + Math.round(root.value * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum * 100;
+    accessible-value-step: root.step * 100;
+    accessible-action-increment => {
+        if root.enabled {
+            root.moved(root.stepped(root.step));
+        }
+    }
+    accessible-action-decrement => {
+        if root.enabled {
+            root.moved(root.stepped(-root.step));
+        }
+    }
+
+    pure function under-pointer() -> float {
+        return root.maximum * clamp(orientation == Orientation.horizontal ? touch.mouse-x / touch.width : 1 - touch.mouse-y / touch.height, 0, 1);
+    }
+
+    // a value above the range is the ceiling, so stepping down from it takes one step
+    pure function stepped(change: float) -> float {
+        return clamp(root.value + change, 0, Math.max(root.maximum, root.value));
+    }
+
+    @children
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.mouse-cursor;
+
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                dragged = under-pointer();
+                root.moved(dragged);
+            }
+        }
+
+        // a TouchArea reports moves only while it is pressed
+        moved => {
+            dragged = under-pointer();
+            root.moved(dragged);
+        }
+
+        scroll-event(event) => {
+            pending += event.delta-y;
+            let steps = Wheel.whole(pending);
+            pending -= steps * Wheel.notch;
+            if steps != 0 {
+                root.moved(root.stepped(steps * root.step));
+            }
+            return event.delta-y != 0px ? EventResult.accept : EventResult.reject;
+        }
+    }
+}
+
+/// A text field for a secret that doesn't stay: a password, a passphrase, a PIN. It is a
+/// `TextInput`, so it takes every property of one (`color`, `font-size`, `enabled`, size and
+/// position) and has no look: a config draws the frame around it. Its input type is `password`
+/// by default.
+///
+/// The text is cleared when
+/// - the field's `submitted` handler has run (Return, `accepted` of a `TextInput`);
+/// - its window is asked to hide (`Surface.visible` turns false);
+/// - `clear-after` has passed without an edit (10 s by default; `0ms` never);
+/// - `key` changes, such as the id of the request the secret answers.
+///
+/// It keeps no copy: the text is the field's `text` and what `submitted` hands to the handler,
+/// and nothing here stores it in a property. Don't bind `text` to a property of your own
+/// (`text <=> root.typed`): that copy outlives the field's clearing rules; read `field.text` where
+/// you send it, and call `field.clear()` after sending by a button.
+///
+/// Slint doesn't focus a disabled field and never gives the focus back, so the field does: one that
+/// had the keyboard focus when its `enabled` turned false takes it back when `enabled` turns true
+/// again, and one with `autofocus` takes it when it is created enabled and whenever `enabled`
+/// turns true, also if it never had it (a lock window made while the session isn't locked yet). A
+/// lock window needs no handler of its own for the wait after wrong passwords.
+///
+/// `accepted` and `edited` are the field's own: a handler set on them replaces the clearing.
+/// Use `submitted(secret)` for Return, and `typed()` for an edit.
+export component SecretField inherits TextInput {
+    /// Return was pressed with `secret` as the text; it is cleared when the handler returns.
+    callback submitted(secret: string);
+    /// The user edited the text.
+    callback typed();
+    /// How long the text stays without an edit; `0ms` keeps it until another rule clears it.
+    in property <duration> clear-after: 10s;
+    /// Whether the field takes the focus when it is created enabled and whenever `enabled` turns
+    /// true. Without it only a field that had the focus takes it back.
+    in property <bool> autofocus;
+    /// A change of this clears the text, for a field that answers one request after another.
+    in property <string> key;
+
+    /// Empties the field. Call it after sending the text by a button.
+    public function clear() {
+        root.text = "";
+    }
+
+    input-type: InputType.password;
+    single-line: true;
+
+    accepted => {
+        root.submitted(root.text);
+        root.clear();
+    }
+    edited => {
+        unsent.restart();
+        root.typed();
+    }
+
+    property <bool> had-focus;
+    changed has-focus => {
+        if root.enabled { root.had-focus = root.has-focus; }
+    }
+    changed enabled => {
+        if root.enabled && (root.had-focus || root.autofocus) { root.focus(); }
+    }
+    init => {
+        if root.enabled && root.autofocus { root.focus(); }
+    }
+
+    property <bool> asked-to-show: Surface.visible;
+    changed asked-to-show => {
+        if !root.asked-to-show {
+            root.clear();
+        }
+    }
+    changed key => { root.clear(); }
+
+    unsent := Timer {
+        interval: root.clear-after;
+        running: root.clear-after > 0ms && root.text != "";
+        triggered => { root.clear(); }
+    }
+}

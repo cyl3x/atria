@@ -1,0 +1,846 @@
+// The window type the runtime shows, and what it needs to place it.
+
+/// The layer-shell layer a window lives on. `top` (the default) is above windows; `overlay` is above
+/// fullscreen windows too; `bottom` and `background` are below windows.
+export enum Layer {
+    /// Above windows (the default).
+    top,
+    /// Above fullscreen windows too.
+    overlay,
+    /// Below windows.
+    bottom,
+    /// Below windows and what they cover, as a wallpaper is.
+    background,
+}
+
+/// The output edges a window is anchored to. Anchored to two opposite edges, it stretches between
+/// them; anchored to neither on an axis, it's centred on that axis.
+export struct Anchors {
+    /// Anchored to the top edge.
+    top: bool,
+    /// Anchored to the bottom edge.
+    bottom: bool,
+    /// Anchored to the left edge.
+    left: bool,
+    /// Anchored to the right edge.
+    right: bool,
+}
+
+/// A window's distance from the output edges it's anchored to.
+export struct Margins {
+    /// The distance from the top edge.
+    top: length,
+    /// The distance from the right edge.
+    right: length,
+    /// The distance from the bottom edge.
+    bottom: length,
+    /// The distance from the left edge.
+    left: length,
+}
+
+/// The space a window keeps other windows out of. `respect` (the default) reserves nothing and stays
+/// clear of what others reserve; `ignore` reserves nothing and extends under it; `auto` reserves the
+/// window's own depth along the edge it's anchored to, as bars do; `reserve` reserves
+/// `exclusive-size` along that edge, whatever the window's size.
+export enum ExclusiveZone {
+    /// Reserves nothing and stays clear of what others reserve (the default).
+    respect,
+    /// Reserves nothing and extends under what others reserve.
+    ignore,
+    /// Reserves the window's own depth along the edge it is anchored to, as bars do.
+    auto,
+    /// Reserves `exclusive-size` along that edge, whatever the window's size.
+    reserve,
+}
+
+/// Which parts of a window take pointer input: all of it (the default), none (clicks reach what's
+/// under it), or the `pointer-regions` only.
+export enum PointerInput {
+    /// Every part of the window takes pointer input (the default).
+    all,
+    /// No part does: clicks reach what is under the window.
+    none,
+    /// Only the `pointer-regions` do.
+    regions,
+}
+
+/// A rectangle of a window, relative to its top left corner.
+export struct PointerRegion {
+    /// The distance from the window's left edge.
+    x: length,
+    /// The distance from the window's top edge.
+    y: length,
+    /// The rectangle's width.
+    width: length,
+    /// The rectangle's height.
+    height: length,
+}
+
+/// Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`,
+/// as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
+export enum KeyboardFocus {
+    /// The window takes no keyboard input (the default).
+    none,
+    /// The window takes all of it while shown, as a switcher needs.
+    exclusive,
+    /// The window takes it when the user clicks it or the compositor focuses it.
+    on-click,
+}
+
+/// Who draws a `NormalWindow`'s title bar and border: the config (`client`, the default) or the
+/// compositor (`server`). sway honours `server` on floating windows and always decorates tiled ones;
+/// Hyprland always decorates.
+export enum Decorations {
+    /// The config draws the title bar and border (the default).
+    client,
+    /// The compositor draws them.
+    server,
+}
+
+/// What a `NormalWindow` does when the compositor asks it to close (the title bar's button,
+/// `swaymsg kill`, a key binding), as its `close-requested` callback answers: `hide` (the default)
+/// or `keep` it shown.
+export enum CloseResponse {
+    /// The window hides (the default).
+    hide,
+    /// The window stays shown.
+    keep,
+}
+
+/// Where the window owning this copy of the globals appears. `LayerWindow`, `NormalWindow` and
+/// `LockWindow` fill it when they're created and the runtime reads it; configs set the window's own
+/// properties instead.
+export global Placement {
+    /// `LayerWindow.namespace`.
+    in-out property <string> namespace;
+    /// `LayerWindow.output`.
+    in-out property <string> output;
+    /// `LayerWindow.layer`.
+    in-out property <Layer> layer;
+    /// `LayerWindow.anchors`.
+    in-out property <Anchors> anchors;
+    /// `LayerWindow.margins`.
+    in-out property <Margins> margins;
+    /// `LayerWindow.exclusive-zone`.
+    in-out property <ExclusiveZone> exclusive-zone;
+    /// `LayerWindow.exclusive-size`.
+    in-out property <length> exclusive-size;
+    /// `LayerWindow.keyboard-focus`.
+    in-out property <KeyboardFocus> keyboard-focus;
+    /// `LayerWindow.pointer-input`.
+    in-out property <PointerInput> pointer-input;
+    /// `LayerWindow.pointer-regions`.
+    in-out property <[PointerRegion]> pointer-regions;
+    /// `LayerWindow.inhibit-idle`.
+    in-out property <bool> inhibit-idle;
+    /// `LayerWindow.per-output`.
+    in-out property <bool> per-output;
+    /// `LayerWindow.starts-hidden`.
+    in-out property <bool> starts-hidden;
+    /// `LayerWindow.linger`.
+    in-out property <duration> linger;
+    /// `LayerWindow.hide-after`.
+    in-out property <duration> hide-after;
+    /// `LayerWindow.reveal-edge`.
+    in-out property <length> reveal-edge;
+    /// `LayerWindow.group`.
+    in-out property <string> group;
+    /// `LayerWindow.shown-while`.
+    in-out property <bool> shown-while;
+    /// `LayerWindow.key-navigation`.
+    in-out property <bool> key-navigation;
+    /// `LayerWindow.escape-hides`.
+    in-out property <bool> escape-hides;
+    /// Whether the window is a lock surface (`LockWindow`) and not an ordinary layer surface.
+    in-out property <bool> lock;
+    /// Whether the window is `Logic`, which never maps.
+    in-out property <bool> logic;
+    /// Whether the window is a window of the compositor's (`NormalWindow`) and not a layer surface.
+    in-out property <bool> normal;
+    /// `NormalWindow.floating`.
+    in-out property <bool> floating;
+    /// `NormalWindow.decorations`.
+    in-out property <Decorations> decorations;
+}
+
+/// Shows and hides the windows that start hidden (`LayerWindow.starts-hidden`), by
+/// their namespace. Any window's code can call them.
+export global Shell {
+    /// Shows the hidden window with this namespace. `Surface.argument` is empty in it.
+    callback show(namespace: string);
+    /// Shows the hidden window with this namespace and hands it `argument`, which it reads as
+    /// `Surface.argument` before its `shown()` and its first frame, and keeps until the next show.
+    /// A window that is shown takes the new argument too, so a panel that is open switches its
+    /// content: `Shell.show-with("panel", "network")`.
+    callback show-with(namespace: string, argument: string);
+    /// Hides the window with this namespace.
+    callback hide(namespace: string);
+    /// Shows the hidden window with this namespace if it is hidden, hides it otherwise. A
+    /// `per-output` window is hidden when any of its instances is shown.
+    callback toggle(namespace: string);
+    /// Shows the instance of the hidden `per-output` window with this namespace on the output with
+    /// this name (`Screen.name`, `DP-1`) and no other: a panel on the output whose bar was clicked
+    /// is `Shell.show-on("panel", Screen.name)`. Shows nothing when no instance is on that output.
+    callback show-on(namespace: string, output: string);
+    /// Hides the instance of the `per-output` window with this namespace on that output.
+    callback hide-on(namespace: string, output: string);
+    /// Shows the instance on that output if it is hidden, hides it otherwise.
+    callback toggle-on(namespace: string, output: string);
+}
+
+/// Answers an IPC call later. A handler (a public callback of a window, called by
+/// `atria msg call`) that cannot answer at once calls `defer()`, keeps the id it returns, and
+/// answers with `reply` or `fail` from any later event, in any window: a picker, a timer, a
+/// service's state. The caller waits meanwhile, and the shell stays responsive.
+///
+/// The call ends without an answer when the caller leaves (Ctrl-C) or the window whose handler
+/// deferred it goes away (a reload, an output that disappeared): the caller then gets an error,
+/// and a late `reply` or `fail` for it does nothing. A handler that declares a return type
+/// still returns something when it defers (`return "";`); the deferred answer replaces it.
+///
+/// Only calls from `atria msg call` can be answered later: a keybinding's `nop atria call`
+/// has nobody to answer, and `defer()` returns 0 there. If several windows declare the handler and
+/// defer, the first one's answer counts.
+export global Ipc {
+    /// Defers the answer of the call being handled, and returns its id; 0 when nobody waits for
+    /// an answer or no call is being handled. Call it inside the handler.
+    callback defer() -> int;
+    /// Answers the call with `value`, which the caller prints (nothing when it is empty).
+    callback reply(id: int, value: string);
+    /// Answers the call with an error, which the caller prints and exits non-zero for.
+    callback fail(id: int, message: string);
+}
+
+/// The output the window is on, set by the runtime: for a `per-output` window, its own output; for
+/// any other, the output its surface was last entered on (`wl_surface.enter`), which it keeps
+/// until it enters another or the window is hidden. The compositor chooses the output of a shown
+/// window, so before it says, and while the window is hidden, the properties are empty (0 and an
+/// empty name) and `output-known` is false: a `shown` handler of such a window sees them empty.
+export global Screen {
+    /// Its name, such as `DP-1`; empty while `output-known` is false.
+    in property <string> name;
+    /// Its scale: physical pixels per logical pixel, such as 1.5; 0 while `output-known` is
+    /// false.
+    in property <float> scale;
+    /// Its left edge in the compositor's logical pixel space, which layouts several outputs side
+    /// by side; 0 where the compositor doesn't say, and while `output-known` is false.
+    in property <length> x;
+    /// Its top edge in logical pixels, likewise.
+    in property <length> y;
+    /// Its width in logical pixels (the physical width over `scale`, after the output's
+    /// rotation); 0 while `output-known` is false.
+    in property <length> width;
+    /// Its height in logical pixels, likewise.
+    in property <length> height;
+    /// Whether the output is known: always for a `per-output` window, once the surface enters an
+    /// output for any other.
+    in property <bool> output-known;
+}
+
+/// The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is
+/// on screen, and whether it is asked to be, for enter and exit animations.
+export global Surface {
+    /// Shows this window, as `Shell.show` with its own namespace does; for a `per-output` window,
+    /// its own instance, on its own output only. What a window writes where it means itself:
+    /// `clicked => { Surface.hide(); }`.
+    callback show();
+    /// Hides this window (its own instance, for a `per-output` window), as `Shell.hide` does.
+    callback hide();
+    /// Shows this window if it is hidden, hides it otherwise (its own instance, for a `per-output`
+    /// window), as `Shell.toggle` does.
+    callback toggle();
+    /// Whether the window is shown: false while a window that starts hidden is hidden, and before the
+    /// first show. It changes when the window is mapped and unmapped, and stays true while it
+    /// lingers. Bind it to pause what only matters on screen, such as a `Timer`'s `running`.
+    /// Only a counting window's reads, asks and placed elements make a service work.
+    /// A window on an output the compositor has powered off (a `per-output` window on its own
+    /// output, any other window while every output is off) isn't shown until the power returns,
+    /// and while the session is locked no window but a `LockWindow` is: the compositor shows
+    /// nothing else, so nothing in them is read or sampled until it unlocks.
+    in property <bool> shown;
+    /// Whether the window is asked to be on screen, for its enter and exit animations: false at
+    /// first, true one frame after the window is shown (its first frame draws the `false` state, so
+    /// a fade-in always plays), false again as soon as it is asked to hide (`Shell.hide`, a toggle,
+    /// `shown-while` ending), while `LayerWindow.linger` keeps it mapped so the exit can play;
+    /// true again if it is shown during the linger. Bind what animates to it:
+    /// `opacity: Surface.visible ? 1 : 0; animate opacity { duration: root.linger; }`. `shown` stays
+    /// true while the window lingers.
+    in property <bool> visible;
+    /// Whether the window has the keyboard: true from the compositor giving it the keyboard
+    /// focus until it takes it away, and false again when the window hides. A window that takes
+    /// keys only on a click (`KeyboardFocus.on-click`) has it after the first click; one with
+    /// `exclusive` focus from its first frame. A popup of the window doesn't take it away on sway,
+    /// and one that closes on clicks makes the window exclusive while it is open: true then too.
+    /// Bind a focus cue to it, or close an on-demand panel when it falls to false after having been
+    /// true: `property <bool> focused: Surface.keyboard-focused;` and
+    /// `changed focused => { if !focused { Surface.hide(); } }`.
+    in property <bool> keyboard-focused;
+    /// Whether the pointer is over the window or one of its popups: true from the pointer entering
+    /// the window's surface, or a popup of it, until it leaves them all; a move from a bar into its
+    /// menu keeps it true. False while the window is hidden, and for every window but a lock
+    /// window while the session is locked. A touch screen sets nothing: a finger isn't a hovering
+    /// pointer. It changes on enter and leave only.
+    /// Bind it to what should stay while the pointer is on the window.
+    in property <bool> pointer-over;
+    /// What the last show passed: the `argument` of `Shell.show-with`, or of `atria msg show
+    /// NAMESPACE ARGUMENT`; empty after any other show (`Shell.show`, `Shell.toggle`,
+    /// `shown-while`, `atria msg show NAMESPACE`) and before the first. It is set before the
+    /// window's `shown()` and its first frame, and stays while the window is hidden, so the
+    /// content that fades out still reads it. A `show-with` to a shown window changes it in place.
+    in property <string> argument;
+}
+
+/// The machinery behind `Appear`, set by the runtime: configs use `Appear`, and the library
+/// doesn't export this.
+export global FrameClock {
+    /// How many frames something awaited in this window has completed: the runtime adds one after
+    /// the window's next frame is committed to the compositor, but only while `await-frame` was
+    /// called since the last one.
+    in property <int> frames;
+    /// Asks for `frames` to grow once after this window's next frame. Costs nothing while nobody
+    /// calls it.
+    callback await-frame();
+}
+
+/// The keyboard cursor of the window owning this copy of the globals, set by the runtime for a
+/// window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for
+/// any other window. A control draws itself as the cursor with a binding on these, not a handler:
+/// `background: Cursor.visible && Cursor.at == "audio-tab" ? Palette.accent-background : Palette.background;`
+///
+/// The cursor rests on an element with an `accessible-id`, an accessible role and a default action
+/// (`accessible-action-default`, which Return and Space run) or increment and decrement actions
+/// (which Left and Right run, as a `SliderArea` has), not `accessible-enabled: false`. It starts
+/// from the first element in reading order, and an arrow moves to the nearest element beyond the
+/// current one's edge in its direction. While a popup is open, only its elements count.
+///
+/// The first arrow only places the cursor, on the element that comes first in reading order (top,
+/// then left). After that an arrow moves it to an element beyond the current one's edge in its
+/// direction, and with none that way it stays. Sideways, an element in line with the current one
+/// (their extents overlap across the arrow's axis) beats any that isn't, so Right from a wide
+/// button reaches the narrow one beside it before a wide element up and to the right. Vertically
+/// it wins only when it is nearer, its near edge closer than the other's far edge, so Down from a
+/// narrow header reaches the short rows beside its column before a full-width row below them.
+/// Otherwise the nearest wins, measured from the current element's edge to the candidate's near
+/// edge along the arrow and between the centres across it.
+export global Cursor {
+    /// The `accessible-id` of the element the cursor is on; empty while it is on none.
+    in property <string> at;
+    /// Whether to draw the cursor: true after a navigation key moved or placed it, false again
+    /// after the pointer moves over the window and when the window hides.
+    in property <bool> visible;
+    /// The element's left edge, in the coordinates of the window, or of the popup the element is in.
+    in property <length> x;
+    /// The element's top edge, likewise.
+    in property <length> y;
+    /// The element's width.
+    in property <length> width;
+    /// The element's height.
+    in property <length> height;
+    /// Clears the cursor as a hide does (`at` empty, `visible` false, nothing remembered), so the
+    /// next navigation key places it on the first element in reading order. Call it where the
+    /// window switches its content while it stays shown, such as a panel host showing another
+    /// dropdown; otherwise the next arrow continues from the old content's last rectangle.
+    callback reset();
+}
+
+/// Turns `appeared` true after the first frame that drew it, so a new element fades in without a
+/// `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to
+/// `appear := Appear { }`. Slint animates a property only from a value it has drawn, and an
+/// element's first drawing never animates: the element's first frame shows `appeared` false, and
+/// the change to true after it is what animates.
+///
+/// Use it for the fade-in of a row a `for` adds (a popup in a list), and of a window's content on
+/// its first visible frame. A window that is hidden while the element is created draws it, and so
+/// turns `appeared`, after the window's first frame once shown. Nothing redraws while `appeared`
+/// is settled: it is assigned once, not bound to a counter.
+///
+/// It has no size: put it outside layouts, or it takes a slot and the layout's spacing.
+export component Appear {
+    /// False in the frame that first draws the element, true afterwards.
+    out property <bool> appeared;
+
+    property <int> frames: FrameClock.frames;
+    property <int> first-frame;
+
+    init => {
+        first-frame = FrameClock.frames;
+        FrameClock.await-frame();
+    }
+
+    changed frames => {
+        if (frames > first-frame) {
+            appeared = true;
+        }
+    }
+}
+
+/// Says when a consent window may act: `armed` is false while the window is hidden and for `delay`
+/// after its first frame is on screen, then true. A window that asks the user to approve something
+/// (a screen-share chooser, a password prompt, a confirmation) takes the keyboard when it appears,
+/// so a key or click meant for another window can land in it just as it maps. Put `armed := Armed { }`
+/// in the window and act on a key or click only `if armed.armed`; the window shows what it asks as
+/// before, and what it ignores is dropped, not kept.
+///
+/// It restarts when the window is shown again, and whenever `key` changes while it is shown (give it
+/// the id of the request the dialog shows, so a new request disarms it too). Act on `!event.repeat`
+/// as well: a key held down repeats into a window that arms under it. It has no size: put it
+/// outside layouts, or it takes a slot and the layout's spacing. Nothing wakes while it is armed
+/// or hidden.
+export component Armed {
+    /// How long after the first frame the window stays disarmed.
+    in property <duration> delay: 500ms;
+    /// A change of this while the window is shown disarms it again for `delay`.
+    in property <string> key;
+    /// Whether the window is on screen and `delay` has passed since its first frame.
+    out property <bool> armed: root.elapsed && Surface.visible;
+
+    property <bool> elapsed;
+    property <bool> on-screen: Surface.visible;
+    property <string> current-key: root.key;
+
+    changed on-screen => {
+        root.elapsed = false;
+    }
+    changed current-key => {
+        root.elapsed = false;
+        timer.restart();
+    }
+
+    timer := Timer {
+        interval: root.delay;
+        running: Surface.visible && !root.elapsed;
+        triggered => { root.elapsed = true; }
+    }
+}
+
+/// The keyboard's state, the same in every window, set by the runtime, and the keys a config sends
+/// to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch
+/// button. The compositor reports the state only to the window that has the keyboard.
+export global Keyboard {
+    /// Caps Lock is on. The compositor reports it only to the window that has the keyboard, so it is
+    /// right in a window that has it (a lock screen, a password or search field) and stale in one that
+    /// doesn't (a bar, an OSD): it keeps the last value from when a window last had the keyboard, and
+    /// is off until then.
+    in property <bool> caps-lock;
+    /// Num Lock is on. Unknown (off) until a window has had the keyboard, and the last value after.
+    in property <bool> num-lock;
+    /// The modifiers held while a window of the shell has the keyboard; all false while none has
+    /// it. A window that gets the keyboard sees the modifiers that came with it before
+    /// `Surface.keyboard-focused` turns true, so a switcher that opens with Alt already up closes at
+    /// once: `property <bool> released: root.open && Surface.keyboard-focused &&
+    /// !Keyboard.modifiers.alt;`
+    /// with `changed released => { if root.released { root.activate(); } }`, where `activate`
+    /// clears `open`, so a release its `key-released` handler already took doesn't commit twice.
+    in property <KeyboardModifiers> modifiers;
+    /// A text field of the shell has the focus, and the latest input the shell took was a touch on
+    /// that field's window: show an on-screen keyboard while it's true, even with a hardware
+    /// keyboard connected: `shown-while: Keyboard.touch-typing;`. A tap anywhere on a window whose
+    /// field has the focus counts, the lock screen's password field included. It turns false when
+    /// the field loses the focus, its window loses the keyboard or hides, a key comes from the
+    /// seat's keyboard, or a pointer button is pressed in any window of the shell. `send`,
+    /// `press` and `release` don't change it, and neither do touches on a window with
+    /// `KeyboardFocus.none`, the on-screen keyboard's own. The same in every window; fields of
+    /// other clients are not covered (`InputMethod` is for those).
+    in property <bool> touch-typing;
+    /// The `input-type` of the text field `touch-typing` is about (`text`, `password`, `number`
+    /// or `decimal`), so a keyboard can show a number pad; it keeps the last value while
+    /// `touch-typing` is false.
+    in property <InputType> input-type;
+    /// Ends `touch-typing` until the next touch that would start it, as an on-screen keyboard's
+    /// hide key does: a tap on the field shows the keyboard again. Changes nothing while
+    /// `touch-typing` is false.
+    callback dismiss();
+
+    /// Presses and releases a key, with the modifiers held, as the keyboard would. `text` is what
+    /// a key event carries: a `Key` from Slint (`Key.DownArrow`, `Key.Tab`, `Key.Return`,
+    /// `Key.Escape`) or typed text (`"a"`). The window of the shell that has the keyboard gets it,
+    /// the popup opened last over it if one is open, and then whichever element holds the focus
+    /// there, exactly as a key from the keyboard: arrows reach a `FocusScope`'s `key-pressed`,
+    /// `Key.Tab` and `Key.Backtab` move the focus, `Key.Escape` closes a popup. While no window of
+    /// the shell has the keyboard (every window is `KeyboardFocus.none`, or another client has it), the
+    /// window that called it gets the key. It reaches no other client: one cannot be typed into
+    /// from a config.
+    ///
+    /// The key arrives in the next event-loop iteration, not inside the call.
+    callback send(text: string, modifiers: KeyboardModifiers);
+
+    /// Presses a key and keeps it down, for a key that acts when touched and repeats or waits for
+    /// its release (an on-screen keyboard). The modifiers go down before it. Everything else is
+    /// as for `send`; a key pressed and never released stays down for the focused element, so
+    /// release it when the press ends, including when the touch is cancelled.
+    callback press(text: string, modifiers: KeyboardModifiers);
+
+    /// Releases a key `press` held, then its modifiers. It goes to the window that has the keyboard
+    /// when it is called, which is not the window of the press if the keyboard moved in between.
+    callback release(text: string, modifiers: KeyboardModifiers);
+}
+
+/// A window of the shell: a layer surface the runtime shows. A config's windows are the
+/// components `shell.slint` exports that inherit it.
+///
+/// It's as large as its content on every axis it isn't stretched along: put the content in a
+/// layout (`VerticalLayout`, `HorizontalLayout`); a layout made by `if` or `for` counts, as one
+/// written without them does. A `width` or `height` on an element outside a layout doesn't size
+/// the window; the element is centred in it, cut off where it's larger. Give a layout's items a
+/// `min-height` and not the layout a `height`, which makes it ignore its vertical padding.
+/// Its placement may be bound to anything, such as a setting: the window moves when it changes.
+/// Whether it's per output and whether it `starts-hidden` are read when it's created.
+///
+/// A window may declare the events `callback shown();` and `callback hidden();` and handle them:
+/// the runtime calls `shown` before the window's first frame, after `Surface.shown` is true and
+/// before `Surface.visible` is, and `hidden` after the window is unmapped (after its `linger`) and
+/// before any later show. A show while the window lingers, and an output that powers off and on
+/// under a shown window, call neither. They are events of the window, not IPC handlers, and they
+/// clear what a visit left (`hidden`) or start the next one (`shown`) without a `changed` on a
+/// copy of `Surface.shown`.
+///
+/// While the output it is on is powered off (DPMS), the runtime hides it, so it draws and computes
+/// nothing; it learns which outputs are off from the `wlr-output-power-management` protocol.
+/// wlroots lets only one client hold an output's power control, so while the shell runs, a tool
+/// that uses that protocol directly (`wlopm`) can't switch outputs.
+export component LayerWindow inherits Window {
+    /// The namespace compositors match rules against, such as `bar`.
+    in property <string> namespace: "atria";
+    /// The layer it lives on; `Layer.top` unless set.
+    in property <Layer> layer;
+    /// The output edges it is anchored to.
+    in property <Anchors> anchors;
+    /// Its distance from the edges it's anchored to.
+    in property <Margins> margins;
+    /// The space it keeps other windows out of; `ExclusiveZone.respect` unless set.
+    in property <ExclusiveZone> exclusive-zone;
+    /// What `ExclusiveZone.reserve` reserves.
+    in property <length> exclusive-size;
+    /// Which keyboard input it takes; `KeyboardFocus.none` unless set.
+    in property <KeyboardFocus> keyboard-focus;
+    /// Which parts take pointer input; with `PointerInput.regions`, the rectangles of
+    /// `pointer-regions`, typically bound to elements' geometry so they follow it.
+    in property <PointerInput> pointer-input;
+    /// The rectangles that take pointer input when `pointer-input` is `PointerInput.regions`.
+    in property <[PointerRegion]> pointer-regions;
+    /// Keeps the screen from blanking or locking while the window is shown.
+    in property <bool> inhibit-idle;
+    /// Moves a keyboard cursor over the window's elements with the arrow keys (the controller's
+    /// D-pad too) and activates the one under it with Return or Space: `Cursor` says where it is,
+    /// and a control draws itself with a binding on it. Left and Right step an element that has
+    /// increment and decrement actions (a `SliderArea`) instead. While a text input has the focus,
+    /// the keys go to it. The window takes these keys before its elements do, so a window whose own
+    /// `FocusScope` handles arrows leaves it off. Read when the window is created.
+    in property <bool> key-navigation;
+    /// Hides the window, as `Shell.hide` does, when an Escape press reaches it and no element
+    /// accepts it: a key handler that returns `accept` or a text field that takes the key keeps
+    /// the window, and a popup of the window takes its own Escape first. Read when the window is
+    /// created.
+    in property <bool> escape-hides;
+    /// The output the window is on, by name (`DP-1`, as `Screen.name` and `atria msg stats` name
+    /// it); empty (the default) lets the compositor choose. A named output that
+    /// doesn't exist keeps the window hidden, with a line in the log, and it shows when the output
+    /// appears (and hides again when it goes). With `per-output`, the one window is on that output
+    /// only, a bar on `DP-1`; read when the window is created. Without it, a change moves a shown
+    /// window at once: its surface is made again on the new output, because layer shell can't
+    /// move one.
+    in property <string> output;
+    /// One window on every output, following outputs as they come and go, or on the one `output`
+    /// names; otherwise one window, on the output the compositor chooses. Each instance is shown
+    /// and hidden on its own: `Shell.show` and `Shell.hide` act on all, `Shell.show-on`,
+    /// `Shell.hide-on`, `Surface.show()` and `Surface.hide()` on one, and each follows its own
+    /// `shown-while`.
+    in property <bool> per-output;
+    /// Whether the window exists hidden until `Shell.show` or IPC asks for it, instead of being
+    /// shown when the config loads (the default). A hidden window shows the current state of every
+    /// service, so its `changed` handlers run on every update, and its `Timer`s see current values.
+    in property <bool> starts-hidden;
+    /// How long a window asked to hide stays mapped, so that an exit animation bound to
+    /// `Surface.visible` can play; `0ms` (the default) unmaps it at once. While it lingers the window
+    /// takes no keyboard and no pointer input, so keystrokes and clicks go where they would after the
+    /// hide; showing it again cancels the unmap. Read when the window is created.
+    in property <duration> linger;
+    /// Hides the window this long after it was last shown, as `Shell.hide` hides it (`linger`
+    /// plays), so that an OSD needs no timer: `hide-after: 1500ms;`. `0ms` (the default) never
+    /// hides it. Every show starts the countdown again: `Shell.show`, `Shell.toggle` that shows,
+    /// the IPC `show`, `shown-while` turning true, and a show while the window lingers. Any other
+    /// hide ends it. It counts for a window that `starts-hidden`, and
+    /// is read when the window is created.
+    in property <duration> hide-after;
+    /// While the window is hidden, the thickness of a strip along its edge that shows the window
+    /// when the pointer reaches it (or a finger touches it), as `Shell.show` does: a dock that
+    /// hides needs no window of its own to sense the output's edge. `0px` (the default) keeps
+    /// the window to what shows it. The strip is a transparent layer surface on the window's layer
+    /// and output, with no frames and no timers, and it exists only while the window is hidden
+    /// (not while it lingers) and the session isn't locked.
+    ///
+    /// The edge is the one side the window is anchored to without an anchored opposite: `bottom`
+    /// alone or with `left` and `right` is the bottom edge. The strip is as long as the window
+    /// is along the edge (the output's whole side where the anchors stretch it) and sits on the
+    /// output's edge, whatever margin the window keeps there: a pointer pushed against the edge
+    /// reaches it. The margins along the edge apply to it. A window anchored to none, to two opposite sides only, or to a corner has
+    /// no edge: the property does nothing there, and `atria check` warns. A `per-output` window
+    /// has a strip on every output where it is hidden, and the pointer reaching the strip of one
+    /// output shows the window on that output only. Hiding stays the config's (`shown-while`, `Shell.hide`,
+    /// `escape-hides`): the runtime only reveals. Only a window that `starts-hidden` has it. The
+    /// compositor sends the window no enter while the pointer stays where the strip was, so
+    /// `Surface.pointer-over` and hover turn true at the pointer's next move over the window.
+    in property <length> reveal-edge;
+    /// A name that makes windows exclusive: showing a window hides the other shown windows with
+    /// the same non-empty `group`, as `Shell.hide` does (`linger` plays), so a menu and a panel
+    /// that must not be open together need no hide in their `shown()` handlers. The windows are
+    /// hidden whenever one is shown by `Shell.show`, `Shell.toggle`, `shown-while` or IPC; windows
+    /// that start shown aren't hidden at load. Empty (the default) is no group. Read when the
+    /// window is created.
+    in property <string> group;
+    /// Shows the window while the condition bound to it holds, and hides it when it stops, so that a
+    /// dialog or a popup needs no code to show itself: `shown-while: Pinentry.has-request;`. Bind it in
+    /// the component that inherits `LayerWindow`, with `starts-hidden: true`, which it needs: the
+    /// runtime follows the condition of every window that starts hidden, however it binds it (its
+    /// own body, `<=>`, a base component), and `atria check` warns
+    /// (`shown-while-starts-shown`) about a window that binds it and starts shown, where it does
+    /// nothing. The window is shown at once if the condition holds when it is created.
+    ///
+    /// Only the changes count: the window is shown as `Shell.show` shows it when the condition turns
+    /// true and hidden as `Shell.hide` hides it (`linger` plays) when it turns false. `Shell.show`,
+    /// `Shell.hide`, `Shell.toggle` and IPC keep working in between, and the last one wins: a window
+    /// that hides itself while the condition holds stays hidden until it turns false and true
+    /// again. A `per-output` window follows it per instance: each output's window is shown
+    /// while its own condition holds, and one that reads `Screen.name` or `Surface` state (the
+    /// bar of its own output) differs between outputs.
+    in property <bool> shown-while;
+
+    background: transparent;
+
+    init => {
+        Placement.namespace = root.namespace;
+        Placement.output = root.output;
+        Placement.layer = root.layer;
+        Placement.anchors = root.anchors;
+        Placement.margins = root.margins;
+        Placement.exclusive-zone = root.exclusive-zone;
+        Placement.exclusive-size = root.exclusive-size;
+        Placement.keyboard-focus = root.keyboard-focus;
+        Placement.pointer-input = root.pointer-input;
+        Placement.pointer-regions = root.pointer-regions;
+        Placement.inhibit-idle = root.inhibit-idle;
+        Placement.per-output = root.per-output;
+        Placement.starts-hidden = root.starts-hidden;
+        Placement.linger = root.linger;
+        Placement.hide-after = root.hide-after;
+        Placement.reveal-edge = root.reveal-edge;
+        Placement.group = root.group;
+        Placement.shown-while = root.shown-while;
+        Placement.key-navigation = root.key-navigation;
+        Placement.escape-hides = root.escape-hides;
+    }
+
+    // a binding on these, say to a setting, moves the window while it's shown; a two-way binding
+    // to the global would be lost to the config's own binding
+    changed namespace => { Placement.namespace = root.namespace; }
+    changed output => { Placement.output = root.output; }
+    changed layer => { Placement.layer = root.layer; }
+    changed anchors => { Placement.anchors = root.anchors; }
+    changed margins => { Placement.margins = root.margins; }
+    changed exclusive-zone => { Placement.exclusive-zone = root.exclusive-zone; }
+    changed exclusive-size => { Placement.exclusive-size = root.exclusive-size; }
+    changed keyboard-focus => { Placement.keyboard-focus = root.keyboard-focus; }
+    changed pointer-input => { Placement.pointer-input = root.pointer-input; }
+    changed pointer-regions => { Placement.pointer-regions = root.pointer-regions; }
+    changed inhibit-idle => { Placement.inhibit-idle = root.inhibit-idle; }
+    changed shown-while => { Placement.shown-while = root.shown-while; }
+    changed per-output => { Placement.per-output = root.per-output; }
+    changed starts-hidden => { Placement.starts-hidden = root.starts-hidden; }
+    changed linger => { Placement.linger = root.linger; }
+    changed hide-after => { Placement.hide-after = root.hide-after; }
+    changed reveal-edge => { Placement.reveal-edge = root.reveal-edge; }
+    changed key-navigation => { Placement.key-navigation = root.key-navigation; }
+}
+
+/// Logic that belongs to no window: watchers that react to a service (`changed` handlers), IPC
+/// handlers (`callback` declarations that `atria msg call` reaches), timers, idle steps. A config
+/// exports a component that inherits it, with nothing to draw:
+///
+/// ```slint
+/// export component Watcher inherits Logic {
+///     property <bool> charging: Power.summary.state == PowerChargeState.charging;
+///     changed charging => { /* … */ }
+/// }
+/// ```
+///
+/// The runtime creates it with the config and keeps it until the config reloads. It never maps and
+/// no `Shell.show`, `Shell.hide`, `Shell.toggle` or IPC `show` reaches it, so no output sees it and
+/// nothing draws; it counts, so what it reads, asks and places keeps services working for as long
+/// as the shell runs, which is where servers and agents (`NetworkSecretAgent`) go.
+/// `Surface.shown` is true in it, so a `Timer { running: … }` bound to it runs. An ask a binding
+/// in it calls (`Sources.output`, `Calculator.result`) is served: the runtime settles it after
+/// the `changed` handlers that read it, as a frame does in a window that draws. The runtime
+/// builds its rows and settles it after every command (a keybinding, `atria msg`, a service's
+/// update) and every frame of a window that draws, so an `if` a click toggles takes effect at
+/// once; one that only a `Timer` in it toggles waits for the next of these. It has no placement,
+/// no `shown()` or `hidden()` events. A `for` in it still follows service updates (the runtime
+/// builds the rows, since no frame does), so a layout in it can count a list's rows. It costs the
+/// creation of a window the platform never maps: some heap, and no resident memory.
+export component Logic inherits Window {
+    init => {
+        Placement.namespace = "atria-logic";
+        Placement.starts-hidden = true;
+        Placement.logic = true;
+    }
+}
+
+/// A window of the shell shown while the session is locked: the output's lock surface, which the
+/// compositor sizes to the whole output. The runtime makes one on every output when the session
+/// locks (`Lock.lock()`, `loginctl lock-session`), follows outputs as they come and go, and takes
+/// them down when one of `Lock`'s authentication methods succeeds; nothing else unlocks. A config
+/// that imports `Lock` declares one, and a lock is refused without it: the compositor shows
+/// nothing but these windows while locked.
+///
+/// It takes the keyboard and pointer as the compositor gives them, and has no placement; the config
+/// sets its `background`, which stays opaque by default (black): a transparent lock window would
+/// show the compositor's colour for an unpainted lock, and a config binds its content to `Lock` and
+/// `Screen.name`. A `PopupWindow` in it is drawn inside the window.
+export component LockWindow inherits Window {
+    background: #000000;
+    init => {
+        Placement.namespace = "atria-lock";
+        Placement.per-output = true;
+        Placement.lock = true;
+    }
+}
+
+/// A window of the compositor's, an ordinary application window: the compositor places it, gives it
+/// the keyboard and draws its frame if it does. Use it for a dialog or a tiled panel that behaves
+/// like any program's window; a bar, an overlay or anything that must sit above fullscreen windows
+/// stays a `LayerWindow`.
+///
+/// Its `title`, `icon`, and minimum and maximum size (from the root layout) are Slint's own. The preferred size is the initial one; the compositor's size wins where it names one
+/// (tiled, maximised, resized by the user). Without `floating` the window tiles on tiling
+/// compositors and can be resized; `floating: true` sends the preferred size as both minimum and
+/// maximum, which sway and Hyprland float and centre, and the window can't be resized. Put the content
+/// in a layout, as for a `LayerWindow`.
+///
+/// It takes `namespace` (as the app id), `starts-hidden`, `shown-while`, `linger`, `hide-after`,
+/// `inhibit-idle`, `key-navigation` and `escape-hides` as `LayerWindow` does, and none of its placement:
+/// `layer`, `anchors`, `margins`, `exclusive-zone`, `keyboard-focus`, `per-output` and the pointer
+/// regions belong to layer shell. The compositor gives it the keyboard when it maps (a window that
+/// needs keys the user didn't mean for it keeps `Armed`), nothing shows it while the session is
+/// locked, and a window of another program can cover it. `linger` keeps it mapped while it fades,
+/// without clicks; it keeps the keyboard until it unmaps. Closing it from the compositor (the title
+/// bar's button, `swaymsg kill`) hides the window, which then stays hidden until `Shell.show` shows it
+/// again, windows that start shown included. A window that wants to be asked first (unsaved
+/// text, a request to cancel) declares the callback and answers it; Slint has no such callback of its
+/// own in `.slint`, so the component declares it itself:
+///
+/// ```slint
+/// callback close-requested() -> CloseResponse;
+/// close-requested => { Polkit.cancel(Polkit.request.id); CloseResponse.hide }
+/// ```
+///
+/// A handler answering `CloseResponse.keep` keeps the window shown. `atria msg call` doesn't list
+/// it among the handlers.
+export component NormalWindow inherits Window {
+    /// The application id compositors match rules against and window lists show, such as
+    /// `my-settings`.
+    in property <string> namespace: "atria";
+    /// A fixed size at the content's preferred one, so that tiling compositors float and centre
+    /// the window; read before the window maps, followed afterwards for the size.
+    in property <bool> floating;
+    /// Who draws the title bar and border; `Decorations.client` unless set.
+    in property <Decorations> decorations;
+    /// Keeps the screen from blanking or locking while the window is shown.
+    in property <bool> inhibit-idle;
+    /// As `LayerWindow.key-navigation`.
+    in property <bool> key-navigation;
+    /// As `LayerWindow.escape-hides`.
+    in property <bool> escape-hides;
+    /// As `LayerWindow.starts-hidden`.
+    in property <bool> starts-hidden;
+    /// As `LayerWindow.linger`.
+    in property <duration> linger;
+    /// As `LayerWindow.hide-after`.
+    in property <duration> hide-after;
+    /// As `LayerWindow.group`.
+    in property <string> group;
+    /// As `LayerWindow.shown-while`.
+    in property <bool> shown-while;
+
+    init => {
+        Placement.normal = true;
+        Placement.namespace = root.namespace;
+        Placement.floating = root.floating;
+        Placement.decorations = root.decorations;
+        Placement.inhibit-idle = root.inhibit-idle;
+        Placement.starts-hidden = root.starts-hidden;
+        Placement.linger = root.linger;
+        Placement.hide-after = root.hide-after;
+        Placement.group = root.group;
+        Placement.shown-while = root.shown-while;
+        Placement.key-navigation = root.key-navigation;
+        Placement.escape-hides = root.escape-hides;
+    }
+
+    changed namespace => { Placement.namespace = root.namespace; }
+    changed floating => { Placement.floating = root.floating; }
+    changed decorations => { Placement.decorations = root.decorations; }
+    changed inhibit-idle => { Placement.inhibit-idle = root.inhibit-idle; }
+    changed shown-while => { Placement.shown-while = root.shown-while; }
+    changed starts-hidden => { Placement.starts-hidden = root.starts-hidden; }
+    changed linger => { Placement.linger = root.linger; }
+    changed hide-after => { Placement.hide-after = root.hide-after; }
+    changed key-navigation => { Placement.key-navigation = root.key-navigation; }
+}
+
+/// What a drag carries that a program can take: a text, the absolute paths of files, or both.
+export struct DragContent {
+    /// The text; empty when there is none.
+    text: string,
+    /// The absolute paths of the files; empty when there are none.
+    paths: [string],
+}
+
+/// What a `data-transfer` carries, for the drops a `DropArea` takes and the drags a `DragArea`
+/// offers. Slint code can't look inside a `data-transfer`, so these functions read and build one:
+/// `let content = DragData.read(event.data);` in a `dropped` handler,
+/// `data: DragData.offer({ text: root.title });` on a `DragArea`. They are pure and cheap: each
+/// allocates only its answer.
+///
+/// A `DropArea` takes a text (`text/plain;charset=utf-8`, `UTF8_STRING`, `text/plain`) and a list
+/// of local files (`text/uri-list`); anything else is refused, so the compositor shows no drop and
+/// `can-drop` never runs. A text must be valid UTF-8 and at most 1 MiB. A list is at most 64 KiB
+/// and 512 entries, and every entry is a `file:///absolute/path` with no `..`, query or fragment:
+/// one bad entry refuses the whole list, and the text of the same drag is taken if it has one.
+/// Images are not taken. Nothing is taken while the session is locked.
+///
+/// The content is read once each time a drag enters the window, so the first `can-drop` follows
+/// the enter by a few milliseconds. A source that is slower than a second, too large or not text is
+/// refused for that enter and not asked again while the drag moves on. `can-drop` returns the
+/// action the window takes: `event.proposed-action` is the source's first choice (move, else copy),
+/// the compositor shows it, and a drop is finished with it. A `dropped` that returns
+/// `DragAction.none` cancels the drag at the source. `event.position` is in the window's logical
+/// pixels at every scale. `has-drag` is true while an accepted drag is over the area, also one from
+/// another program, and false again when the drag leaves, the window hides, the session locks or a
+/// reload replaces the window. A drop can carry both a text and paths; read it once into a `let`
+/// where a handler needs both. A compositor without `wl_data_device_manager` version 3 doesn't
+/// tell a source's actions, and a drop is then a copy.
+///
+/// A `DragArea` whose `data` is built with `offer` starts a drag that other programs take as well.
+/// It offers the text (as `text/plain;charset=utf-8`, `UTF8_STRING` and `text/plain`) and the
+/// absolute paths (as a `text/uri-list` of percent-encoded `file://` URLs). Data with neither stays
+/// a drag inside the window, and so does a `DragArea` whose data is only an image. Whatever program
+/// is under the pointer gets the text and the paths when it asks for them, so no secret belongs in
+/// a `DragArea`'s `data`. A `DropArea` of this window or of another one of the shell takes the
+/// drag as it takes one from another program: a text or paths, nothing else of the data.
+///
+/// `drag-finished(action)` runs once when the drag is over: `copy` or `move` is the action the
+/// target chose when it said it was done, `none` when the drag was cancelled (released over
+/// nothing, the target refused or died, or no target finished within ten seconds of the drop). A
+/// drag the compositor doesn't start (a second button held, a session lock, a window that holds no
+/// pointer) goes on inside the window. The window stays shown while its own drag is under way: a
+/// hide, a toggle, `hide-after`, a group's other window or Escape waits until it has ended. During
+/// the drag the window sees no pointer (it gets a leave) and no key. `drag-image` is the icon that
+/// follows the pointer: at most 256x256 pixels, none for a larger or empty one. A drag started in
+/// a `PopupWindow` may be cut short, because the compositor may close the popup when the drag takes
+/// the pointer.
+export global DragData {
+    /// What `data` carries. A path that isn't valid UTF-8 is left out.
+    pure callback read(data: data-transfer) -> DragContent;
+    /// Data that offers `content`. A relative path is dropped, because only absolute ones can go to
+    /// another program; empty content gives empty data.
+    pure callback offer(content: DragContent) -> data-transfer;
+}

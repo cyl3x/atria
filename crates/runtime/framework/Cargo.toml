@@ -1,0 +1,34 @@
+[package]
+name = "atria-framework"
+description = "The config's windows on screen, the IPC endpoint, config and settings watching, and the hand-written part of the @atria Slint library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+atria-core.workspace = true
+atria-ipc.workspace = true
+atria-wayland.workspace = true
+# O_NOFOLLOW for the IPC lock file
+rustix.workspace = true
+slint.workspace = true
+tracing.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "macros", "io-util", "sync"] }
+tokio-util.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+i-slint-backend-testing.workspace = true
+# compiles the library's files, to test them as a config would use them
+slint-interpreter.workspace = true
+proptest.workspace = true
+spin_on.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true
