@@ -1,0 +1,192 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+import { AttemptStatus } from "attempt.slint";
+
+/// Where the request being answered stands.
+export enum PolkitPhase {
+    /// The helper is starting, or PAM hasn't asked yet.
+    starting,
+    /// PAM asks `prompt`; `answer` answers it.
+    prompt,
+    /// An answer was sent and PAM checks it, which takes seconds after a refusal.
+    checking,
+    /// The helper ended without a verdict on an answer, for instance for a locked account: the last
+    /// of `notices` says what it reported. Only `cancel` or another identity ends the request.
+    failed,
+}
+
+/// A fact about the request that polkit or the requesting program gave.
+export struct PolkitDetail {
+    /// The key, such as `polkit.message` or `command_line`.
+    key: string,
+    /// Its value.
+    value: string,
+}
+
+/// A user who may authenticate the request.
+export struct PolkitIdentity {
+    /// The login name `select-identity` takes.
+    id: string,
+    /// The name to show: the account's full name, or its login name.
+    name: string,
+}
+
+/// Something PAM said during the request that needs no answer.
+export struct PolkitNotice {
+    /// Whether it reports a problem rather than what to do next.
+    error: bool,
+    /// The message, such as `Place your finger on the reader`.
+    text: string,
+}
+
+/// A request polkit asks the user to authorize.
+export struct PolkitRequest {
+    /// Counts up with every request, as text. `answer`, `select-identity` and `cancel` take it, and
+    /// a call for another request does nothing: polkitd may replace the request while the user
+    /// types. Clear the answer field when it changes.
+    id: string,
+    /// Where the request is.
+    phase: PolkitPhase,
+    /// What polkit asks to authorize, such as `org.freedesktop.policykit.exec`.
+    action-id: string,
+    /// The text polkit gives for the action, such as
+    /// `Authentication is needed to run `/bin/true` as the super user`.
+    message: string,
+    /// The action's icon name, for `Icons.icon`; empty when it has none.
+    icon-name: string,
+    /// What else polkit knows about the request, sorted by key.
+    details: [PolkitDetail],
+    /// The users who may authenticate the request, in polkit's order; never empty.
+    identities: [PolkitIdentity],
+    /// The `id` of the user being authenticated: the user the shell runs as where the request
+    /// allows it, else the first identity.
+    identity-id: string,
+    /// PAM's question while `prompt`, such as `Password:`; empty otherwise.
+    prompt: string,
+    /// Whether the answer to `prompt` is hidden, as a password's is.
+    prompt-secret: bool,
+    /// What PAM said during the request, oldest first: what a fingerprint reader or a security key
+    /// asks for, or what went wrong. Empty again once an answer was sent, and after another
+    /// identity is picked.
+    notices: [PolkitNotice],
+    /// How many answers PAM refused since this identity was chosen; 0 again after another identity
+    /// is picked or the session was locked. The helper asks again after each refusal. The
+    /// wrong-password notice is the config's: polkit's helper sends no message for a refusal, as
+    /// GNOME's and `pkttyagent`'s agents write their own. Show one, translated, while `failures` is
+    /// above 0 and `phase` isn't `checking`; `answer-attempt` of this request is `failed` as
+    /// `wrong-secret` meanwhile.
+    failures: int,
+}
+
+/// Why an answer failed: what `Polkit.answer-attempt` says when it has failed.
+export enum PolkitFailureReason {
+    /// It didn't work, and the service doesn't say why.
+    failed,
+    /// The service isn't running, or went away while the answer was checked.
+    unavailable,
+    /// The request isn't the one being answered: polkitd replaced or ended it, or it was cancelled.
+    not-found,
+    /// The request takes no answer now: PAM hasn't asked, or an answer is being checked.
+    not-allowed,
+    /// It didn't end in time.
+    timed-out,
+    /// The answer isn't one PAM can take: it has a line break, or is longer than 510 bytes.
+    invalid,
+    /// PAM refused the answer. The helper asks again, and `failures` counts it.
+    wrong-secret,
+    /// The helper ended without a verdict (a locked account, or a helper that broke): only `cancel`
+    /// or another identity ends the request. `detail` is what it reported.
+    ended,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct PolkitFailure {
+    /// The reason, to decide on.
+    reason: PolkitFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct PolkitAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: PolkitFailure,
+}
+
+/// The session's Polkit authentication agent: polkit asks to authorize an action, the user answers
+/// PAM's questions here, and polkit's own helper checks the answers. The shell is the session's
+/// agent only while a `Logic` window places `PolkitAgent {}`; without one another agent
+/// (polkit-gnome) may serve the session. Requests are answered one at a time; show the dialog while
+/// `Polkit.has-request`, which reads the request from `Polkit.request`.
+///
+/// `request` is meaningful while `has-request`. The helper that asks PAM starts once a window that
+/// shows the global has presented a frame on an output, so `request.phase` is `starting` while the
+/// dialog is out of sight, an output that is off included; a dialog needs nothing for it. A request
+/// that no window shows within five seconds is cancelled. Show the request's `details` (the program
+/// and command line of a `pkexec`) next to the `message`, since the user decides on them.
+export global Polkit {
+    /// Whether the service runs and a helper can be reached. While it isn't, `has-request` stays
+    /// false and the actions do nothing. Its `availability` is `not-running` without a polkit
+    /// helper or polkitd, and `in-use` while another agent is registered for the session, such as
+    /// polkit-gnome.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether polkit asks something: show the dialog.
+    in property <bool> has-request;
+    /// The request being answered; meaningful while `has-request`.
+    in property <PolkitRequest> request;
+    /// How many more requests wait behind this one.
+    in property <int> queued;
+    /// Answers `prompt` of the request `request-id` names. Its attempt
+    /// (`answer-attempt(request-id)`) is `busy` while PAM checks, then `done` once PAM accepted, or
+    /// `failed`: `wrong-secret` for a refusal, `ended` where the helper gave up, `not-found` for
+    /// another request than the one being answered, `not-allowed` unless its `phase` is `prompt`,
+    /// `invalid` for an answer with a line break or over 510 bytes. The text isn't kept, logged, or
+    /// put in any state: clear the field that held it.
+    ///
+    /// A command.
+    callback answer(request-id: string, text: string);
+    /// Authenticates the request `request-id` names as another of the `identities`, starting over;
+    /// does nothing for a user that isn't one, or for another request.
+    ///
+    /// A command.
+    callback select-identity(request-id: string, identity-id: string);
+    /// Cancels the request `request-id` names, if it is the one being answered: polkit learns that
+    /// the user refused.
+    ///
+    /// A command.
+    callback cancel(request-id: string);
+    /// How the latest `answer` call on this request-id went, as any window, key binding and
+    /// `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched
+    /// it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the
+    /// `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks
+    /// for what is already under way joins it.
+    pure callback answer-attempt(request-id: string) -> PolkitAttempt;
+    /// Used by `PolkitAgent`; not for configs.
+    pure callback activity-polkit-agent() -> bool;
+}
+
+/// Makes the shell the session's authentication agent while it exists: polkit's requests show in
+/// `Polkit.request`, answered by `answer`, `select-identity` and `cancel`. Place it in a `Logic`
+/// window, with the dialog that shows them.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component PolkitAgent {
+    property <bool> active: Polkit.activity-polkit-agent();
+    changed active => {}
+}
