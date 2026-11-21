@@ -1,0 +1,16 @@
+{
+  "change": "run",
+  "binding": {
+    "command": "nop atria call x",
+    "event_state_mask": [
+      "Mod4"
+    ],
+    "input_codes": [],
+    "input_code": 0,
+    "symbols": [
+      "F9"
+    ],
+    "symbol": "F9",
+    "input_type": "keyboard"
+  }
+}

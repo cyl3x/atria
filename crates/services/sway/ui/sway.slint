@@ -1,0 +1,139 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// An output's mode.
+export struct SwayMode {
+    /// Its width in physical pixels, before the rotation.
+    width: int,
+    /// Its height in physical pixels, before the rotation.
+    height: int,
+    /// Its refresh rate in hertz; 0 when the output doesn't say.
+    refresh: float,
+}
+
+/// An output (a monitor). Non-desktop outputs, such as VR headsets, aren't listed.
+export struct SwayOutput {
+    /// The connector's name, such as `eDP-1`.
+    id: string,
+    /// The manufacturer as the monitor reports it; `Unknown` when it doesn't.
+    make: string,
+    /// The model as the monitor reports it; `Unknown` when it doesn't.
+    model: string,
+    /// The serial number as the monitor reports it; `Unknown` when it doesn't.
+    serial: string,
+    /// Whether it is enabled.
+    active: bool,
+    /// Whether it's powered on; sway can power an enabled output off.
+    powered: bool,
+    /// Whether it has the seat's focus.
+    focused: bool,
+    /// The left edge of its logical rectangle in the layout.
+    x: int,
+    /// The top edge of its logical rectangle in the layout.
+    y: int,
+    /// The width of its logical rectangle.
+    width: int,
+    /// The height of its logical rectangle.
+    height: int,
+    /// Its scale; 1 for a disabled output.
+    scale: float,
+    /// Its current mode; all zero for a disabled output.
+    mode: SwayMode,
+    /// Its rotation in degrees as sway's `transform` names it: 0, 90, 180, or 270.
+    rotation: int,
+    /// Whether sway's `transform` flips it.
+    flipped: bool,
+    /// Whether it shows a workspace; `current-workspace-id` is meaningful while it does.
+    has-current-workspace-id: bool,
+    /// The id of the workspace shown on it.
+    current-workspace-id: string,
+}
+
+/// A window's relation to the scratchpad.
+export enum SwayScratchpad {
+    /// It doesn't belong to the scratchpad.
+    none,
+    /// It's hidden in the scratchpad: it has no workspace or output.
+    hidden,
+    /// It belongs to the scratchpad and `scratchpad show` brought it out onto a workspace.
+    shown,
+}
+
+/// A window of the scratchpad.
+export struct SwayWindow {
+    /// sway's container id, which a `[con_id=…]` criterion takes. Stable while the window exists.
+    id: int,
+    /// The app id, or the X11 class; empty when it has neither.
+    app-id: string,
+    /// Its title; empty when it has none.
+    title: string,
+    /// The id of its workspace; empty while it is hidden in the scratchpad.
+    workspace-id: string,
+    /// The id of its workspace's output; empty while it is hidden in the scratchpad.
+    output: string,
+    /// Whether it has the seat's focus.
+    focused: bool,
+    /// Whether it asks for attention.
+    urgent: bool,
+    /// Whether it floats.
+    floating: bool,
+    /// Whether it is fullscreen itself.
+    fullscreen: bool,
+    /// Its tab group: the id of the outermost tabbed or stacked container around it, or its own id.
+    /// The windows of one tab group share it.
+    group: int,
+    /// The left edge of its box in logical pixels, relative to its workspace's origin; 0 while it
+    /// is hidden in the scratchpad.
+    x: int,
+    /// The top edge of its box, as `x`.
+    y: int,
+    /// The width of its box in logical pixels.
+    width: int,
+    /// The height of its box in logical pixels.
+    height: int,
+    /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
+    /// container, not hidden by a fullscreen window, and not in the scratchpad.
+    visible: bool,
+    /// Its place in its workspace's stacking order, 0 at the bottom: the tiled windows in tree
+    /// order, then the floating ones as sway stacks them.
+    z: int,
+    /// Its relation to the scratchpad.
+    scratchpad: SwayScratchpad,
+}
+
+/// What only sway has: the outputs, the scratchpad, the binding mode, raw commands. A config that
+/// imports `Sway` is sway-specific; windows and workspaces are `Compositor`'s.
+export global Sway {
+    /// Whether the service reaches sway; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// The outputs in sway's order, disabled ones included. Rows keep their place by `id`.
+    in property <[SwayOutput]> outputs;
+    /// The windows that belong to the scratchpad: the hidden ones first, then those shown on a
+    /// workspace. Rows keep their place by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[SwayWindow]> scratchpad;
+    /// The binding mode sway is in, such as `resize`; empty in the default mode, which is not a
+    /// legal mode name.
+    in property <string> mode;
+    /// Runs a sway command, such as `mode resize`.
+    ///
+    /// A command.
+    callback run(command: string);
+    /// Reads sway's tree, workspaces and outputs again. sway sends no event when a layer surface's
+    /// exclusive zone changes the workspaces' rectangles. The shell reads again by itself when the
+    /// zone of one of its own windows takes effect, so a config calls this only for the zones of
+    /// other programs' surfaces.
+    ///
+    /// A command.
+    callback refresh();
+}

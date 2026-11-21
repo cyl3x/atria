@@ -1,0 +1,1496 @@
+{
+  "id": 1,
+  "type": "root",
+  "orientation": "horizontal",
+  "percent": null,
+  "urgent": false,
+  "marks": [],
+  "focused": false,
+  "layout": "splith",
+  "border": "none",
+  "current_border_width": 0,
+  "rect": {
+    "x": 0,
+    "y": 0,
+    "width": 3840,
+    "height": 1080
+  },
+  "deco_rect": {
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0
+  },
+  "window_rect": {
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0
+  },
+  "geometry": {
+    "x": 0,
+    "y": 0,
+    "width": 0,
+    "height": 0
+  },
+  "name": "root",
+  "window": null,
+  "nodes": [
+    {
+      "id": 2147483647,
+      "type": "output",
+      "orientation": "horizontal",
+      "percent": null,
+      "urgent": false,
+      "marks": [],
+      "focused": false,
+      "layout": "output",
+      "border": "none",
+      "current_border_width": 0,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 3840,
+        "height": 1080
+      },
+      "deco_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "window_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "geometry": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "name": "__i3",
+      "window": null,
+      "nodes": [
+        {
+          "id": 2147483646,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 3840,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "__i3_scratch",
+          "window": null,
+          "nodes": [],
+          "floating_nodes": [
+            {
+              "id": 22,
+              "type": "floating_con",
+              "orientation": "none",
+              "percent": null,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 478,
+                "y": 121,
+                "width": 964,
+                "height": 833
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 960,
+                "height": 806
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "hidden",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "user_on",
+              "scratchpad_state": "fresh",
+              "pid": 3096090,
+              "app_id": "hidden",
+              "foreign_toplevel_identifier": "8f2ca26616a83bdf2f74c228e085b26c",
+              "visible": false,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            }
+          ],
+          "focus": [
+            22
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null
+        }
+      ],
+      "floating_nodes": [],
+      "focus": [
+        2147483646
+      ],
+      "fullscreen_mode": 0,
+      "sticky": false,
+      "floating": null,
+      "scratchpad_state": null
+    },
+    {
+      "id": 3,
+      "type": "output",
+      "orientation": "none",
+      "percent": 0.5,
+      "urgent": false,
+      "marks": [],
+      "focused": false,
+      "layout": "output",
+      "border": "none",
+      "current_border_width": 0,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "deco_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "window_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "geometry": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "name": "HEADLESS-1",
+      "window": null,
+      "nodes": [
+        {
+          "id": 4,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "1",
+          "window": null,
+          "nodes": [
+            {
+              "id": 5,
+              "type": "con",
+              "orientation": "none",
+              "percent": 0.5,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 0,
+                "y": 25,
+                "width": 960,
+                "height": 1055
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 25
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 956,
+                "height": 1053
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "left",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none",
+              "pid": 3095505,
+              "app_id": "left",
+              "foreign_toplevel_identifier": "c3de194c0ca9be6a40c62ace795b25e4",
+              "visible": true,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            },
+            {
+              "id": 6,
+              "type": "con",
+              "orientation": "none",
+              "percent": 0.5,
+              "urgent": false,
+              "marks": [],
+              "focused": true,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 960,
+                "y": 25,
+                "width": 960,
+                "height": 1055
+              },
+              "deco_rect": {
+                "x": 960,
+                "y": 0,
+                "width": 960,
+                "height": 25
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 956,
+                "height": 1053
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "right",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none",
+              "pid": 3095544,
+              "app_id": "right",
+              "foreign_toplevel_identifier": "d64c5d4e77d291d5588279320e5a5915",
+              "visible": true,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            }
+          ],
+          "floating_nodes": [
+            {
+              "id": 7,
+              "type": "floating_con",
+              "orientation": "none",
+              "percent": 0.11275945216049384,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": -200,
+                "y": -75,
+                "width": 598,
+                "height": 366
+              },
+              "deco_rect": {
+                "x": -200,
+                "y": -100,
+                "width": 598,
+                "height": 25
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 594,
+                "height": 364
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "float",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "user_on",
+              "scratchpad_state": "none",
+              "pid": 3095590,
+              "app_id": "float",
+              "foreign_toplevel_identifier": "8311972bf81c4e763eab0dbbddd1ecfe",
+              "visible": true,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            }
+          ],
+          "focus": [
+            6,
+            5,
+            7
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null,
+          "num": 1,
+          "output": "HEADLESS-1",
+          "representation": "H[left right]"
+        },
+        {
+          "id": 8,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "2",
+          "window": null,
+          "nodes": [
+            {
+              "id": 10,
+              "type": "con",
+              "orientation": "none",
+              "percent": 1.0,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "tabbed",
+              "border": "none",
+              "current_border_width": 0,
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "window_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "name": null,
+              "window": null,
+              "nodes": [
+                {
+                  "id": 9,
+                  "type": "con",
+                  "orientation": "none",
+                  "percent": 1.0,
+                  "urgent": false,
+                  "marks": [],
+                  "focused": false,
+                  "layout": "none",
+                  "border": "normal",
+                  "current_border_width": 2,
+                  "rect": {
+                    "x": 0,
+                    "y": 25,
+                    "width": 1920,
+                    "height": 1055
+                  },
+                  "deco_rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 640,
+                    "height": 25
+                  },
+                  "window_rect": {
+                    "x": 2,
+                    "y": 0,
+                    "width": 1916,
+                    "height": 1053
+                  },
+                  "geometry": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 696,
+                    "height": 494
+                  },
+                  "name": "tab-a",
+                  "window": null,
+                  "nodes": [],
+                  "floating_nodes": [],
+                  "focus": [],
+                  "fullscreen_mode": 0,
+                  "sticky": false,
+                  "floating": "auto_off",
+                  "scratchpad_state": "none",
+                  "pid": 3095674,
+                  "app_id": "tab-a",
+                  "foreign_toplevel_identifier": "3f3e9164cfb0d345c8eb1e8442dfbda1",
+                  "visible": false,
+                  "max_render_time": 0,
+                  "allow_tearing": false,
+                  "shell": "xdg_shell",
+                  "inhibit_idle": false,
+                  "sandbox_engine": null,
+                  "sandbox_app_id": null,
+                  "sandbox_instance_id": null,
+                  "tag": null,
+                  "idle_inhibitors": {
+                    "user": "none",
+                    "application": "none"
+                  }
+                },
+                {
+                  "id": 11,
+                  "type": "con",
+                  "orientation": "none",
+                  "percent": 1.0,
+                  "urgent": false,
+                  "marks": [],
+                  "focused": false,
+                  "layout": "none",
+                  "border": "normal",
+                  "current_border_width": 2,
+                  "rect": {
+                    "x": 0,
+                    "y": 25,
+                    "width": 1920,
+                    "height": 1055
+                  },
+                  "deco_rect": {
+                    "x": 640,
+                    "y": 0,
+                    "width": 640,
+                    "height": 25
+                  },
+                  "window_rect": {
+                    "x": 2,
+                    "y": 0,
+                    "width": 1916,
+                    "height": 1053
+                  },
+                  "geometry": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 696,
+                    "height": 494
+                  },
+                  "name": "tab-b",
+                  "window": null,
+                  "nodes": [],
+                  "floating_nodes": [],
+                  "focus": [],
+                  "fullscreen_mode": 0,
+                  "sticky": false,
+                  "floating": "auto_off",
+                  "scratchpad_state": "none",
+                  "pid": 3095717,
+                  "app_id": "tab-b",
+                  "foreign_toplevel_identifier": "8cf10383bae14a64b6c09639f3fade5f",
+                  "visible": false,
+                  "max_render_time": 0,
+                  "allow_tearing": false,
+                  "shell": "xdg_shell",
+                  "inhibit_idle": false,
+                  "sandbox_engine": null,
+                  "sandbox_app_id": null,
+                  "sandbox_instance_id": null,
+                  "tag": null,
+                  "idle_inhibitors": {
+                    "user": "none",
+                    "application": "none"
+                  }
+                },
+                {
+                  "id": 13,
+                  "type": "con",
+                  "orientation": "vertical",
+                  "percent": 0.97685185185185186,
+                  "urgent": false,
+                  "marks": [],
+                  "focused": false,
+                  "layout": "splitv",
+                  "border": "none",
+                  "current_border_width": 0,
+                  "rect": {
+                    "x": 0,
+                    "y": 50,
+                    "width": 1920,
+                    "height": 1030
+                  },
+                  "deco_rect": {
+                    "x": 1280,
+                    "y": 25,
+                    "width": 640,
+                    "height": 25
+                  },
+                  "window_rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 0,
+                    "height": 0
+                  },
+                  "geometry": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 0,
+                    "height": 0
+                  },
+                  "name": null,
+                  "window": null,
+                  "nodes": [
+                    {
+                      "id": 12,
+                      "type": "con",
+                      "orientation": "none",
+                      "percent": 0.50047393364928905,
+                      "urgent": false,
+                      "marks": [],
+                      "focused": false,
+                      "layout": "none",
+                      "border": "normal",
+                      "current_border_width": 2,
+                      "rect": {
+                        "x": 0,
+                        "y": 50,
+                        "width": 1920,
+                        "height": 503
+                      },
+                      "deco_rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1920,
+                        "height": 25
+                      },
+                      "window_rect": {
+                        "x": 2,
+                        "y": 0,
+                        "width": 1916,
+                        "height": 501
+                      },
+                      "geometry": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 696,
+                        "height": 494
+                      },
+                      "name": "tab-c",
+                      "window": null,
+                      "nodes": [],
+                      "floating_nodes": [],
+                      "focus": [],
+                      "fullscreen_mode": 0,
+                      "sticky": false,
+                      "floating": "auto_off",
+                      "scratchpad_state": "none",
+                      "pid": 3095756,
+                      "app_id": "tab-c",
+                      "foreign_toplevel_identifier": "adca5ff2994ab6d509c341054846c6e6",
+                      "visible": false,
+                      "max_render_time": 0,
+                      "allow_tearing": false,
+                      "shell": "xdg_shell",
+                      "inhibit_idle": false,
+                      "sandbox_engine": null,
+                      "sandbox_app_id": null,
+                      "sandbox_instance_id": null,
+                      "tag": null,
+                      "idle_inhibitors": {
+                        "user": "none",
+                        "application": "none"
+                      }
+                    },
+                    {
+                      "id": 14,
+                      "type": "con",
+                      "orientation": "none",
+                      "percent": 0.4995260663507109,
+                      "urgent": false,
+                      "marks": [],
+                      "focused": false,
+                      "layout": "none",
+                      "border": "normal",
+                      "current_border_width": 2,
+                      "rect": {
+                        "x": 0,
+                        "y": 578,
+                        "width": 1920,
+                        "height": 502
+                      },
+                      "deco_rect": {
+                        "x": 0,
+                        "y": 528,
+                        "width": 1920,
+                        "height": 25
+                      },
+                      "window_rect": {
+                        "x": 2,
+                        "y": 0,
+                        "width": 1916,
+                        "height": 500
+                      },
+                      "geometry": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 696,
+                        "height": 494
+                      },
+                      "name": "tab-d",
+                      "window": null,
+                      "nodes": [],
+                      "floating_nodes": [],
+                      "focus": [],
+                      "fullscreen_mode": 0,
+                      "sticky": false,
+                      "floating": "auto_off",
+                      "scratchpad_state": "none",
+                      "pid": 3095799,
+                      "app_id": "tab-d",
+                      "foreign_toplevel_identifier": "83c151fbdea9d2d1b5121a0613b051b4",
+                      "visible": false,
+                      "max_render_time": 0,
+                      "allow_tearing": false,
+                      "shell": "xdg_shell",
+                      "inhibit_idle": false,
+                      "sandbox_engine": null,
+                      "sandbox_app_id": null,
+                      "sandbox_instance_id": null,
+                      "tag": null,
+                      "idle_inhibitors": {
+                        "user": "none",
+                        "application": "none"
+                      }
+                    }
+                  ],
+                  "floating_nodes": [],
+                  "focus": [
+                    14,
+                    12
+                  ],
+                  "fullscreen_mode": 0,
+                  "sticky": false,
+                  "floating": "auto_off",
+                  "scratchpad_state": "none"
+                }
+              ],
+              "floating_nodes": [],
+              "focus": [
+                11,
+                13,
+                9
+              ],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none"
+            }
+          ],
+          "floating_nodes": [],
+          "focus": [
+            10
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null,
+          "num": 2,
+          "output": "HEADLESS-1",
+          "representation": "H[T[tab-a tab-b V[tab-c tab-d]]]"
+        },
+        {
+          "id": 15,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "3",
+          "window": null,
+          "nodes": [
+            {
+              "id": 17,
+              "type": "con",
+              "orientation": "none",
+              "percent": 1.0,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "stacked",
+              "border": "none",
+              "current_border_width": 0,
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "window_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "name": null,
+              "window": null,
+              "nodes": [
+                {
+                  "id": 16,
+                  "type": "con",
+                  "orientation": "none",
+                  "percent": 1.0,
+                  "urgent": false,
+                  "marks": [],
+                  "focused": false,
+                  "layout": "none",
+                  "border": "normal",
+                  "current_border_width": 2,
+                  "rect": {
+                    "x": 0,
+                    "y": 50,
+                    "width": 1920,
+                    "height": 1030
+                  },
+                  "deco_rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1920,
+                    "height": 25
+                  },
+                  "window_rect": {
+                    "x": 2,
+                    "y": 0,
+                    "width": 1916,
+                    "height": 1028
+                  },
+                  "geometry": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 696,
+                    "height": 494
+                  },
+                  "name": "stack-a",
+                  "window": null,
+                  "nodes": [],
+                  "floating_nodes": [],
+                  "focus": [],
+                  "fullscreen_mode": 0,
+                  "sticky": false,
+                  "floating": "auto_off",
+                  "scratchpad_state": "none",
+                  "pid": 3095866,
+                  "app_id": "stack-a",
+                  "foreign_toplevel_identifier": "f4793555de377ff24262f83180329df7",
+                  "visible": false,
+                  "max_render_time": 0,
+                  "allow_tearing": false,
+                  "shell": "xdg_shell",
+                  "inhibit_idle": false,
+                  "sandbox_engine": null,
+                  "sandbox_app_id": null,
+                  "sandbox_instance_id": null,
+                  "tag": null,
+                  "idle_inhibitors": {
+                    "user": "none",
+                    "application": "none"
+                  }
+                },
+                {
+                  "id": 18,
+                  "type": "con",
+                  "orientation": "none",
+                  "percent": 1.0,
+                  "urgent": false,
+                  "marks": [],
+                  "focused": false,
+                  "layout": "none",
+                  "border": "normal",
+                  "current_border_width": 2,
+                  "rect": {
+                    "x": 0,
+                    "y": 50,
+                    "width": 1920,
+                    "height": 1030
+                  },
+                  "deco_rect": {
+                    "x": 0,
+                    "y": 25,
+                    "width": 1920,
+                    "height": 25
+                  },
+                  "window_rect": {
+                    "x": 2,
+                    "y": 0,
+                    "width": 1916,
+                    "height": 1028
+                  },
+                  "geometry": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 696,
+                    "height": 494
+                  },
+                  "name": "stack-b",
+                  "window": null,
+                  "nodes": [],
+                  "floating_nodes": [],
+                  "focus": [],
+                  "fullscreen_mode": 0,
+                  "sticky": false,
+                  "floating": "auto_off",
+                  "scratchpad_state": "none",
+                  "pid": 3095909,
+                  "app_id": "stack-b",
+                  "foreign_toplevel_identifier": "a3cde8d069383525a167c92cf9b25a6b",
+                  "visible": false,
+                  "max_render_time": 0,
+                  "allow_tearing": false,
+                  "shell": "xdg_shell",
+                  "inhibit_idle": false,
+                  "sandbox_engine": null,
+                  "sandbox_app_id": null,
+                  "sandbox_instance_id": null,
+                  "tag": null,
+                  "idle_inhibitors": {
+                    "user": "none",
+                    "application": "none"
+                  }
+                }
+              ],
+              "floating_nodes": [],
+              "focus": [
+                16,
+                18
+              ],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none"
+            }
+          ],
+          "floating_nodes": [],
+          "focus": [
+            17
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null,
+          "num": 3,
+          "output": "HEADLESS-1",
+          "representation": "H[S[stack-a stack-b]]"
+        },
+        {
+          "id": 19,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "4",
+          "window": null,
+          "nodes": [
+            {
+              "id": 20,
+              "type": "con",
+              "orientation": "none",
+              "percent": 0.5,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 0,
+                "y": 25,
+                "width": 960,
+                "height": 1055
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 25
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 956,
+                "height": 1053
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "behind",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none",
+              "pid": 3095952,
+              "app_id": "behind",
+              "foreign_toplevel_identifier": "c080311a33aabc22d5de1dc5efebf148",
+              "visible": false,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            },
+            {
+              "id": 21,
+              "type": "con",
+              "orientation": "none",
+              "percent": 1.0,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0
+              },
+              "window_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "full",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 1,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none",
+              "pid": 3096022,
+              "app_id": "full",
+              "foreign_toplevel_identifier": "bead1687c55fa9b1f1e0de5acc50bd99",
+              "visible": false,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            }
+          ],
+          "floating_nodes": [],
+          "focus": [
+            21,
+            20
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null,
+          "num": 4,
+          "output": "HEADLESS-1",
+          "representation": "H[behind full]"
+        }
+      ],
+      "floating_nodes": [],
+      "focus": [
+        4,
+        15,
+        19,
+        8
+      ],
+      "fullscreen_mode": 0,
+      "sticky": false,
+      "floating": null,
+      "scratchpad_state": null,
+      "primary": false,
+      "make": "Unknown",
+      "model": "Unknown",
+      "serial": "Unknown",
+      "modes": [],
+      "features": {
+        "adaptive_sync": false,
+        "hdr": false
+      },
+      "non_desktop": false,
+      "active": true,
+      "dpms": true,
+      "power": true,
+      "scale": 1.0,
+      "scale_filter": "nearest",
+      "transform": "normal",
+      "adaptive_sync_status": "disabled",
+      "current_workspace": "1",
+      "current_mode": {
+        "width": 1920,
+        "height": 1080,
+        "refresh": 0
+      },
+      "max_render_time": 0,
+      "allow_tearing": false,
+      "hdr": false
+    },
+    {
+      "id": 23,
+      "type": "output",
+      "orientation": "none",
+      "percent": 0.5,
+      "urgent": false,
+      "marks": [],
+      "focused": false,
+      "layout": "output",
+      "border": "none",
+      "current_border_width": 0,
+      "rect": {
+        "x": 1920,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "deco_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "window_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "geometry": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "name": "HEADLESS-2",
+      "window": null,
+      "nodes": [
+        {
+          "id": 24,
+          "type": "workspace",
+          "orientation": "horizontal",
+          "percent": null,
+          "urgent": false,
+          "marks": [],
+          "focused": false,
+          "layout": "splith",
+          "border": "none",
+          "current_border_width": 0,
+          "rect": {
+            "x": 1920,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          },
+          "deco_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "window_rect": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "geometry": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "name": "5",
+          "window": null,
+          "nodes": [
+            {
+              "id": 25,
+              "type": "con",
+              "orientation": "none",
+              "percent": 1.0,
+              "urgent": false,
+              "marks": [],
+              "focused": false,
+              "layout": "none",
+              "border": "normal",
+              "current_border_width": 2,
+              "rect": {
+                "x": 1920,
+                "y": 25,
+                "width": 1920,
+                "height": 1055
+              },
+              "deco_rect": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 25
+              },
+              "window_rect": {
+                "x": 2,
+                "y": 0,
+                "width": 1916,
+                "height": 1053
+              },
+              "geometry": {
+                "x": 0,
+                "y": 0,
+                "width": 696,
+                "height": 494
+              },
+              "name": "other",
+              "window": null,
+              "nodes": [],
+              "floating_nodes": [],
+              "focus": [],
+              "fullscreen_mode": 0,
+              "sticky": false,
+              "floating": "auto_off",
+              "scratchpad_state": "none",
+              "pid": 3096141,
+              "app_id": "other",
+              "foreign_toplevel_identifier": "b9696d75fc839d81dc7e0bc134041c8b",
+              "visible": true,
+              "max_render_time": 0,
+              "allow_tearing": false,
+              "shell": "xdg_shell",
+              "inhibit_idle": false,
+              "sandbox_engine": null,
+              "sandbox_app_id": null,
+              "sandbox_instance_id": null,
+              "tag": null,
+              "idle_inhibitors": {
+                "user": "none",
+                "application": "none"
+              }
+            }
+          ],
+          "floating_nodes": [],
+          "focus": [
+            25
+          ],
+          "fullscreen_mode": 1,
+          "sticky": false,
+          "floating": null,
+          "scratchpad_state": null,
+          "num": 5,
+          "output": "HEADLESS-2",
+          "representation": "H[other]"
+        }
+      ],
+      "floating_nodes": [],
+      "focus": [
+        24
+      ],
+      "fullscreen_mode": 0,
+      "sticky": false,
+      "floating": null,
+      "scratchpad_state": null,
+      "primary": false,
+      "make": "Unknown",
+      "model": "Unknown",
+      "serial": "Unknown",
+      "modes": [],
+      "features": {
+        "adaptive_sync": false,
+        "hdr": false
+      },
+      "non_desktop": false,
+      "active": true,
+      "dpms": true,
+      "power": true,
+      "scale": 1.0,
+      "scale_filter": "nearest",
+      "transform": "normal",
+      "adaptive_sync_status": "disabled",
+      "current_workspace": "5",
+      "current_mode": {
+        "width": 1920,
+        "height": 1080,
+        "refresh": 0
+      },
+      "max_render_time": 0,
+      "allow_tearing": false,
+      "hdr": false
+    }
+  ],
+  "floating_nodes": [],
+  "focus": [
+    3,
+    23
+  ],
+  "fullscreen_mode": 0,
+  "sticky": false,
+  "floating": null,
+  "scratchpad_state": null
+}

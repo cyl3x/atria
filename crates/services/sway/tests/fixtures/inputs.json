@@ -1,0 +1,43 @@
+[
+  {
+    "identifier": "1:1:wvkbd",
+    "name": "wvkbd",
+    "vendor": 1,
+    "product": 1,
+    "type": "keyboard",
+    "xkb_active_layout_name": "English (US)",
+    "xkb_layout_names": ["English (US)"],
+    "xkb_active_layout_index": 0,
+    "libinput": {"send_events": "enabled"}
+  },
+  {
+    "identifier": "1:1:AT_Translated_Set_2_keyboard",
+    "name": "AT Translated Set 2 keyboard",
+    "vendor": 1,
+    "product": 1,
+    "type": "keyboard",
+    "xkb_active_layout_name": "German",
+    "xkb_layout_names": ["English (US)", "German"],
+    "xkb_active_layout_index": 1,
+    "libinput": {"send_events": "enabled"}
+  },
+  {
+    "identifier": "1133:16500:Logitech_G_Pro",
+    "name": "Logitech G Pro",
+    "vendor": 1133,
+    "product": 16500,
+    "type": "keyboard",
+    "xkb_active_layout_name": "English (US)",
+    "xkb_layout_names": ["English (US)", "German"],
+    "xkb_active_layout_index": 0,
+    "libinput": {"send_events": "enabled"}
+  },
+  {
+    "identifier": "2:7:SynPS/2_Synaptics_TouchPad",
+    "name": "SynPS/2 Synaptics TouchPad",
+    "vendor": 2,
+    "product": 7,
+    "type": "touchpad",
+    "libinput": {"send_events": "enabled"}
+  }
+]
