@@ -1,0 +1,32 @@
+[package]
+name = "atria-calculator"
+description = "The Calculator global: scientific calculation with units through numbat, evaluated in a helper process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+numbat.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "process", "rt", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+atria-test-support.workspace = true
+tokio = { workspace = true, features = ["macros", "test-util"] }
+
+# the real helper, for the service's tests: cargo gives them its path (CARGO_BIN_EXE_calculator-helper)
+[[bin]]
+name = "calculator-helper"
+path = "helper/main.rs"
+test = false

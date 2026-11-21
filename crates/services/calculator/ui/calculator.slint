@@ -1,0 +1,85 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { AttemptStatus } from "attempt.slint";
+
+/// The answer to an expression.
+export struct CalculatorResult {
+    /// Whether the expression has a value: not a failure, and not a definition or an empty
+    /// expression.
+    has-value: bool,
+    /// The value with its unit, such as `91.44 cm`; empty while `!has-value`.
+    value: string,
+}
+
+/// Why an expression has no value.
+export enum CalculatorFailureReason {
+    /// It didn't work, and the service doesn't say why.
+    failed,
+    /// The helper that evaluates isn't running, ended, or couldn't evaluate it. The next expression
+    /// starts a new one.
+    unavailable,
+    /// What the call names isn't there.
+    not-found,
+    /// The call is refused: it isn't allowed now, or the service has no permission.
+    not-allowed,
+    /// It took longer than half a second and was stopped.
+    timed-out,
+    /// numbat refused it: it doesn't parse or type check, or it failed while running, such as a
+    /// division by zero. `detail` is numbat's message.
+    invalid,
+    /// It is longer than 1000 characters and wasn't evaluated.
+    too-long,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct CalculatorFailure {
+    /// The reason, to decide on.
+    reason: CalculatorFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct CalculatorAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: CalculatorFailure,
+}
+
+/// Scientific calculation with units, by numbat (<https://numbat.dev>): `3 ft to cm`, `sin(30°)`,
+/// `5 km / 20 min -> km/h`. No helper runs until a shown window's binding calls `result`: the call
+/// is the request, and an expression nothing depends on any more is forgotten.
+///
+/// The evaluation runs in a helper process with its own memory limit, one expression at a time: the
+/// expressions that wait for it are the ones some shown window still asks about, and one that takes
+/// longer than half a second fails with the reason `timed-out`. A definition (`let`, `fn`) lives
+/// for its expression only. There are no currency exchange rates, since nothing in the shell
+/// touches the network.
+export global Calculator {
+    /// The answer to `expression`: its value, once the helper has evaluated it. Its attempt
+    /// (`result-attempt`) is `busy` until then, and `failed` when the expression has no value for a
+    /// reason: `invalid`, `too-long`, `timed-out`, or `unavailable` when the helper ended. The call
+    /// is the request: the helper starts while a shown window's binding depends on a call,
+    /// evaluates each expression asked about once, and the binding runs again when the answer
+    /// arrives. An empty expression is `done` at once with no value; one longer than 1000
+    /// characters fails with `too-long`. A binding that calls it with the text of a field asks
+    /// about each text it passes through, and only the latest one is kept.
+    ///
+    /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
+    /// or false. A binding that calls this asks while its window counts, and runs again when the
+    /// answer changes. A call that an `||`, `&&` or `?:` skips asks nothing then: write it before
+    /// what may skip it, as `Global.query(…) && !other` does.
+    pure callback result(expression: string) -> CalculatorResult;
+    /// How the answer of `result` with the same arguments is: `waiting` while the service is
+    /// unavailable, `busy` until it is answered, then `done`, or `failed` with the `failure`.
+    /// Calling this asks the query too.
+    pure callback result-attempt(expression: string) -> CalculatorAttempt;
+}
