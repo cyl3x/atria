@@ -164,6 +164,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-lease"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "atria-macros"
 version = "0.1.0"
 dependencies = [
