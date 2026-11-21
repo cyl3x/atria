@@ -1,0 +1,30 @@
+// Test config for slow sensors: usage every 3 s and the sensor `dell_ddv/CPU`, which the fakes'
+// `slow-sensor` scenario makes take 50 ms to read. Run it in the headless session and audit it with
+// `atria msg stats --sample 60` (docs/performance.md, "Finding what uses CPU").
+
+import { LayerWindow } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+import { Palette } from "std-widgets.slint";
+
+export component SlowSensorBar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-system-slow-sensor";
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        width: 320pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            HorizontalLayout {
+                spacing: 6pt;
+                alignment: start;
+                Text { text: System.has-cpu ? "CPU " + round(System.cpu-every(3s).total * 100) + "%" : "CPU"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for sensor in System.sensors("dell_ddv/CPU"): Text { text: sensor.label + " " + round(sensor.value) + " °C"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}

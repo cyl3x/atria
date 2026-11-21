@@ -1,0 +1,31 @@
+import { ExclusiveZone, LayerWindow, Shell } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+import { State } from "state.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-startup-bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Palette.background;
+
+    HorizontalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        Text { text: "the bar, compiled first"; color: Palette.foreground; vertical-alignment: center; }
+        Text {
+            text: State.panel-open ? "[hide the panel]" : "[show the panel]";
+            accessible-role: button;
+            accessible-label: "panel";
+            TouchArea {
+                clicked => {
+                    State.panel-open = !State.panel-open;
+                    Shell.toggle("test-startup-panel");
+                }
+            }
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+    }
+}

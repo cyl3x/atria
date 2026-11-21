@@ -1,0 +1,12 @@
+// Shows the two-step startup: the bar compiles and shows first, the on-request panel and
+// OSD are compiled after its first frame (docs/architecture.md, "Startup and shutdown"). The
+// bar's button and `atria msg toggle test-startup-panel` show the panel.
+//
+// Run: `atria --config examples/features/startup`; `atria check --stats --config …` shows the
+// two compiles. Try: `atria msg toggle test-startup-panel`, or the bar's button. A config takes
+// this path while `shell.slint` is only `export { Name } from "file.slint";` lines and each window
+// to defer sets `starts-hidden: true` in its own component.
+
+export { State } from "state.slint";
+export { Bar } from "bar.slint";
+export { Panel, Osd } from "panel.slint";

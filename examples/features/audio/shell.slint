@@ -1,0 +1,101 @@
+// Shows the Audio global: the default sink and source, and buttons that set the sink's
+// volume to an absolute value and toggle its mute; every device to choose the default from, and
+// to set the volume of; with the mixer on, the applications playing with a mute each; and who
+// records. Every device is read while the list is drawn, and shows its volume, kind, bus and icon
+// name.
+//
+// Run: `atria --config examples/features/audio`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/audio` and `headless -n demo shot out.png`.
+// Try: Click "sink to 42%" and "toggle mute"; "mixer on" lists the applications playing (`headless -n
+// demo run pw-play FILE.wav` starts one); click a device to make it the default; a sink with ports
+// (headphones, speakers) lists them under the sink, and a click on one switches to it.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Audio, AudioBus, AudioDeviceKind, AudioDirection } from "@atria/audio.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.text; color: Palette.foreground; vertical-alignment: center; }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Mixer inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-audio";
+
+    property <bool> mixer;
+
+    pure function kind-text(kind: AudioDeviceKind) -> string {
+        if kind == AudioDeviceKind.speaker { return "speaker"; }
+        if kind == AudioDeviceKind.headphones { return "headphones"; }
+        if kind == AudioDeviceKind.headset { return "headset"; }
+        if kind == AudioDeviceKind.hdmi { return "hdmi"; }
+        if kind == AudioDeviceKind.microphone { return "microphone"; }
+        return "other";
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Audio.available ? "PipeWire reached" : "no PipeWire"; color: Palette.foreground; vertical-alignment: center; }
+                if Audio.has-sink: Text {
+                    text: "sink " + Audio.sink.description + ": " + round(Audio.sink.volume * 100) + "%" + (Audio.sink.muted ? ", muted" : "");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                if Audio.has-source: Text {
+                    text: "source " + Audio.source.description + ": " + round(Audio.source.volume * 100) + "%" + (Audio.source.muted ? ", muted" : "");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "sink to 42%"; clicked => { Audio.set-volume(Audio.sink.id, 0.42); } }
+                    Action { text: "toggle mute"; clicked => { Audio.set-muted(Audio.sink.id, !Audio.sink.muted); } }
+                    Action {
+                        text: root.mixer ? "mixer off" : "mixer on";
+                        clicked => { root.mixer = !root.mixer; }
+                    }
+                }
+                if Audio.has-sink: HorizontalLayout {
+                    spacing: 6pt;
+                    for port in Audio.sink.ports: Action {
+                        text: (port.active ? "* " : "") + port.description + (port.unplugged ? " (unplugged)" : "");
+                        clicked => { Audio.set-port(Audio.sink.id, port.id); }
+                    }
+                }
+                for device in Audio.devices: Action {
+                    text: (device.default ? "* " : "  ") + (device.direction == AudioDirection.output ? "out " : "in ") + device.description + ": " + round(device.volume * 100) + "%" + (device.profile == "" ? "" : " (" + device.profile + ")") + (device.unplugged ? ", unplugged" : "") + " [" + root.kind-text(device.kind) + (device.bus == AudioBus.usb ? ", usb" : device.bus == AudioBus.bluetooth ? ", bluetooth" : "") + (device.icon-name == "" ? "" : ", " + device.icon-name) + "]";
+                    clicked => { Audio.set-default(device.id); }
+                }
+                // The streams are read only while the mixer is on, so only then does the shell follow them.
+                if root.mixer: VerticalLayout {
+                    spacing: 6pt;
+                    for stream in Audio.streams: Action {
+                        text: (stream.direction == AudioDirection.output ? "playing " : "recording ") + stream.app + (stream.media == "" ? "" : " · " + stream.media) + (stream.known ? ": " + round(stream.volume * 100) + "%" + (stream.muted ? ", muted" : "") : "");
+                        clicked => { Audio.set-muted(stream.id, !stream.muted); }
+                    }
+                }
+            }
+        }
+    }
+}

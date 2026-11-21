@@ -1,0 +1,377 @@
+// Shows the Network global: NetworkManager's state, the primary connection, devices,
+// active and saved connections, and, while shown, Wi-Fi networks and traffic rates. Buttons run
+// every command. Access points are read under an `if` that the "show networks" button toggles;
+// traffic is asked by calling `Network.traffic(device.id)` under an `if` that the "show traffic"
+// button toggles.
+//
+// Run: `atria --config examples/features/network`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/network` and `headless -n demo shot out.png`.
+// Try: Activate a saved connection, join a network (the fake wants a password and answers a wrong one
+// with "needs a password"), switch Wi-Fi off and on, show traffic. A saved connection shows
+// `activating…` while its call is out and the reason when it fails (a refused call, NetworkManager
+// leaving the bus); the fakes make each (`fail`, `delay`, `vanish` of the network fake).
+// `SecretsDialog` is the recipe for NetworkManager's secret agent: join "Neighbour 5G" without a
+// password and the dialog asks for it (NetworkManager asks the shell because the profile leaves the
+// secret to an agent); a wrong one is asked again with the reason, Escape cancels. Activate the
+// saved "wg-office" (a WireGuard profile that leaves its keys to the agent) and the dialog asks for
+// its private key and the peer's pre-shared key.
+// Try also: each device's MAC, gateway and first DNS server, and the
+// `automatic` switch of a saved connection (`Network.set-autoconnect`).
+// Test hooks: the `test-…` namespaces, the accessible labels on the texts, the `accessible-id`s of
+// the dialog (`title`, `reason`, `label`, `field-0`, `field-1`, `armed`, `answer`, `cancel`), of the
+// device rows (`device <interface>`), of the join buttons (`join <ssid>`), the saved connections'
+// activate buttons (`activate <name>`) and the active rows (`active <name>`) are what the tests
+// find elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Armed, AttemptStatus, KeyboardFocus, Layer, LayerWindow, Logic, SecretField } from "@atria/lib.slint";
+import { Network, NetworkAccessPoint, NetworkAttempt, NetworkDeviceState, NetworkFailureReason, NetworkGlobalState, NetworkSecretReason, NetworkSecretAgent } from "@atria/network.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+global Reasons {
+    public pure function text(reason: NetworkFailureReason) -> string {
+        if reason == NetworkFailureReason.unavailable { return "NetworkManager isn't there"; }
+        if reason == NetworkFailureReason.not-found { return "not found"; }
+        if reason == NetworkFailureReason.not-allowed { return "not allowed"; }
+        if reason == NetworkFailureReason.no-secrets { return "no secrets (wrong password)"; }
+        if reason == NetworkFailureReason.auth-failed { return "authentication failed"; }
+        if reason == NetworkFailureReason.timed-out { return "timeout"; }
+        if reason == NetworkFailureReason.config-failed { return "settings can't be applied"; }
+        if reason == NetworkFailureReason.ip-config { return "no address"; }
+        if reason == NetworkFailureReason.ssid-not-found { return "network not in range"; }
+        if reason == NetworkFailureReason.firmware-missing { return "firmware missing"; }
+        if reason == NetworkFailureReason.carrier { return "cable unplugged"; }
+        return "failed";
+    }
+}
+
+component Heading inherits Text {
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+export component NetworkPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-network";
+    keyboard-focus: KeyboardFocus.on-click;
+
+    property <bool> show-traffic;
+    property <bool> show-networks;
+    property <string> password;
+
+    pure function state-text(state: NetworkGlobalState) -> string {
+        if state == NetworkGlobalState.connected-global { return "online"; }
+        if state == NetworkGlobalState.connecting { return "connecting"; }
+        if state == NetworkGlobalState.asleep { return "networking off"; }
+        if state == NetworkGlobalState.unknown { return "unknown"; }
+        return "offline";
+    }
+
+    pure function device-state-text(state: NetworkDeviceState) -> string {
+        if state == NetworkDeviceState.connected { return "connected"; }
+        if state == NetworkDeviceState.connecting { return "connecting"; }
+        if state == NetworkDeviceState.needs-auth { return "needs a password"; }
+        if state == NetworkDeviceState.unavailable { return "unavailable"; }
+        if state == NetworkDeviceState.unmanaged { return "unmanaged"; }
+        if state == NetworkDeviceState.failed { return "failed"; }
+        return "disconnected";
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 360pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Heading { text: Network.available ? "NetworkManager reached: " + root.state-text(Network.state) : "no NetworkManager"; }
+                if Network.available: Text {
+                    text: "networking " + (Network.networking-enabled ? "on" : "off")
+                        + ", Wi-Fi " + (Network.wireless-enabled ? "on" : "off")
+                        + (Network.wireless-hardware-enabled ? "" : " (switched off)");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                if Network.has-primary: Text {
+                    text: "via " + Network.primary.name + (Network.primary.has-device-id ? " on " + Network.primary.device-id : "")
+                        + (Network.primary.has-access-point ? ", " + round(Network.primary.access-point.strength * 100) + "%" : "");
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: Network.networking-enabled ? "networking off" : "networking on"; clicked => { Network.set-networking-enabled(!Network.networking-enabled); } }
+                    Action { text: Network.wireless-enabled ? "Wi-Fi off" : "Wi-Fi on"; clicked => { Network.set-wireless-enabled(!Network.wireless-enabled); } }
+                    Action { text: root.show-networks ? "hide networks" : "show networks"; clicked => { root.show-networks = !root.show-networks; } }
+                    Action { text: root.show-traffic ? "hide traffic" : "show traffic"; clicked => { root.show-traffic = !root.show-traffic; } }
+                    Action { accessible-id: "rescan"; text: "rescan"; clicked => { Network.rescan(); } }
+                }
+
+                Heading { text: "Devices"; }
+                if Network.devices.length == 0: Text { text: "none"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for device in Network.devices: VerticalLayout {
+                  HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        horizontal-stretch: 1;
+                        accessible-role: text;
+                        accessible-id: "device " + device.id;
+                        text: device.id + ": " + root.device-state-text(device.state)
+                            + (device.has-link-speed ? ", " + device.link-speed + " Mb/s" : "")
+                            + (device.has-connection ? " (" + device.connection.name + ")" : "")
+                            + (device.ipv4.length > 0 ? " " + device.ipv4[0].address + "/" + device.ipv4[0].prefix : "");
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    if device.state == NetworkDeviceState.connected: Action { text: "disconnect"; clicked => { Network.disconnect-device(device.id); } }
+                  }
+                  if device.hw-address != "": Text {
+                      accessible-role: text;
+                      accessible-id: "device-detail " + device.id;
+                      text: "MAC " + device.hw-address
+                          + (device.ipv4-gateway != "" ? ", gateway " + device.ipv4-gateway : "")
+                          + (device.dns.length > 0 ? ", DNS " + device.dns[0] : "");
+                      color: Palette.foreground.transparentize(0.4);
+                      font-size: 7.5pt;
+                      vertical-alignment: center;
+                  }
+                }
+
+                Heading { text: "Active"; }
+                if Network.active-connections.length == 0: Text { text: "none"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for active in Network.active-connections: HorizontalLayout {
+                    spacing: 6pt;
+                    Text { horizontal-stretch: 1; accessible-role: text; accessible-id: "active " + active.name; text: active.name + (active.default-route ? ", default route" : "") + (active.external ? ", external" : ""); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Action { text: "deactivate"; clicked => { Network.set-active(active.id, false); } }
+                }
+
+                Heading { text: "Saved"; }
+                if Network.saved-connections.length == 0: Text { text: "none"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for saved in Network.saved-connections: HorizontalLayout {
+                    spacing: 6pt;
+                    property <NetworkAttempt> attempt: Network.set-active-attempt(saved.id);
+                    Text { horizontal-stretch: 1; text: saved.name + (saved.autoconnect ? ", automatic" : ""); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    if self.attempt.status == AttemptStatus.busy || self.attempt.status == AttemptStatus.waiting: Text { accessible-role: text; accessible-id: "activating " + saved.name; text: "activating…"; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+                    if self.attempt.status == AttemptStatus.failed: Text { accessible-role: text; accessible-id: "activation-error " + saved.name; text: Reasons.text(parent.attempt.failure.reason); color: red; font-size: 7.5pt; vertical-alignment: center; }
+                    Action { accessible-id: "autoconnect " + saved.name; text: saved.autoconnect ? "automatic off" : "automatic on"; clicked => { Network.set-autoconnect(saved.id, !saved.autoconnect); } }
+                    Action { accessible-id: "activate " + saved.name; text: "activate"; clicked => { Network.set-active(saved.id, true); } }
+                    Action { text: "forget"; clicked => { Network.forget(saved.id); } }
+                }
+
+                if root.show-networks: Heading { text: "Wi-Fi networks"; }
+                if root.show-networks: HorizontalLayout {
+                    spacing: 6pt;
+                    Text { text: "password:"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: Palette.background;
+                        border-radius: 9pt / 2;
+                        TextInput {
+                            text <=> root.password;
+                            color: Palette.foreground;
+                            font-size: 7.5pt;
+                            input-type: InputType.password;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if root.show-networks && Network.access-points.length == 0: Text { text: "none in range"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if root.show-networks: VerticalLayout {
+                    spacing: 6pt / 2;
+                    for ap in Network.access-points: HorizontalLayout {
+                        spacing: 6pt;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: ap.ssid + " " + round(ap.strength * 100) + "%" + (ap.active ? ", connected" : "") + (ap.saved ? ", saved" : "");
+                            color: Palette.foreground.transparentize(0.4);
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                        }
+                        if Network.connect-access-point-attempt(ap.device-id, ap.ssid).status == AttemptStatus.failed: Text { accessible-role: text; accessible-id: "join-error " + ap.ssid; text: Reasons.text(Network.connect-access-point-attempt(ap.device-id, ap.ssid).failure.reason); color: red; font-size: 7.5pt; vertical-alignment: center; }
+                        if !ap.active: Action { accessible-id: "join " + ap.ssid; text: "join"; clicked => { Network.connect-access-point(ap.device-id, ap.ssid, ap.security, root.password); } }
+                    }
+                }
+
+                if root.show-traffic: VerticalLayout {
+                    spacing: 6pt;
+                    Heading { text: "Traffic"; }
+                    for device in Network.devices: Text {
+                        visible: Network.traffic(device.id).known;
+                        text: device.id + ": ↓ " + round(Network.traffic(device.id).rx-bytes-per-second / 1024) + " KiB/s, ↑ " + round(Network.traffic(device.id).tx-bytes-per-second / 1024) + " KiB/s";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// NetworkManager asks this shell for secrets while this window exists, shown or not.
+export component SecretAgent inherits Logic {
+    NetworkSecretAgent { }
+}
+
+// The dialog for NetworkManager's secret agent: it shows while a request waits. The first request is shown; the others
+// follow once it is answered. At most two fields: a password and a private key's (802.1X), or a
+// WireGuard private key and one peer's pre-shared key.
+
+export component SecretsDialog inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-network-secrets";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Network.secret-requests.length > 0;
+    forward-focus: first;
+
+    property <string> request-id: Network.secret-requests.length > 0 ? Network.secret-requests[0].id : "";
+    property <bool> two-fields: Network.secret-requests.length > 0 && Network.secret-requests[0].fields.length > 1;
+    // Return answers only once the dialog has been on screen for a moment and the request is new
+    armed := Armed { key: root.request-id; }
+
+    function answer() {
+        if !armed.armed || Network.secret-requests.length == 0 { return; }
+        if root.two-fields {
+            Network.answer-secret-request(root.request-id, [first.text, second.text]);
+        } else {
+            Network.answer-secret-request(root.request-id, [first.text]);
+        }
+        first.clear();
+        second.clear();
+        // NetworkManager's next request may come before the dialog hides, so it stays shown: start it at the first field
+        first.focus();
+    }
+    function cancel() {
+        Network.cancel-secret-request(root.request-id);
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                text: Network.secret-requests.length > 0 ? Network.secret-requests[0].connection.name : "";
+                accessible-role: text;
+                accessible-id: "title";
+                color: Palette.foreground;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Network.secret-requests.length == 0 ? ""
+                    : Network.secret-requests[0].reason == NetworkSecretReason.rejected ? @tr("Wrong password, try again")
+                    : @tr("A password is needed");
+                color: Network.secret-requests.length > 0 && Network.secret-requests[0].reason == NetworkSecretReason.rejected ? red : Palette.foreground.transparentize(0.4);
+                accessible-role: text;
+                accessible-id: "reason";
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Network.secret-requests.length > 0 ? Network.secret-requests[0].fields[0].label : "";
+                accessible-role: text;
+                accessible-id: "label";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            // Escape cancels, as it does in nm-applet's dialog; the field doesn't take the key
+            FocusScope {
+                height: 24pt;
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.cancel();
+                        return accept;
+                    }
+                    return reject;
+                }
+                Rectangle {
+                    background: Palette.background;
+                    first := SecretField {
+                        x: 6pt;
+                        width: parent.width - 2 * 6pt;
+                        key: root.request-id;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        accessible-id: "field-0";
+                        // with two fields Return moves on; our own handler replaces the field's clearing,
+                        // so `answer` clears after sending
+                        // atria: allow(secret-field-handler-replaced)
+                        accepted => {
+                            if root.two-fields { second.focus(); } else { root.answer(); }
+                        }
+                    }
+                }
+            }
+            // always there, so `answer` can read it; it takes no room with one field
+            VerticalLayout {
+                spacing: 6pt;
+                visible: root.two-fields;
+                height: root.two-fields ? self.preferred-height : 0pt;
+                Text {
+                    text: root.two-fields ? Network.secret-requests[0].fields[1].label : "";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 24pt;
+                    background: Palette.background;
+                    second := SecretField {
+                        x: 6pt;
+                        width: parent.width - 2 * 6pt;
+                        key: root.request-id;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        accessible-id: "field-1";
+                        // atria: allow(secret-field-handler-replaced)
+                        accepted => { root.answer(); }
+                    }
+                }
+            }
+            Text {
+                text: armed.armed ? "ready" : "not yet";
+                accessible-role: text;
+                accessible-id: "armed";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 6pt;
+                Action { accessible-id: "answer"; text: "answer"; clicked => { root.answer(); } }
+                Action { accessible-id: "cancel"; text: "cancel"; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

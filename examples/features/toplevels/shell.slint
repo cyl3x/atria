@@ -1,0 +1,92 @@
+// Shows the Toplevels global: the compositor's windows, most recently activated first,
+// with their state, and a button each to activate, minimize or restore, and close them. The
+// windows are followed while the window that reads them is shown.
+//
+// Run: `atria --config examples/features/toplevels`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/toplevels` and `headless -n demo shot out.png`.
+// Try: Open a few windows (`headless -n demo spawn alacritty`) and activate, minimize and close them
+// from the buttons.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover && root.enabled ? Palette.border : Palette.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component Windows inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-toplevels";
+    anchors: { top: true, left: true };
+
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Toplevels.available ? Toplevels.toplevels.length + " windows" : "no window list";
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                for toplevel in Toplevels.toplevels: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: (toplevel.activated ? "* " : "  ") + toplevel.app-id + ": " + toplevel.title
+                            + (toplevel.has-output ? " on " + toplevel.output : "")
+                            + (toplevel.maximized ? " [maximized]" : "") + (toplevel.fullscreen ? " [fullscreen]" : "")
+                            + (toplevel.minimized ? " [minimized]" : "") + (toplevel.controllable ? "" : " [read-only]");
+                        accessible-role: text;
+                        accessible-label: "window " + toplevel.id;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Action {
+                        text: "activate " + toplevel.title;
+                        enabled: toplevel.controllable;
+                        clicked => { Toplevels.activate(toplevel.id); }
+                    }
+                    Action {
+                        text: toplevel.minimized ? "restore " + toplevel.title : "minimize " + toplevel.title;
+                        enabled: toplevel.controllable;
+                        clicked => { Toplevels.set-minimized(toplevel.id, !toplevel.minimized); }
+                    }
+                    Action {
+                        text: "close " + toplevel.title;
+                        enabled: toplevel.controllable;
+                        clicked => { Toplevels.close(toplevel.id); }
+                    }
+                }
+            }
+        }
+    }
+}

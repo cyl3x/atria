@@ -1,0 +1,100 @@
+// Shows InputMethod: the text field of another application that wants input (its purpose and the
+// text around the cursor), two buttons that write text into it and four that send keys (Backspace,
+// the arrows, Return), as an on-screen keyboard would. Only where the shell is started allowing
+// it: `ATRIA_INPUT_METHOD=always` (or `touch` for a machine with a touch screen); otherwise
+// `InputMethod.availability` is `not-configured`.
+//
+// Run: `ATRIA_INPUT_METHOD=always atria --config examples/features/input-method`. In the headless
+// session, which keeps it off your desktop (docs/testing.md): `headless -n demo fakes`, then
+// `headless -n demo spawn env ATRIA_INPUT_METHOD=always target/debug/atria --config
+// examples/features/input-method`, and `headless -n demo shot out.png`.
+// Try: focus a GTK or Qt text field in another window, then click "hi", "back" and the keys.
+// Test hooks: the `accessible-id`s are what tests/e2e/input-method, a copy of this, is found by.
+
+import { Palette } from "std-widgets.slint";
+import { LayerWindow, Logic, ServiceAvailability } from "@atria/lib.slint";
+import { InputMethod, InputMethodKeyboard, InputMethodPurpose } from "@atria/inputmethod.slint";
+
+// Takes the input method while no layer window is shown.
+export component InputLogic inherits Logic {
+    InputMethodKeyboard { }
+}
+
+export component Typing inherits LayerWindow {
+    namespace: "input-method";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 160px;
+    background: Palette.background;
+
+    Text { x: 0; y: 0; text: InputMethod.available ? "available" : InputMethod.availability == ServiceAvailability.not-configured ? @tr("not configured") : @tr("unavailable"); accessible-id: "state"; color: Palette.foreground; }
+    Text { x: 150px; y: 0; text: InputMethod.active ? "active" : "idle"; accessible-id: "active"; color: Palette.foreground; }
+    Text {
+        x: 0;
+        y: 20px;
+        text: InputMethod.purpose == InputMethodPurpose.password ? "password" : InputMethod.purpose == InputMethodPurpose.email ? "email" : InputMethod.purpose == InputMethodPurpose.pin ? "pin" : "normal";
+        accessible-id: "purpose";
+        color: Palette.foreground;
+    }
+    Text { x: 150px; y: 20px; text: "[" + InputMethod.surrounding-text + "]" + InputMethod.cursor; accessible-id: "around"; color: Palette.foreground; }
+    Rectangle {
+        x: 0;
+        y: 60px;
+        width: 140px;
+        height: 30px;
+        accessible-id: "commit";
+        accessible-role: button;
+        Text { text: "hi"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.commit("hi"); } }
+    }
+    Rectangle {
+        x: 150px;
+        y: 60px;
+        width: 140px;
+        height: 30px;
+        accessible-id: "delete";
+        accessible-role: button;
+        Text { text: "back"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.delete(1, 0); } }
+    }
+    Rectangle {
+        x: 0px;
+        y: 100px;
+        width: 65px;
+        height: 30px;
+        accessible-role: button;
+        accessible-label: "Bksp";
+        Text { text: "Bksp"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.press(Key.Backspace); InputMethod.release(Key.Backspace); } }
+    }
+    Rectangle {
+        x: 75px;
+        y: 100px;
+        width: 65px;
+        height: 30px;
+        accessible-role: button;
+        accessible-label: "Left";
+        Text { text: "Left"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.press(Key.LeftArrow); InputMethod.release(Key.LeftArrow); } }
+    }
+    Rectangle {
+        x: 150px;
+        y: 100px;
+        width: 65px;
+        height: 30px;
+        accessible-role: button;
+        accessible-label: "Right";
+        Text { text: "Right"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.press(Key.RightArrow); InputMethod.release(Key.RightArrow); } }
+    }
+    Rectangle {
+        x: 225px;
+        y: 100px;
+        width: 65px;
+        height: 30px;
+        accessible-role: button;
+        accessible-label: "Enter";
+        Text { text: "Enter"; color: Palette.foreground; }
+        TouchArea { clicked => { InputMethod.press(Key.Return); InputMethod.release(Key.Return); } }
+    }
+}

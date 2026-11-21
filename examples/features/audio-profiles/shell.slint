@@ -1,0 +1,77 @@
+// Shows the AudioProfiles global: every sound card that lists profiles, with its address when it is
+// a Bluetooth device, and a button per profile that makes it the card's, such as a headset's
+// A2DP (music) and headset (calls) profiles. The cards are followed while the window that
+// reads them is shown.
+//
+// Run: `atria --config examples/features/audio-profiles`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/audio-profiles` and `headless -n demo shot out.png`. The session's PipeWire has
+// no sound card, so the list stays empty there; a real Bluetooth headset shows the switch.
+// Try: connect a headset, click "headset (HSP/HFP)" and back to "High Fidelity Playback (A2DP)"; the
+// active profile is marked, one PipeWire says is unavailable can't be clicked.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { AudioProfiles } from "@atria/audioprofiles.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: root.active ? Palette.accent-background : area.has-hover && root.enabled ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Text {
+        text: root.text;
+        color: root.active ? Palette.accent-foreground : Palette.foreground.transparentize(root.enabled ? 0 : 0.6);
+        vertical-alignment: center;
+    }
+    area := TouchArea { clicked => { if root.enabled { root.clicked(); } } }
+}
+
+export component Profiles inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-audio-profiles";
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: AudioProfiles.available ? "PipeWire reached" : "no PipeWire"; color: Palette.foreground; vertical-alignment: center; }
+                if AudioProfiles.cards.length == 0: Text {
+                    text: "no sound card lists profiles";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for card in AudioProfiles.cards: VerticalLayout {
+                    spacing: 3pt;
+                    Text {
+                        text: card.description + (card.has-bluetooth-address ? " (" + card.bluetooth-address + ")" : "");
+                        color: Palette.foreground;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    for profile in card.profiles: Action {
+                        text: profile.description;
+                        active: profile.active;
+                        enabled: profile.available;
+                        clicked => { AudioProfiles.set-profile(card.id, profile.id); }
+                    }
+                }
+            }
+        }
+    }
+}

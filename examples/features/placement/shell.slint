@@ -1,0 +1,77 @@
+// Shows placement while shown and input: a bar with margins that reserves a fixed
+// space and moves to the bottom when clicked (bound to the shared `State`); an overlay over the
+// whole output that only takes clicks on its button, so the bar under it stays clickable; and a
+// switch that keeps the screen from blanking. `atria msg call flip` moves the bar too, once
+// per call whatever the number of outputs.
+//
+// Run: `atria --config examples/features/placement`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/placement` and `headless -n demo shot out.png`.
+// Try: Click the bar to move it to the bottom; `atria msg call flip` does the same from outside,
+// once per call however many outputs there are.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { ExclusiveZone, PointerInput, Layer, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export global State {
+    in-out property <bool> bottom;
+    in-out property <bool> awake;
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-placement-bar";
+    per-output: true;
+    anchors: State.bottom ? { bottom: true, left: true, right: true } : { top: true, left: true, right: true };
+    margins: { top: 8px, right: 8px, bottom: 8px, left: 8px };
+    exclusive-zone: ExclusiveZone.reserve;
+    exclusive-size: 60px;
+    background: Palette.alternate-background;
+
+    callback flip();
+    flip => { State.bottom = !State.bottom; }
+
+    HorizontalLayout {
+        padding: 9pt;
+        Text { text: State.bottom ? "bar at the bottom: click to move up" : "bar at the top: click to move down"; color: Palette.foreground; vertical-alignment: center; }
+        Text { text: State.awake ? "screen kept awake" : ""; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-label: "flip";
+        clicked => { root.flip(); }
+    }
+}
+
+export component Overlay inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-placement-overlay";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: card.x, y: card.y, width: card.width, height: card.height }];
+    inhibit-idle: State.awake;
+
+    card := Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 200pt;
+        height: self.preferred-height;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text { text: State.awake ? "let the screen blank" : "keep the screen awake"; color: Palette.foreground; vertical-alignment: center; }
+            TouchArea {
+                accessible-role: button;
+                accessible-label: "awake";
+                clicked => { State.awake = !State.awake; }
+            }
+        }
+    }
+}

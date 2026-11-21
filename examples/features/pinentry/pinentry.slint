@@ -1,0 +1,229 @@
+// The pinentry dialog: gpg-agent asks for a passphrase or PIN (`gpg --sign`, an ssh key through
+// gpg-agent, a smartcard), and the question appears here, not in a window of another program. The
+// package's `pinentry-atria` (NixOS: `programs.atria.pinentry.enable`) is what gpg-agent
+// runs; it asks this shell. The dialog shows itself while `Pinentry.has-request`.
+// Escape cancels; Return answers, once the dialog has been on screen for a moment (`Armed`).
+// Test hooks: the `armed` text (`ready` once Return answers), which the end-to-end tests wait for
+// instead of a fixed time; it has no size, so it draws nothing and takes no room. The `error` text is
+// the answer's attempt: `checking…` while gpg-agent checks it, then why it was refused.
+
+import { Armed, AttemptStatus, Keyboard, KeyboardFocus, Layer, LayerWindow, Logic, SecretField } from "@atria/lib.slint";
+import { Pinentry, PinentryAgent, PinentryMode } from "@atria/pinentry.slint";
+import { Button, CheckBox, Palette } from "std-widgets.slint";
+
+// gpg-agent's labels come in the user's language, and an empty one means it gave none
+global Words {
+    public pure function or(text: string, fallback: string) -> string {
+        return text != "" ? text : fallback;
+    }
+}
+
+// the buttons gpg-agent asked for; `ok` answers
+component Buttons inherits HorizontalLayout {
+    callback ok();
+    spacing: 6pt;
+    alignment: end;
+    if Pinentry.request.cancel-offered: Button {
+        text: Words.or(Pinentry.request.cancel-label, @tr("Cancel"));
+        clicked => { Pinentry.cancel(Pinentry.request.id); }
+    }
+    if Pinentry.request.has-not-ok-label: Button {
+        text: Words.or(Pinentry.request.not-ok-label, @tr("No"));
+        clicked => { Pinentry.confirm(Pinentry.request.id, false); }
+    }
+    Button {
+        text: Words.or(Pinentry.request.ok-label, @tr("OK"));
+        primary: true;
+        clicked => { root.ok(); }
+    }
+}
+
+// the fields exist only while a passphrase is asked: a focused field blinks its cursor, which would
+// wake the shell twice a second while the dialog is hidden
+component Passphrase inherits VerticalLayout {
+    in property <bool> armed;
+    spacing: 3pt;
+    // unchecked for every request: saving a passphrase is the user's choice each time
+    property <bool> store: false;
+    property <string> request: Pinentry.request.id;
+    changed request => { root.store = false; }
+
+    // the answers are cleared as soon as they are sent
+    function submit() {
+        if root.armed && Pinentry.answer-attempt(Pinentry.request.id).status != AttemptStatus.busy { Pinentry.answer(Pinentry.request.id, secret.text, Pinentry.request.has-repeat-prompt ? repeat.text : "", root.store && Pinentry.request.store-offered); }
+        secret.clear();
+        repeat.clear();
+        root.store = false;
+        // a refused answer is asked again from the first field
+        secret.focus();
+    }
+
+    Text { text: Words.or(Pinentry.request.prompt, @tr("Passphrase:")); color: Palette.foreground.transparentize(0.4); }
+    Rectangle {
+        height: 22pt;
+        border-color: secret.has-focus ? Palette.accent-background : Palette.border;
+        border-width: 1px;
+        border-radius: 4pt;
+        secret := SecretField {
+            x: 6pt;
+            width: parent.width - 12pt;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            autofocus: true;
+            // gpg asks again after a wrong passphrase: a new id clears the field
+            key: Pinentry.request.id;
+            accessible-label: "passphrase";
+            accessible-id: "passphrase";
+            typed => {
+                // gpg-agent scores what is typed for the strength bar
+                if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, self.text); }
+            }
+            // `accepted` instead of `submitted`, which clears the text before the repeat is typed
+            // atria: allow(secret-field-handler-replaced)
+            accepted => {
+                if Pinentry.request.has-repeat-prompt { repeat.focus(); } else { root.submit(); }
+            }
+        }
+    }
+    Text {
+        text: Keyboard.caps-lock ? @tr("Caps Lock is on") : "";
+        color: Palette.foreground.transparentize(0.4);
+    }
+    if Pinentry.request.has-quality-bar: VerticalLayout {
+        spacing: 2pt;
+        Text { text: Pinentry.request.quality-bar; color: Palette.foreground.transparentize(0.4); }
+        Rectangle {
+            height: 3pt;
+            background: Palette.border;
+            Rectangle {
+                x: 0;
+                width: parent.width * (Pinentry.request.has-quality ? Pinentry.request.quality : 0);
+                background: Pinentry.request.quality-poor ? #d33 : #3a3;
+            }
+            accessible-role: progress-indicator;
+            accessible-label: "quality";
+            accessible-value: Pinentry.request.has-quality ? Math.round(Pinentry.request.quality * 100) : 0;
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 100;
+        }
+    }
+    // always there, so that the buttons can read it; empty and out of the way without a repeat prompt
+    VerticalLayout {
+        spacing: 3pt;
+        if Pinentry.request.has-repeat-prompt: Text { text: Pinentry.request.repeat-prompt; color: Palette.foreground.transparentize(0.4); }
+        Rectangle {
+            height: Pinentry.request.has-repeat-prompt ? 22pt : 0pt;
+            visible: Pinentry.request.has-repeat-prompt;
+            border-color: repeat.has-focus ? Palette.accent-background : Palette.border;
+            border-width: 1px;
+            border-radius: 4pt;
+            repeat := SecretField {
+                x: 6pt;
+                width: parent.width - 12pt;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                enabled: Pinentry.request.has-repeat-prompt;
+                key: Pinentry.request.id;
+                accessible-label: "repeat";
+                accessible-id: "repeat";
+                // atria: allow(secret-field-handler-replaced)
+                accepted => { root.submit(); }
+            }
+        }
+    }
+    if Pinentry.request.store-offered: CheckBox {
+        text: @tr("Save in password manager");
+        checked: root.store;
+        toggled => { root.store = self.checked; }
+    }
+    Buttons { ok => { root.submit(); } }
+}
+
+// gpg-agent's questions reach the shell while this window exists, shown or not: the dialog's own
+// window is hidden until one is asked.
+export component PinentryListener inherits Logic {
+    PinentryAgent { }
+}
+
+export component PinentryDialog inherits LayerWindow {
+    namespace: "atria-pinentry";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Pinentry.has-request;
+    forward-focus: keys;
+    background: Palette.background;
+    preferred-width: 300pt;
+    preferred-height: form.preferred-height;
+
+    property <bool> asking: Pinentry.has-request && Pinentry.request.mode == PinentryMode.pin;
+
+    // a new request disarms it again: keys typed for another window as it appears are dropped
+    armed := Armed { key: Pinentry.request.id; }
+
+    Text {
+        width: 0;
+        height: 0;
+        text: armed.armed ? "ready" : "not yet";
+        accessible-role: text;
+        accessible-id: "armed";
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            // Escape cancels here, not in `hidden`: a reload hides the old window too, and the request goes on
+            if event.text == Key.Escape {
+                Pinentry.cancel(Pinentry.request.id);
+                return accept;
+            }
+            if event.text == Key.Return && !root.asking {
+                if armed.armed && !event.repeat { Pinentry.confirm(Pinentry.request.id, true); }
+                return accept;
+            }
+            reject
+        }
+
+        form := VerticalLayout {
+            padding: 10pt;
+            spacing: 6pt;
+            // who asks, as gpg-agent says it: any program of the user can ask for a passphrase
+            Text {
+                text: Pinentry.request.has-requested-by ? @tr("GnuPG passphrase request from {}", Pinentry.request.requested-by)
+                    : @tr("Not asked through gpg-agent: be careful what you type");
+                color: Pinentry.request.has-requested-by ? Palette.foreground.transparentize(0.4) : #e6b84d;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: "requester";
+            }
+            Text {
+                text: Words.or(Pinentry.request.title, @tr("Authentication"));
+                color: Palette.foreground;
+                font-size: 14pt;
+                accessible-role: text;
+                accessible-label: "title";
+            }
+            Text {
+                text: Pinentry.request.description;
+                color: Palette.foreground;
+                wrap: word-wrap;
+                visible: Pinentry.request.description != "";
+                accessible-role: text;
+                accessible-label: "description";
+            }
+            Text {
+                text: Pinentry.answer-attempt(Pinentry.request.id).status == AttemptStatus.busy ? "checking…"
+                    : Pinentry.answer-attempt(Pinentry.request.id).status == AttemptStatus.failed ? Pinentry.answer-attempt(Pinentry.request.id).failure.detail
+                    : Pinentry.request.error;
+                color: Pinentry.answer-attempt(Pinentry.request.id).status == AttemptStatus.busy ? Palette.foreground : #d33;
+                wrap: word-wrap;
+                visible: Pinentry.answer-attempt(Pinentry.request.id).status == AttemptStatus.busy || Pinentry.answer-attempt(Pinentry.request.id).status == AttemptStatus.failed || Pinentry.request.error != "";
+                accessible-role: text;
+                accessible-id: "error";
+            }
+            if root.asking: Passphrase { armed: armed.armed; }
+            if !root.asking: Buttons {
+                ok => { if armed.armed { Pinentry.confirm(Pinentry.request.id, true); } }
+            }
+        }
+    }
+}

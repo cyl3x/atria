@@ -1,0 +1,197 @@
+// Shows `Compositor`, which has one shape on every compositor: the windows in the order they were
+// focused, each with its workspace and the id `Toplevels` has for it, focus by a click,
+// closing a window, moving it to another workspace, making it float or fullscreen, the workspaces
+// with `activate-workspace`, the keyboard layouts, and the focused workspace as boxes.
+//
+// Run: `atria --config examples/features/compositor`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/compositor`, `headless -n demo spawn alacritty` twice, and `headless -n demo shot
+// out.png`.
+// Try: click a window to focus it (it moves to the top of the list), "close" to ask it to close,
+// "to 2" to move it to workspace 2 without following it, "front of N" to focus the window on top
+// of a workspace, "float" and "fullscreen" to set (and
+// unset) them, click a workspace, or "go to 2" for one that doesn't exist yet. With two keyboard
+// layouts configured (sway: `input type:keyboard xkb_layout "us,de"`), "next layout" switches.
+// Test hooks: the `test-…` namespaces and the accessible ids on the elements are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow, Lists } from "@atria/lib.slint";
+import { Compositor, CompositorWorkspace } from "@atria/compositor.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : active ? Palette.selection-background : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// a workspace as boxes: its windows' geometry scaled to the miniature, floating ones above
+component Miniature inherits Rectangle {
+    in property <CompositorWorkspace> workspace;
+    width: 120pt;
+    height: self.width * workspace.height / max(workspace.width, 1);
+    background: Palette.background;
+    border-radius: 3pt;
+    clip: true;
+    for window in Compositor.windows-of(workspace.id): Rectangle {
+        visible: window.visible;
+        x: window.x / max(workspace.width, 1) * parent.width;
+        y: window.y / max(workspace.height, 1) * parent.height;
+        width: window.width / max(workspace.width, 1) * parent.width;
+        height: window.height / max(workspace.height, 1) * parent.height;
+        z: window.z;
+        border-width: 1px;
+        border-color: Palette.background;
+        background: window.focused ? Palette.selection-background : Palette.border;
+    }
+}
+
+export component Strip inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-compositor";
+    // above a fullscreen window, so that "leave fullscreen" stays within reach
+    layer: Layer.overlay;
+    anchors: { top: true, left: true };
+
+    property <int> focused-workspace: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("focused", "true")]);
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 3pt;
+                Text {
+                    text: Compositor.available ? Compositor.windows.length + " windows" : "no compositor";
+                    accessible-role: text;
+                    accessible-id: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                // the workspaces in the compositor's order; the second row is one that may not exist yet
+                HorizontalLayout {
+                    spacing: 3pt;
+                    for workspace in Compositor.workspaces: Action {
+                        text: workspace.id;
+                        active: workspace.focused;
+                        accessible-id: "workspace-" + workspace.id;
+                        clicked => { Compositor.activate-workspace(workspace.id); }
+                    }
+                    for workspace in Compositor.workspaces: Action {
+                        text: "front of " + workspace.id;
+                        accessible-id: "front-" + workspace.id;
+                        clicked => { Compositor.activate(Compositor.front-of(workspace.id)); }
+                    }
+                    Action {
+                        text: "go to 2";
+                        accessible-id: "go-2";
+                        clicked => { Compositor.activate-workspace("2"); }
+                    }
+                }
+                Text {
+                    text: root.focused-workspace >= 0 ? Compositor.workspaces[root.focused-workspace].id : "none";
+                    accessible-role: text;
+                    accessible-id: "focused-workspace";
+                    color: Palette.foreground;
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // the windows, the focused one first: a click focuses one and brings its workspace up
+                for window[index] in Compositor.windows: HorizontalLayout {
+                    spacing: 6pt;
+                    Action {
+                        text: window.title;
+                        active: window.focused;
+                        accessible-id: "focus-" + index;
+                        clicked => { Compositor.activate(window.id); }
+                    }
+                    Action {
+                        text: "close";
+                        accessible-id: "close-" + index;
+                        clicked => { Compositor.close(window.id); }
+                    }
+                    Action {
+                        text: "to 2";
+                        accessible-id: "move-" + index;
+                        clicked => { Compositor.move-to-workspace(window.id, "2"); }
+                    }
+                    Action {
+                        text: window.floating ? "tile" : "float";
+                        accessible-id: "float-" + index;
+                        clicked => { Compositor.set-floating(window.id, !window.floating); }
+                    }
+                    Action {
+                        text: window.fullscreen ? "leave fullscreen" : "fullscreen";
+                        accessible-id: "fullscreen-" + index;
+                        clicked => { Compositor.set-fullscreen(window.id, !window.fullscreen); }
+                    }
+                    Text { text: window.floating ? "floating" : "tiled"; accessible-role: text; accessible-id: "window-floating-" + index; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: window.fullscreen ? "fullscreen" : "windowed"; accessible-role: text; accessible-id: "window-fullscreen-" + index; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: window.title; accessible-role: text; accessible-id: "window-title-" + index; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: window.id; accessible-role: text; accessible-id: "window-id-" + index; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: window.workspace-id; accessible-role: text; accessible-id: "window-workspace-" + index; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: window.focused ? "focused" : ""; accessible-role: text; accessible-id: "window-focused-" + index; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                }
+                // the keyboard layouts: the active one by name, and a switch to the next
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action {
+                        text: "next layout";
+                        accessible-id: "layout-next";
+                        clicked => {
+                            if (Compositor.has-keyboard-layout) {
+                                Compositor.set-keyboard-layout(Compositor.keyboard-layouts[Math.mod(Lists.find-compositor-keyboard-layout(Compositor.keyboard-layouts, [Lists.equals("id", Compositor.keyboard-layout.id)]) + 1, Compositor.keyboard-layouts.length)].id);
+                            }
+                        }
+                    }
+                    Text {
+                        text: Compositor.has-keyboard-layout ? Compositor.keyboard-layout.name : "unknown";
+                        accessible-role: text;
+                        accessible-id: "layout-name";
+                        color: Palette.foreground;
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: Compositor.keyboard-layouts.length + " layouts";
+                        accessible-role: text;
+                        accessible-id: "layout-count";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                // what Toplevels knows, to see that the ids are the same
+                for toplevel[index] in Toplevels.toplevels: Text {
+                    text: toplevel.id;
+                    accessible-role: text;
+                    accessible-id: "toplevel-id-" + index;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                if root.focused-workspace >= 0: Miniature {
+                    workspace: Compositor.workspaces[root.focused-workspace];
+                }
+            }
+        }
+    }
+}

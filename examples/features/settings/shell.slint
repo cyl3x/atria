@@ -1,0 +1,57 @@
+// Shows settings: the config declares its own Settings global, settings.toml fills it. A table fills
+// a struct-typed property field by field (`theme`): a field left out keeps its default, and a wrong
+// one is reported with its path while the others apply. A table named like an exported global
+// (`[bar-layout]` for `BarLayout`) fills that global's `in` properties: the global declares each
+// value once, with its default.
+//
+// Run: `atria --config examples/features/settings`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/settings` and `headless -n demo shot out.png`.
+// Try: Edit settings.toml beside the config and run `atria msg reload`; a value of the wrong type
+// is logged and skipped.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export enum Density { compact, comfortable }
+
+export struct Look { accent: color, radius: float }
+
+export global Settings {
+    in property <string> title: "the default title";
+    in property <int> count: 1;
+    in property <color> highlight: #ffffff;
+    in property <Density> density: Density.compact;
+    in property <[string]> items: ["the default item"];
+    in property <Look> theme: { accent: #83a598, radius: 9 };
+}
+
+export global BarLayout {
+    in property <length> height: 20pt;
+    in property <duration> fade: 120ms;
+    in property <color> tint: #fabd2f;
+}
+
+export component Showcase inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-settings";
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Settings.title; color: Settings.highlight; vertical-alignment: center; }
+                Text { text: "count " + Settings.count + ", " + (Settings.density == Density.comfortable ? "comfortable" : "compact"); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "radius " + Settings.theme.radius; color: Settings.theme.accent; vertical-alignment: center; }
+                Text { text: "bar " + BarLayout.height / 1pt + "pt, fade " + BarLayout.fade / 1ms + "ms"; color: BarLayout.tint; vertical-alignment: center; }
+                for item in Settings.items: Text { text: "item " + item; color: Palette.foreground; vertical-alignment: center; }
+            }
+        }
+    }
+}

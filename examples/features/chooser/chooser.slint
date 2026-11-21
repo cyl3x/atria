@@ -1,0 +1,231 @@
+// The screen-share chooser: xdg-desktop-portal-wlr runs `atria msg call screencast-chooser`
+// when an application asks to share the screen, and reads the choice from its stdout (see
+// docs/architecture.md, "Screen-share chooser"). The handler defers the call and shows live
+// previews of every output and window; a click answers `Monitor: <output>` or `Window: <id>`
+// (what xdpw's `simple` chooser type takes), Escape or a click on the footer answers nothing, which
+// declines. Nothing is selected when it opens, and it takes no answer until half a second after
+// its first frame (`Armed`): it is the only consent for a screencast, and a key or click meant for
+// another window can land in it as it appears.
+// Test hook: the `armed` text (`ready` once it takes an answer), which the end-to-end tests wait
+// for instead of a fixed time; it has no size, so it draws nothing and takes no room.
+//
+// In sway's config nothing is needed; in the portal's config:
+//   [screencast]
+//   chooser_type=simple
+//   chooser_cmd=atria msg call screencast-chooser
+// (NixOS: `programs.atria.screencastChooser.enable`.)
+
+import { Armed, Ipc, KeyboardFocus, Layer, LayerWindow, PointerInput, Surface } from "@atria/lib.slint";
+import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Outputs } from "@atria/outputs.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Palette } from "std-widgets.slint";
+
+component Tile inherits Rectangle {
+    in property <CaptureTarget> target;
+    // only the selected tile refreshes: every refresh costs a capture
+    in property <bool> live;
+    in property <string> title;
+    in property <string> caption;
+    in property <bool> selected;
+    callback chosen();
+    // the pointer moved over the tile
+    callback hovered();
+    property <image> image: root.live ? Capture.preview-every(root.target, 160pt, 90pt, 500ms) : Capture.preview(root.target, 160pt, 90pt);
+    background: root.selected ? Palette.selection-background : transparent;
+    border-radius: 5pt;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.chosen(); }
+
+    VerticalLayout {
+        padding: 6pt;
+        spacing: 3pt;
+        // the box is there from the start: the tile's size doesn't change when the frame arrives
+        Rectangle {
+            width: 160pt;
+            height: 90pt;
+            background: Palette.control-background;
+            border-radius: 5pt;
+            Image {
+                source: root.image;
+                width: 100%;
+                height: 100%;
+                image-fit: contain;
+            }
+        }
+        Text { text: root.title; color: Palette.foreground; overflow: elide; width: 160pt; }
+        Text { text: root.caption; color: Palette.foreground.transparentize(0.4); font-size: 8.5pt; overflow: elide; width: 160pt; }
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move { root.hovered(); }
+        }
+        clicked => { root.chosen(); }
+    }
+}
+
+export component Chooser inherits LayerWindow {
+    namespace: "atria-chooser";
+    layer: Layer.overlay;
+    // top and bottom only: horizontally centred, and as tall as the output minus what others reserve
+    anchors: { top: true, bottom: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    forward-focus: keys;
+    escape-hides: true;
+    // the transparent rest of the column takes no clicks
+    pointer-input: PointerInput.regions;
+    pointer-regions: [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height }];
+
+    // the id of the waiting call, 0 while none waits
+    property <int> call;
+    // the tile the keyboard or the pointer is on; -1 until one is
+    property <int> selected: -1;
+    property <int> count: Outputs.heads.length + Toplevels.toplevels.length;
+    // a single row while the tiles fit in it
+    property <int> columns: clamp(root.count, 1, 4);
+    property <length> tile-width: 172pt;
+    property <length> tile-height: 136pt;
+    property <int> rows: max(1, ceil(root.count / root.columns));
+    // the tiles get what is left of the window, in whole rows, and at least one
+    // computed, not laid out: a layout would make the window's height depend on its content, and
+    // the tiles' height on the window's
+    property <length> frame-width: root.columns * root.tile-width + 20pt;
+    preferred-width: root.frame-width;
+    property <length> chrome: 20pt + title.preferred-height + footer.preferred-height;
+    property <length> area-height: min(root.rows, max(1, floor((root.height - 24pt - root.chrome) / root.tile-height))) * root.tile-height;
+
+    // a new request disarms it again
+    armed := Armed { key: "\{root.call}"; }
+
+    // IPC handler: what xdg-desktop-portal-wlr's `chooser_cmd` calls
+    callback screencast-chooser() -> string;
+    screencast-chooser => {
+        // a second request while one is open declines the first
+        root.answer("");
+        root.call = Ipc.defer();
+        root.selected = -1;
+        tiles.content-y = 0pt;
+        if root.call != 0 { Surface.show(); }
+        return "";
+    }
+
+    // a dismissed chooser declines
+    callback hidden();
+    hidden => {
+        if root.call != 0 {
+            Ipc.reply(root.call, "");
+            root.call = 0;
+        }
+    }
+
+    function answer(choice: string) {
+        if root.call != 0 {
+            Ipc.reply(root.call, choice);
+            root.call = 0;
+        }
+        Surface.hide();
+    }
+
+    function choose(index: int) {
+        if !armed.armed || index < 0 || index >= root.count { return; }
+        let outputs = Outputs.heads.length;
+        root.answer(index < outputs ? "Monitor: " + Outputs.heads[index].id : "Window: " + Toplevels.toplevels[index - outputs].id);
+    }
+
+    // moves the selection with the keyboard and scrolls it into view
+    function step(by: int) {
+        if root.count == 0 { return; }
+        root.selected = root.selected < 0 ? 0 : Math.clamp(root.selected + by, 0, root.count - 1);
+        let top = floor(root.selected / root.columns) * root.tile-height;
+        if top < -tiles.content-y {
+            tiles.content-y = -top;
+        } else if top + root.tile-height > -tiles.content-y + tiles.height {
+            tiles.content-y = -(top + root.tile-height - tiles.height);
+        }
+    }
+
+    Text {
+        width: 0;
+        height: 0;
+        text: armed.armed ? "ready" : "not yet";
+        accessible-role: text;
+        accessible-id: "armed";
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { if !event.repeat { root.choose(root.selected); } return accept; }
+            if event.text == Key.RightArrow || event.text == Key.Tab { root.step(1); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab { root.step(-1); return accept; }
+            if event.text == Key.DownArrow { root.step(root.columns); return accept; }
+            if event.text == Key.UpArrow { root.step(-root.columns); return accept; }
+            reject
+        }
+
+        frame := Rectangle {
+            y: (root.height - self.height) / 2;
+            width: root.frame-width;
+            height: root.area-height + root.chrome;
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 10pt;
+                spacing: 6pt;
+                title := Text {
+                    text: @tr("Share your screen");
+                    color: Palette.foreground;
+                    font-size: 14pt;
+                }
+                if !Capture.available: Text {
+                    text: @tr("no previews");
+                    color: Palette.foreground.transparentize(0.4);
+                }
+                tiles := Flickable {
+                    height: root.area-height;
+                    content-width: self.width;
+                    content-height: root.rows * root.tile-height;
+                    for output[index] in Outputs.heads: Tile {
+                        x: Math.mod(index, root.columns) * root.tile-width;
+                        y: floor(index / root.columns) * root.tile-height;
+                        width: root.tile-width;
+                        height: root.tile-height;
+                        target: { kind: CaptureKind.output, id: output.id };
+                        live: index == root.selected;
+                        selected: index == root.selected;
+                        title: output.id;
+                        caption: @tr("screen");
+                        hovered => { root.selected = index; }
+                        chosen => { root.choose(index); }
+                    }
+                    for window[window-index] in Toplevels.toplevels: Tile {
+                        property <int> index: Outputs.heads.length + window-index;
+                        x: Math.mod(self.index, root.columns) * root.tile-width;
+                        y: floor(self.index / root.columns) * root.tile-height;
+                        width: root.tile-width;
+                        height: root.tile-height;
+                        target: { kind: CaptureKind.toplevel, id: window.id };
+                        live: self.index == root.selected;
+                        selected: self.index == root.selected;
+                        title: window.title;
+                        caption: window.app-id;
+                        hovered => { root.selected = self.index; }
+                        chosen => { root.choose(self.index); }
+                    }
+                }
+                footer := Text {
+                    text: @tr("Escape declines");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 8.5pt;
+                    accessible-role: button;
+                    accessible-label: "cancel";
+                    accessible-action-default => { root.answer(""); }
+                    TouchArea { clicked => { root.answer(""); } }
+                }
+            }
+        }
+    }
+}

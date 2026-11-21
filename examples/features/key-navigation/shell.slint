@@ -1,0 +1,121 @@
+// Shows key navigation (`LayerWindow.key-navigation` and the `Cursor` global): the arrow keys, or
+// a controller's D-pad, move a cursor over the elements that have an `accessible-id` and a default
+// action; Return and Space press the one under it; Left and Right step the slider instead of
+// moving; with the text field focused, every key goes to the field. A control draws itself as the
+// cursor with a binding on `Cursor`, no handler and no timer.
+//
+// Run: `atria --config examples/features/key-navigation`, click the window once to give it the
+// keyboard, then press an arrow. In the headless session, which keeps it off your desktop
+// (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/key-navigation`, `headless -n demo input key Right key Down key Return` and
+// `headless -n demo shot out.png`.
+// Try: Right and Down walk the tiles, Down again lands on the slider where Left and Right change
+// the value, and moving the mouse hides the ring until the next key. Click the field to type in
+// it: it keeps every key, arrows included, until Escape or Return gives the keys back.
+// Test hooks: the `test-…` namespace is what the tests find the window by (docs/testing.md,
+// "Test configs"); it costs nothing and can stay in a copy.
+
+import { Cursor, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+// the ring is a border that shows while the cursor is on this tile
+component Tile inherits Rectangle {
+    in property <string> id;
+    in property <string> text;
+    callback pressed(string);
+
+    property <bool> under-cursor: Cursor.visible && Cursor.at == root.id;
+
+    width: 48pt;
+    height: 30pt;
+    background: Palette.alternate-background;
+    border-radius: 4pt;
+    border-width: 2px;
+    border-color: root.under-cursor ? Palette.accent-background : transparent;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.text;
+    accessible-action-default => { root.pressed(root.id); }
+
+    Text {
+        text: root.text;
+        color: Palette.foreground;
+    }
+    TouchArea {
+        clicked => { root.pressed(root.id); }
+    }
+}
+
+export component KeyNavigation inherits LayerWindow {
+    namespace: "test-key-navigation";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    key-navigation: true;
+    background: Palette.background;
+
+    property <string> last: "nothing pressed yet";
+    property <float> level: 0.5;
+
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+
+        for row in 3: HorizontalLayout {
+            spacing: 6pt;
+            for column in 3: Tile {
+                id: "tile-" + (row * 3 + column + 1);
+                text: "" + (row * 3 + column + 1);
+                pressed(id) => { root.last = id; }
+            }
+        }
+
+        slider := SliderArea {
+            height: 20pt;
+            value: root.level;
+            accessible-id: "level";
+            accessible-label: "level";
+            moved(value) => { root.level = value; }
+
+            Rectangle {
+                background: Palette.alternate-background;
+                border-radius: 4pt;
+                border-width: 2px;
+                border-color: Cursor.visible && Cursor.at == "level" ? Palette.accent-background : transparent;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * slider.shown-value;
+                    background: Palette.accent-background;
+                    border-radius: 4pt;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 22pt;
+            background: Palette.alternate-background;
+            border-radius: 4pt;
+            TextInput {
+                x: 6pt;
+                width: parent.width - 12pt;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                accessible-role: text-input;
+                accessible-label: "note";
+                // a focused text field keeps every key, so it lets go of the focus itself
+                accepted => { self.clear-focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        self.clear-focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+
+        Text {
+            text: root.last;
+            color: Palette.foreground;
+        }
+    }
+}

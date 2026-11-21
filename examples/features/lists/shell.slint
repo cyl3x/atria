@@ -1,0 +1,91 @@
+// Shows `Lists`: counting, finding, filtering, sorting and grouping the rows of
+// `Compositor.windows` in bindings, which Slint's own expressions can't do. Open a few windows on
+// different workspaces in the headless session and watch the numbers follow.
+//
+// Run: `atria --config examples/features/lists`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/lists` and `headless -n demo shot out.png`.
+// Try: Open a few windows on different workspaces (`headless -n demo spawn alacritty`) and watch the
+// numbers and rows follow.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, ListAggregate, Lists } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Windows inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-lists";
+    anchors: { top: true, left: true };
+
+    property <int> total: Lists.count-compositor-window(Compositor.windows, []);
+    property <int> urgent: Lists.count-compositor-window(Compositor.windows, [Lists.equals("urgent", "true")]);
+    property <int> floating-and-visible: Lists.count-compositor-window(Compositor.windows, [Lists.equals("floating", "true"), Lists.equals("visible", "true")]);
+    property <int> focused: Lists.find-compositor-window(Compositor.windows, [Lists.equals("focused", "true")]);
+    property <int> focused-workspace: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("focused", "true")]);
+    // an either-or group: urgent or floating
+    property <int> urgent-or-floating: Lists.count-compositor-window(Compositor.windows, [Lists.either(1, Lists.equals("urgent", "true")), Lists.either(1, Lists.equals("floating", "true"))]);
+    property <int> terminals: Lists.count-compositor-window(Compositor.windows, [Lists.one-of("app-id", ["foot", "Alacritty", "alacritty"])]);
+    property <int> not-terminals: Lists.count-compositor-window(Compositor.windows, [Lists.none-of("app-id", ["foot", "Alacritty", "alacritty"])]);
+    property <int> foots: Lists.count-compositor-window(Compositor.windows, [Lists.matches("app-id", "^(foot|alacritty)$")]);
+    property <int> titled-test: Lists.count-compositor-window(Compositor.windows, [Lists.contains("title", "TEST")]);
+    property <float> widest: Lists.aggregate-compositor-window(Compositor.windows, [], "width", ListAggregate.max);
+    property <float> total-width: Lists.aggregate-compositor-window(Compositor.windows, [], "width", ListAggregate.sum);
+    property <[string]> apps: ["foot", "firefox", "emacs"];
+    property <string> next-app: apps[Math.mod(Lists.index-of(apps, root.focused >= 0 ? Compositor.windows[root.focused].app-id : "") + 1, apps.length)];
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: root.total + " windows, " + root.urgent + " urgent, " + root.floating-and-visible + " floating and visible";
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.focused >= 0 ? "focused: " + Compositor.windows[root.focused].title : "nothing focused";
+                    accessible-role: text;
+                    accessible-label: "focused";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.urgent-or-floating + " urgent or floating, " + root.terminals + " in terminals (" + root.foots + " by pattern), " + root.not-terminals + " elsewhere, " + root.titled-test + " titled test, widest " + root.widest + " px of " + root.total-width + ", after the focused app: " + root.next-app;
+                    accessible-role: text;
+                    accessible-label: "forms";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // grouped: one row per app, the apps in alphabetical order whatever the focus does
+                for app in Lists.sorted(Lists.distinct-compositor-window(Compositor.windows, [], "app-id")): Text {
+                    text: app + ": " + Lists.count-compositor-window(Compositor.windows, [Lists.equals("app-id", app)]);
+                    accessible-role: text;
+                    accessible-label: "app " + app;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // filtered and sorted: the windows of the focused workspace, the widest first
+                for index in Lists.sort-compositor-window(Compositor.windows, [Lists.equals("workspace-id", root.focused-workspace >= 0 ? Compositor.workspaces[root.focused-workspace].id : "")], "width", true): Text {
+                    text: Compositor.windows[index].width + " px: " + Compositor.windows[index].title;
+                    accessible-role: text;
+                    accessible-label: "window " + Compositor.windows[index].id;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

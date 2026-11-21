@@ -1,0 +1,76 @@
+// Shows the Workspaces global: the compositor's workspaces in the order it announces
+// them, with the output and the active, urgent and hidden flags, and a button each to activate
+// it. They are followed while the window that reads them is shown.
+//
+// Run: `atria --config examples/features/workspaces`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/workspaces` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run swaymsg workspace 2` and the flags follow; click "activate" to switch.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Workspaces } from "@atria/workspaces.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Strip inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-workspaces";
+    anchors: { top: true, left: true };
+
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Workspaces.available ? Workspaces.workspaces.length + " workspaces" : "no workspace list";
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                for workspace in Workspaces.workspaces: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: (workspace.active ? "* " : "  ") + workspace.name + " (" + workspace.id + ")"
+                            + (workspace.has-output ? " on " + workspace.output : "")
+                            + (workspace.urgent ? " [urgent]" : "") + (workspace.hidden ? " [hidden]" : "");
+                        accessible-role: text;
+                        accessible-label: "workspace " + workspace.id;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Action {
+                        text: "activate " + workspace.name;
+                        clicked => { Workspaces.activate(workspace.id); }
+                    }
+                }
+            }
+        }
+    }
+}

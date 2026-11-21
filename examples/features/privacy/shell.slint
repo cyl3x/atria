@@ -1,0 +1,100 @@
+// Shows the Privacy global as a bar's indicator: a dot for each kind of capture in use (microphone,
+// camera, screen) that appears while some application uses one and goes with the last, and a
+// tooltip on the dot with the icon and name of each application, the device it uses, and since when.
+// Nothing is bound or polled for it: the rows come from what PipeWire already lists.
+//
+// Run: `atria --config examples/features/privacy`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/privacy` and `headless -n demo shot out.png`.
+// Try: Record from the session's microphone (`headless -n demo run pw-record --target
+// atria-null-source /tmp/x.wav`): the microphone dot shows and goes when the recorder ends.
+// The session has no session manager, so a recording isn't linked to the microphone by itself:
+// link it by hand (`pw-link atria-null-source:capture_MONO pw-record:input_MONO`, see
+// docs/testing.md); `pw-cli create-node adapter` makes a camera, a screen or a receiver of either
+// in the same way. Rest the pointer on a dot to see who uses it.
+// Test hooks: the `test-…` namespaces and the `accessible-id`s (`microphone`, `camera`, `screen`,
+// `summary`) are what the tests find elements by (docs/testing.md, "Test configs"); they cost
+// nothing and can stay in a copy.
+
+import { ExclusiveZone, LayerWindow, Lists } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Privacy } from "@atria/privacy.slint";
+import { Palette } from "std-widgets.slint";
+
+// one dot, with a tooltip listing the rows of its kind
+component Dot inherits Rectangle {
+    in property <string> kind;
+    in property <color> tint;
+    property <[int]> rows: Lists.filter-privacy-use(Privacy.uses, [Lists.equals("kind", root.kind)]);
+    width: 10pt;
+    height: 10pt;
+    border-radius: 5pt;
+    background: root.tint;
+    accessible-role: text;
+    accessible-label: root.kind + " in use by " + root.rows.length;
+    TouchArea { }
+    // after the TouchArea, or it never sees the hover
+    Tooltip {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt / 2;
+            VerticalLayout {
+                padding: 6pt;
+                spacing: 3pt;
+                for index in root.rows: HorizontalLayout {
+                    spacing: 6pt;
+                    Image {
+                        source: Icons.app-icon(Privacy.uses[index].app-id, 16px);
+                        width: 16px;
+                        height: 16px;
+                    }
+                    Text {
+                        text: Privacy.uses[index].app + (Privacy.uses[index].device == "" ? "" : " (" + Privacy.uses[index].device + ")");
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-privacy";
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Palette.background;
+
+    HorizontalLayout {
+        min-height: 30px;
+        max-height: 30px;
+        padding: 3px;
+        spacing: 6pt;
+        Text {
+            text: !Privacy.available ? "no PipeWire" : Privacy.uses.length == 0 ? "nothing captures" : Privacy.uses.length + " in use";
+            color: Palette.foreground;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: "summary";
+            accessible-label: self.text;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "microphone")]) > 0: Dot {
+            accessible-id: "microphone";
+            kind: "microphone";
+            tint: orange;
+        }
+        if Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "camera")]) > 0: Dot {
+            accessible-id: "camera";
+            kind: "camera";
+            tint: green;
+        }
+        if Lists.count-privacy-use(Privacy.uses, [Lists.equals("kind", "screen")]) > 0: Dot {
+            accessible-id: "screen";
+            kind: "screen";
+            tint: blue;
+        }
+    }
+}

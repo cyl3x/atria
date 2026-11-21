@@ -1,0 +1,59 @@
+// Shows Keyboard.touch-typing: a text field and a password field of the shell, and a line that says
+// when the user is typing by touch (a finger lifted on a window whose text field has the focus) and
+// into what kind of field. An on-screen keyboard shows itself on that: `shown-while:
+// Keyboard.touch-typing;`. It goes false again when a key comes from the hardware keyboard, a
+// pointer button is pressed, or the field or its window loses the focus. Keys the shell sends
+// itself (`Keyboard.send`) don't change it: `atria msg call type-a` types an "a" and leaves it as it
+// was.
+//
+// Run: `atria --config examples/features/touch-typing`. Needs a touch screen to turn it on; in the
+// headless session (docs/testing.md), which keeps it off your desktop, only the end can be tried:
+// `headless -n demo fakes`, then `headless -n demo spawn target/debug/atria --config
+// examples/features/touch-typing` and `headless -n demo shot out.png`.
+// Try: tap a field, then press a key on the hardware keyboard.
+// Test hooks: the `test-…` namespace and the `accessible-id`s are what tests/e2e/touch-typing, a
+// copy of this, is found by.
+
+import { LineEdit, Palette } from "std-widgets.slint";
+import { Keyboard, KeyboardFocus, LayerWindow, SecretField } from "@atria/lib.slint";
+
+export component Typing inherits LayerWindow {
+    namespace: "test-touch-typing";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+    background: Palette.background;
+
+    callback type-a();
+    type-a => { Keyboard.send("a", {}); }
+    callback hold-a();
+    hold-a => { Keyboard.press("a", {}); }
+    callback release-a();
+    release-a => { Keyboard.release("a", {}); }
+
+    VerticalLayout {
+        padding: 6pt;
+        spacing: 6pt;
+        width: 160pt;
+        LineEdit {
+            placeholder-text: "text";
+            accessible-id: "text-field";
+        }
+        number := LineEdit {
+            placeholder-text: "number";
+            input-type: InputType.number;
+            accessible-id: "number-field";
+        }
+        SecretField {
+            height: number.preferred-height;
+            clear-after: 0ms;
+            accessible-role: text-input;
+            accessible-id: "secret-field";
+        }
+        Text {
+            text: !Keyboard.touch-typing ? "hardware" : Keyboard.input-type == InputType.password ? "touch password" : Keyboard.input-type == InputType.number ? "touch number" : Keyboard.input-type == InputType.decimal ? "touch decimal" : "touch text";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "state";
+        }
+    }
+}

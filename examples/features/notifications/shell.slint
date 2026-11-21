@@ -1,0 +1,125 @@
+// Shows the Notifications global: every notification with whether it shows as a banner,
+// and buttons for the commands. "mark seen" ends the banners showing, the way a centre does when
+// it closes; "notify" posts one of the shell's own, and other applications' come over the
+// session's bus, as with `notify-send`.
+//
+// Run: `atria --config examples/features/notifications`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/notifications` and `headless -n demo shot out.png`.
+// The server shows two banners at once (`max-banners`): a third waits, in `Notifications.notifications`
+// with `banner` false, and shows when one leaves. A low-urgency banner stays 4 s (`low-timeout`).
+// "hold banners" stops every banner's deadline, as a config does while the pointer is on one;
+// "release" gives each the time it had left, at least 2 s.
+// A banner that left (dismissed, expired, seen) stays in `Notifications.banners` for 1.5 s as a
+// "[leaving]" row, the time a banner would take to fade out.
+// Try: click "notify", or `headless -n demo run notify-send Hello 'a body'`; click "mark seen" and the
+// banners end; "dismiss group" on a row dismisses every notification of its group.
+// `headless -n demo run notify-send -h int:value:40 -h string:category:im.received Hello` adds a
+// progress bar and the category to its row.
+// Test hooks: the `test-…` namespaces, the `accessible-id`s and the accessible labels are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { NotificationServer, Notifications, NotificationUrgency, NotificationHold, NotificationLinger } from "@atria/notifications.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The shell is the notification server while this window exists, shown or not.
+export component Server inherits Logic {
+    NotificationServer {
+        low-timeout: 4s;
+        max-banners: 2;
+    }
+}
+
+export component NotificationList inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-notifications";
+
+    property <bool> holding;
+    if root.holding: NotificationHold { }
+    NotificationLinger { duration: 1500ms; }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 360pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    accessible-id: "status";
+                    font-weight: 700;
+                    text: Notifications.serving ? "serving, " + Notifications.banners.length + " banners of " + Notifications.notifications.length : "another server holds the name";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "mark seen"; clicked => { Notifications.mark-seen(); } }
+                    Action { text: Notifications.do-not-disturb ? "do-not-disturb off" : "do-not-disturb on"; clicked => { Notifications.set-do-not-disturb(!Notifications.do-not-disturb); } }
+                    Action { text: "dismiss all"; clicked => { Notifications.dismiss-all(); } }
+                    Action { text: root.holding ? "release banners" : "hold banners"; clicked => { root.holding = !root.holding; } }
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "notify"; clicked => { Notifications.notify("From the config", "posted without D-Bus", "dialog-information", NotificationUrgency.normal); } }
+                    Action { text: "notify critical"; clicked => { Notifications.notify("Critical from the config", "never expires", "dialog-warning", NotificationUrgency.critical); } }
+                }
+                // a few notifications in a test config: a plain `for` is enough
+                // atria: allow(for-long)
+                for notification in Notifications.banners: Text {
+                    accessible-id: "banner-row";
+                    text: (notification.leaving ? "[leaving] " : "[showing] ") + notification.summary;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                }
+                // atria: allow(for-long)
+                for notification in Notifications.notifications: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        accessible-id: "entry";
+                        horizontal-stretch: 1;
+                        text: (notification.banner ? "[banner] " : "") + notification.app-name + ": " + notification.summary;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    if notification.has-progress: Rectangle {
+                        width: 40px;
+                        background: Palette.border;
+                        Rectangle { x: 0; width: parent.width * notification.progress; background: Palette.accent-background; }
+                    }
+                    Text {
+                        accessible-id: "detail";
+                        text: (notification.has-progress ? round(notification.progress * 100) + "% " : "") + notification.category;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Action { text: "dismiss"; clicked => { Notifications.dismiss(notification.id); } }
+                    Action { text: "dismiss group"; clicked => { Notifications.dismiss-group(notification.id); } }
+                }
+            }
+        }
+    }
+}

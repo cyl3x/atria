@@ -1,0 +1,208 @@
+// Shows `Keyboard.send` and the focus pattern. "Menu" takes the keyboard while shown: a root
+// FocusScope moves a cursor with the arrows, Return activates, Escape hides it, and Tab walks the
+// focusable elements below. It has no `pad-key` handler, so a controller's D-pad, cross, circle
+// and shoulder buttons arrive as the same keys. "Wheel" is a window with no keyboard of its own
+// whose buttons press keys with `Keyboard.send`, as a touch or controller wheel would, and which also
+// declares `pad-key`: the controller reaches it as the handler's call and "Menu" as keys. "Handled"
+// takes the keyboard and declares `pad-key` itself, so the controller reaches it as the call only.
+//
+// Run: `atria --config examples/features/keys`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/keys` and `headless -n demo shot out.png`.
+// Try: Press Tab and the arrow keys in "Menu"; click the buttons of "Wheel" and watch "Menu" receive
+// the keys.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Keyboard, KeyboardFocus, Layer, LayerWindow, Shell } from "@atria/lib.slint";
+import { Pad, PadKey } from "@atria/pad.slint";
+import { Palette } from "std-widgets.slint";
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    height: 18pt;
+    border-radius: 9pt / 2;
+    background: root.current ? Palette.accent-background : Palette.alternate-background;
+    HorizontalLayout {
+        padding-left: 9pt;
+        Text { text: root.text; color: root.current ? Palette.background : Palette.foreground; vertical-alignment: center; }
+    }
+}
+
+// An element Tab can reach. `gained` is what the menu records, since a window that loses the
+// keyboard (the headless input tool's device going away) is inactive and shows no focus.
+component Stop inherits Rectangle {
+    in property <string> text;
+    callback gained();
+    height: 18pt;
+    border-width: 1px;
+    border-color: scope.has-focus ? Palette.accent-background : Palette.border;
+    border-radius: 9pt / 2;
+    scope := FocusScope {
+        focus-on-tab-navigation: true;
+        focus-gained(reason) => { root.gained(); }
+    }
+    HorizontalLayout {
+        padding-left: 9pt;
+        Text { text: root.text + (scope.has-focus ? " (focus)" : ""); color: Palette.foreground; vertical-alignment: center; }
+    }
+}
+
+export component Menu inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-keys-menu";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: keys;
+
+    property <[string]> items: ["Wi-Fi", "Bluetooth", "Audio", "Display"];
+    property <int> cursor;
+    property <string> last-key: "none";
+    property <string> activated: "none";
+    property <int> keys-seen;
+    property <string> focused: "keys";
+
+    keys := FocusScope {
+        focus-gained => { root.focused = "keys"; }
+        key-pressed(event) => {
+            root.keys-seen += 1;
+            if event.text == Key.DownArrow {
+                root.cursor = min(root.cursor + 1, root.items.length - 1);
+                root.last-key = "down";
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.cursor = max(root.cursor - 1, 0);
+                root.last-key = "up";
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.activated = root.items[root.cursor];
+                root.last-key = "return";
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.last-key = "escape";
+                Shell.hide("test-keys-menu");
+                return accept;
+            }
+            root.last-key = (event.modifiers.control ? "ctrl+" : "") + (event.text == Key.Tab ? "tab" : event.text == Key.Backtab ? "backtab" : event.text);
+            reject
+        }
+
+        HorizontalLayout {
+            Rectangle {
+                background: Palette.alternate-background;
+                border-color: Palette.border;
+                border-width: 1px;
+                border-radius: 9pt;
+                width: 260pt;
+                VerticalLayout {
+                    padding: 9pt;
+                    spacing: 6pt;
+                    Text { text: "Menu"; color: Palette.foreground; vertical-alignment: center; }
+                    for item[index] in root.items: Choice { text: item; current: index == root.cursor; }
+                    Text { text: "key: " + root.last-key + " (" + root.keys-seen + ")"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: "activated: " + root.activated; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text { text: "focus: " + root.focused; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Stop { text: "first"; gained => { root.focused = "first"; } }
+                    Stop { text: "second"; gained => { root.focused = "second"; } }
+                    Stop { text: "third"; gained => { root.focused = "third"; } }
+                }
+            }
+        }
+    }
+}
+
+component Press inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.alternate-background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Wheel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-keys-wheel";
+    anchors: { top: true, left: true };
+
+    property <string> last-pad: "none";
+    callback pad-key-pressed(/* key */ PadKey);
+    pad-key-pressed(key) => {
+        root.last-pad = key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 160pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "Wheel (no keyboard)"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: Pad.controllers.length + " controllers, pad-key: " + root.last-pad; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Press { text: "open handled"; clicked => { Shell.show("test-keys-handled"); } }
+                Press { text: "open menu"; clicked => { Shell.show("test-keys-menu"); } }
+                Press { text: "down"; clicked => { Keyboard.send(Key.DownArrow, {}); } }
+                Press { text: "up"; clicked => { Keyboard.send(Key.UpArrow, {}); } }
+                Press { text: "enter"; clicked => { Keyboard.send(Key.Return, {}); } }
+                Press { text: "tab"; clicked => { Keyboard.send(Key.Tab, {}); } }
+                Press { text: "shift+tab"; clicked => { Keyboard.send(Key.Backtab, {}); } }
+                Press { text: "escape"; clicked => { Keyboard.send(Key.Escape, {}); } }
+                Press { text: "ctrl+x"; clicked => { Keyboard.send("x", { control: true }); } }
+            }
+        }
+    }
+}
+
+export component Handled inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-keys-handled";
+    layer: Layer.overlay;
+    anchors: { top: true, right: true };
+    starts-hidden: true;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: keys;
+
+    property <int> calls;
+    property <int> key-events;
+    callback pad-key-pressed(/* key */ PadKey);
+    pad-key-pressed(key) => { root.calls += 1; }
+
+    keys := FocusScope {
+        key-pressed(event) => { root.key-events += 1; reject }
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 160pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "Handled"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: "pad-key calls: " + root.calls; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "key events: " + root.key-events; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}

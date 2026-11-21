@@ -1,0 +1,61 @@
+// Shows the Backlight global: the main backlight's brightness (`Backlight.screen`), and a button
+// that sets it to an absolute value; the same for the keyboard's backlight (`Backlight.keyboard`),
+// where the machine has one.
+//
+// Run: `atria --config examples/features/backlight`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/backlight` and `headless -n demo shot out.png`.
+// Try: Click the button; `headless -n demo run headless-fakes backlight set intel_backlight 100` moves
+// the value and the label follows. The shell's own writes go through logind, which the fake answers
+// for the keyboard (the fake's `laptop` scenario has one) and not for the screen.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Brightness inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-backlight";
+
+    property <int> keyboard-changes;
+    callback backlight-keyboard-changed(id: string, brightness: float);
+    backlight-keyboard-changed(id, brightness) => { root.keyboard-changes += 1; }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Backlight.available ? "brightness " + round(Backlight.screen.brightness * 100) + "%" : "no backlight"; color: Palette.foreground; vertical-alignment: center; }
+                Rectangle {
+                    height: 20pt;
+                    border-radius: 9pt / 2;
+                    background: area.has-hover ? Palette.border : Palette.background;
+                    accessible-role: button;
+                    accessible-label: "brightness to 60%";
+                    accessible-action-default => { Backlight.set-brightness(Backlight.screen.id, 0.6); }
+                    Text { text: "brightness to 60%"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    area := TouchArea { clicked => { Backlight.set-brightness(Backlight.screen.id, 0.6); } }
+                }
+                Text { text: Backlight.keyboards.length + " keyboards, " + root.keyboard-changes + " changes"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; accessible-id: "keyboard-changes"; }
+                if Backlight.has-keyboard: Text { text: "keyboard " + round(Backlight.keyboard.brightness * 100) + "%"; color: Palette.foreground; vertical-alignment: center; accessible-id: "keyboard"; }
+                if Backlight.has-keyboard: Rectangle {
+                    height: 20pt;
+                    border-radius: 9pt / 2;
+                    background: keyboard-area.has-hover ? Palette.border : Palette.background;
+                    accessible-role: button;
+                    accessible-label: "keyboard to full";
+                    accessible-action-default => { Backlight.set-brightness(Backlight.keyboard.id, 1.0); }
+                    Text { text: "keyboard to full"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    keyboard-area := TouchArea { clicked => { Backlight.set-brightness(Backlight.keyboard.id, 1.0); } }
+                }
+            }
+        }
+    }
+}

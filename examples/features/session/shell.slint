@@ -1,0 +1,87 @@
+// Shows the Session global: a button per power action logind allows, each labelled
+// with its action, and a disabled one for the rest.
+//
+// Run: `atria --config examples/features/session`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/session` and `headless -n demo shot out.png`.
+// A blocked action is disabled and gets an "anyway" button next to it, which asks polkit for the
+// administrator's password through the session's agent.
+// Try: The buttons are enabled as the fake logind allows; a click is logged in the fakes' log, and
+// nothing is powered off. A program that blocks an action (`headless -n demo fakes` then
+// `headless-fakes logind holders shutdown Firefox downloading block`) is listed under it.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Session, SessionActionKind, SessionPermission } from "@atria/session.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover && root.enabled ? Palette.border : Palette.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Text { text: root.text; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component Actions inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-session";
+
+    pure function name(action: SessionActionKind) -> string {
+        if action == SessionActionKind.power-off { return "power off"; }
+        if action == SessionActionKind.reboot { return "reboot"; }
+        if action == SessionActionKind.suspend { return "suspend"; }
+        if action == SessionActionKind.log-out { return "log out"; }
+        return "hibernate";
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Session.available ? "logind answers" : "no logind"; color: Palette.foreground; vertical-alignment: center; }
+                // one row without searching the list
+                Text {
+                    text: "reboot: " + (Session.action(SessionActionKind.reboot).permission == SessionPermission.yes ? "yes"
+                        : Session.action(SessionActionKind.reboot).permission == SessionPermission.authenticate ? "after a password" : "no");
+                    accessible-role: text;
+                    accessible-id: "reboot permission";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for state in Session.actions: VerticalLayout {
+                    Action {
+                        text: root.name(state.id);
+                        enabled: state.permission != SessionPermission.no;
+                        clicked => { Session.perform(state.id); }
+                    }
+                    if state.inhibitors.length > 0: Action {
+                        text: root.name(state.id) + " anyway";
+                        clicked => { Session.perform(state.id); }
+                    }
+                    for blocker in state.inhibitors: Text {
+                        text: blocker.application + ": " + blocker.reason;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 6.5pt;
+                        accessible-label: root.name(state.id) + " blocked by " + self.text;
+                    }
+                }
+            }
+        }
+    }
+}

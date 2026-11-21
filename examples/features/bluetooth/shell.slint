@@ -1,0 +1,211 @@
+// Shows the Bluetooth global: the default adapter (`Bluetooth.adapter`, the first one), adapters with a power switch, devices with their commands,
+// discovery while its button is on, the rfkill block, and pairing's question with
+// every answer.
+//
+// Run: `atria --config examples/features/bluetooth`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/bluetooth` and `headless -n demo shot out.png`.
+// Try: the adapter's rename field (Return or "rename" sets it, empty restores the system's name),
+// each device's "block"; "discover" finds the devices in range; pair one and answer the request the fake makes (it pairs
+// the way the device's scenario says); turn the adapter off and on.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, KeyboardFocus, LayerWindow, Logic } from "@atria/lib.slint";
+import { BluetoothAttempt, BluetoothDiscovery, BluetoothFailureReason, BluetoothPairingAgent, BluetoothRequestKind, Bluetooth } from "@atria/bluetooth.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Heading inherits Text {
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+// Answers pairing's questions while no panel is shown, too.
+export component PairingAgent inherits Logic {
+    BluetoothPairingAgent { }
+}
+
+export component BluetoothPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-bluetooth";
+    keyboard-focus: KeyboardFocus.on-click;
+
+    property <string> typed;
+    property <string> renamed;
+    property <bool> discover;
+
+    pure function reason-text(reason: BluetoothFailureReason) -> string {
+        if reason == BluetoothFailureReason.unreachable { return "out of reach"; }
+        if reason == BluetoothFailureReason.not-allowed { return "not allowed"; }
+        if reason == BluetoothFailureReason.rejected { return "refused"; }
+        if reason == BluetoothFailureReason.cancelled { return "cancelled"; }
+        return "failed";
+    }
+
+    // what a call's attempt shows: busy, or why it failed; empty for one that is done or not tried
+    pure function attempt-text(attempt: BluetoothAttempt) -> string {
+        if attempt.status == AttemptStatus.busy || attempt.status == AttemptStatus.waiting { return ", busy"; }
+        if attempt.status == AttemptStatus.failed { return ", " + root.reason-text(attempt.failure.reason); }
+        return "";
+    }
+
+    if root.discover: BluetoothDiscovery { }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 360pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Heading { text: Bluetooth.available ? "BlueZ reached" + (Bluetooth.discovering ? ", discovering" : "") : "no BlueZ or no adapter"; }
+                if Bluetooth.has-rfkill: Text {
+                    text: Bluetooth.rfkill.hard-blocked ? "blocked by a switch"
+                        : Bluetooth.rfkill.soft-blocked ? "blocked" + (Bluetooth.rfkill.can-unblock ? ", turning on unblocks" : "")
+                        : "not blocked";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Action {
+                        text: root.discover ? "stop discovering" : "discover";
+                        clicked => { root.discover = !root.discover; }
+                    }
+                }
+
+                Text {
+                    text: Bluetooth.has-adapter ? "default adapter: " + Bluetooth.adapter.alias + (Bluetooth.adapter.powered ? ", on" : ", off") : "no adapter";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    accessible-label: "default adapter";
+                }
+                Heading { text: "Adapters"; }
+                if Bluetooth.adapters.length == 0: Text { text: "none"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for adapter in Bluetooth.adapters: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: adapter.alias + " " + adapter.id + (adapter.powered ? ", on" : ", off");
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Action {
+                        text: adapter.powered ? "turn off" : "turn on";
+                        clicked => { Bluetooth.set-powered(adapter.id, !adapter.powered); }
+                    }
+                    Action {
+                        text: adapter.discoverable ? "hide" : "show";
+                        clicked => { Bluetooth.set-discoverable(adapter.id, !adapter.discoverable); }
+                    }
+                }
+                // an empty name restores the system's
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 20pt;
+                        background: Palette.background;
+                        border-radius: 9pt / 2;
+                        TextInput {
+                            accessible-id: "new name";
+                            text <=> root.renamed;
+                            color: Palette.foreground;
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                            accepted => { Bluetooth.set-alias(Bluetooth.adapter.id, root.renamed); }
+                        }
+                    }
+                    Action { text: "rename"; clicked => { Bluetooth.set-alias(Bluetooth.adapter.id, root.renamed); } }
+                }
+
+                Heading { text: "Devices"; }
+                if Bluetooth.devices.length == 0: Text { text: "none"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for device in Bluetooth.devices: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: device.alias
+                            + (device.connected ? ", connected" : device.paired ? ", paired" : "")
+                            + (device.has-battery ? ", " + round(device.battery * 100) + "%" : "")
+                            + (device.blocked ? ", blocked" : "")
+                            + (device.has-rssi ? ", " + device.rssi + " dBm" : "")
+                            + root.attempt-text(Bluetooth.pair-attempt(device.id))
+                            + root.attempt-text(Bluetooth.set-connected-attempt(device.id));
+                        accessible-role: text;
+                        accessible-id: "device " + device.alias;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    if !device.paired: Action { text: "pair"; clicked => { Bluetooth.pair(device.id); } }
+                    if device.paired: Action { text: device.connected ? "disconnect" : "connect"; clicked => { Bluetooth.set-connected(device.id, !device.connected); } }
+                    if device.paired: Action { text: device.trusted ? "distrust" : "trust"; clicked => { Bluetooth.set-trusted(device.id, !device.trusted); } }
+                    Action { accessible-id: "block " + device.alias; text: device.blocked ? "unblock" : "block"; clicked => { Bluetooth.set-blocked(device.id, !device.blocked); } }
+                    if device.paired: Action { text: "forget"; clicked => { Bluetooth.forget(device.id); } }
+                }
+
+                if Bluetooth.has-request: VerticalLayout {
+                    spacing: 6pt;
+                    Heading { text: "Pairing " + Bluetooth.request.alias; }
+                    Text {
+                        text: Bluetooth.request.kind == BluetoothRequestKind.confirm ? "does the device show " + Bluetooth.request.passkey + "?"
+                            : Bluetooth.request.kind == BluetoothRequestKind.display-passkey ? "type " + Bluetooth.request.passkey + " on the device (" + Bluetooth.request.entered + " typed)"
+                            : Bluetooth.request.kind == BluetoothRequestKind.display-pin-code ? "type " + Bluetooth.request.pin-code + " on the device"
+                            : Bluetooth.request.kind == BluetoothRequestKind.enter-passkey ? "enter the passkey the device shows"
+                            : Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code ? "enter the device's PIN code"
+                            : Bluetooth.request.kind == BluetoothRequestKind.authorize-service ? "allow the service " + Bluetooth.request.uuid + "?"
+                            : "allow pairing?";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey || Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code: Rectangle {
+                        height: 20pt;
+                        background: Palette.background;
+                        border-radius: 9pt / 2;
+                        TextInput {
+                            text <=> root.typed;
+                            color: Palette.foreground;
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        if Bluetooth.request.kind == BluetoothRequestKind.enter-passkey: Action { text: "send passkey"; clicked => { Bluetooth.enter-passkey(Bluetooth.request.id, root.typed); } }
+                        if Bluetooth.request.kind == BluetoothRequestKind.enter-pin-code: Action { text: "send PIN"; clicked => { Bluetooth.enter-pin-code(Bluetooth.request.id, root.typed); } }
+                        if Bluetooth.request.kind != BluetoothRequestKind.enter-passkey && Bluetooth.request.kind != BluetoothRequestKind.enter-pin-code: Action {
+                            text: "accept";
+                            clicked => { Bluetooth.accept(Bluetooth.request.id); }
+                        }
+                        Action { text: "reject"; clicked => { Bluetooth.reject(Bluetooth.request.id); } }
+                    }
+                }
+            }
+        }
+    }
+}

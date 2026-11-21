@@ -1,0 +1,45 @@
+import { Layer, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+import { State } from "state.slint";
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-startup-panel";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "the panel, compiled after the first frame"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: State.panel-open ? "State.panel-open is set" : "State.panel-open is not set"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+export component Osd inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-startup-osd";
+    layer: Layer.overlay;
+    per-output: true;
+    starts-hidden: true;
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "an on-request window on every output"; color: Palette.foreground; vertical-alignment: center; }
+            }
+        }
+    }
+}

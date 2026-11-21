@@ -1,0 +1,131 @@
+// Shows deferred IPC handlers (`Ipc`): `atria msg call ask` waits until a button of the
+// panel answers it; `atria msg call after 1500` answers by itself after a timer. Also try
+// Ctrl-C on a waiting `ask` (the shell forgets the call; a later button does nothing), `atria
+// msg reload` while one waits (the call fails: its window went away), and a call that cannot wait
+// (a keybinding's `nop atria call ask`, where `defer()` returns 0 and the panel says so).
+//
+// Run: `atria --config examples/features/ipc-defer`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/ipc-defer` and `headless -n demo shot out.png`.
+// Try: `atria msg call ask` in a terminal, then click "answer"; or `atria msg call after
+// 1500`. Try the cancellations described above.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Ipc, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-ipc-defer";
+    anchors: { top: true, left: true };
+
+    // 0 while no call waits
+    in-out property <int> waiting;
+    in-out property <string> log: "nothing asked yet";
+    in-out property <int> delay-ms;
+
+    callback ask() -> string;
+    ask => {
+        root.waiting = Ipc.defer();
+        root.log = root.waiting == 0 ? "ask: nobody waits for an answer" : "ask: call " + root.waiting + " waits";
+        return "";
+    }
+
+    // what the buttons do, so a script can answer too: `atria msg call answer picked`
+    callback answer(string) -> string;
+    answer(text) => {
+        Ipc.reply(root.waiting, text);
+        root.log = text == "" ? "replied empty" : "replied " + text;
+        root.waiting = 0;
+        return "";
+    }
+    callback refuse(string) -> string;
+    refuse(message) => {
+        Ipc.fail(root.waiting, message);
+        root.log = "failed";
+        root.waiting = 0;
+        return "";
+    }
+
+    callback after(int) -> string;
+    after(ms) => {
+        root.waiting = Ipc.defer();
+        root.delay-ms = ms;
+        root.log = "after: call " + root.waiting + " answers in " + ms + " ms";
+        timer.running = root.waiting != 0;
+        return "";
+    }
+
+    timer := Timer {
+        running: false;
+        interval: root.delay-ms * 1ms;
+        triggered => {
+            self.running = false;
+            Ipc.reply(root.waiting, "timer answered");
+            root.log = "after: answered";
+            root.waiting = 0;
+        }
+    }
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: root.waiting == 0 ? "no call waits" : "call " + root.waiting + " waits";
+                    accessible-role: text;
+                    accessible-label: "state";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.log;
+                    accessible-role: text;
+                    accessible-label: "log";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action {
+                        text: "reply picked";
+                        clicked => { root.answer("picked"); }
+                    }
+                    Action {
+                        text: "reply empty";
+                        clicked => { root.answer(""); }
+                    }
+                    Action {
+                        text: "fail";
+                        clicked => { root.refuse("the user said no"); }
+                    }
+                }
+            }
+        }
+    }
+}

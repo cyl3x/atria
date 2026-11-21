@@ -1,0 +1,123 @@
+// Shows the Power global: the battery summary with its icon (through Icons) and times,
+// every device with a battery, and the power profiles as buttons that set them.
+//
+// Run: `atria --config examples/features/power`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/power` and `headless -n demo shot out.png`.
+// Try: Click a profile; change it behind the shell's back with `headless -n demo run busctl --system
+// set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles
+// ActiveProfile s performance`.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Power, PowerChargeState, PowerWarningLevel } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: root.active ? Palette.accent-background : area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: root.active ? Palette.background : Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Heading inherits Text {
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+export component PowerPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-power";
+
+    pure function hours(time: duration) -> string {
+        let minutes = floor(time / 60s);
+        return floor(minutes / 60) + " h " + mod(minutes, 60) + " min";
+    }
+
+    pure function state-text(state: PowerChargeState) -> string {
+        if state == PowerChargeState.charging { return "charging"; }
+        if state == PowerChargeState.discharging { return "discharging"; }
+        if state == PowerChargeState.full { return "full"; }
+        if state == PowerChargeState.pending-charge { return "plugged in, not charging"; }
+        return "unknown";
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 320pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Heading { text: Power.available ? "power service reached" : "no UPower or power profiles"; }
+
+                if Power.upower-available: Text { text: Power.on-battery ? "on battery" : "on line power"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if Power.upower-available && !Power.has-summary: Text { text: "no battery powers this computer"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if Power.has-summary: HorizontalLayout {
+                    spacing: 6pt;
+                    Image {
+                        source: Icons.icon(Power.summary.icon-name, 16px);
+                        width: 16px;
+                        height: 16px;
+                        colorize: Palette.foreground;
+                    }
+                    Text {
+                        color: Power.summary.warning-level == PowerWarningLevel.none ? Palette.foreground : red;
+                        text: round(Power.summary.level * 100) + "%, " + root.state-text(Power.summary.state)
+                            + (Power.summary.has-time-to-empty ? ", " + root.hours(Power.summary.time-to-empty) + " left" : "")
+                            + ", " + Strings.number(Power.summary.energy-rate, 1) + " W"
+                            + (Power.summary.has-time-to-full ? ", full in " + root.hours(Power.summary.time-to-full) : "");
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: Strings.number(Power.summary.energy, 1) + " of " + Strings.number(Power.summary.energy-full, 1) + " Wh, health "
+                        + round(Power.summary.health * 100) + "%";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+
+                if Power.devices.length > 0: Heading { text: "Devices"; }
+                for device in Power.devices: Text {
+                    text: (device.model != "" ? device.model : device.id) + ": " + round(device.charge.level * 100) + "%";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+
+                Heading { text: "Profile"; }
+                if !Power.profiles-available: Text { text: "no power profiles daemon"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if Power.profiles-available: HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    for profile in Power.profiles: Action {
+                        text: profile;
+                        active: profile == Power.profile;
+                        clicked => { Power.set-profile(profile); }
+                    }
+                }
+                if Power.has-performance-degraded: Text { text: "performance degraded: " + Power.performance-degraded; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}

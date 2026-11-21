@@ -1,0 +1,207 @@
+// Shows popups: a bar 30 px high whose buttons open PopupWindows, each a surface of its
+// own that reaches out of the bar. "panel" opens 400×300 below it, closing on a click outside, with
+// a nested popup beside it and a ComboBox; "menu" closes on any click; "pinned" stays until its
+// own button closes it, and grows a line per click on "grow"; "edge", at the right end, would leave the output and slides back onto it;
+// the bar's ComboBox lists its options over and below itself. The bar takes the keyboard when
+// clicked, and keys go to the popup open over it: Escape closes "menu", arrows move in a ComboBox.
+//
+// Run: `atria --config examples/features/popups`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/popups` and `headless -n demo shot out.png`.
+// Try: Open each popup; press Escape over "menu" and the arrows in a ComboBox; click "edge" and see it
+// slide back onto the output.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { ComboBox, Palette } from "std-widgets.slint";
+import { ExclusiveZone, KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+
+component Button inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    border-radius: 9pt / 2;
+    background: touch.has-hover ? Palette.border : Palette.alternate-background;
+    HorizontalLayout {
+        padding-left: 9pt;
+        padding-right: 9pt;
+        Text { text: root.text; color: Palette.foreground; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-popups-bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    keyboard-focus: KeyboardFocus.on-click;
+    background: Palette.background;
+
+    property <int> clicks;
+    property <int> lines: 1;
+
+    HorizontalLayout {
+        min-height: 30px;
+        max-height: 30px;
+        padding: 3px;
+        spacing: 6pt;
+
+        Button {
+            text: "panel";
+            clicked => { panel.show(); }
+
+            panel := PopupWindow {
+                x: 0;
+                y: parent.height + 3px;
+                width: 400px;
+                height: 300px;
+                close-policy: close-on-click-outside;
+
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt;
+                    VerticalLayout {
+                        padding: 9pt;
+                        spacing: 6pt;
+                        Text { text: "400 × 300 below a 30 px bar"; color: Palette.foreground; vertical-alignment: center; }
+                        Text { text: "closes on a click outside it"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "nested";
+                                clicked => { nested.show(); }
+
+                                nested := PopupWindow {
+                                    x: parent.width + 6px;
+                                    y: 0;
+                                    width: 200px;
+                                    height: 120px;
+
+                                    Rectangle {
+                                        background: Palette.alternate-background;
+                                        border-color: Palette.border;
+                                        border-width: 1px;
+                                        border-radius: 9pt;
+                                        VerticalLayout {
+                                            padding: 9pt;
+                                            spacing: 6pt;
+                                            Text { text: "nested beside its button"; color: Palette.foreground; vertical-alignment: center; }
+                                            Text { text: "closes on any click"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ComboBox { model: ["red", "green", "blue"]; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+
+        Button {
+            text: "menu";
+            clicked => { menu.show(); }
+
+            menu := PopupWindow {
+                x: 0;
+                y: parent.height + 3px;
+
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt;
+                    VerticalLayout {
+                        padding: 9pt;
+                        spacing: 6pt;
+                        for entry in ["first entry", "second entry", "third entry"]: Text { text: entry; color: Palette.foreground; vertical-alignment: center; }
+                        Text { text: "closes on any click"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+
+        Button {
+            text: "pinned";
+            clicked => { pinned.show(); }
+
+            pinned := PopupWindow {
+                x: 0;
+                y: parent.height + 3px;
+                close-policy: no-auto-close;
+
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt;
+                    VerticalLayout {
+                        padding: 9pt;
+                        spacing: 6pt;
+                        Text { text: "stays open until closed here"; color: Palette.foreground; vertical-alignment: center; }
+                        for line in root.lines: Text { text: "line " + (line + 1); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                        HorizontalLayout {
+                            spacing: 6pt;
+                            Button {
+                                text: "grow";
+                                clicked => { root.lines += 1; }
+                            }
+                            Button {
+                                text: "close";
+                                clicked => { pinned.close(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // below its 32 px minimum, to keep the bar 30 px high
+        ComboBox {
+            width: 120px;
+            height: 24px;
+            model: ["one", "two", "three", "four", "five"];
+        }
+
+        Button {
+            text: "bar clicks: " + root.clicks;
+            clicked => { root.clicks += 1; }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Button {
+            text: "edge";
+            clicked => { edge.show(); }
+
+            edge := PopupWindow {
+                x: 0;
+                y: parent.height + 3px;
+                width: 300px;
+                height: 80px;
+                close-policy: close-on-click-outside;
+
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt;
+                    VerticalLayout {
+                        padding: 9pt;
+                        spacing: 6pt;
+                        Text { text: "slid back onto the output"; color: Palette.foreground; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}

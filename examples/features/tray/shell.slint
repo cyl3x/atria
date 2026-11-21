@@ -1,0 +1,134 @@
+// Shows the Tray global: every item with its icon (looked up by name through Icons,
+// else the pixels the application sent), title, tooltip, and status; buttons activate, scroll,
+// and show the menu, whose entries are indented by depth: a click sends it, a submenu entry asks
+// the application to fill the submenu first. The menus are read while the items are, so the entries
+// of `Tray.menu` are there when they are drawn.
+//
+// Run: `atria --config examples/features/tray`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/tray` and `headless -n demo shot out.png`.
+// Try: Click "activate" and "menu" on the fakes' items; a checkbox entry toggles, a submenu entry asks
+// the application to fill the submenu first.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Tray, TrayIcon, TrayWatcher, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover && root.enabled ? Palette.border : Palette.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// The theme's icon by name, else the application's pixels.
+component ItemIcon inherits Image {
+    in property <TrayIcon> icon;
+    property <image> named: root.icon.name != "" ? Icons.icon(root.icon.name, 22px) : root.icon.pixels;
+    width: 22px;
+    height: 22px;
+    source: root.named.width > 0 ? root.named : root.icon.pixels;
+}
+
+// The shell hosts the tray while this window exists, whether or not the bar is shown.
+export component Host inherits Logic {
+    TrayWatcher { }
+}
+
+export component TrayPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-tray";
+
+    // the item whose menu is shown
+    property <string> menu-item;
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 360pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Tray.available ? Tray.items.length + " tray items" : "no session bus"; font-weight: 700; color: Palette.foreground; vertical-alignment: center; }
+                for item in Tray.items: VerticalLayout {
+                    spacing: 6pt / 2;
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        if item.has-icon: ItemIcon {
+                            icon: item.status == TrayStatus.needs-attention && item.has-attention-icon ? item.attention-icon : item.icon;
+                        }
+                        VerticalLayout {
+                            Text {
+                                text: (item.title != "" ? item.title : item.app-id)
+                                    + (item.status == TrayStatus.needs-attention ? ", needs attention" : item.status == TrayStatus.passive ? ", passive" : "");
+                                color: Palette.foreground;
+                                vertical-alignment: center;
+                            }
+                            if item.tooltip-title != "": Text { text: item.tooltip-title; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                            // the menu is read from the state in the frame: empty until it has been
+                            // read, and for an item that offers none
+                            Text {
+                                text: !item.menu-offered ? "menu: none"
+                                    : Tray.menu(item.id).entries.length == 0 ? "menu: reading…"
+                                    : "menu: read";
+                                accessible-role: text;
+                                accessible-id: "menu state " + (item.title != "" ? item.title : item.app-id);
+                                color: Palette.foreground.transparentize(0.4);
+                                font-size: 7.5pt;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        alignment: start;
+                        Action { text: "activate"; clicked => { Tray.activate(item.id, 0, 0); } }
+                        Action { text: "middle"; clicked => { Tray.secondary-activate(item.id, 0, 0); } }
+                        Action { text: "scroll"; clicked => { Tray.scroll(item.id, 1, Orientation.vertical); } }
+                        if item.menu-offered: Action {
+                            text: root.menu-item == item.id ? "close menu" : "menu";
+                            clicked => { root.menu-item = root.menu-item == item.id ? "" : item.id; }
+                        }
+                        if !item.menu-offered: Action { text: "context menu"; clicked => { Tray.context-menu(item.id, 0, 0); } }
+                    }
+                    if root.menu-item == item.id: VerticalLayout {
+                        for entry in Tray.menu(item.id).entries: HorizontalLayout {
+                            padding-left: entry.depth * 12pt;
+                            if entry.kind == TrayMenuEntryKind.separator: Rectangle { height: 1px; background: Palette.border; }
+                            if entry.kind == TrayMenuEntryKind.standard: Action {
+                                enabled: entry.enabled;
+                                text: (entry.toggle == TrayToggle.none ? "" : entry.toggle-state == TrayToggleState.on ? "[x] " : "[ ] ")
+                                    + entry.label + (entry.submenu-offered ? " >" : "");
+                                clicked => {
+                                    if entry.submenu-offered {
+                                        Tray.menu-about-to-show(item.id, entry.id);
+                                    } else {
+                                        Tray.menu-clicked(item.id, entry.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,83 @@
+// What a drag carries: `DragData` reads the text and the files of a drop and builds the data a
+// drag offers. The left box is a `DragArea` offering a text; the right box is a `DropArea` that
+// shows the text and the paths of what is dropped on it, from this window or another program.
+//
+// Run: `atria --config examples/features/drag-data`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo start`, `headless -n demo spawn
+// target/debug/atria --config examples/features/drag-data`. Try: `headless -n demo input move 50
+// 60 down move 220 60 up` drags the text from the left box to the right one.
+// Test hooks: the `test-…` namespace and the `accessible-id`s are what the tests find elements
+// by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { DragData, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component DragDataExample inherits LayerWindow {
+    namespace: "test-drag-data";
+    anchors: { top: true, left: true };
+    width: 320px;
+    height: 120px;
+    background: Palette.background;
+
+    property <string> dropped-text: "nothing yet";
+    property <string> dropped-paths: "none";
+    property <string> finished: "no";
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        DragArea {
+            data: DragData.offer({ text: "carried text" });
+            allow-copy: true;
+            drag-finished(action) => { root.finished = action == DragAction.none ? "cancelled" : "done"; }
+
+            Rectangle {
+                background: Palette.alternate-background;
+                Text {
+                    text: "Drag this";
+                    color: Palette.foreground;
+                    accessible-role: text;
+                    accessible-id: "source";
+                }
+            }
+        }
+
+        area := DropArea {
+            can-drop(event) => { return event.proposed-action; }
+            dropped(event) => {
+                let content = DragData.read(event.data);
+                root.dropped-text = content.text;
+                // the first two paths; an index past the end reads as empty
+                root.dropped-paths = content.paths.length + ": " + content.paths[0] + " "
+                    + content.paths[1];
+                return event.proposed-action;
+            }
+
+            Rectangle {
+                background: area.has-drag ? Palette.selection-background : Palette.alternate-background;
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: "text: " + root.dropped-text;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-id: "target";
+                    }
+                    Text {
+                        text: "paths: " + root.dropped-paths;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-id: "paths";
+                    }
+                    Text {
+                        text: "finished: " + root.finished;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-id: "finished";
+                    }
+                }
+            }
+        }
+    }
+}

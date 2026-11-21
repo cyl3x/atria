@@ -1,0 +1,151 @@
+// Shows leases: a temporary override of the power profile,
+// do-not-disturb and gamma that puts back only what it changed. Each section shows whether a
+// lease is held and when it ends, and has buttons that lease for 20 s or until released, release,
+// and set the value by hand, which ends the lease and wins (gamma's lease is a `GammaLease` element). Run it against the fakes
+// (`headless fakes`), which hold the power profile (the runtime serves the notifications on the
+// session's private bus): change the profile with `busctl --system set-property` and the lease
+// ends without restoring; kill the shell with a lease held and start it again, and it resumes.
+// Gamma needs a compositor whose outputs have a gamma table; the headless sway's have none, so a
+// gamma lease ends at once there.
+//
+// Run: `atria --config examples/features/leases`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/leases` and `headless -n demo shot out.png`.
+// Try: Click "lease 20 s" in a section and watch the countdown; set the value by hand and the lease
+// ends; kill the shell with a lease held and start it again.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Gamma, GammaLease } from "@atria/gamma.slint";
+import { NotificationServer, Notifications } from "@atria/notifications.slint";
+import { Power } from "@atria/power.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Heading inherits Text {
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+// What the panel asks of the lease window.
+global Tint {
+    in-out property <bool> held;
+    in-out property <bool> timed;
+}
+
+// The shell serves notifications, and holds the gamma lease, while no layer window needs to be shown.
+export component Services inherits Logic {
+    NotificationServer { }
+    if Tint.held: GammaLease { temperature: 3000; brightness: 0.8; }
+    Timer {
+        running: Tint.held && Tint.timed;
+        interval: 20s;
+        triggered => { Tint.held = false; }
+    }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-leases";
+    anchors: { top: true, left: true };
+
+    pure function left(leased: bool, has-end: bool, ends-at: float, now: float) -> string {
+        leased ? (has-end ? "leased, " + floor(max(0, ends-at - now)) + " s left" : "leased until released") : "no lease"
+    }
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 380pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+
+                Heading { text: "Power profile"; }
+                Text {
+                    text: Power.profiles-available ? Power.profile + ", " + root.left(Power.profile-leased, Power.has-profile-lease-end, Power.profile-lease-end, Clock.now-every(1s)) : "no power profiles daemon";
+                    accessible-role: text;
+                    accessible-label: "profile";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: "performance 20 s"; clicked => { Power.lease-profile("performance", 20s); } }
+                    Action { text: "power-saver"; clicked => { Power.lease-profile("power-saver", 0s); } }
+                    Action { text: "release"; clicked => { Power.release-profile(); } }
+                    Action { text: "set balanced"; clicked => { Power.set-profile("balanced"); } }
+                }
+
+                Heading { text: "Do not disturb"; }
+                Text {
+                    text: (Notifications.do-not-disturb ? "on, " : "off, ") + root.left(Notifications.do-not-disturb-leased, Notifications.has-do-not-disturb-lease-end, Notifications.do-not-disturb-lease-end, Clock.now-every(1s));
+                    accessible-role: text;
+                    accessible-label: "do-not-disturb";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: "on 20 s"; clicked => { Notifications.lease-do-not-disturb(true, 20s); } }
+                    Action { text: "on"; clicked => { Notifications.lease-do-not-disturb(true, 0s); } }
+                    Action { text: "release"; clicked => { Notifications.release-do-not-disturb(); } }
+                    Action { text: "set off"; clicked => { Notifications.set-do-not-disturb(false); } }
+                }
+
+                Heading { text: "Gamma"; }
+                Text {
+                    text: Gamma.leased ? (Tint.timed ? "leased for 20 s" : "leased until released") : "no lease";
+                    accessible-role: text;
+                    accessible-label: "gamma";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for output in Gamma.outputs: Text {
+                    text: output.id + ": " + (output.active ? output.temperature + " K, brightness " + round(output.brightness * 100) / 100 : "no tint");
+                    accessible-role: text;
+                    accessible-label: "output " + output.id;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: "warm 20 s"; clicked => { Tint.timed = true; Tint.held = true; } }
+                    Action { text: "warm"; clicked => { Tint.timed = false; Tint.held = true; } }
+                    Action { text: "release"; clicked => { Tint.held = false; } }
+                    Action { text: "reset all"; clicked => { Tint.held = false; Gamma.reset-all(); } }
+                }
+            }
+        }
+    }
+}

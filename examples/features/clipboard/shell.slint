@@ -1,0 +1,128 @@
+// Shows the Clipboard global: the selection (kind, formats, text or size) and the
+// history with a button per entry to copy it again, pin it or drop it. In a session, copy with
+// `wl-copy` (`--type image/png` for an image, `--sensitive` for a password manager's copy) with
+// WAYLAND_DISPLAY pointing at the session, and click with `headless input`.
+//
+// Run: `atria --config examples/features/clipboard`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/clipboard` and `headless -n demo shot out.png`.
+// Try: Copy with `wl-copy` (WAYLAND_DISPLAY set to the session's socket) and watch the history; click
+// an entry's buttons.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Clipboard, ClipboardKind, ClipboardHistory } from "@atria/clipboard.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The quota the panel asks the history to keep.
+global Keep {
+    in-out property <float> quota: 1048576;
+}
+
+// A history keeps what was copied while nothing is shown: that is its use, so it sits in a `Logic` window.
+export component History inherits Logic {
+    ClipboardHistory { quota: Keep.quota; }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-clipboard";
+    anchors: { top: true, left: true };
+
+    pure function kind-name(kind: ClipboardKind) -> string {
+        kind == ClipboardKind.text ? "text"
+            : kind == ClipboardKind.image ? "image"
+            : kind == ClipboardKind.secret ? "secret (not read)"
+            : "other"
+    }
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Clipboard.available ? "clipboard" : @tr("no clipboard");
+                    accessible-role: text;
+                    accessible-label: "state";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Clipboard.has-selection
+                        ? "selected: " + kind-name(Clipboard.selection.kind)
+                            + (Clipboard.selection.has-size ? ", " + Clipboard.selection.size + " bytes" : "")
+                            + (Clipboard.selection.has-text ? ": " + Clipboard.selection.text : "")
+                        : "nothing selected";
+                    accessible-role: text;
+                    accessible-label: "selection";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Clipboard.selection.mime-types.length + " formats";
+                    accessible-role: text;
+                    accessible-label: "formats";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Clipboard.history.length + " in the history (quota " + Keep.quota + " bytes)";
+                    accessible-role: text;
+                    accessible-label: "history";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // a few entries in a test config: a plain `for` is enough
+                // atria: allow(for-long)
+                for entry in Clipboard.history: HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: (entry.pinned ? "[pinned] " : "") + kind-name(entry.kind) + ", " + entry.size + " bytes"
+                            + (entry.kind == ClipboardKind.text ? ": " + entry.text : "");
+                        accessible-role: text;
+                        accessible-label: "entry " + entry.id;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Action { text: "copy " + entry.id; clicked => { Clipboard.copy(entry.id); } }
+                    Action { text: (entry.pinned ? "unpin " : "pin ") + entry.id; clicked => { Clipboard.set-pinned(entry.id, !entry.pinned); } }
+                    Action { text: "remove " + entry.id; clicked => { Clipboard.remove(entry.id); } }
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "set text"; clicked => { Clipboard.set-text("set by the shell"); } }
+                    Action { text: "clear history"; clicked => { Clipboard.clear-history(); } }
+                    Action { text: "quota 20 bytes"; clicked => { Keep.quota = 20; } }
+                }
+            }
+        }
+    }
+}

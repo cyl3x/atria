@@ -1,0 +1,67 @@
+// Input elements that draw nothing: `SliderArea` turns a press, a drag, the wheel and an accessible
+// increment into `moved(value)` and never assigns the `value` it shows, so the slider stays bound
+// to the service; the drawing reads `shown-value`, which follows the pointer while it is pressed
+// and the service otherwise. `ClickArea` reports a click with any button and whole wheel notches.
+//
+// Run: `atria --config examples/features/input-areas`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo fakes`, `headless -n demo spawn
+// target/debug/atria --config examples/features/input-areas` and `headless -n demo shot
+// out.png`. Try: `headless -n demo input move 20 25 down move 120 25 up` drags the slider and the
+// bar follows the pointer; `headless -n demo input move 150 60 click right scroll 1` shows the
+// button and the notch under it.
+// Test hooks: the `test-…` namespace and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { ClickArea, LayerWindow, SliderArea } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Palette } from "std-widgets.slint";
+
+export component InputAreas inherits LayerWindow {
+    namespace: "test-input-areas";
+    anchors: { top: true, left: true };
+    width: 260px;
+    height: 120px;
+    background: Palette.background;
+
+    property <string> last-click: "no click yet";
+    property <int> notches;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        slider := SliderArea {
+            height: 20px;
+            value: Backlight.screen.brightness;
+            accessible-label: "brightness";
+            moved(value) => { Backlight.set-brightness(Backlight.screen.id, max(value, 0.05)); }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: Palette.alternate-background;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * slider.shown-value;
+                    border-radius: 3px;
+                    background: Palette.accent-background;
+                }
+            }
+        }
+
+        ClickArea {
+            clicked-with(button) => {
+                root.last-click = button == PointerEventButton.left ? "left" : button == PointerEventButton.right ? "right" : "middle";
+            }
+            stepped(steps) => { root.notches += steps; }
+
+            Text {
+                text: root.last-click + ", notches " + root.notches;
+                color: Palette.foreground;
+                accessible-role: text;
+                accessible-label: "clicks";
+            }
+        }
+    }
+}

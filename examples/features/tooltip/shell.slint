@@ -1,0 +1,110 @@
+// Shows Slint's `Tooltip` on layer windows: a bar at the top with chips that carry a text tooltip,
+// one with custom content and one at the right edge of the output whose tooltip would leave it,
+// and a dock at the bottom with one chip. The bar counts the clicks and wheel notches the chips get
+// and the chip under the pointer, so a tooltip that took input or hover would show.
+//
+// Run: `atria --config examples/features/tooltip`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/tooltip` and `headless -n demo shot out.png`.
+// Try: Rest the pointer on a chip for half a second: its tooltip appears below the pointer (above
+// it in the dock); leave and it goes.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { ExclusiveZone, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+global Probe {
+    in-out property <int> clicks;
+    in-out property <int> scrolls;
+    in-out property <string> hovered: "none";
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    // a chip with a hint carries a text tooltip, which follows the property
+    in property <string> hint;
+    border-radius: 9pt / 2;
+    background: touch.has-hover ? Palette.border : Palette.alternate-background;
+    accessible-role: button;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: 9pt;
+        padding-right: 9pt;
+        Text { text: root.text; color: Palette.foreground; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        clicked => { Probe.clicks += 1; }
+        scroll-event(e) => {
+            Probe.scrolls += 1;
+            reject
+        }
+        changed has-hover => { Probe.hovered = self.has-hover ? root.text : "none"; }
+    }
+    if root.hint != "": Tooltip { text: @markdown("\{root.hint}"); }
+    @children
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-tooltip-bar";
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Palette.background;
+
+    HorizontalLayout {
+        min-height: 30px;
+        max-height: 30px;
+        padding: 3px;
+        spacing: 6pt;
+
+        Chip {
+            text: "plain";
+            hint: "A text tooltip";
+        }
+        Chip {
+            text: "custom";
+            Tooltip {
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt / 2;
+                    VerticalLayout {
+                        padding: 6pt;
+                        Text { text: "Custom content"; color: Palette.foreground; font-weight: 700; }
+                        Text { text: "with its own layout"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; }
+                    }
+                }
+            }
+        }
+        Text {
+            text: "clicks " + Probe.clicks + ", scrolls " + Probe.scrolls + ", over " + Probe.hovered;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Chip {
+            text: "edge";
+            hint: "This tooltip is longer than the room left at the right edge of the output";
+        }
+    }
+}
+
+export component Dock inherits LayerWindow {
+    namespace: "test-tooltip-dock";
+    anchors: { bottom: true };
+    exclusive-zone: ExclusiveZone.auto;
+    background: Palette.background;
+
+    HorizontalLayout {
+        min-height: 30px;
+        max-height: 30px;
+        padding: 3px;
+        Chip {
+            text: "dock";
+            hint: "Tooltip of a chip at the bottom";
+        }
+    }
+}

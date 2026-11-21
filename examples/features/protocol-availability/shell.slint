@@ -1,0 +1,37 @@
+// Shows that a protocol global is `available` without a read: the compositor advertises the
+// protocol, so a guard like `if Toplevels.available` holds, and the data inside it is read
+// from there, which is what keeps the service working.
+// Test hooks: the `test-…` namespace and the accessible ids are what the tests find elements by
+// (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+//
+// Run: `atria --config examples/features/protocol-availability`.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Workspaces } from "@atria/workspaces.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Probe inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-protocol-availability";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        if Toplevels.available: Text {
+            text: "windows: " + Toplevels.toplevels.length;
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "toplevels";
+            accessible-label: "windows: " + Toplevels.toplevels.length;
+        }
+        if Workspaces.available: Text {
+            text: "workspaces available";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "workspaces";
+            accessible-label: "workspaces available";
+        }
+    }
+}

@@ -1,0 +1,77 @@
+// Shows `Calculator`: scientific calculation with units, by numbat. Type an expression
+// (`3 ft to cm`, `5 km / 20 min -> km/h`, `sin(30°) * 2`) and the answer shows below the field;
+// Enter copies the value to the clipboard. It runs in a helper process that is killed when an
+// expression takes longer than half a second (try `sum(range(1, 1e9))`), and only while this
+// window is shown: the binding that calls `Calculator.answer` is the request.
+//
+// Run: `atria --config examples/features/calculator`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/calculator` and `headless -n demo shot out.png`.
+// Try: Type `3 ft to cm`, then `1 / 0`, then `sum(range(1, 1e9))`, and press Enter on a value.
+// Test hooks: the `test-…` namespace and the `accessible-id`s (`expression`, `answer`) are what the
+// tests find elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
+import { Clipboard } from "@atria/clipboard.slint";
+import { Palette } from "std-widgets.slint";
+
+export component CalculatorWindow inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-calculator";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+
+    init => { field.focus(); }
+
+    property <CalculatorResult> answer: Calculator.result(field.text);
+    property <CalculatorAttempt> attempt: Calculator.result-attempt(field.text);
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Rectangle {
+                    background: Palette.background;
+                    border-color: Palette.accent-background;
+                    border-width: 1px;
+                    border-radius: 4pt;
+                    height: 24pt;
+                    width: 270pt;
+                    field := TextInput {
+                        x: 6pt;
+                        width: parent.width - 12pt;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        accessible-role: text-input;
+                        accessible-id: "expression";
+                        accessible-label: "expression";
+                        accepted => {
+                            if root.answer.has-value {
+                                Clipboard.set-text(root.answer.value);
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.attempt.status == AttemptStatus.busy ? (field.text != "" ? "…" : "")
+                        : root.attempt.status == AttemptStatus.failed ? root.attempt.failure.detail
+                        : root.answer.has-value ? "= " + root.answer.value
+                        : "";
+                    accessible-role: text;
+                    accessible-id: "answer";
+                    color: root.attempt.status == AttemptStatus.failed ? Palette.foreground.transparentize(0.4) : Palette.foreground;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    height: 18pt;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,117 @@
+// Shows where a window goes and on which outputs it is shown: `output` puts a window on a chosen
+// output (a single one, or a bar that exists on that output only), a panel opens on the output of the
+// bar that was clicked (`Shell.show-on` with `Screen.name`), each instance of a per-output window
+// follows its own `shown-while`, and a window that names an output that isn't there waits hidden
+// until it is plugged in. The names come from `settings.toml` (`pinned` and `late`), since an output's
+// name is the machine's: `atria msg list` or `swaymsg -t get_outputs` shows them.
+//
+// Run: `atria --config examples/features/output-placement`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/output-placement` and `headless -n demo shot out.png`.
+// Try: set `pinned` to an output's name and `atria msg reload`; click `open` on a bar to open the
+// panel on that bar's output only, `close` in it to hide it, and `atria msg show test-op-panel
+// --output NAME` to open it from outside.
+// Test hooks: the `test-…` namespaces and the accessible labels are what the tests find elements by
+// (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Screen, Shell, Surface } from "@atria/lib.slint";
+
+export global Settings {
+    in property <string> pinned;
+    in property <string> late;
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    background: #504945;
+    Text { text: root.text; color: white; }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// a single window on the output `pinned` names; solid red at its corner, which a screenshot reads
+export component Pinned inherits LayerWindow {
+    namespace: "test-op-pinned";
+    output: Settings.pinned;
+    anchors: { top: true, left: true };
+    width: 60px;
+    height: 40px;
+    background: #fb4934;
+}
+
+// a single window on the output `late` names, which may not exist yet
+export component Late inherits LayerWindow {
+    namespace: "test-op-late";
+    output: Settings.late;
+    anchors: { left: true };
+    width: 60px;
+    height: 40px;
+    background: #fabd2f;
+}
+
+// a bar on every output, with a button that opens the panel on its own output only
+export component Bar inherits LayerWindow {
+    namespace: "test-op-bar";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+    margins: { left: 100px };
+    height: 30px;
+    background: #282828;
+
+    HorizontalLayout {
+        spacing: 4px;
+        Button { width: 60px; text: "open"; clicked => { Shell.show-on("test-op-panel", Screen.name); } }
+        Button { width: 60px; text: "menu"; clicked => { Shell.show-on("test-op-menu", Screen.name); } }
+    }
+}
+
+// a bar that exists on the pinned output only
+export component Limited inherits LayerWindow {
+    namespace: "test-op-limited";
+    per-output: true;
+    output: Settings.pinned;
+    anchors: { top: true, right: true };
+    width: 40px;
+    height: 20px;
+    background: #8ec07c;
+}
+
+// the panel the bars open; its own button hides its own instance
+export component Panel inherits LayerWindow {
+    namespace: "test-op-panel";
+    per-output: true;
+    starts-hidden: true;
+    group: "test-op";
+    anchors: { bottom: true, left: true };
+    width: 120px;
+    height: 40px;
+    background: #458588;
+
+    Button { width: 60px; height: 30px; text: "close"; clicked => { Surface.toggle(); } }
+}
+
+// excludes the panel on its own output
+export component Menu inherits LayerWindow {
+    namespace: "test-op-menu";
+    per-output: true;
+    starts-hidden: true;
+    group: "test-op";
+    anchors: { bottom: true, right: true };
+    width: 120px;
+    height: 40px;
+    background: #b16286;
+}
+
+// shown on the pinned output only: every instance reads its own `Screen.name`
+export component Follow inherits LayerWindow {
+    namespace: "test-op-follow";
+    per-output: true;
+    starts-hidden: true;
+    shown-while: Screen.name == Settings.pinned;
+    anchors: { bottom: true };
+    width: 60px;
+    height: 20px;
+    background: #d3869b;
+}

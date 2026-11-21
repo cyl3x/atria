@@ -1,0 +1,136 @@
+// Shows the Outputs global: every output with its mode, scale, position and size, buttons
+// that stage a change, and the transaction: test and apply (with 5 s to confirm) with the attempt of
+// each, confirm, revert, discard, and the status. In a session, add an output (`headless run swaymsg create_output`) and click
+// with `headless input`; leave an applied change unconfirmed and it is taken back.
+//
+// Run: `atria --config examples/features/outputs`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/outputs` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run swaymsg create_output`, stage a scale, apply it and leave it unconfirmed:
+// it is taken back after 5 s.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { OutputAttempt, Outputs, OutputStatus, OutputTransform } from "@atria/outputs.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-outputs";
+    anchors: { top: true, left: true };
+
+
+    pure function status-name(status: OutputStatus) -> string {
+        status == OutputStatus.confirming ? "confirming"
+            : status == OutputStatus.reverted ? "reverted"
+            : "idle"
+    }
+
+    // busy while the compositor works, then done or why it failed
+    pure function attempt-text(name: string, attempt: OutputAttempt) -> string {
+        attempt.status == AttemptStatus.busy ? name + "…"
+            : attempt.status == AttemptStatus.done ? name + " done"
+            : attempt.status == AttemptStatus.failed ? name + " failed: " + attempt.failure.detail
+            : ""
+    }
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Outputs.available ? Outputs.heads.length + " outputs" : @tr("no output management");
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                for head in Outputs.heads: VerticalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: head.id + (head.enabled ? "" : " (off)") + ": " + head.width + "x" + head.height
+                            + " at " + head.x + "," + head.y + ", scale " + head.scale
+                            + (head.has-current-mode-id ? ", mode " + head.current-mode-id : "")
+                            + (head.has-adaptive-sync ? (head.adaptive-sync ? ", vrr" : ", no vrr") : "");
+                        accessible-role: text;
+                        accessible-label: "output " + head.id;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        Action { text: "scale 1 " + head.id; clicked => { Outputs.set-scale(head.id, 1); } }
+                        Action { text: "scale 1.5 " + head.id; clicked => { Outputs.set-scale(head.id, 1.5); } }
+                        Action { text: "scale 2 " + head.id; clicked => { Outputs.set-scale(head.id, 2); } }
+                        Action { text: "rotate " + head.id; clicked => { Outputs.set-transform(head.id, OutputTransform.rotated-90); } }
+                        Action { text: "unrotate " + head.id; clicked => { Outputs.set-transform(head.id, OutputTransform.normal); } }
+                        Action { text: "toggle " + head.id; clicked => { Outputs.set-enabled(head.id, !head.enabled); } }
+                        Action { text: "vrr " + head.id; clicked => { Outputs.set-adaptive-sync(head.id, !head.adaptive-sync); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        for mode in head.modes: Action { text: "mode " + mode.id + " " + head.id; clicked => { Outputs.set-mode(head.id, mode.id); } }
+                    }
+                }
+                Text {
+                    text: "status " + status-name(Outputs.status) + (Outputs.staged ? ", staged" : "")
+                        + (Outputs.status == OutputStatus.confirming ? ", " + Outputs.confirm-timeout / 1s + " s to confirm" : "");
+                    accessible-role: text;
+                    accessible-label: "status";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: attempt-text("test", Outputs.test-attempt());
+                    accessible-role: text;
+                    accessible-id: "test attempt";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: attempt-text("apply", Outputs.apply-attempt());
+                    accessible-role: text;
+                    accessible-id: "apply attempt";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "test"; clicked => { Outputs.test(); } }
+                    Action { text: "apply"; clicked => { Outputs.apply(5s); } }
+                    Action { text: "confirm"; clicked => { Outputs.confirm(); } }
+                    Action { text: "revert"; clicked => { Outputs.revert(); } }
+                    Action { text: "discard"; clicked => { Outputs.discard(); } }
+                }
+            }
+        }
+    }
+}

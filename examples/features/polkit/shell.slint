@@ -1,0 +1,200 @@
+// Shows the Polkit global: a bar that says what it holds, and a dialog that shows while a request
+// is being answered, with a password field and the identities to choose from. Trigger a request
+// with `pkexec true` (or the VM test, `checks.polkit-vm`).
+// This is also the recipe for a dialog: an `on-request` overlay with the keyboard, shown with
+// `shown-while` while `Polkit.has-request`. The `PolkitAgent` that takes the requests sits in a
+// `Logic` window, since a request nobody answers is cancelled after five seconds.
+//
+// Run: `atria --config examples/features/polkit`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/polkit` and `headless -n demo shot out.png`.
+// Try: `pkexec true` in a terminal shows the dialog (against polkitd and PAM as in the VM test,
+// `checks.polkit-vm`). In the headless session, `headless-fakes polkit request` makes the fake polkitd
+// ask, and `headless lock-shell` answers with the fixed password `open-sesame` (docs/testing.md, "Walks").
+// Test hooks: the `test-…` namespaces and the `accessible-id`s on the texts (`message`, `action`,
+// `prompt`, `notice`, `answer`) are what the tests find elements by (docs/testing.md, "Test configs"); they
+// cost nothing and can stay in a copy.
+
+import { Armed, AttemptStatus, Keyboard, KeyboardFocus, Layer, LayerWindow, Logic } from "@atria/lib.slint";
+import { Polkit, PolkitAgent, PolkitFailureReason, PolkitPhase } from "@atria/polkit.slint";
+import { Palette } from "std-widgets.slint";
+
+global Names {
+    public pure function phase-name(phase: PolkitPhase) -> string {
+        if phase == PolkitPhase.starting { return "starting"; }
+        if phase == PolkitPhase.prompt { return "prompt"; }
+        if phase == PolkitPhase.checking { return "checking"; }
+        return "failed";
+    }
+}
+
+export component Bar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-polkit-bar";
+    anchors: { top: true, left: true };
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                text: "polkit: " + (Polkit.has-request ? Names.phase-name(Polkit.request.phase) : "idle");
+                accessible-role: text;
+                accessible-label: "bar phase";
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Polkit.available ? "available" : @tr("unavailable");
+                accessible-role: text;
+                accessible-label: "bar availability";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// The authentication agent works while the dialog is hidden.
+export component Agent inherits Logic {
+    PolkitAgent { }
+}
+
+export component Dialog inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-polkit-dialog";
+    layer: Layer.overlay;
+    keyboard-focus: KeyboardFocus.exclusive;
+    starts-hidden: true;
+    shown-while: Polkit.has-request;
+
+    // what the field holds was typed for one request: polkitd may replace it meanwhile
+    property <string> request: Polkit.request.id;
+    changed request => { password.text = ""; }
+    // Return answers only once the dialog has been on screen for a moment and the request is new
+    armed := Armed { key: Polkit.request.id; }
+
+    // polkit's helper says nothing about a refused answer: the notice is ours
+    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
+    property <bool> refused: Polkit.request.failures > 0 && !root.problem && Polkit.request.phase != PolkitPhase.checking;
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                text: Polkit.request.message;
+                accessible-role: text;
+                accessible-id: "message";
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Polkit.request.action-id + " as " + Polkit.request.identity-id;
+                accessible-role: text;
+                accessible-id: "action";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            // what the user decides on: the program and its command line, for `pkexec`
+            for detail in Polkit.request.details: VerticalLayout {
+                if detail.key == "program" || detail.key == "command_line": Text {
+                    text: detail.key + ": " + detail.value;
+                    accessible-role: text;
+                    accessible-label: "detail " + detail.key;
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    wrap: word-wrap;
+                }
+            }
+            for identity in Polkit.request.identities: Text {
+                text: (identity.id == Polkit.request.identity-id ? "> " : "  ") + identity.name;
+                accessible-role: text;
+                accessible-label: "identity " + identity.id;
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Polkit.request.prompt + " (" + Names.phase-name(Polkit.request.phase) + ", refused " + Polkit.request.failures + ")";
+                accessible-role: text;
+                accessible-id: "prompt";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Text {
+                text: refused ? @tr("Authentication failed, try again") : Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+                color: root.problem || refused ? red : Palette.foreground;
+                accessible-role: text;
+                accessible-id: "notice";
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            // the answer's attempt: busy while PAM checks, failed after a refusal until the next answer
+            Text {
+                text: Polkit.answer-attempt(Polkit.request.id).status == AttemptStatus.busy ? "checking…"
+                    : Polkit.answer-attempt(Polkit.request.id).status == AttemptStatus.failed ? "answer failed: " + (Polkit.answer-attempt(Polkit.request.id).failure.reason == PolkitFailureReason.wrong-secret ? "wrong password" : Polkit.answer-attempt(Polkit.request.id).failure.detail)
+                    : "";
+                accessible-role: text;
+                accessible-id: "answer";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            // Escape cancels, as it does in polkit-gnome's dialog; the field doesn't take the key
+            FocusScope {
+                height: 24pt;
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        Polkit.cancel(Polkit.request.id);
+                        return accept;
+                    }
+                    return reject;
+                }
+                Rectangle {
+                    background: Palette.alternate-background;
+                    password := TextInput {
+                        x: 6pt;
+                        width: parent.width - 2 * 6pt;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        input-type: Polkit.request.prompt-secret ? InputType.password : InputType.text;
+                        accessible-label: "answer";
+                        accepted => {
+                            if armed.armed { Polkit.answer(Polkit.request.id, self.text); }
+                            self.text = "";
+                        }
+                    }
+                }
+            }
+            Text {
+                text: Keyboard.caps-lock ? @tr("Caps Lock is on") : "";
+                color: orange;
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 20pt;
+                background: Palette.border;
+                accessible-role: button;
+                accessible-label: "cancel";
+                accessible-action-default => { Polkit.cancel(Polkit.request.id); }
+                TouchArea { clicked => { Polkit.cancel(Polkit.request.id); } }
+                Text { text: "cancel"; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+
+    init => { password.focus(); }
+}

@@ -1,0 +1,198 @@
+// Shows the Capture global: previews of all outputs and windows (or of one named
+// output), taken once with `Capture.preview`, and live (refreshed every 500 ms with
+// `Capture.preview-every`) for HEADLESS-1 after its button, and a still of an output or a window that
+// can be shown, saved to /tmp/atria-capture-test.png (whole or a 100 by 100 region) or put on the
+// clipboard, each with the attempt of its action (busy, done or why it failed). A preview is captured while the window that asks for it is shown. In a session, open a few windows, click the
+// buttons with `headless input` and look at a `headless shot`; `msg stats` lists what the
+// previews and the still hold under "caches".
+//
+// Run: `atria --config examples/features/capture`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/capture` and `headless -n demo shot out.png`.
+// Try: Open a few windows (`headless -n demo spawn alacritty`), click the buttons with `headless -n
+// demo input` and look at a `headless -n demo shot`.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Capture, CaptureAttempt, CaptureKind, CaptureTarget } from "@atria/capture.slint";
+import { Outputs } from "@atria/outputs.slint";
+import { Toplevels } from "@atria/toplevels.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Tile inherits VerticalLayout {
+    in property <CaptureTarget> target;
+    in property <bool> live;
+
+    picture := Image {
+        source: root.live ? Capture.preview-every(root.target, 200px, 120px, 500ms) : Capture.preview(root.target, 200px, 120px);
+        width: 100pt;
+        height: 60pt;
+        image-fit: contain;
+    }
+    Text {
+        text: root.target.id + ", " + picture.source.width + "x" + picture.source.height;
+        accessible-role: text;
+        accessible-label: "preview " + root.target.id;
+        color: Palette.foreground.transparentize(0.4);
+        font-size: 7.5pt;
+        vertical-alignment: center;
+    }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-capture";
+
+    // one line for an attempt: its name while busy, `done` with where it went, or why it failed
+    pure function attempt-text(name: string, attempt: CaptureAttempt, path: string) -> string {
+        attempt.status == AttemptStatus.busy ? name + "…"
+            : attempt.status == AttemptStatus.done ? name + " done" + (path != "" ? ": " + path : "")
+            : attempt.status == AttemptStatus.failed ? name + " failed: " + attempt.failure.detail
+            : ""
+    }
+
+    anchors: { top: true, left: true };
+
+    property <bool> outputs: true;
+    property <bool> windows: true;
+    property <bool> only-headless;
+    property <bool> live;
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Capture.available ? "capture" + (Capture.windows-supported ? "" : " (outputs only)") : @tr("no capture");
+                    accessible-role: text;
+                    accessible-label: "state";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action {
+                        text: root.outputs ? "stop output previews" : "output previews";
+                        clicked => { root.outputs = !root.outputs; }
+                    }
+                    Action {
+                        text: root.windows ? "stop window previews" : "window previews";
+                        clicked => { root.windows = !root.windows; }
+                    }
+                    Action {
+                        text: "preview HEADLESS-1 only";
+                        clicked => {
+                            root.outputs = false;
+                            root.windows = false;
+                            root.only-headless = true;
+                        }
+                    }
+                    Action {
+                        text: root.live ? "stop live HEADLESS-1" : "live HEADLESS-1";
+                        clicked => { root.live = !root.live; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    if root.only-headless: Tile {
+                        target: { kind: CaptureKind.output, id: "HEADLESS-1" };
+                        live: root.live;
+                    }
+                    if root.outputs: HorizontalLayout {
+                        spacing: 6pt;
+                        for output in Outputs.heads: Tile {
+                            target: { kind: CaptureKind.output, id: output.id };
+                            live: root.live && output.id == "HEADLESS-1";
+                        }
+                    }
+                    if root.windows: HorizontalLayout {
+                        spacing: 6pt;
+                        for window in Toplevels.toplevels: Tile {
+                            target: { kind: CaptureKind.toplevel, id: window.id };
+                        }
+                    }
+                }
+                for output in Outputs.heads: Action {
+                    text: "capture " + output.id;
+                    clicked => { Capture.capture({ kind: CaptureKind.output, id: output.id }); }
+                }
+                for window in Toplevels.toplevels: Action {
+                    text: "capture window " + window.title;
+                    clicked => { Capture.capture({ kind: CaptureKind.toplevel, id: window.id }); }
+                }
+                Text {
+                    text: Capture.has-still ? "still " + Capture.still-width + "x" + Capture.still-height : "no still";
+                    accessible-role: text;
+                    accessible-label: "still";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // busy while the compositor or the disk works, then done or why it failed
+                Text {
+                    text: attempt-text("capture", Capture.capture-attempt(), "");
+                    accessible-role: text;
+                    accessible-id: "capture attempt";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: attempt-text("save", Capture.save-attempt(), Capture.saved-path);
+                    accessible-role: text;
+                    accessible-id: "save attempt";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: attempt-text("copy", Capture.copy-attempt(), "");
+                    accessible-role: text;
+                    accessible-id: "copy attempt";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                if Capture.has-still: Image {
+                    source: Capture.still;
+                    height: 80pt;
+                    image-fit: contain;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Action { text: "save"; clicked => { Capture.save("/tmp/atria-capture-test.png"); } }
+                    Action {
+                        text: "save region";
+                        clicked => { Capture.save-region("/tmp/atria-capture-test.png", { x: 0, y: 0, width: 100, height: 100 }); }
+                    }
+                    Action { text: "copy"; clicked => { Capture.copy(); } }
+                    Action { text: "discard"; clicked => { Capture.discard(); } }
+                }
+            }
+        }
+    }
+}

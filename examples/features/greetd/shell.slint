@@ -1,0 +1,177 @@
+// Shows the Greetd global: a minimal greeter on the overlay layer, with the
+// users (avatars through Images) and sessions to choose from, a password field that begins the
+// login and starts the session from one key press, or answers PAM's question when it asks one,
+// PAM's notices, and the failure.
+//
+// Run: `headless -n demo fakes crates/testing/headless-fakes/scenarios/greeter.toml`, then `headless
+// -n demo spawn target/debug/atria --config examples/features/greetd`; the greeter's own config is
+// examples/greeter.
+// Try: Log in as a user with the scenario's password (`hunter2`); the fake greetd logs the session it
+// is asked to start. A wrong password shows PAM's failure, which is the failed `Greetd.login-attempt`, and
+// "checking…" shows while it is `busy`.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, KeyboardFocus, Layer, LayerWindow, Lists } from "@atria/lib.slint";
+import { Greetd, GreetdAttempt, GreetdFailureReason, GreetdPhase } from "@atria/greetd.slint";
+import { Images } from "@atria/images.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: root.active ? Palette.accent-background : area.has-hover && root.enabled ? Palette.border : Palette.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: root.active ? Palette.background : Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component Greeter inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-greetd";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    keyboard-focus: KeyboardFocus.exclusive;
+
+    // what the user picked, by id; empty until they do
+    property <string> picked-user;
+    property <string> picked-session;
+    property <string> user-id: root.picked-user != "" ? root.picked-user
+        : Greetd.has-remembered-user-id ? Greetd.remembered-user-id
+        : Greetd.users.length > 0 ? Greetd.users[0].id : "";
+    property <int> user-index: Math.max(0, Lists.find-greetd-user(Greetd.users, [Lists.equals("id", root.user-id)]));
+    property <string> session-id: root.picked-session != "" ? root.picked-session
+        : Greetd.users.length > 0 && Greetd.users[root.user-index].has-last-session-id ? Greetd.users[root.user-index].last-session-id
+        : Greetd.sessions.length > 0 ? Greetd.sessions[0].id : "";
+    // the login's attempt is the whole conversation's: busy while greetd works, failed with why;
+    // a login that was cancelled is no failure to show
+    property <GreetdAttempt> attempt: Greetd.login-attempt();
+    property <bool> busy: root.attempt.status == AttemptStatus.busy;
+    property <bool> has-failure: root.attempt.status == AttemptStatus.failed && root.attempt.failure.reason != GreetdFailureReason.cancelled;
+    property <bool> working: root.busy || Greetd.phase == GreetdPhase.started;
+
+    pure function status() -> string {
+        if !Greetd.available { return "greetd isn't reached: logins do nothing"; }
+        if root.busy { return "checking…"; }
+        if Greetd.phase == GreetdPhase.prompt { return Greetd.prompt; }
+        if Greetd.phase == GreetdPhase.authenticated { return "authenticated: " + Greetd.user-id; }
+        if Greetd.phase == GreetdPhase.started { return "starting the session…"; }
+        if root.has-failure { return root.attempt.failure.reason == GreetdFailureReason.wrong-secret ? "wrong password" : root.attempt.failure.detail; }
+        return "";
+    }
+
+    function submit() {
+        if Greetd.phase == GreetdPhase.prompt {
+            Greetd.answer(password.text);
+        } else if Greetd.users.length > 0 && Greetd.sessions.length > 0 {
+            Greetd.login(root.user-id, password.text);
+            Greetd.start(root.session-id, true);
+        }
+        password.text = "";
+    }
+
+    init => { password.focus(); }
+
+    Rectangle {
+        background: Palette.background;
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    background: Palette.alternate-background;
+                    border-color: Palette.border;
+                    border-width: 1px;
+                    border-radius: 9pt;
+                    width: 300pt;
+                    VerticalLayout {
+                        padding: 9pt;
+                        spacing: 6pt;
+
+                        Text { text: "Log in"; font-size: 13pt; color: Palette.foreground; vertical-alignment: center; }
+
+                        if Greetd.users.length == 0: Text { text: "no users"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                        for user in Greetd.users: Action {
+                            text: user.name;
+                            active: user.id == root.user-id;
+                            enabled: Greetd.phase == GreetdPhase.idle && !root.busy;
+                            clicked => { root.picked-user = user.id; root.picked-session = ""; password.focus(); }
+                            if user.has-avatar: Image {
+                                x: parent.width - self.width - 6pt;
+                                width: 16px;
+                                height: 16px;
+                                source: Images.contain(user.avatar, self.width, self.height);
+                            }
+                        }
+
+                        Rectangle {
+                            height: 24pt;
+                            background: Palette.alternate-background;
+                            border-color: Palette.border;
+                            border-width: 0.75pt;
+                            border-radius: 9pt / 2;
+                            password := TextInput {
+                                x: 6pt;
+                                width: parent.width - 2 * 6pt;
+                                color: Palette.foreground;
+                                font-size: 9pt;
+                                vertical-alignment: center;
+                                enabled: !root.working;
+                                input-type: Greetd.phase == GreetdPhase.prompt && !Greetd.prompt-secret ? InputType.text : InputType.password;
+                                accessible-label: Greetd.phase == GreetdPhase.prompt ? Greetd.prompt : "password";
+                                accepted => { root.submit(); }
+                            }
+                        }
+
+                        Text {
+                            text: root.status();
+                            color: root.has-failure ? red : Palette.foreground.transparentize(0.4);
+                            wrap: word-wrap;
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                        }
+                        for notice in Greetd.notices: Text {
+                            text: notice.text;
+                            color: notice.error ? red : Palette.foreground;
+                            wrap: word-wrap;
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6pt;
+                            alignment: start;
+                            for session in Greetd.sessions: Action {
+                                text: session.name;
+                                active: session.id == root.session-id;
+                                clicked => { root.picked-session = session.id; password.focus(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6pt;
+                            alignment: end;
+                            if root.busy || Greetd.phase == GreetdPhase.prompt: Action {
+                                text: "cancel";
+                                clicked => { Greetd.cancel(); password.focus(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

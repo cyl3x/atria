@@ -1,0 +1,67 @@
+// An OSD: the volume or the brightness for a moment after it changes, whoever changed it, with no
+// timer and no state of its own. The service sends events (`audio-sink-changed`,
+// `backlight-screen-changed`) to the handlers a window declares; the handler shows the window, and
+// `hide-after` hides it again 1.5 s after the last show, so another change within that time
+// restarts the countdown. `starts-hidden: true` keeps it hidden until the handler shows it, with the latest
+// state. `linger` plays the fade-out.
+//
+// Run: `atria --config examples/features/osd`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, `headless -n demo spawn
+// target/debug/atria --config examples/features/osd` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run headless-fakes backlight set intel_backlight 40`: the OSD fades in,
+// stays while the brightness keeps changing, and fades out 1.5 s after the last change. The volume
+// needs PipeWire: change it with `wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4` in the session.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow, PointerInput, Surface } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Osd inherits LayerWindow {
+    namespace: "test-osd";
+    layer: Layer.overlay;
+    anchors: { bottom: true };
+    starts-hidden: true;
+    hide-after: 1500ms;
+    pointer-input: PointerInput.none;
+    linger: 200ms;
+    width: 260px;
+    height: 80px;
+
+    property <bool> showing-volume: true;
+
+    callback audio-sink-changed(volume: float, muted: bool);
+    audio-sink-changed(volume, muted) => {
+        root.showing-volume = true;
+        Surface.show();
+    }
+
+    callback backlight-screen-changed(id: string, brightness: float);
+    backlight-screen-changed(id, brightness) => {
+        root.showing-volume = false;
+        Surface.show();
+    }
+
+    property <float> level: root.showing-volume ? Audio.sink.volume : Backlight.screen.brightness;
+
+    Rectangle {
+        height: 56px;
+        y: Surface.visible ? 12px : 24px;
+        opacity: Surface.visible ? 1 : 0;
+        animate y, opacity { duration: root.linger; easing: ease-out; }
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        Text {
+            accessible-label: "osd";
+            text: (root.showing-volume ? (Audio.sink.muted ? "muted " : "volume ") : "brightness ")
+                + round(root.level * 100) + "%";
+            color: Palette.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

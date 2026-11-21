@@ -1,0 +1,47 @@
+// A bottom panel that hides when the pointer leaves it and comes back when the pointer reaches the
+// bottom edge of the output: `reveal-edge` keeps a 2 px strip along the edge while the panel is
+// hidden, and the runtime shows the panel when the pointer enters it (or a finger touches it). The
+// config only hides: the panel asks for it when the pointer leaves it (`Surface.pointer-over`). The
+// strip exists while the panel is hidden, on every output (the panel is `per-output`), and draws and
+// wakes nothing; the pointer reaching one output's strip shows the panel on that output only.
+//
+// Run: `atria --config examples/features/reveal-edge`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/reveal-edge` and `headless -n demo shot out.png`.
+// Try: move the pointer onto the panel and away: it fades out. Push the pointer against the bottom
+// edge of the output: it fades back in. `atria msg stats` shows `reveal_strip` of the hidden panel.
+// Test hooks: the `test-…` namespace and the accessible id are what the tests find elements by
+// (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Surface } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-reveal-panel";
+    per-output: true;
+    anchors: { bottom: true, left: true, right: true };
+    starts-hidden: true;
+    reveal-edge: 2px;
+    linger: 150ms;
+    height: 48px;
+    background: transparent;
+
+    property <bool> over: Surface.pointer-over;
+    changed over => {
+        if !root.over {
+            Surface.hide();
+        }
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        opacity: Surface.visible ? 1 : 0;
+        animate opacity { duration: root.linger; }
+        Text {
+            text: "move away to hide this panel; the bottom edge brings it back";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "message";
+        }
+    }
+}

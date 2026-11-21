@@ -1,0 +1,95 @@
+// Shows `LaunchSearch`: the installed applications and a config's own items in one list, ranked
+// together. `Projects` is a script global that prints three fake projects as `LaunchSearchItem`s;
+// type in the field and the rows show each one's source. A title that starts with the text ranks
+// above one that only matches fuzzily, whatever the source (`trunk` puts `platform_trunk` above
+// an application whose letters merely contain it). Enter starts the first row: an application
+// through `Applications.launch`, an item by counting it with `LaunchSearch.used` (what a config
+// would also run something for) so it moves up the next time.
+//
+// Run: `atria --config examples/features/launch-search`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/launch-search` and `headless -n demo shot out.png`. The session's applications
+// are whatever its `XDG_DATA_DIRS` holds, and its `XDG_STATE_HOME` keeps the counts.
+// Try: type `trunk`, press Enter, clear the field and type `p`: the started project is first.
+// Test hooks: the `test-…` namespace and the `accessible-id`s (`field`, `row-0` …, `started`) are what
+// the tests find elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a
+// copy.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { Applications } from "@atria/applications.slint";
+import { LaunchSearchItem, LaunchSearch } from "@atria/launchsearch.slint";
+import { Palette } from "std-widgets.slint";
+
+export global Projects {
+    out property <[string]> script: ["sh", "-c", "printf '%s\\n' '{\"projects\": [{\"source\": \"code\", \"id\": \"/work/platform_trunk\", \"title\": \"platform_trunk\", \"detail\": \"/work/platform_trunk\"}, {\"source\": \"code\", \"id\": \"/work/trunk-docs\", \"title\": \"trunk-docs\", \"detail\": \"/work/trunk-docs\"}, {\"source\": \"code\", \"id\": \"/work/pager\", \"title\": \"pager\", \"detail\": \"/work/pager\", \"keywords\": \"rust slint\"}]}'; while true; do sleep 3600; done"];
+    in property <bool> available;
+    in property <[LaunchSearchItem]> projects;
+}
+
+export component Launcher inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-launch-search";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+
+    property <string> started;
+    // the third argument only makes the binding ask again when the applications, the launch counts or the projects change
+    property <[LaunchSearchItem]> found: LaunchSearch.search(field.text, Projects.projects, 6);
+
+    init => { field.focus(); }
+
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.accent-background;
+            border-width: 1px;
+            border-radius: 4pt;
+            height: 24pt;
+            width: 270pt;
+            field := TextInput {
+                x: 6pt;
+                width: parent.width - 12pt;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                accessible-role: text-input;
+                accessible-id: "field";
+                accessible-label: "search";
+                accepted => {
+                    if root.found.length > 0 {
+                        if root.found[0].source == "applications" {
+                            Applications.launch(root.found[0].id, "");
+                        } else {
+                            LaunchSearch.record-launch(root.found[0].source, root.found[0].id);
+                        }
+                        root.started = root.found[0].source + " " + root.found[0].title;
+                    }
+                }
+            }
+        }
+        Text {
+            text: "started " + root.started;
+            accessible-role: text;
+            accessible-id: "started";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+        }
+        for item[row] in root.found: HorizontalLayout {
+            spacing: 6pt;
+            Text {
+                text: item.source + ": " + item.title;
+                accessible-role: text;
+                accessible-id: "row-" + row;
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text {
+                text: item.detail;
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

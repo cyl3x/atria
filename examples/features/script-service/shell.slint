@@ -1,0 +1,95 @@
+// Shows script services: a global of this config that a program fills. `Ticker` runs a shell loop
+// that prints `{"count": N}` once a second; `Echo` runs a shell loop that reads the lines the runtime
+// writes to its stdin (a `reads` line when what the windows read changes, a `call` line for each
+// `ping()`) and prints how many it has seen and what the last was. A script global is any global
+// that declares `out property <[string]> script`: the program runs while a counting window reads one
+// of the global's properties, asks one of its pure callbacks or calls it, each key of the JSON lines
+// it prints fills the `in` property of the same name, and the global's callbacks reach it as lines.
+// A pure callback that returns a value is an ask: `Greeter` answers `greeting(name)`, which the bar
+// calls in a binding. The ask is a line `{"ask": "greeting", "args": [...], "id": n}` while the bar
+// is shown, and the script answers with `{"answer": n, "value": …}`.
+//
+// Run: `atria --config examples/features/script-service`. In the headless session, which keeps
+// it off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/script-service` and `headless -n demo shot out.png`.
+// Try: the tick count climbs by one a second. Click "ping": the echo's call count goes up by one and
+// its last kind says `call`. `atria msg stats` lists a `script:Ticker` and a `script:Echo`
+// service while the window is shown; `atria msg hide test-script-service` stops both scripts
+// (the processes are gone) and `msg show` starts them again from zero. Change a `script` and
+// save the file: with `--watch` the service restarts with the new program.
+// Test hooks: the `test-…` namespace and the `accessible-id`s (`ticks`, `echo-calls`, `last`,
+// `greeting`, `ping`) are what the tests find elements by (docs/testing.md, "Test configs"); they cost nothing
+// and can stay in a copy.
+
+import { LayerWindow, ServiceAvailability } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export global Ticker {
+    out property <[string]> script: ["sh", "-c", "n=0; while true; do n=$((n+1)); printf '{\"count\": %s}\\n' \"$n\"; sleep 1; done"];
+    in property <bool> available;
+    in property <ServiceAvailability> availability;
+    in property <int> count;
+}
+
+export global Echo {
+    out property <[string]> script: ["sh", "-c", "calls=0; while IFS= read -r line; do calls=$((calls+1)); case \"$line\" in *'\"call\"'*) kind=call;; *) kind=reads;; esac; printf '{\"calls\": %s, \"last-kind\": \"%s\"}\\n' \"$calls\" \"$kind\"; done"];
+    in property <bool> available;
+    in property <ServiceAvailability> availability;
+    in property <int> calls;
+    in property <string> last-kind;
+    callback ping();
+}
+
+export global Greeter {
+    out property <[string]> script: ["sh", "-c", "while IFS= read -r line; do case \"$line\" in *'\"ask\"'*) ;; *) continue;; esac; id=$(echo \"$line\" | sed 's/.*\"id\":\\([0-9]*\\)}/\\1/'); name=$(echo \"$line\" | sed 's/.*\"args\":\\[\"\\([^\"]*\\)\".*/\\1/'); printf '{\"answer\": %s, \"value\": \"hello %s\"}\\n' \"$id\" \"$name\"; done"];
+    pure callback greeting(string) -> string;
+}
+
+component Value inherits HorizontalLayout {
+    in property <string> hook;
+    in property <string> name;
+    in property <string> value;
+    spacing: 6pt / 2;
+    Text { text: root.name; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+    Text {
+        text: root.value;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-id: root.hook;
+        accessible-label: root.name + " " + root.value;
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-script-service";
+    anchors: { top: true, left: true, right: true };
+    background: Palette.alternate-background;
+
+    out property <string> greeted: Greeter.greeting("world");
+
+    HorizontalLayout {
+        padding: 9pt;
+        spacing: 9pt * 2;
+        Value {
+            hook: "ticks";
+            name: "ticks";
+            value: Ticker.available ? @tr("{}", Ticker.count) : @tr("(unavailable)");
+        }
+        Value {
+            hook: "echo-calls";
+            name: "echo calls";
+            value: Echo.available ? @tr("{}", Echo.calls) : @tr("(unavailable)");
+        }
+        Value { hook: "last"; name: "last"; value: Echo.last-kind; }
+        Value { hook: "greeting"; name: "greeting"; value: root.greeted; }
+        Rectangle {
+            accessible-role: button;
+            accessible-id: "ping";
+            accessible-label: "ping";
+            accessible-action-default => { Echo.ping(); }
+            Text { text: "ping"; color: Palette.foreground; vertical-alignment: center; }
+            TouchArea { clicked => { Echo.ping(); } }
+        }
+    }
+}

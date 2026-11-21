@@ -1,0 +1,148 @@
+// Shows the Media global: the active player (the one playing that started last, else the paused
+// one that played last), every player with its track and art, and a position that
+// moves while the player plays, once a second while it is asked for; buttons run every
+// control.
+//
+// Run: `atria --config examples/features/media`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/media` and `headless -n demo shot out.png`.
+// Try: Play, pause and seek with the buttons; the fakes' players move on by themselves and go on to
+// the next track.
+// Test hooks: the `test-…` namespaces, `active-position` and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Media, MediaLoopStatus, MediaPlaybackStatus, MediaPlayer } from "@atria/media.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover && root.enabled ? Palette.border : Palette.background;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component Clock inherits Text {
+    in property <duration> time;
+    property <int> seconds: floor(root.time / 1s);
+    text: floor(root.seconds / 60) + ":" + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
+    color: Palette.foreground.transparentize(0.4);
+    font-size: 7.5pt;
+    vertical-alignment: center;
+}
+
+component PlayerCard inherits VerticalLayout {
+    in property <MediaPlayer> player;
+
+    spacing: 6pt / 2;
+
+    HorizontalLayout {
+        spacing: 6pt;
+        if root.player.track.art.width > 0: Image {
+            source: root.player.track.art;
+            width: 48px;
+            height: 48px;
+            image-fit: cover;
+        }
+        VerticalLayout {
+            Text {
+                font-weight: 700;
+                text: (root.player.identity != "" ? root.player.identity : root.player.app)
+                    + (root.player.status == MediaPlaybackStatus.playing ? ", playing" : root.player.status == MediaPlaybackStatus.paused ? ", paused" : ", stopped");
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text { text: root.player.track.title != "" ? root.player.track.title : "no title"; color: Palette.foreground; vertical-alignment: center; }
+            Text {
+                text: (root.player.track.artists.length > 0 ? root.player.track.artists[0] : "no artist")
+                    + (root.player.track.album != "" ? " — " + root.player.track.album : "");
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 6pt;
+                alignment: start;
+                if root.player.reports-position: Clock { time: Media.position-of(root.player.id); }
+                if root.player.track.has-length: Text { text: "/"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if root.player.track.has-length: Clock { time: root.player.track.length; }
+                if root.player.has-volume: Text { text: "volume " + round(root.player.volume * 100) + "%"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6pt;
+        alignment: start;
+        Action { text: "prev"; enabled: root.player.can.previous; clicked => { Media.previous(root.player.id); } }
+        Action {
+            text: root.player.status == MediaPlaybackStatus.playing ? "pause" : "play";
+            clicked => { Media.set-status(root.player.id, root.player.status == MediaPlaybackStatus.playing ? MediaPlaybackStatus.paused : MediaPlaybackStatus.playing); }
+        }
+        Action { text: "next"; enabled: root.player.can.next; clicked => { Media.next(root.player.id); } }
+        Action { text: "stop"; clicked => { Media.set-status(root.player.id, MediaPlaybackStatus.stopped); } }
+        Action { text: "-10 s"; enabled: root.player.can.seek; clicked => { Media.seek(root.player.id, -10s); } }
+        Action { text: "+10 s"; enabled: root.player.can.seek; clicked => { Media.seek(root.player.id, 10s); } }
+        Action { text: "start"; enabled: root.player.can.seek; clicked => { Media.set-position(root.player.id, root.player.track.id, 0ms); } }
+    }
+    HorizontalLayout {
+        spacing: 6pt;
+        alignment: start;
+        if root.player.has-volume: Action { text: "volume 50%"; clicked => { Media.set-volume(root.player.id, 0.5); } }
+        if root.player.has-loop-status: Action {
+            text: root.player.loop-status == MediaLoopStatus.off ? "loop: off" : root.player.loop-status == MediaLoopStatus.track ? "loop: track" : "loop: playlist";
+            clicked => {
+                Media.set-loop-status(root.player.id,
+                    root.player.loop-status == MediaLoopStatus.off ? MediaLoopStatus.playlist
+                    : root.player.loop-status == MediaLoopStatus.playlist ? MediaLoopStatus.track
+                    : MediaLoopStatus.off);
+            }
+        }
+        if root.player.has-shuffle: Action { text: root.player.shuffle ? "shuffle: on" : "shuffle: off"; clicked => { Media.set-shuffle(root.player.id, !root.player.shuffle); } }
+        Action { text: "raise"; enabled: root.player.can.raise; clicked => { Media.raise(root.player.id); } }
+    }
+}
+
+export component MediaPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-media";
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 380pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Media.available ? Media.players.length + " players" : "no session bus"; color: Palette.foreground; vertical-alignment: center; }
+                Text {
+                    text: Media.has-active ? "active: " + Media.active.track.title + " (" + (Media.active.status == MediaPlaybackStatus.playing ? "playing" : "paused") + ")" : "no active player";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    accessible-label: "active player";
+                }
+                Text {
+                    text: Media.has-active ? floor(Media.position-of(Media.active.id) / 1s) + " s" : "";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    accessible-id: "active-position";
+                }
+                for player in Media.players: PlayerCard { player: player; }
+            }
+        }
+    }
+}

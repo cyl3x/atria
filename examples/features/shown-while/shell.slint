@@ -1,0 +1,83 @@
+// Shows a window that shows itself with `LayerWindow.shown-while`: a banner that is shown while the
+// brightness is below 20% or a switch is on, and fades out when neither holds (`linger`). No
+// handler shows or hides it: the runtime does when the condition turns true or false. `Shell.hide`
+// (the banner's close button, `atria msg hide test-banner`) and `msg show` keep working in
+// between, and the last one wins: a banner that was closed stays closed until the condition turns
+// false and true again.
+//
+// Run: `atria --config examples/features/shown-while`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo fakes`, `headless -n demo spawn
+// target/debug/atria --config examples/features/shown-while` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run headless-fakes backlight set intel_backlight 10`: the banner fades in;
+// set 80 and it fades out. Click the switch window to pin the banner, or close it with its button
+// and set the brightness to 10 again (still closed: only a change shows it).
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow, Shell, Surface } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Palette } from "std-widgets.slint";
+
+export global State {
+    in-out property <bool> pinned;
+}
+
+export component Switch inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-shown-while-switch";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        Text {
+            accessible-label: "pin the banner";
+            text: State.pinned ? "banner pinned: click to release" : "click to pin the banner";
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-label: "pin the banner";
+        clicked => { State.pinned = !State.pinned; }
+    }
+}
+
+export component Banner inherits LayerWindow {
+    namespace: "test-banner";
+    layer: Layer.overlay;
+    anchors: { top: true, right: true };
+    starts-hidden: true;
+    shown-while: State.pinned || Backlight.screen.brightness < 0.2;
+    linger: 200ms;
+    width: 260px;
+    height: 80px;
+
+    Rectangle {
+        height: 56px;
+        y: Surface.visible ? 12px : 0px;
+        opacity: Surface.visible ? 1 : 0;
+        animate y, opacity { duration: root.linger; easing: ease-out; }
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        HorizontalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                accessible-label: "banner";
+                text: "brightness " + round(Backlight.screen.brightness * 100) + "%";
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 18pt;
+                accessible-role: button;
+                accessible-label: "close the banner";
+                Text { text: "×"; color: Palette.foreground; }
+                TouchArea { clicked => { Surface.hide(); } }
+            }
+        }
+    }
+}

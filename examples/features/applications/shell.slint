@@ -1,0 +1,114 @@
+// Shows `Applications`: the installed desktop applications, found by fuzzy search and launched.
+// Type in the field (`ffx` finds Firefox), look at the results with their icons, and press Enter to
+// launch the first one. What you launch often and lately ranks higher.
+//
+// Run: `atria --config examples/features/applications`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/applications` and `headless -n demo shot out.png`. The session's applications are
+// whatever its `XDG_DATA_DIRS` holds: point it at a directory of `.desktop` files, and its
+// `XDG_STATE_HOME` keeps the launch counts.
+// Try: Type a few letters, press Enter, then type the same letters again: the application you
+// launched moves up. The line under the count is `Applications.entry-for("alacritty")`, which needs
+// no list: a dock asks it for each window's `app-id`, and calls `launch` without reading the list.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+import { ApplicationEntry, Applications } from "@atria/applications.slint";
+import { Icons } from "@atria/icons.slint";
+import { Strings } from "@atria/strings.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Launcher inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-applications";
+    anchors: { top: true, left: true };
+    keyboard-focus: KeyboardFocus.on-click;
+
+    init => { field.focus(); }
+
+    // the third argument only makes the binding ask again when the list of applications changes
+    property <[ApplicationEntry]> found: Applications.search(field.text, 6);
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Rectangle {
+                    background: Palette.background;
+                    border-color: Palette.accent-background;
+                    border-width: 1px;
+                    border-radius: 4pt;
+                    height: 24pt;
+                    width: 270pt;
+                    field := TextInput {
+                        x: 6pt;
+                        width: parent.width - 12pt;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        accessible-role: text-input;
+                        accessible-label: "search";
+                        accepted => {
+                            if root.found.length > 0 {
+                                Applications.launch(root.found[0].id, "");
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: Applications.applications.length + " applications, " + root.found.length + " shown";
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                // the entry of a window's app id without the list: what a dock shows for a running window
+                Text {
+                    text: "alacritty: " + Applications.entry-for("alacritty").name;
+                    accessible-role: text;
+                    accessible-label: "entry-for";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for entry[row] in root.found: HorizontalLayout {
+                    spacing: 6pt;
+                    Image {
+                        source: Icons.app-icon(entry.id, 24px);
+                        width: 24px;
+                        height: 24px;
+                    }
+                    Text {
+                        text: row == 0 ? "> " + entry.name : entry.name;
+                        accessible-role: text;
+                        accessible-label: "result " + entry.name;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: entry.generic-name;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        // `entry.categories`, the desktop entry's Categories key
+                        text: Strings.join(entry.categories, ", ");
+                        accessible-role: text;
+                        accessible-label: "categories " + entry.name;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

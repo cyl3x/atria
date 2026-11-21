@@ -1,0 +1,120 @@
+// Shows `Sources` and `Exec`, as custom bar modules use them: a file read every two
+// seconds, a command run once and on a click, and a command followed line by line. A click on
+// the last module runs a command through `Exec`: `touch $XDG_RUNTIME_DIR/atria-exec`. The
+// watched module shows /tmp/atria-watch, read again when the file changes; a click writes it. A
+// click on the "run" module runs a command that prints a line, fails with exit 3 and a message on
+// stderr; the module shows `running` while it runs, then its `Exec.result`. A click on the "run
+// nothing" module runs an empty command, which fails and says why (`Exec.run-attempt`).
+//
+// Run: `atria --config examples/features/sources`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/sources` and `headless -n demo shot out.png`.
+// Try: A module shows its value once its source has one, and stays empty for a source that fails (the log says why). Click the modules: the watched file and the command run again; `echo hi > /tmp/atria-watch`
+// from a terminal updates "watched" by itself. The "pictures" text shows the folders of `~/.config/user-dirs.dirs`, the English names where it has none.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Exec, ExecAttempt, ExecResult } from "@atria/exec.slint";
+import { Source, SourceOutput, Sources } from "@atria/sources.slint";
+import { Palette } from "std-widgets.slint";
+
+component Module inherits Rectangle {
+    in property <bool> has-source: true;
+    in property <Source> source;
+    in property <string> label;
+    // the call is the request: the source runs while this window is shown and the module is drawn
+    property <SourceOutput> output: Sources.output(root.source);
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        spacing: 6pt / 2;
+        Text { text: root.label; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+        // empty until the source has a value: the watched file is missing until the first click
+        // writes it, and the followed command ends after three ticks and runs again after the
+        // supervisor's backoff
+        if root.has-source: Text {
+            text: root.output.text;
+            accessible-role: text;
+            accessible-id: "value " + root.label;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+    }
+    // over the layout, not in it, where it would get a cell of its own
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Bar inherits LayerWindow {
+    namespace: "test-sources";
+    anchors: { top: true, left: true, right: true };
+    background: Palette.alternate-background;
+
+    property <Source> started: { command: "date +%H:%M:%S" };
+    // the call is the request: the result is kept while this window is shown
+    property <ExecResult> result: Exec.result("demo");
+    property <ExecAttempt> attempt: Exec.run-attempt("demo");
+    property <ExecAttempt> empty: Exec.run-attempt("nothing");
+
+    HorizontalLayout {
+        padding: 9pt;
+        spacing: 9pt * 2;
+        Module { source: { file: "/proc/loadavg", interval: 2s }; label: "load"; }
+        Module {
+            source: { file: "/tmp/atria-watch", watch: true };
+            label: "watched (click to write)";
+            clicked => { Exec.shell("date +%H:%M:%S > /tmp/atria-watch"); }
+        }
+        Module {
+            source: root.started;
+            label: "read at (click to read again)";
+            clicked => { Sources.refresh(root.started); }
+        }
+        Module {
+            source: { command: "sleep 1.5; echo late" };
+            label: "slow";
+        }
+        Module {
+            source: { file: "/nonexistent/atria-source" };
+            label: "missing";
+        }
+        Module {
+            has-source: false;
+            label: "click: spawn";
+            clicked => { Exec.spawn(["touch", "/tmp/atria spawn $HOME"]); }
+        }
+        Module {
+            has-source: false;
+            accessible-id: "run";
+            // the result is read first, so the binding asks for it before the command ends
+            label: root.result.exit-code < 0 ? "" : root.attempt.status == AttemptStatus.idle ? @tr("click: run")
+                : root.attempt.status == AttemptStatus.busy ? @tr("running")
+                : root.attempt.status == AttemptStatus.failed ? @tr("run failed: {}", root.attempt.failure.detail)
+                : @tr("run: exit {}, {}, {}", root.result.exit-code, root.result.stdout, root.result.stderr);
+            clicked => { Exec.run("demo", "sleep 1; echo out; echo not found >&2; exit 3"); }
+        }
+        Module {
+            has-source: false;
+            accessible-id: "run nothing";
+            label: root.empty.status == AttemptStatus.failed ? @tr("run nothing failed: {}", root.empty.failure.detail) : @tr("click: run nothing");
+            clicked => { Exec.run("nothing", ""); }
+        }
+        Module {
+            source: { command: "for i in 1 2 3; do echo tick $i; sleep 1; done", follow: true };
+            label: "followed (click: exec)";
+            clicked => { Exec.shell("touch \"$XDG_RUNTIME_DIR/atria-exec\""); }
+        }
+        // the folders from user-dirs.dirs, which `Sources.user-dirs` follows while this is drawn
+        Text {
+            text: "pictures: " + Sources.user-dirs.pictures + ", downloads: " + Sources.user-dirs.downloads;
+            accessible-role: text;
+            accessible-label: "user directories";
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+    }
+}

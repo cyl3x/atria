@@ -1,0 +1,66 @@
+// Shows the per-window `Screen` global: a panel on every output that shows the output's
+// name, scale, position and logical size. Rescale or move an output in the session
+// (`headless run swaymsg output HEADLESS-1 scale 1.5`) and the panel follows.
+//
+// Run: `atria --config examples/features/output`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/output` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run swaymsg output HEADLESS-1 scale 1.5` and the panel follows; move the
+// output and it follows too.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Screen } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Geometry inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-output";
+    anchors: { top: true, left: true };
+    per-output: true;
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Screen.name;
+                    accessible-role: text;
+                    accessible-label: "name";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "scale " + Screen.scale;
+                    accessible-role: text;
+                    accessible-label: "scale";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "at " + Screen.x / 1px + "," + Screen.y / 1px;
+                    accessible-role: text;
+                    accessible-label: "position";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Screen.width / 1px + " x " + Screen.height / 1px + " logical";
+                    accessible-role: text;
+                    accessible-label: "size";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

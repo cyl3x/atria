@@ -1,0 +1,49 @@
+// Shows a window that fades and slides in and out with `LayerWindow.linger` and `Surface.visible`:
+// the runtime keeps the window mapped for `linger` after it is asked to hide, so the exit
+// animation plays with no `Timer`, and `Surface.visible` turns true one frame after the window is
+// shown, so the entrance plays every time, also the first. While it lingers the window takes no
+// keyboard and no clicks, and showing it again turns the animation around.
+//
+// Run: `atria --config examples/features/window-fade`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/window-fade`, then `headless -n demo run target/debug/atria msg toggle
+// test-window-fade` and `headless -n demo shot out.png` a few times in a row, 100 ms apart, to see
+// it mid-fade; `msg call toggle-fade` does the same through the window's handler. Toggle twice
+// within the linger to see the animation turn around from where it is.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow, Surface } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-window-fade";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    anchors: { top: true, right: true };
+    linger: 200ms;
+    width: 240px;
+    height: 72px;
+
+    callback toggle-fade();
+    toggle-fade => { Surface.toggle(); }
+
+    Rectangle {
+        height: 56px;
+        y: Surface.visible ? 12px : 0px;
+        opacity: Surface.visible ? 1 : 0;
+        animate y, opacity { duration: root.linger; easing: ease-out; }
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            Text {
+                accessible-label: "window fade";
+                text: "fades and slides in and out";
+                color: Palette.foreground;
+            }
+        }
+    }
+}

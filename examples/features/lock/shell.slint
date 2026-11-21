@@ -1,0 +1,214 @@
+// Shows the Lock global and LockWindow: a bar with the lock phase and a lock button, and
+// a lock window per output with a password field and what the lock reports.
+//
+// Run: `headless -n demo spawn target/debug/lock-shell examples/features/lock`, the shell with a fixed
+// password (`open-sesame`) instead of PAM, so nothing reaches your PAM and nothing locks your
+// desktop. Never `atria` itself on a desktop: it would ask for your real password.
+// With the real `atria`, the NixOS option `programs.atria.enable` installs the PAM service the
+// password is checked against; without it `Lock.availability` is `not-configured` and nothing locks.
+// Try: Click "lock" and type `open-sesame` on the lock screen; any other password is refused. The answer's attempt (`Lock.answer-attempt`) is `busy` while PAM checks and `failed` after a refusal, and the lock's (`Lock.lock-attempt`) is `busy` until the compositor has locked.
+// A passive method (`[atria.lock.methods.<id>]` in settings.toml: a fingerprint reader through pam_fprintd, a security key through pam_u2f) runs beside the password and its success unlocks; its state and last message show while it isn't `idle`. The password field shows PAM's question (`Lock.prompt`), hides what is typed only while `Lock.prompt-secret`, and the notices PAM's modules gave show under it.
+// Test hooks: the `test-…` namespaces and the `accessible-id`s (`phase`, `failure`, `keyboard`, `retry`, `methods`, `notices`, `prompt`, `password`) are what
+// the tests find elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, LayerWindow, LockWindow, Screen, SecretField, ServiceAvailability, Surface } from "@atria/lib.slint";
+import { Lock, LockFailureReason, LockMethodState, LockPhase } from "@atria/lock.slint";
+import { Palette } from "std-widgets.slint";
+
+global Names {
+    public pure function phase-name(phase: LockPhase) -> string {
+        if phase == LockPhase.locking { return "locking"; }
+        if phase == LockPhase.locked { return "locked"; }
+        if phase == LockPhase.unlocking { return "unlocking"; }
+        return "unlocked";
+    }
+
+    public pure function method-state-name(state: LockMethodState) -> string {
+        if state == LockMethodState.active { return "active"; }
+        if state == LockMethodState.paused { return "paused"; }
+        if state == LockMethodState.unavailable { return "unavailable"; }
+        if state == LockMethodState.exhausted { return "exhausted"; }
+        return "idle";
+    }
+
+    public pure function failure-name(failure: LockFailureReason) -> string {
+        if failure == LockFailureReason.wrong-secret { return "wrong password"; }
+        if failure == LockFailureReason.error { return "error"; }
+        if failure == LockFailureReason.refused { return "refused"; }
+        return "";
+    }
+}
+
+export component Bar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-lock-bar";
+    anchors: { top: true, left: true };
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                text: "lock: " + Names.phase-name(Lock.phase);
+                accessible-role: text;
+                accessible-label: "bar phase";
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Lock.available ? "available" : Lock.availability == ServiceAvailability.not-configured ? @tr("unavailable: not configured") : @tr("unavailable");
+                accessible-role: text;
+                accessible-label: "bar availability";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Lock.lock-attempt().status == AttemptStatus.busy ? "locking…"
+                    : Lock.lock-attempt().status == AttemptStatus.failed ? "lock failed: " + Names.failure-name(Lock.lock-attempt().failure.reason)
+                    : "";
+                accessible-role: text;
+                accessible-id: "lock-attempt";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 20pt;
+                background: Palette.accent-background;
+                accessible-role: button;
+                accessible-label: "lock";
+                accessible-action-default => { Lock.lock(); }
+                TouchArea { clicked => { Lock.lock(); } }
+                Text { text: "lock"; color: Palette.background; font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+
+    callback lock();
+    lock => { Lock.lock(); }
+}
+
+export component Locker inherits LockWindow {
+    background: Palette.background;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6pt;
+        Text {
+            horizontal-alignment: center;
+            text: "locked on " + Screen.name;
+            accessible-role: text;
+            accessible-label: "lock output";
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: "phase " + Names.phase-name(Lock.phase) + ", failures " + Lock.failures;
+            accessible-role: text;
+            accessible-id: "phase";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Lock.answer-attempt().status == AttemptStatus.busy ? "checking" : Lock.answer-attempt().status == AttemptStatus.failed ? Names.failure-name(Lock.answer-attempt().failure.reason) : "";
+            accessible-role: text;
+            accessible-id: "failure";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Lock.retry-in > 0ms ? "try again in \{Math.round(Lock.retry-in / 1s)} s" : "";
+            accessible-role: text;
+            accessible-id: "retry";
+            color: Palette.accent-background;
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        for method in Lock.methods: Text {
+            horizontal-alignment: center;
+            text: method.label + " " + Names.method-state-name(method.state) + (method.has-message ? ", " + (method.message.error ? "error " : "info ") + method.message.text : "");
+            accessible-role: text;
+            accessible-id: "methods";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        for notice in Lock.notices: Text {
+            horizontal-alignment: center;
+            text: notice.text;
+            accessible-role: text;
+            accessible-id: "notices";
+            color: notice.error ? Palette.accent-background : Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Lock.prompt;
+            accessible-role: text;
+            accessible-id: "prompt";
+            color: Palette.foreground;
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Lock.keyboard-elsewhere ? "another program has the keyboard" : "";
+            accessible-role: text;
+            accessible-id: "keyboard";
+            color: Palette.accent-background;
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Surface.keyboard-focused ? "keyboard here" : "no keyboard";
+            accessible-role: text;
+            accessible-id: "has-keyboard";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: password.has-focus ? "field focused" : "field unfocused";
+            accessible-role: text;
+            accessible-id: "focus";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 160pt;
+                height: 24pt;
+                background: Palette.alternate-background;
+                // clears after sending, after 10 s without an edit, when the lock ends and when the phase leaves `locked`
+                password := SecretField {
+                    x: 6pt;
+                    width: parent.width - 2 * 6pt;
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    input-type: Lock.prompt-secret ? InputType.password : InputType.text;
+                    enabled: Lock.answerable || Lock.awaiting;
+                    autofocus: true;
+                    accessible-label: "password";
+                    accessible-id: "password";
+                    key: Lock.phase == LockPhase.locked ? "" : "away";
+                    submitted(secret) => { Lock.answer(secret); }
+                }
+            }
+        }
+    }
+
+}

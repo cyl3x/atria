@@ -1,0 +1,34 @@
+// Shows the Appearance global: a panel in a dark or a light palette as the desktop's colour scheme
+// says (`dark`), and the scheme's name.
+//
+// Run: `atria --config examples/features/appearance`. Try: change the desktop's colour scheme
+// (GNOME: Settings, Appearance; or `gsettings set org.gnome.desktop.interface color-scheme
+// prefer-dark`) and the panel follows at once. Without a settings portal the panel stays in the
+// light palette and says "no portal". The headless session has no portal, so it shows that.
+// Test hooks: the `test-…` namespace and the accessible id on the text are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Appearance, AppearanceColorScheme } from "@atria/appearance.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-appearance";
+    width: 200pt;
+    height: 40pt;
+    background: Appearance.dark ? #1d2021 : #fbf1c7;
+
+    pure function scheme-name(scheme: AppearanceColorScheme) -> string {
+        if scheme == AppearanceColorScheme.prefer-dark { return "prefer dark"; }
+        if scheme == AppearanceColorScheme.prefer-light { return "prefer light"; }
+        return "no preference";
+    }
+
+    Text {
+        text: Appearance.available ? root.scheme-name(Appearance.color-scheme) : "no portal";
+        color: Appearance.dark ? #ebdbb2 : #3c3836;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-id: "scheme";
+    }
+}

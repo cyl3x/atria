@@ -1,0 +1,11 @@
+// Shows the screen-share chooser: the example shell's chooser alone.
+// `atria msg call screencast-chooser` shows the picker with live previews and prints what
+// xdg-desktop-portal-wlr reads: `Monitor: <output>`, `Window: <id>`, or nothing when declined.
+//
+// Run: `atria --config examples/features/chooser`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/chooser` and `headless -n demo shot out.png`.
+// Try: Open a few windows (`headless -n demo spawn alacritty`), run `atria msg call
+// screencast-chooser`, click a tile or press Escape, and read what it printed.
+
+export { Chooser } from "chooser.slint";

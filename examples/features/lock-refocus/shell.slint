@@ -1,0 +1,61 @@
+// A lock window that focuses its field the convention's way (docs/development/library-conventions.md,
+// "Lock windows"): `Lock.answerable` enables a `SecretField`, which takes the focus again
+// when it is enabled. It focuses nowhere else, so on a first lock the focus comes after the
+// windows are shown, and with several outputs only the window that has the keyboard shows it.
+// Run: `headless -n demo lock-shell examples/features/lock-refocus` in a session with two outputs.
+// Test hooks: the `accessible-id`s `has-keyboard`, `focus` and `password`.
+
+import { LayerWindow, LockWindow, SecretField, Surface } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+import { Palette } from "std-widgets.slint";
+
+// `atria msg call lock` locks
+export component Bar inherits LayerWindow {
+    namespace: "test-lock-refocus-bar";
+    anchors: { top: true, left: true };
+    Text { text: "lock bar"; color: Palette.foreground; }
+    callback lock();
+    lock => { Lock.lock(); }
+}
+
+export component Locker inherits LockWindow {
+    background: Palette.background;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6pt;
+        Text {
+            horizontal-alignment: center;
+            text: Surface.keyboard-focused ? "keyboard here" : "no keyboard";
+            accessible-role: text;
+            accessible-id: "has-keyboard";
+            color: Palette.foreground;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: password.has-focus ? "field focused" : "field unfocused";
+            accessible-role: text;
+            accessible-id: "focus";
+            color: Palette.foreground;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 160pt;
+                height: 24pt;
+                background: Palette.alternate-background;
+                password := SecretField {
+                    x: 6pt;
+                    width: parent.width - 2 * 6pt;
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    input-type: InputType.password;
+                    enabled: Lock.answerable;
+                    autofocus: true;
+                    accessible-label: "password";
+                    accessible-id: "password";
+                    submitted(secret) => { Lock.answer(secret); }
+                }
+            }
+        }
+    }
+}

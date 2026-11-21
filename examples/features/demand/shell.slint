@@ -1,0 +1,61 @@
+// Shows demand from shown windows only. A read keeps its service working while the window that
+// reads it is shown: the on-request panel reads `Network.access-points`, so the service scans while
+// the panel is shown and stops when it's hidden (`atria msg toggle demand-panel`;
+// RUST_LOG=atria_network=debug logs the demand). The usage panel reads the CPU usage with the rate
+// ask `System.cpu-every(…)`, which overrides the default rate (2 seconds) with 1 second while
+// `detailed` is set and 5 otherwise (`atria msg toggle demand-usage`). `Surface.shown` is
+// displayed in the panel.
+//
+// Run: `atria --config examples/features/demand`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/demand` and `headless -n demo shot out.png`.
+// Try: `atria msg toggle demand-panel` shows the panel; the network service scans while it's shown
+// and stops when it's hidden (`RUST_LOG=atria_network=debug` logs the demand).
+
+import { Layer, LayerWindow, Surface } from "@atria/lib.slint";
+import { Network } from "@atria/network.slint";
+import { System } from "@atria/system.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "demand-panel";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "scanning for Wi-Fi networks while shown: " + Network.access-points.length + " found"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: Surface.shown ? "shown" : "hidden"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+export component Usage inherits LayerWindow {
+    background: Palette.background;
+    namespace: "demand-usage";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    in property <bool> detailed: true;
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "CPU " + round(System.cpu-every(root.detailed ? 1s : 5s).total * 100) + "%"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: root.detailed ? "reading the CPU usage every second while shown" : "reading the CPU usage every 5 seconds while shown"; color: Palette.foreground; vertical-alignment: center; }
+            }
+        }
+    }
+}

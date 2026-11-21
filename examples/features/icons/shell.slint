@@ -1,0 +1,89 @@
+// Shows `Icons`: names looked up in the desktop's icon theme, symbolic ones coloured
+// like text, and a picture by path or `file://` URL (settings.toml's `picture`), each at two
+// sizes. A name that isn't in the theme shows nothing. The second row shows applications by id
+// (`Icons.app`): the icon of their desktop entry, found by its name or its `StartupWMClass`.
+//
+// Run: `atria --config examples/features/icons`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/icons` and `headless -n demo shot out.png`.
+// Try: Set `picture` in settings.toml beside the config and reload with `atria msg reload`.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Icons } from "@atria/icons.slint";
+import { Strings } from "@atria/strings.slint";
+import { Palette } from "std-widgets.slint";
+
+export global Settings {
+    in property <string> picture;
+}
+
+component Shown inherits VerticalLayout {
+    in property <string> name;
+    spacing: 6pt / 2;
+    HorizontalLayout {
+        spacing: 6pt;
+        alignment: start;
+        Image {
+            source: Icons.icon(root.name, 16px);
+            colorize: Strings.matches("-symbolic$", root.name) ? Palette.foreground : transparent;
+            width: 16px;
+            height: 16px;
+        }
+        Image {
+            source: Icons.icon(root.name, 48px);
+            colorize: Strings.matches("-symbolic$", root.name) ? Palette.foreground : transparent;
+            width: 48px;
+            height: 48px;
+        }
+    }
+    Text { text: root.name; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+}
+
+component App inherits VerticalLayout {
+    in property <string> id;
+    spacing: 6pt / 2;
+    Image {
+        source: Icons.app-icon(root.id, 32px);
+        width: 32px;
+        height: 32px;
+    }
+    Text { text: root.id; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+}
+
+export component Gallery inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-icons";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                HorizontalLayout {
+                    spacing: 9pt;
+                    Shown { name: "firefox"; }
+                    Shown { name: "audio-volume-high-symbolic"; }
+                    Shown { name: "network-wireless-signal-good-symbolic"; }
+                    Shown { name: "no-such-icon"; }
+                    Shown { name: Settings.picture; }
+                }
+                HorizontalLayout {
+                    spacing: 9pt;
+                    App { id: "firefox"; }
+                    App { id: "Firefox"; }
+                    App { id: "org.mozilla.firefox"; }
+                    App { id: "foot"; }
+                    App { id: "no.such.app"; }
+                }
+            }
+        }
+    }
+}

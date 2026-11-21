@@ -1,0 +1,47 @@
+// Shows the config's shared globals: `State` is the same in every window and survives
+// reloads, `Saved` also survives restarts. Clicking a bar's button counts in every bar at once;
+// `atria msg call count` does the same from outside.
+//
+// Run: `atria --config examples/features/state`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/state` and `headless -n demo shot out.png`.
+// Try: Click a bar's button and every bar counts; reload (`atria msg reload`) and the count stays,
+// restart and only `Saved` stays.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export global State {
+    in-out property <int> clicks;
+}
+
+export global Saved {
+    in-out property <int> total;
+}
+
+export component Bar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-state";
+    per-output: true;
+    anchors: { top: true, left: true, right: true };
+
+    callback count();
+    count => {
+        State.clicks += 1;
+        Saved.total += 1;
+    }
+
+    HorizontalLayout {
+        padding: 6pt;
+        spacing: 6pt;
+        Text { accessible-id: "clicks"; text: "clicks this run: " + State.clicks; color: Palette.foreground; vertical-alignment: center; }
+        Text { accessible-id: "total"; text: "clicks ever: " + Saved.total; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+    }
+    TouchArea {
+        accessible-role: button;
+        accessible-label: "count";
+        clicked => { root.count(); }
+    }
+}

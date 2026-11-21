@@ -1,0 +1,109 @@
+// Shows `Hyprland`, what only Hyprland has: the submap, the special workspaces and `dispatch`.
+// Windows and workspaces are `Compositor`'s (examples/features/compositor). The badge shows the
+// submap while one is entered, the scratchpad button shows the special workspace `scratch`, a click on a
+// listed special workspace shows or hides it, the rows list their windows and take the focused one,
+// "refresh" reads Hyprland's state again, and "dispatch" runs a dispatcher in the language the
+// session takes.
+// On sway the window shows that Hyprland is unavailable.
+//
+// Run: `atria --config examples/features/hyprland`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo start --hyprland`, `headless -n demo spawn
+// target/debug/atria --config examples/features/hyprland` and `headless -n demo shot out.png`.
+// Try: bind a key to a submap (`hl.define_submap("resize", function() ... end)`, `hl.bind("SUPER + R",
+// hl.dsp.submap("resize"))`) and enter it, send a window to `scratch` with
+// `hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:scratch" })'`, and click the rows.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, ServiceAvailability } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Hyprland, HyprlandLanguage } from "@atria/hyprland.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Strip inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-hyprland-example";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Hyprland.available ? "Hyprland" : Hyprland.availability == ServiceAvailability.not-configured ? @tr("Hyprland unavailable: not configured") : @tr("Hyprland unavailable");
+                    accessible-role: text;
+                    accessible-id: "state";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                if Hyprland.submap != "": Rectangle {
+                    background: Palette.accent-background;
+                    border-radius: 4pt;
+                    accessible-role: text;
+                    accessible-label: "submap";
+                    Text {
+                        text: Hyprland.submap;
+                        color: Palette.accent-foreground;
+                        horizontal-alignment: center;
+                    }
+                }
+                Text {
+                    text: "scratchpad";
+                    accessible-role: button;
+                    accessible-label: "scratchpad";
+                    TouchArea { clicked => { Hyprland.set-special-shown("scratch", true); } }
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for special in Hyprland.special-workspaces: VerticalLayout {
+                    Text {
+                        text: special.id + (special.monitor == "" ? " (hidden)" : " (on " + special.monitor + ")");
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        TouchArea { clicked => { Hyprland.set-special-shown(special.id, special.monitor == ""); } }
+                    }
+                    for window in special.windows: Text {
+                        text: "  " + window.app-id + ": " + window.title;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                    }
+                    Text {
+                        text: "  move the focused window here";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        TouchArea { clicked => { Hyprland.move-to-special(Compositor.windows[0].id, special.id); } }
+                    }
+                }
+                Text {
+                    text: "refresh";
+                    accessible-role: button;
+                    accessible-label: "refresh";
+                    TouchArea { clicked => { Hyprland.refresh(); } }
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "dispatch";
+                    accessible-role: button;
+                    accessible-label: "dispatch";
+                    TouchArea {
+                        clicked => {
+                            Hyprland.dispatch(Hyprland.language == HyprlandLanguage.lua ? "hl.dsp.exec_cmd(\"foot\")" : "exec foot");
+                        }
+                    }
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

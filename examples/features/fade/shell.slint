@@ -1,0 +1,47 @@
+// Shows a large animation: a full-screen overlay that fades in and out. The software
+// renderer is measured against this.
+//
+// Run: `atria --config examples/features/fade`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/fade` and `headless -n demo shot out.png`.
+// Try: Watch the overlay fade; `ATRIA_RENDERER=software` shows the software path.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Fade inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-fade";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+
+    property <bool> dimmed;
+
+    Timer {
+        interval: 400ms;
+        running: true;
+        triggered => { root.dimmed = !root.dimmed; }
+    }
+
+    Rectangle {
+        background: Palette.background;
+        opacity: root.dimmed ? 0.9 : 0;
+        animate opacity { duration: 120ms; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                background: Palette.alternate-background;
+                border-color: Palette.border;
+                border-width: 1px;
+                border-radius: 9pt;
+                VerticalLayout {
+                    padding: 9pt;
+                    spacing: 6pt;
+                    Text { text: "full-screen overlay fading in and out"; color: Palette.foreground; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

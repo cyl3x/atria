@@ -1,0 +1,73 @@
+// Shows `Sway`, what only sway has: the binding mode, the scratchpad, `run` and the
+// outputs as the monitors report them. Windows and workspaces are `Compositor`'s
+// (examples/features/compositor). Clicking the scratchpad shows its next window.
+//
+// Run: `atria --config examples/features/sway`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/sway` and `headless -n demo shot out.png`.
+// Try: Open windows and workspaces (`headless -n demo spawn alacritty`, `headless -n demo run swaymsg
+// workspace 2`), enter a binding mode, and click the scratchpad to show its next window.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Sway, SwayScratchpad } from "@atria/sway.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Strip inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-sway";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Sway.available ? "sway" : "sway unavailable"; color: Palette.foreground; vertical-alignment: center; }
+                Text {
+                    text: Sway.mode == "" ? "default mode" : "mode: " + Sway.mode;
+                    accessible-role: text;
+                    accessible-label: "mode";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "scratchpad: " + Sway.scratchpad.length;
+                    accessible-role: button;
+                    accessible-label: "scratchpad";
+                    TouchArea { clicked => { Sway.run("scratchpad show"); } }
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "refresh";
+                    accessible-role: button;
+                    accessible-label: "refresh";
+                    TouchArea { clicked => { Sway.refresh(); } }
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for window in Sway.scratchpad: Text {
+                    text: "  " + window.app-id + (window.scratchpad == SwayScratchpad.hidden ? " (hidden)" : " (shown)");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                for output in Sway.outputs: Text {
+                    text: output.id + ": " + output.make + " " + output.model + ", " + output.mode.width + "×" + output.mode.height + " @ " + round(output.mode.refresh) + " Hz, " + output.rotation + "°" + (output.flipped ? " flipped" : "") + (output.powered ? "" : ", off");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,114 @@
+// Shows the Gamma global: every output with the tint it has, and buttons that tint all
+// outputs or one, reset them, and take a 20 s lease. In a session, `headless shot` shows the
+// effect on a gray background (`swaymsg output '*' bg '#808080' solid_color`). A lease is a
+// `GammaLease` element: it holds the tint while it exists and puts it back when it goes.
+//
+// Run: `atria --config examples/features/gamma`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/gamma` and `headless -n demo shot out.png`.
+// Try: Click the buttons; "lease 20 s" tints for 20 s and then puts the tint back.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Gamma, GammaLease } from "@atria/gamma.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// What the panel asks of the lease window, which holds the lease while no layer window needs to be shown.
+global Tint {
+    in-out property <bool> held;
+    in-out property <bool> timed;
+}
+
+export component Lease inherits Logic {
+    if Tint.held: GammaLease { temperature: 3000; brightness: 0.8; }
+    Timer {
+        running: Tint.held && Tint.timed;
+        interval: 20s;
+        triggered => { Tint.held = false; }
+    }
+}
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-gamma";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 360pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    text: Gamma.available ? Gamma.outputs.length + " outputs" : @tr("no gamma control");
+                    accessible-role: text;
+                    accessible-label: "count";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                for output in Gamma.outputs: VerticalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: output.id + ": " + (output.active ? output.temperature + " K, brightness " + round(output.brightness * 100) / 100 : "no tint");
+                        accessible-role: text;
+                        accessible-label: "output " + output.id;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        spacing: 6pt;
+                        alignment: start;
+                        Action { text: "warm " + output.id; clicked => { Gamma.set(output.id, 3500, 1.0); } }
+                        Action { text: "reset " + output.id; clicked => { Gamma.reset(output.id); } }
+                    }
+                }
+                Text {
+                    text: Gamma.leased ? "leased" + (Tint.timed ? ", for 20 s" : ", until released") : "no lease";
+                    accessible-role: text;
+                    accessible-label: "lease";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: "warm all"; clicked => { Gamma.set-all(3500, 1.0); } }
+                    Action { text: "dim all"; clicked => { Gamma.set-all(6500, 0.5); } }
+                    Action { text: "reset all"; clicked => { Gamma.reset-all(); } }
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: "lease 20 s"; clicked => { Tint.timed = true; Tint.held = true; } }
+                    Action { text: "lease"; clicked => { Tint.timed = false; Tint.held = true; } }
+                    Action { text: "release"; clicked => { Tint.held = false; } }
+                }
+            }
+        }
+    }
+}

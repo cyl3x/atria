@@ -1,0 +1,174 @@
+// Shows the System global: CPU (with its history as bars), memory, uptime, load, and
+// temperatures every 2 s, disk usage of "/" and "/home" every 30 s, and the busiest processes and the biggest every 3 s, each only while its section is open (a section's reads keep the service working only while it is open); buttons send a process SIGTERM or SIGKILL.
+//
+// Run: `atria --config examples/features/system`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/system` and `headless -n demo shot out.png`.
+// Try: Hide a section and its sampling stops (`atria msg stats` shows the demand); "term" and
+// "kill" only appear on your own processes. A signal's attempt (`System.signal-attempt`) says why
+// one wasn't sent: "signal an ended process" sends one to a process that isn't there, and the sensors
+// are empty until they are read. A disk shows once
+// its size is known (`total` is 0 before the first read and for a path that can't be read).
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Strings } from "@atria/strings.slint";
+import { System, SystemDisk, SystemFailureReason, SystemSignal } from "@atria/system.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// df's percentage: used of what an unprivileged user can fill
+global Share {
+    pure public function percent(disk: SystemDisk) -> int {
+        return disk.used + disk.available > 0 ? round(disk.used / (disk.used + disk.available) * 100) : 0;
+    }
+}
+
+component Heading inherits Text {
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+export component SystemPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-system";
+
+    property <bool> show-usage: true;
+    property <bool> show-processes: true;
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 380pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                HorizontalLayout {
+                    spacing: 6pt;
+                    alignment: start;
+                    Action { text: root.show-usage ? "hide usage" : "show usage"; clicked => { root.show-usage = !root.show-usage; } }
+                    Action { text: root.show-processes ? "hide processes" : "show processes"; clicked => { root.show-processes = !root.show-processes; } }
+                    // a process that doesn't exist: pid 1 never started at tick 1
+                    Action { text: "signal an ended process"; clicked => { System.signal("1:1", SystemSignal.term); } }
+                    if System.signal-attempt("1:1").status == AttemptStatus.failed: Text {
+                        color: red;
+                        text: System.signal-attempt("1:1").failure.reason == SystemFailureReason.not-found ? "the process has ended"
+                            : System.signal-attempt("1:1").failure.reason == SystemFailureReason.not-allowed ? "another user's process"
+                            : "refused: " + System.signal-attempt("1:1").failure.detail;
+                        accessible-role: text;
+                        accessible-id: "signal error";
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if root.show-usage: Heading { text: "Usage"; }
+                if root.show-usage: VerticalLayout {
+                    Text {
+                        text: System.has-cpu
+                            ? "CPU " + round(System.cpu.total * 100) + "% over " + System.cpu.cores.length + " cores"
+                            : "CPU: after the first interval";
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                    if System.has-cpu: HorizontalLayout {
+                        height: 24pt;
+                        spacing: 1px;
+                        alignment: start;
+                        for sample in System.cpu.history: VerticalLayout {
+                            alignment: end;
+                            Rectangle { width: 3px; height: max(1px, 24pt * sample); background: Palette.foreground; }
+                        }
+                    }
+                    if System.has-uptime: Text { text: "up " + floor(System.uptime / 3600000ms) + " h " + mod(floor(System.uptime / 60000ms), 60) + " min"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    if System.has-memory: Text {
+                        text: "memory " + Strings.bytes(System.memory.total - System.memory.available) + " of " + Strings.bytes(System.memory.total)
+                            + ", cached " + Strings.bytes(System.memory.cached)
+                            + (System.memory.swap-total > 0 ? ", swap " + Strings.bytes(System.memory.swap-total - System.memory.swap-free) : "");
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                    if System.has-load: Text { text: "load " + Strings.number(System.load.one, 2) + " " + Strings.number(System.load.five, 2) + " " + Strings.number(System.load.fifteen, 2); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text {
+                        text: System.sensors("cpu").length == 0 ? "cpu sensors: reading…" : "cpu sensors: read";
+                        accessible-role: text;
+                        accessible-id: "cpu sensors";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: System.disk("/").total > 0 ? "/ " + Share.percent(System.disk("/")) + " %" : "";
+                        accessible-role: text;
+                        accessible-id: "disk root";
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: System.disk("/home").total > 0
+                            ? "/home " + Strings.bytes(System.disk("/home").available) + " free of " + Strings.bytes(System.disk("/home").total)
+                            : "";
+                        accessible-role: text;
+                        accessible-id: "disk home";
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    for sensor in System.sensors("cpu"): Text { text: "cpu: " + sensor.device + " " + sensor.label + " " + round(sensor.value) + " °C"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    for sensor in System.sensors("nvme"): Text { text: "nvme: " + sensor.device + " " + sensor.label + " " + round(sensor.value) + " °C"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                }
+
+                if root.show-processes: Heading { text: "Processes"; }
+                if root.show-processes && System.processes.length == 0: Text { text: "after the second read"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                if root.show-processes: VerticalLayout {
+                    spacing: 6pt / 2;
+                    for process in System.processes: HorizontalLayout {
+                        spacing: 6pt;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: process.name + " (" + process.pid + "): " + round(process.cpu * 100) + "%, " + Strings.bytes(process.memory);
+                            color: Palette.foreground.transparentize(0.4);
+                            font-size: 7.5pt;
+                            vertical-alignment: center;
+                        }
+                        if process.signalable: Action { text: "term"; clicked => { System.signal(process.id, SystemSignal.term); } }
+                        if process.signalable: Action { text: "kill"; clicked => { System.signal(process.id, SystemSignal.kill); } }
+                        if System.signal-attempt(process.id).status == AttemptStatus.busy: Text { text: "…"; color: Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+                        if System.signal-attempt(process.id).status == AttemptStatus.failed: Text { text: System.signal-attempt(process.id).failure.detail; color: red; font-size: 7.5pt; vertical-alignment: center; }
+                    }
+                }
+                if root.show-processes: Heading { text: "By memory"; }
+                if root.show-processes: VerticalLayout {
+                    spacing: 6pt / 2;
+                    for process in System.processes-by-memory: Text {
+                        text: process.name + " (" + process.pid + "): " + Strings.bytes(process.memory);
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

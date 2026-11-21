@@ -1,0 +1,111 @@
+// Shows `Clock` and `Strings`: the time in a few patterns and zones, seconds while asked for, a
+// month's calendar paged with the arrows, and text functions on sample input.
+//
+// Run: `atria --config examples/features/clock`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/clock` and `headless -n demo shot out.png`.
+// Try: Start it with `LC_TIME=de_DE.UTF-8` and the day and month names, and the "Date" line, are German
+// and the calendar starts on Monday; `LC_TIME=en_US.UTF-8` starts it on Sunday (`Clock.first-weekday`).
+// Click "[show seconds]": the clock ticks every second until you click again, and not at all
+// while it's off. Page the calendar with the arrows.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Lists } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Calendar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-clock";
+
+    property <bool> seconds;
+    anchors: { top: true, right: true };
+
+    property <int> year: Clock.format(Clock.now, "%Y").to-float();
+    property <int> month: Clock.format(Clock.now, "%m").to-float() + root.page;
+    property <int> page;
+    property <float> first: Clock.date(root.year, root.month, 1);
+    // days from the locale's first weekday (Clock.first-weekday) to the 1st
+    property <int> offset: Math.mod(Clock.parts(root.first + 43200).weekday - Clock.first-weekday + 7, 7);
+    property <int> days: Clock.days-in-month(root.year, root.month);
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Clock.format(Clock.now, "%A, %-d. %B %Y, %H:%M") + " (week " + Clock.format(Clock.now, "%V") + ")"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: "UTC " + Clock.format-in(Clock.now, "UTC", "%H:%M") + ", Tokyo " + Clock.format-in(Clock.now, "Asia/Tokyo", "%a %H:%M") + ", New York " + Clock.format-in(Clock.now, "America/New_York", "%H:%M"); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "Date: " + Clock.format(Clock.now, "%x") + ", weeks start on " + Clock.format(Clock.date(2024, 1, Clock.first-weekday), "%A"); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Text { text: root.seconds ? Clock.format(Clock.now-every(1s), "%H:%M:%S") : "seconds off"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                    Text {
+                        text: root.seconds ? "[stop seconds]" : "[show seconds]";
+                        accessible-role: button;
+                        accessible-label: "seconds";
+                        TouchArea { clicked => { root.seconds = !root.seconds; } }
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6pt;
+                    Text {
+                        text: "<";
+                        accessible-role: button;
+                        accessible-label: "previous month";
+                        TouchArea { clicked => { root.page -= 1; } }
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    Text { text: Clock.format(root.first, "%B %Y"); horizontal-stretch: 1; horizontal-alignment: center; color: Palette.foreground; vertical-alignment: center; }
+                    Text {
+                        text: ">";
+                        accessible-role: button;
+                        accessible-label: "next month";
+                        TouchArea { clicked => { root.page += 1; } }
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                }
+                GridLayout {
+                    spacing: 6pt;
+                    for index in 7: Text {
+                        row: 0;
+                        col: index;
+                        // 1 January 2024 was a Monday
+                        text: Clock.format(Clock.date(2024, 1, Clock.first-weekday + index) + 43200, "%a");
+                        horizontal-alignment: center;
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 7.5pt;
+                        vertical-alignment: center;
+                    }
+                    for day[index] in root.days: Text {
+                        row: 1 + floor((index + root.offset) / 7);
+                        col: mod(index + root.offset, 7);
+                        text: day + 1;
+                        horizontal-alignment: center;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                    }
+                }
+                Text { text: "matches: " + (Strings.matches("(?i)^fire", "Firefox") ? "yes" : "no") + ", capture: " + Strings.capture("(\\d+)%", "volume 42%") + ", replace: " + Strings.replace("o", "foo", "0"); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "split: " + Strings.split("a,b,c", ",").length + " parts, trim: [" + Strings.trim("  x  ") + "], upper: " + Strings.upper("shell"); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "first-match: " + Strings.first-match(["^chrom", "(?i)^fire", "("], "Firefox") + ", index-of: " + Lists.index-of(["a", "b", "c"], "c") + ", missing: " + Lists.index-of(["a"], "z") + ", join: " + Strings.join(["a", "b", "c"], " / "); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "filter: " + Strings.join(Strings.filter(["Firefox", "GParted", "Files", "Terminal"], "fi"), ", ") + " | " + Strings.join(Strings.filter(["Firefox", "GParted", "Files", "Terminal"], "gp"), ", "); accessible-role: text; accessible-label: "filter"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: Strings.number(3.14159, 2) + " · " + Strings.bytes(1468) + " · " + Strings.bytes(3435973837) + " · " + Strings.duration(7500s); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}

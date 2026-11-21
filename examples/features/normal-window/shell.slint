@@ -1,0 +1,183 @@
+// How to open a window the compositor manages, an ordinary application window, with `NormalWindow`:
+// a floating dialog and a tiled, resizable window, both hidden until the bar's buttons show them.
+//
+// - The dialog is `floating: true`: it keeps its preferred size, so sway and Hyprland float and
+//   centre it. A dialog draws its own frame; the compositor only places it. Its `Armed` makes the
+//   confirming button ignore a click or key meant for the window that had the focus before the
+//   dialog took it.
+// - The tiled window has no `floating`: the compositor tiles it and the user resizes it, and the
+//   layout follows. Its `close-requested` handler keeps it open once to warn about unsaved text;
+//   without a handler, closing it (the title bar's button, `swaymsg kill`) hides it.
+// - Choose a `LayerWindow` instead for a bar, an overlay, or anything that must stay above fullscreen
+//   windows or take the keyboard on its own terms; a normal window gets the keyboard from the
+//   compositor, and a screen lock covers it (docs/guide/how-to/normal-window.md).
+// - `Shell.show`, `Shell.hide` and `Shell.toggle` (and `atria msg show|hide|toggle`) find the
+//   windows by `namespace`, which is also their app id: `atria msg list` shows them with their
+//   titles.
+//
+// Run: `atria --config examples/features/normal-window`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/normal-window`, `headless -n demo run swaymsg -t get_tree` and `headless -n demo
+// shot out.png`.
+// Try: click the bar's buttons, or `atria msg show test-normal-dialog`; type into the fields;
+// `swaymsg '[app_id=test-normal-settings] kill'` with text typed asks once before it closes.
+// Test hooks: the `test-…` namespaces and the accessible ids on the elements are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Armed, CloseResponse, LayerWindow, Lists, NormalWindow, Shell, Surface } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Palette } from "std-widgets.slint";
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    background: area.has-hover && root.enabled ? Palette.alternate-background.brighter(0.2) : Palette.alternate-background;
+    border-color: Palette.border;
+    border-width: 1px;
+    border-radius: 6pt;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    area := TouchArea {
+        clicked => { if root.enabled { root.clicked(); } }
+    }
+    HorizontalLayout {
+        padding: 6pt;
+        Text { text: root.text; color: Palette.foreground; vertical-alignment: center; horizontal-alignment: center; }
+    }
+}
+
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> id;
+    background: Palette.background;
+    border-color: Palette.border;
+    border-width: 1px;
+    border-radius: 4pt;
+    min-height: 24pt;
+    forward-focus: input;
+
+    input := TextInput {
+        x: 6pt;
+        width: parent.width - 12pt;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        accessible-id: root.id;
+    }
+}
+
+// Always shown: the buttons that open the windows below, and a window list that leaves the shell's
+// own windows out: `own` is true for the dialog (its process is the shell), so a switcher or dock
+// that filters on it never offers the shell's dialogs. `marks` shows every window with its `own`.
+export component Bar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-normal-bar";
+    anchors: { top: true, left: true };
+
+    property <[int]> listed: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false")]);
+
+    HorizontalLayout {
+        padding: 6pt;
+        spacing: 6pt;
+        Button { text: "show the dialog"; clicked => { Shell.show("test-normal-dialog"); } }
+        Button { text: "toggle the tiled window"; clicked => { Shell.toggle("test-normal-settings"); } }
+        for index in root.listed: Text {
+            text: Compositor.windows[index].title;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: "listed-" + Compositor.windows[index].title;
+        }
+        for window in Compositor.windows: Text {
+            text: window.own ? "own" : "other";
+            color: Palette.foreground.transparentize(0.5);
+            font-size: 7.5pt;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: "mark-" + window.title;
+        }
+    }
+}
+
+// A floating dialog: its preferred size is its size, and the compositor centres it.
+export component Dialog inherits NormalWindow {
+    namespace: "test-normal-dialog";
+    title: "Confirm";
+    floating: true;
+    starts-hidden: true;
+    background: Palette.background;
+    forward-focus: field;
+    preferred-width: 280pt;
+
+    property <string> status: "waiting";
+    armed := Armed { }
+
+    // the dialog draws its own frame: the compositor adds none to a floating window
+    Rectangle { border-width: 1px; border-color: Palette.border; }
+    VerticalLayout {
+        padding: 12pt;
+        spacing: 8pt;
+        Text { text: "Replace the file?"; color: Palette.foreground; font-weight: 700; }
+        Text { text: root.status; color: Palette.foreground.transparentize(0.3); accessible-id: "dialog-status"; accessible-role: text; }
+        Text {
+            text: armed.armed ? "ready" : "not ready";
+            color: Palette.foreground.transparentize(0.5);
+            font-size: 7.5pt;
+            accessible-id: "dialog-armed";
+            accessible-role: text;
+        }
+        field := Field { id: "dialog-field"; }
+        HorizontalLayout {
+            spacing: 6pt;
+            alignment: end;
+            Button { text: "Cancel"; clicked => { Surface.hide(); } }
+            // a click that arrives as the dialog appears is not an answer
+            Button {
+                text: "Replace";
+                enabled: armed.armed;
+                clicked => { root.status = "confirmed: " + field.text; }
+            }
+        }
+    }
+}
+
+// A tiled window: the compositor sizes it, and the layout fills what it gets.
+export component Settings inherits NormalWindow {
+    namespace: "test-normal-settings";
+    title: "Settings";
+    starts-hidden: true;
+    background: Palette.background;
+    forward-focus: notes;
+    preferred-width: 320pt;
+    preferred-height: 200pt;
+
+    property <bool> warned;
+    property <string> status: "no unsaved text";
+
+    // a handler can keep the window open; without the callback, closing hides it
+    callback close-requested() -> CloseResponse;
+    close-requested => {
+        if notes.text != "" && !root.warned {
+            root.warned = true;
+            root.status = "unsaved text: close again to discard";
+            return CloseResponse.keep;
+        }
+        root.warned = false;
+        notes.text = "";
+        root.status = "no unsaved text";
+        return CloseResponse.hide;
+    }
+
+    VerticalLayout {
+        padding: 12pt;
+        spacing: 8pt;
+        Text { text: "Settings"; color: Palette.foreground; font-weight: 700; }
+        Text { text: root.status; color: Palette.foreground.transparentize(0.3); accessible-id: "settings-status"; accessible-role: text; }
+        notes := Field { id: "settings-notes"; }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

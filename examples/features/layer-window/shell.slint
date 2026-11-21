@@ -1,0 +1,71 @@
+// Shows LayerWindow: one window per kind of placement, each labelled with it.
+//
+// Run: `atria --config examples/features/layer-window`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/layer-window` and `headless -n demo shot out.png`.
+// Try: Each window sits where its label says; `headless -n demo run swaymsg create_output` adds an
+// output.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { ExclusiveZone, Layer, LayerWindow, Screen } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+component Tag inherits Rectangle {
+    in property <string> text;
+    background: Palette.alternate-background;
+    border-color: Palette.border;
+    border-width: 1px;
+    border-radius: 9pt;
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        Text { text: root.text; color: Palette.foreground; vertical-alignment: center; }
+    }
+}
+
+// stretched along the top of every output, reserving its height
+export component TopBar inherits LayerWindow {
+    namespace: "test-top-bar";
+    anchors: { top: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.auto;
+    per-output: true;
+    background: Palette.background;
+    HorizontalLayout {
+        padding: 6pt;
+        Text { text: "top bar, reserves its height"; color: Palette.foreground; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: "on " + Screen.name; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+    }
+}
+
+// stretched along the left edge, below the bar's reserved space
+export component LeftDock inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-left-dock";
+    anchors: { top: true, bottom: true, left: true };
+    VerticalLayout {
+        Tag { text: "left dock"; }
+    }
+}
+
+// in the bottom-right corner, above everything
+export component CornerOverlay inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-corner";
+    layer: Layer.overlay;
+    anchors: { bottom: true, right: true };
+    VerticalLayout {
+        Tag { text: "overlay, bottom right"; }
+    }
+}
+
+// centred, on the bottom layer, below windows
+export component Centred inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-centred";
+    layer: Layer.bottom;
+    VerticalLayout {
+        Tag { text: "centred, bottom layer"; }
+    }
+}

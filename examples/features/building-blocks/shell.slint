@@ -1,0 +1,32 @@
+// Shows the window the library gives a config: a LayerWindow, with plain Slint elements coloured
+// from `Palette`. Style is the config's own.
+//
+// Run: `atria --config examples/features/building-blocks`. In the headless session, which keeps it
+// off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/building-blocks` and `headless -n demo shot out.png`.
+// Try: Switch the system's light or dark scheme: `Palette` follows it.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Blocks inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-building-blocks";
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        Text { text: "LayerWindow: a window on a layer-shell surface"; color: Palette.foreground; font-size: 13pt; }
+        Text { text: "Text and Rectangle: plain Slint, coloured from Palette"; color: Palette.foreground; }
+        HorizontalLayout {
+            spacing: 6pt;
+            for colour in [Palette.accent-background, Palette.selection-background, Palette.border]: Rectangle {
+                width: 24pt;
+                height: 12pt;
+                border-radius: 3pt;
+                background: colour;
+            }
+        }
+    }
+}

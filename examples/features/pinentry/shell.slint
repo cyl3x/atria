@@ -1,0 +1,51 @@
+// Shows the Pinentry global: a bar that says what the service holds, a dialog (pinentry.slint) that
+// shows itself while gpg-agent asks for a passphrase or a confirmation, and the window that takes
+// the requests. `gpg --sign` with `pinentry-program` set to `pinentry-atria` asks through it.
+//
+// Run: `atria --config examples/features/pinentry`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/pinentry` and `headless -n demo shot out.png`.
+// Try: `printf 'SETDESC text\nGETPIN\nBYE\n' | pinentry-atria` speaks gpg-agent's protocol from a
+// terminal of that session: the dialog asks, Return answers, Escape cancels. `SETREPEAT Again:`
+// asks for the passphrase twice, `CONFIRM` instead of `GETPIN` asks a question.
+// Test hooks: the `test-…` namespaces and the `accessible-id`s on the texts (`state`, `armed`,
+// `passphrase`, `repeat`) are what the tests find elements by (docs/testing.md, "Test configs");
+// they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Pinentry } from "@atria/pinentry.slint";
+import { Palette } from "std-widgets.slint";
+
+export { PinentryDialog, PinentryListener } from "pinentry.slint";
+
+export component Bar inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-pinentry-bar";
+    anchors: { top: true, left: true };
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 9pt;
+        VerticalLayout {
+            padding: 9pt;
+            spacing: 6pt;
+            Text {
+                text: Pinentry.has-request ? "pinentry: asking (#" + Pinentry.request.id + ")" : "pinentry: idle";
+                accessible-role: text;
+                accessible-id: "state";
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Pinentry.available ? "available" : @tr("unavailable");
+                accessible-role: text;
+                accessible-label: "bar availability";
+                color: Palette.foreground.transparentize(0.4);
+                font-size: 7.5pt;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

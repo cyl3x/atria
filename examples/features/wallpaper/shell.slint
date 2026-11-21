@@ -1,0 +1,77 @@
+// Shows a wallpaper: a window on the background layer of every output that draws a picture from a
+// file at that output's own pixel size (`Images.cover`), and crossfades to a new one. Nothing
+// redraws while the picture stays, and a shell without this window pays for no picture.
+//
+// Run: put `wallpaper = "~/Pictures/wallpaper.png"` (a PNG or JPEG) in a `settings.toml` beside the
+// config, then `atria --config examples/features/wallpaper`. In the headless session, which keeps
+// it off your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/wallpaper` and `headless -n demo shot out.png`.
+// Try: `atria msg call set ~/Pictures/other.png` fades to another picture on every output; a
+// file that isn't a picture leaves the one on screen; `wallpaper` in `settings.toml` followed by
+// `atria msg reload` changes the first one.
+// Cost: a picture is 4 bytes a pixel per output (8.3 MB at 1920 by 1080, 33 MB at 3840 by 2160),
+// and the fade holds two of them while it runs: each window lets the old one go once the new one
+// has loaded and faded in.
+// Test hooks: the `test-…` namespaces are what the tests find windows by (docs/testing.md, "Test
+// configs"); they cost nothing and can stay in a copy.
+
+import { ExclusiveZone, Layer, LayerWindow, Screen } from "@atria/lib.slint";
+import { Images } from "@atria/images.slint";
+import { Palette } from "std-widgets.slint";
+
+// the first picture, from settings.toml
+export global Settings {
+    in property <string> wallpaper;
+}
+
+// the same in every window: `set` runs in one window, and every output follows
+export global State {
+    in-out property <string> chosen;
+    in-out property <string> before;
+    // counts the changes, so that a window can tell which `before` it has finished with
+    in-out property <int> change;
+}
+
+export component Wallpaper inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-wallpaper";
+    per-output: true;
+    layer: Layer.background;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+
+    property <string> path: State.chosen != "" ? State.chosen : Settings.wallpaper;
+
+    callback set(file: string);
+    set(file) => {
+        State.before = root.path;
+        State.chosen = file;
+        State.change += 1;
+    }
+
+    // the change whose old picture this window has let go
+    property <int> settled;
+    // runs only from the moment the new picture has loaded until its fade has ended
+    Timer {
+        running: root.settled != State.change && fresh.source.width > 0;
+        interval: 400ms;
+        triggered => { root.settled = State.change; }
+    }
+
+    // the one before stays under the new one, which is empty until its file has loaded: its
+    // opacity then rises from 0 over the old picture, without a timer
+    Image {
+        source: Images.cover(root.settled == State.change ? "" : State.before, Screen.width, Screen.height);
+        image-fit: fill;
+        width: 100%;
+        height: 100%;
+    }
+    fresh := Image {
+        source: Images.cover(root.path, Screen.width, Screen.height);
+        image-fit: fill;
+        width: 100%;
+        height: 100%;
+        opacity: self.source.width > 0 ? 1 : 0;
+        animate opacity { duration: 400ms; }
+    }
+}

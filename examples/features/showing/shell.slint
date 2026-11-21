@@ -1,0 +1,139 @@
+// Shows a window that starts hidden (`LayerWindow.starts-hidden`), and IPC handlers: the
+// always-shown corner button and the handler `toggle-panel` show and hide the hidden panel,
+// which shows the current brightness when it opens; the `Osd` on every output shows itself
+// when the brightness changes (every window follows service state, hidden or not).
+// `greet NAME` answers. Handlers are public callbacks of the config's windows:
+// `atria msg call NAME [ARG…]` and `nop atria call …` keybindings call every window that
+// declares one.
+//
+// Run: `atria --config examples/features/showing`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo fakes`, `headless -n demo spawn
+// target/debug/atria --config examples/features/showing` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run headless-fakes backlight set intel_backlight 40`: the Osd shows itself
+// for a moment. Change the brightness again, then click the corner button or run `atria msg
+// call toggle-panel`: the panel opens with the latest value, and `msg stats` shows it as `(hidden)`.
+// `atria msg call greet World` prints the greeting.
+// Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { Layer, LayerWindow, PointerInput, Shell, Surface } from "@atria/lib.slint";
+import { Backlight } from "@atria/backlight.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-panel";
+    layer: Layer.overlay;
+    starts-hidden: true;
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    accessible-label: "panel brightness";
+                    text: "brightness " + round(Backlight.screen.brightness * 100) + "%";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+                Text { text: "shown by the button, `atria msg toggle test-panel`, or the toggle-panel handler"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+// On every output, hidden: follows the brightness and shows itself when it changes.
+export component Osd inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-osd";
+    layer: Layer.overlay;
+    per-output: true;
+    starts-hidden: true;
+    pointer-input: PointerInput.none;
+
+    property <float> brightness: Backlight.screen.brightness;
+    // the runtime fills the services' state right after creating the window: not a change to show
+    property <bool> settled;
+
+    changed brightness => {
+        if root.settled {
+            Surface.show();
+            if hide.running { hide.restart(); } else { hide.start(); }
+        }
+    }
+
+    Timer {
+        interval: 1s;
+        triggered => {
+            root.settled = true;
+            self.running = false;
+        }
+    }
+
+    hide := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            self.running = false;
+            Surface.hide();
+        }
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text {
+                    accessible-label: "osd brightness";
+                    text: "brightness " + round(root.brightness * 100) + "%";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component Trigger inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-trigger";
+    anchors: { top: true, left: true };
+
+    callback toggle-panel();
+    toggle-panel => { Shell.toggle("test-panel"); }
+    callback set-level(level: float, muted: bool);
+    set-level(level, muted) => { }
+    callback count(int) -> int;
+    count(n) => { return n + 1; }
+    callback greet(string) -> string;
+    greet(name) => { return "hello " + name; }
+
+    VerticalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: "toggle the panel"; color: Palette.foreground; vertical-alignment: center; }
+            }
+        }
+    }
+    // over the whole window: inside the layout it would get a cell of its own
+    TouchArea {
+        accessible-role: button;
+        accessible-label: "toggle the panel";
+        clicked => { Shell.toggle("test-panel"); }
+    }
+}

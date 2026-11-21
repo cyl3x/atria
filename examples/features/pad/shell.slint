@@ -1,0 +1,142 @@
+// Shows the Pad global: the controllers and their layout, the wheel's stick, desktop
+// mode with its failure, and the handlers the runtime calls for what a snapshot can't carry: the
+// last key, the last button, and the wheel opening and closing. Buttons grab the controllers,
+// close the wheel, and switch desktop mode and send its keys to the shell.
+//
+// Run: `atria --config examples/features/pad`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo fakes`, then `headless -n demo spawn
+// target/debug/atria --config examples/features/pad` and `headless -n demo shot out.png`.
+// Try: `headless -n demo run headless-fakes pad plug` and `pad press guide` (held for 0.4 s) open the
+// wheel; `pad stick 1 0` points it; the buttons grab the controllers and close it.
+// Test hooks: the `test-…` namespaces, the `grab-attempt` text and the accessible labels on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Pad, PadButton, PadDesktop, PadKey, PadKeysToShell, PadLayout, PadPointer } from "@atria/pad.slint";
+import { Palette } from "std-widgets.slint";
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 20pt;
+    border-radius: 9pt / 2;
+    background: root.active ? Palette.accent-background : area.has-hover ? Palette.border : Palette.background;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 6pt;
+        padding-right: 6pt;
+        Text { text: root.text; color: root.active ? Palette.background : Palette.foreground; font-size: 7.5pt; vertical-alignment: center; }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// What the panel asks of the pointer window.
+global Mode {
+    in-out property <bool> desktop;
+}
+
+// Desktop mode lasts as long as a `PadPointer` exists, which has to be while no layer window is shown too.
+export component Pointer inherits Logic {
+    if Mode.desktop: PadPointer { }
+}
+
+export component PadPanel inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-pad";
+
+    property <string> last-key: "none";
+    property <string> last-button: "none";
+    property <string> buttons-down;
+    property <string> wheel-event: "none";
+    property <int> keys;
+    property <bool> grabbed;
+    property <bool> keys-to-shell: true;
+    if root.keys-to-shell: PadKeysToShell { }
+
+    // handlers the runtime calls
+    callback pad-key-pressed(/* key */ PadKey);
+    callback pad-button-changed(/* button */ PadButton, /* pressed */ bool);
+    callback pad-wheel-changed(/* open */ bool);
+    pure function key-name(key: PadKey) -> string {
+        return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+    }
+    pure function button-name(button: PadButton) -> string {
+        return button == PadButton.up ? "up" : button == PadButton.down ? "down" : button == PadButton.left ? "left" : button == PadButton.right ? "right"
+            : button == PadButton.cross ? "cross" : button == PadButton.circle ? "circle" : button == PadButton.triangle ? "triangle" : button == PadButton.square ? "square"
+            : button == PadButton.l1 ? "l1" : button == PadButton.r1 ? "r1" : button == PadButton.l2 ? "l2" : button == PadButton.r2 ? "r2"
+            : button == PadButton.guide ? "guide" : button == PadButton.start ? "start" : button == PadButton.select ? "select"
+            : button == PadButton.l3 ? "l3" : "r3";
+    }
+    pad-key-pressed(key) => {
+        root.last-key = root.key-name(key);
+        root.keys += 1;
+    }
+    pad-button-changed(button, pressed) => {
+        root.last-button = root.button-name(button) + (pressed ? " down" : " up");
+        if pressed { root.buttons-down += root.button-name(button) + " "; }
+    }
+    pad-wheel-changed(open) => { root.wheel-event = open ? "opened" : "closed"; }
+
+    pure function layout-name(layout: PadLayout) -> string {
+        return layout == PadLayout.xbox ? "xbox" : "playstation";
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            width: 320pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                Text { text: Pad.available ? "pad service reached" : "no controller directory"; color: Palette.foreground; vertical-alignment: center; }
+                Text { text: Pad.controllers.length + " controllers, labels: " + layout-name(Pad.layout); color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                for controller in Pad.controllers: Text {
+                    text: controller.name + " (" + layout-name(controller.layout) + ")";
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                Text { text: "wheel " + (Pad.wheel-open ? "open" : "closed") + ", event: " + root.wheel-event; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "stick " + round(Pad.stick-x * 100) / 100 + ", " + round(Pad.stick-y * 100) / 100; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "key: " + root.last-key + " (" + root.keys + ")"; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "button: " + root.last-button; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text { text: "pressed so far: " + root.buttons-down; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; vertical-alignment: center; }
+                Text {
+                    text: "desktop: " + (Pad.desktop == PadDesktop.on ? "on" : Pad.desktop == PadDesktop.failed ? "failed" : "off");
+                    color: Palette.foreground.transparentize(0.4);
+                    font-size: 7.5pt;
+                    vertical-alignment: center;
+                }
+                if Pad.has-desktop-failure: Text { text: Pad.desktop-failure.detail; color: red; font-size: 7.5pt; vertical-alignment: center; }
+                Action {
+                    text: "grab";
+                    active: root.grabbed;
+                    clicked => {
+                        root.grabbed = !root.grabbed;
+                        Pad.set-grabbed(root.grabbed);
+                    }
+                }
+                Action { text: "close wheel"; clicked => { Pad.close-wheel(); } }
+                Action {
+                    text: "desktop mode";
+                    active: Pad.desktop == PadDesktop.on;
+                    clicked => { Mode.desktop = !Mode.desktop; }
+                }
+                Action {
+                    text: "keys to shell";
+                    active: root.keys-to-shell;
+                    clicked => {
+                        root.keys-to-shell = !root.keys-to-shell;
+                    }
+                }
+            }
+        }
+    }
+}
