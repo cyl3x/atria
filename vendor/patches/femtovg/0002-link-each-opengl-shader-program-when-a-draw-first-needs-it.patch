@@ -1,0 +1,588 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Link each OpenGL shader program when a draw first needs it
+
+## Problem
+`renderer::OpenGl` links every shader program in `new_from_context`: 26 of them (9 with and 17 without the glyph texture), plus one for draws under a clip, although a renderer draws with a few. With Mesa each linked program keeps its compiled code: in a desktop shell (one EGL context, programs shared between windows through the `ProgramCache` of the previous patch) they were 12.1 MB of the process heap on an Intel iGPU and 22.9 MB on llvmpipe (heaptrack, leaked at the end), and the link of the first renderer takes several milliseconds. The shell's windows draw solid colours, text and images; gradients, conic gradients, blurs and colour matrices are rare. Skia (`GrGLProgramBuilder`) and Qt's RHI build a program or pipeline when a draw first needs it and cache it.
+
+## Change
+`Programs` holds one `OnceCell<Option<MainProgram>>` per slot, filled by `select_main_program` the first time a paint needs that shader type and glyph-texture variant; `ProgramCache` is an `Rc<Programs>`. A program that fails to link is logged once (`log::error!`) and the slot stays `None`: the draws that need it do nothing (no program is bound), where the renderer's creation used to return `ShaderLinkError`. `render()` starts with no program selected instead of binding the first one, which also drops the extra `viewSize` upload that the previous patch added there: `select_main_program` uploads the view size whenever it switches. Applies on top of the program cache patch (0001).
+
+## Measurements (atria `examples/shell`, release, three runs each)
+Measured with a femtovg that linked 16 programs per renderer, before the 26 of 0.28; not measured again.
+| | before | after |
+|---|---|---|
+| programs linked after start / after opening every window | all / all | 3 / 5 |
+| heap in use, llvmpipe | 94.7 to 95.5 MB | 81.0 to 82.6 MB |
+| heap in use, Intel iGPU | 49.3 MB | 44.0 MB |
+| link of one program at its first draw | | 0.25 to 0.7 ms (the first of the process 2.7 to 3.7 ms) |
+
+Test: six cells drawing a linear, a radial and a conic gradient, an image, a blurred drop shadow and a concave path, read back pixel by pixel after the shell started (an end-to-end test of atria).
+
+## Notes / risks
+A first draw with a not-yet-linked program takes the link's 0.3 to 0.7 ms on the frame that needs it; an application that wants a fixed frame budget from its first frame could link the programs it needs ahead (not offered). Draws skipped after a failed link raise `INVALID_OPERATION` in debug builds' `check_error`.
+
+The now unused `MainProgram::new` (every program is built through `with_clip`) is removed, so the renderer builds without a dead-code warning.
+
+## Status
+Carried in vendor/femtovg. Not filed upstream.
+---
+ src/renderer/opengl.rs         | 382 ++++++++++++---------------------
+ src/renderer/opengl/program.rs |   9 -
+ 2 files changed, 137 insertions(+), 254 deletions(-)
+
+diff --git a/src/renderer/opengl.rs b/src/renderer/opengl.rs
+index f76bef1..6344a42 100644
+--- a/src/renderer/opengl.rs
++++ b/src/renderer/opengl.rs
+@@ -1,4 +1,4 @@
+-use std::{cell::RefCell, collections::HashMap, mem, rc::Rc};
++use std::{cell::OnceCell, collections::HashMap, mem, rc::Rc};
+ 
+ #[cfg(not(wasm_unknown))]
+ use std::ffi::c_void;
+@@ -32,27 +32,88 @@ use framebuffer::Framebuffer;
+ mod uniform_array;
+ use uniform_array::UniformArray;
+ 
+-/// The linked shader programs of an [`OpenGl`] renderer, without the ones of draws under a clip.
+-#[derive(Debug)]
++/// The shader programs of an [`OpenGl`] renderer, each linked the first time a draw needs it.
++#[derive(Debug, Default)]
+ struct Programs {
+     // All types of the vertex/fragment shader, indexed by shader_type when has_glyph_texture is true
+-    with_glyph_texture: [Option<MainProgram>; 19],
++    with_glyph_texture: [OnceCell<Option<MainProgram>>; 19],
+     // Same shader programs but with has_glyph_texture being false
+-    without_glyph_texture: [Option<MainProgram>; 19],
++    without_glyph_texture: [OnceCell<Option<MainProgram>>; 19],
++    // The programs of draws under a clip, by shader type, glyph texture use and clips
++    // (shape only, mask only, both): no other program evaluates a shape or a mask, and few
++    // of them are ever drawn under one.
++    clipped: [[[OnceCell<Option<MainProgram>>; 3]; 2]; 19],
++}
++
++impl Programs {
++    fn slot(
++        &self,
++        shader_type: u8,
++        with_glyph_texture: bool,
++        clips: (bool, bool),
++    ) -> Option<&OnceCell<Option<MainProgram>>> {
++        let clip = match clips {
++            (false, false) => {
++                let slots = if with_glyph_texture {
++                    &self.with_glyph_texture
++                } else {
++                    &self.without_glyph_texture
++                };
++                return slots.get(shader_type as usize);
++            }
++            (true, false) => 0,
++            (false, true) => 1,
++            (true, true) => 2,
++        };
++        self.clipped
++            .get(shader_type as usize)?
++            .get(usize::from(with_glyph_texture))?
++            .get(clip)
++    }
++
++    /// The linked program, if it was already needed and linked.
++    fn linked(&self, shader_type: u8, with_glyph_texture: bool, clips: (bool, bool)) -> Option<&MainProgram> {
++        self.slot(shader_type, with_glyph_texture, clips)?.get()?.as_ref()
++    }
++
++    /// Links the program on first use. A program that fails to link is logged once and stays `None`.
++    fn link(
++        &self,
++        context: &Rc<glow::Context>,
++        antialias: bool,
++        shader_type: ShaderType,
++        with_glyph_texture: bool,
++        clips: (bool, bool),
++    ) -> Option<&MainProgram> {
++        self.slot(shader_type.to_u8(), with_glyph_texture, clips)?
++            .get_or_init(|| {
++                MainProgram::with_clip(context, antialias, shader_type, with_glyph_texture, clips)
++                    .map_err(|error| {
++                        log::error!(
++                            "linking the {shader_type:?} shader program (glyph texture: {with_glyph_texture}, clips: {clips:?}) failed, its draws are skipped: {error}"
++                        )
++                    })
++                    .ok()
++            })
++            .as_ref()
++    }
+ }
+ 
+-/// Linked shader programs that several [`OpenGl`] renderers can use.
++/// Shader programs that several [`OpenGl`] renderers can use.
+ ///
+-/// Every renderer links its own set of shader programs, which costs time and, in drivers such as Mesa,
++/// Every renderer linking its own set of shader programs costs time and, in drivers such as Mesa,
+ /// a few megabytes each. Renderers whose OpenGL contexts share objects (one context used for
+ /// several windows, or contexts created with `EGLContext` sharing) can be built with the same
+-/// cache through [`OpenGl::new_from_function_cstr_with_program_cache`]: the first one links the
+-/// programs, the others use them. The programs are deleted when the cache and every renderer using
+-/// it are dropped.
++/// cache through [`OpenGl::new_from_function_cstr_with_program_cache`]: a program is linked
++/// the first time any of them draws with it, and the others use it. The programs are deleted when the
++/// cache and every renderer using it are dropped.
+ ///
+ /// A cache must only be used with contexts that share objects, and only from the thread that owns them.
+ #[derive(Clone, Debug, Default)]
+-pub struct ProgramCache(Rc<RefCell<Option<Rc<Programs>>>>);
++pub struct ProgramCache(Rc<Programs>);
++
++/// No program is bound: the next draw selects one.
++const NO_PROGRAM: u8 = u8::MAX;
+ 
+ /// Represents an OpenGL renderer.
+ #[allow(clippy::struct_excessive_bools)]
+@@ -64,9 +125,6 @@ pub struct OpenGl {
+     view: [f32; 2],
+     screen_view: [f32; 2],
+     programs: Rc<Programs>,
+-    // The programs of draws under a clip shape, by shader type and glyph texture use, each built when first drawn
+-    // with (None if that failed): no other program evaluates a shape, and few of them are ever drawn under one.
+-    clip_programs: FnvHashMap<(u8, bool, (bool, bool)), Option<MainProgram>>,
+     // The scissor rect of the draws under a clip; none is no scissor.
+     current_clip_bounds: Option<[u32; 4]>,
+     current_program: u8,
+@@ -198,180 +256,19 @@ impl OpenGl {
+             _ => 2048,
+         };
+ 
+-        let generate_shader_program_variants = |with_glyph_texture| -> Result<_, ErrorKind> {
+-            Ok([
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillGradient,
+-                    with_glyph_texture,
+-                )?),
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillImage,
+-                    with_glyph_texture,
+-                )?),
+-                if with_glyph_texture {
+-                    // No stencil fill with glyph texture
+-                    None
+-                } else {
+-                    Some(MainProgram::new(&context, antialias, ShaderType::Stencil, false)?)
+-                },
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillImageGradient,
+-                    with_glyph_texture,
+-                )?),
+-                if with_glyph_texture {
+-                    // Image filter is unrelated to glyph rendering
+-                    None
+-                } else {
+-                    Some(MainProgram::new(&context, antialias, ShaderType::FilterImage, false)?)
+-                },
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillColor,
+-                    with_glyph_texture,
+-                )?),
+-                if with_glyph_texture {
+-                    // Texture blitting is unrelated to glyph rendering
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::TextureCopyUnclipped,
+-                        false,
+-                    )?)
+-                },
+-                None,
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillGradientConic,
+-                    with_glyph_texture,
+-                )?),
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillImageGradientConic,
+-                    with_glyph_texture,
+-                )?),
+-                if with_glyph_texture {
+-                    // Image filter is unrelated to glyph rendering
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageColorMatrix,
+-                        false,
+-                    )?)
+-                },
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillGradientTwoPointRadial,
+-                    with_glyph_texture,
+-                )?),
+-                Some(MainProgram::new(
+-                    &context,
+-                    antialias,
+-                    ShaderType::FillImageGradientTwoPointRadial,
+-                    with_glyph_texture,
+-                )?),
+-                if with_glyph_texture {
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageTurbulence,
+-                        false,
+-                    )?)
+-                },
+-                if with_glyph_texture {
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageTransfer,
+-                        false,
+-                    )?)
+-                },
+-                // The blend pass samples its backdrop through the glyph
+-                // texture, so it only exists in that variant.
+-                if with_glyph_texture {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageBlend,
+-                        true,
+-                    )?)
+-                } else {
+-                    None
+-                },
+-                if with_glyph_texture {
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageMorphology,
+-                        false,
+-                    )?)
+-                },
+-                if with_glyph_texture {
+-                    None
+-                } else {
+-                    Some(MainProgram::new(
+-                        &context,
+-                        antialias,
+-                        ShaderType::FilterImageOffset,
+-                        false,
+-                    )?)
+-                },
+-                if with_glyph_texture {
+-                    None
+-                } else {
+-                    Some(MainProgram::new(&context, antialias, ShaderType::FillBlur, false)?)
+-                },
+-            ])
+-        };
+-
+-        let link_programs = || -> Result<Rc<Programs>, ErrorKind> {
+-            Ok(Rc::new(Programs {
+-                with_glyph_texture: generate_shader_program_variants(true)?,
+-                without_glyph_texture: generate_shader_program_variants(false)?,
+-            }))
+-        };
+         let programs = match cache {
+-            Some(cache) => {
+-                let mut cached = cache.0.borrow_mut();
+-                match &*cached {
+-                    Some(programs) => programs.clone(),
+-                    None => cached.insert(link_programs()?).clone(),
+-                }
+-            }
+-            None => link_programs()?,
++            Some(cache) => cache.0.clone(),
++            None => Rc::default(),
+         };
+-
+-        // One of them now: a driver that cannot build the clip shape's code fails here, not at a draw.
+-        let mut clip_programs = FnvHashMap::default();
+-        clip_programs.insert(
+-            (ShaderType::FillColor.to_u8(), false, (true, true)),
+-            Some(MainProgram::with_clip(
+-                &context,
+-                antialias,
+-                ShaderType::FillColor,
+-                false,
+-                (true, true),
+-            )?),
+-        );
++        // One clip program now: a driver that cannot build the clip shape's code fails here, not at a draw.
++        if programs
++            .link(&context, antialias, ShaderType::FillColor, false, (true, true))
++            .is_none()
++        {
++            return Err(ErrorKind::ShaderLinkError(
++                "the clip program of FillColor could not be linked".to_owned(),
++            ));
++        }
+ 
+         let mut opengl = Self {
+             debug,
+@@ -380,9 +277,8 @@ impl OpenGl {
+             view: [0.0, 0.0],
+             screen_view: [0.0, 0.0],
+             programs,
+-            clip_programs,
+             current_clip_bounds: None,
+-            current_program: 0,
++            current_program: NO_PROGRAM,
+             current_program_needs_glyph_texture: true,
+             current_program_clips: (false, false),
+             vert_arr: None,
+@@ -827,7 +723,9 @@ impl OpenGl {
+     ) {
+         self.select_main_program(paint);
+         let arr = UniformArray::from(paint);
+-        self.main_program().set_config(arr.as_slice());
++        if let Some(program) = self.main_program() {
++            program.set_config(arr.as_slice());
++        }
+         self.check_error("set_uniforms uniforms");
+ 
+         let tex = image_tex.and_then(|id| images.get(id)).map(GlTexture::id);
+@@ -1114,7 +1012,7 @@ impl OpenGl {
+         params.extent = [target_image_info.width() as f32, target_image_info.height() as f32];
+ 
+         self.set_target(images, RenderTarget::Image(target_image));
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+         self.clear_rect(
+             0,
+             0,
+@@ -1129,7 +1027,7 @@ impl OpenGl {
+         self.end_crop(cmd.crop);
+ 
+         self.set_target(images, original_render_target);
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+     }
+ 
+     /// A filter of two draws along the axes: the horizontal one, with the
+@@ -1178,7 +1076,7 @@ impl OpenGl {
+             .filter_scratch
+             .expect("a two-pass filter has a reserved scratch image");
+         self.set_target(images, RenderTarget::Image(horizontal_buffer));
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+ 
+         self.clear_rect(
+             0,
+@@ -1192,7 +1090,7 @@ impl OpenGl {
+         self.triangles(images, &cmd, &params);
+ 
+         self.set_target(images, RenderTarget::Image(target_image));
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+ 
+         self.clear_rect(
+             0,
+@@ -1224,7 +1122,7 @@ impl OpenGl {
+ 
+         // restore previous render target and view
+         self.set_target(images, original_render_target);
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+     }
+ 
+     /// Draws `src` of the current render target over `target_image`: see
+@@ -1264,7 +1162,7 @@ impl OpenGl {
+ 
+         let original_render_target = self.current_render_target;
+         self.set_target(images, RenderTarget::Image(target_image));
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+         self.clear_rect(
+             0,
+             0,
+@@ -1298,7 +1196,7 @@ impl OpenGl {
+         self.check_error("start_blur");
+ 
+         self.set_target(images, original_render_target);
+-        self.main_program().set_view(self.view);
++        self.set_view_uniform();
+         true
+     }
+ 
+@@ -1363,48 +1261,33 @@ impl OpenGl {
+         }
+     }
+ 
+-    fn main_program(&self) -> &MainProgram {
+-        if self.current_program_clips != (false, false) {
+-            return self
+-                .clip_programs
+-                .get(&(
+-                    self.current_program,
+-                    self.current_program_needs_glyph_texture,
+-                    self.current_program_clips,
+-                ))
+-                .and_then(Option::as_ref)
+-                .expect("internal error: clip program selected before it was built");
+-        }
+-        let programs = if self.current_program_needs_glyph_texture {
+-            &self.programs.with_glyph_texture
+-        } else {
+-            &self.programs.without_glyph_texture
+-        };
+-        programs[self.current_program as usize]
+-            .as_ref()
+-            .expect("internal error: invalid shader program selected for given paint")
++    /// The selected program; `None` before a draw selected one this frame, or when it failed to link,
++    /// in which case nothing is bound and the draws that need it do nothing.
++    fn main_program(&self) -> Option<&MainProgram> {
++        self.programs.linked(
++            self.current_program,
++            self.current_program_needs_glyph_texture,
++            self.current_program_clips,
++        )
+     }
+ 
+-    /// Whether the program for `params` under `clips` - a clip shape, a coverage mask - is there, building it when
+-    /// first asked for. Start-up built one, so the driver can; what fails later is a lost context, which draws
+-    /// nothing with any program.
+-    fn has_clip_program(&mut self, params: &Params, clips: (bool, bool)) -> bool {
+-        let (context, antialias) = (&self.context, self.antialias);
+-        let (shader_type, with_glyph_texture) = (params.shader_type, params.uses_glyph_texture());
+-        self.clip_programs
+-            .entry((shader_type.to_u8(), with_glyph_texture, clips))
+-            .or_insert_with(|| {
+-                MainProgram::with_clip(context, antialias, shader_type, with_glyph_texture, clips)
+-                    .map_err(|error| log::error!("clip program for {shader_type:?}: {error}"))
+-                    .ok()
+-            })
+-            .is_some()
++    fn set_view_uniform(&self) {
++        if let Some(program) = self.main_program() {
++            program.set_view(self.view);
++        }
+     }
+ 
+     fn select_main_program(&mut self, params: &Params) {
+         let program_index = params.shader_type.to_u8();
+         let mut clips = (params.clip.is_some(), params.clip_mask.is_some());
+-        if clips != (false, false) && !self.has_clip_program(params, clips) {
++        // Start-up linked one clip program, so the driver can; what fails later is a lost context,
++        // which draws nothing with any program.
++        if clips != (false, false)
++            && self
++                .programs
++                .link(&self.context, self.antialias, params.shader_type, params.uses_glyph_texture(), clips)
++                .is_none()
++        {
+             clips = (false, false);
+         }
+         if program_index != self.current_program
+@@ -1418,18 +1301,27 @@ impl OpenGl {
+                 self.context.bind_texture(glow::TEXTURE_2D, None);
+             }
+ 
+-            self.main_program().unbind();
++            if let Some(program) = self.main_program() {
++                program.unbind();
++            }
+             self.current_program = program_index;
+             self.current_program_needs_glyph_texture = params.uses_glyph_texture();
+             self.current_program_clips = clips;
+ 
+-            let program = self.main_program();
+-            program.bind();
+-            // Bind the two uniform samplers to texture units
+-            program.set_tex(0);
+-            program.set_glyphtex(1);
+-            program.set_cliptex(2);
+-            program.set_view(self.view);
++            if let Some(program) = self.programs.link(
++                &self.context,
++                self.antialias,
++                params.shader_type,
++                self.current_program_needs_glyph_texture,
++                clips,
++            ) {
++                program.bind();
++                // Bind the two uniform samplers to texture units
++                program.set_tex(0);
++                program.set_glyphtex(1);
++                program.set_cliptex(2);
++                program.set_view(self.view);
++            }
+         }
+     }
+ }
+@@ -1473,11 +1365,9 @@ impl Renderer for OpenGl {
+         verts: &[Vertex],
+         commands: Vec<Command>,
+     ) {
+-        self.current_program = 0;
++        // the programs are shared with renderers that left their own view size in the uniform
++        self.current_program = NO_PROGRAM;
+         self.current_program_clips = (false, false);
+-        self.main_program().bind();
+-        // the program may be shared with a renderer that left its own view size in the uniform
+-        self.main_program().set_view(self.view);
+ 
+         unsafe {
+             self.context.enable(glow::CULL_FACE);
+@@ -1563,7 +1453,7 @@ impl Renderer for OpenGl {
+                 }
+                 CommandType::SetRenderTarget(target) => {
+                     self.set_target(images, target);
+-                    self.main_program().set_view(self.view);
++                    self.set_view_uniform();
+                 }
+                 CommandType::RenderFilteredImage { target_image, filter } => {
+                     self.render_filtered_image(images, cmd, target_image, filter)
+@@ -1614,7 +1504,9 @@ impl Renderer for OpenGl {
+             self.context.bind_texture(glow::TEXTURE_2D, None);
+         }
+ 
+-        self.main_program().unbind();
++        if let Some(program) = self.main_program() {
++            program.unbind();
++        }
+ 
+         self.check_error("render done");
+     }
+diff --git a/src/renderer/opengl/program.rs b/src/renderer/opengl/program.rs
+index 5f4869a..0109f70 100644
+--- a/src/renderer/opengl/program.rs
++++ b/src/renderer/opengl/program.rs
+@@ -142,15 +142,6 @@ pub struct MainProgram {
+ }
+ 
+ impl MainProgram {
+-    pub(crate) fn new(
+-        context: &Rc<glow::Context>,
+-        antialias: bool,
+-        shader_type: ShaderType,
+-        with_glyph_texture: bool,
+-    ) -> Result<Self, ErrorKind> {
+-        Self::build(context, antialias, shader_type, with_glyph_texture, (false, false))
+-    }
+-
+     /// The program of a draw under a clip shape, a coverage mask or both -
+     /// `clips`, in that order: no other program evaluates one.
+     pub(crate) fn with_clip(

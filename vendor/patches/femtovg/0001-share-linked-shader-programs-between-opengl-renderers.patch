@@ -1,0 +1,209 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Share linked shader programs between OpenGL renderers
+
+## Problem
+Every `femtovg::renderer::OpenGl` links its own set of shader programs on construction (26 of them, 9 with and 17 without the glyph texture, plus one for draws under a clip), even when its context shares GL objects with other renderers' contexts (several windows rendered with one context, or sharing contexts). With Mesa the link is ~5-6 ms per renderer even with a warm shader disk cache (it deserializes the NIR) and keeps ~2.7 MB of heap per renderer on iris. A multi-window app (a desktop shell with a bar per output, popups created per show) pays both for every window and every popup.
+
+## Change
+femtovg: `renderer::ProgramCache` (Clone, Default, Debug) and `OpenGl::new_from_function_cstr_with_program_cache(load_fn, &ProgramCache)`. A renderer built with a cache takes the programs from it (`Rc<Programs>`); the first one links them into it, and the next patch makes that lazy per program. The other constructors link their own set. `render()` sets the view size of the program it binds first, because a shared program's `viewSize` uniform may hold another renderer's size.
+
+## Measurements (Intel iGPU, Mesa iris, release, one shared EGL context, 12 s idle)
+Measured with a femtovg that linked 16 programs per renderer, before the 26 of 0.28; not measured again.
+| | before | after |
+|---|---|---|
+| renderer construction, 2nd and later window/popup | 5-6.5 ms | 0.2-0.4 ms |
+| popup: creation to first render | 11-13 ms | 4.6-7 ms |
+| 4-window config: PSS / heap | 59 MB / 21 MB | 51 MB / 13 MB |
+| 8-window shell config, 1 output: PSS / heap | 99 MB / 62 MB | 84 MB / 47 MB |
+| same, 2 outputs: PSS / heap | 112 MB / 76 MB | 85 MB / 50 MB |
+| same, first frame | 314-332 ms (1 out) | 280-309 ms |
+Screenshots of popups are pixel-identical; idle wakeups unchanged.
+
+## Notes / risks
+A cache must only be used with contexts that share objects, from one thread. A context destroyed and its group id reused would hand out programs of a dead context, hence the documented contract. The next patch of the series links the programs lazily. The Slint side is `OpenGLInterface::share_group` in i-slint-renderer-femtovg, which frees a group on request.
+
+## Status
+Carried in vendor/femtovg. Not filed upstream.
+---
+ src/renderer.rs        |  2 +-
+ src/renderer/opengl.rs | 90 +++++++++++++++++++++++++++++++++++-------
+ 2 files changed, 76 insertions(+), 16 deletions(-)
+
+diff --git a/src/renderer.rs b/src/renderer.rs
+index 2ad6708..0465495 100644
+--- a/src/renderer.rs
++++ b/src/renderer.rs
+@@ -9,7 +9,7 @@ use crate::{
+ };
+ 
+ mod opengl;
+-pub use opengl::OpenGl;
++pub use opengl::{OpenGl, ProgramCache};
+ 
+ #[cfg(feature = "wgpu")]
+ mod wgpu;
+diff --git a/src/renderer/opengl.rs b/src/renderer/opengl.rs
+index 89c1a4b..f76bef1 100644
+--- a/src/renderer/opengl.rs
++++ b/src/renderer/opengl.rs
+@@ -1,4 +1,4 @@
+-use std::{collections::HashMap, mem, rc::Rc};
++use std::{cell::RefCell, collections::HashMap, mem, rc::Rc};
+ 
+ #[cfg(not(wasm_unknown))]
+ use std::ffi::c_void;
+@@ -32,6 +32,28 @@ use framebuffer::Framebuffer;
+ mod uniform_array;
+ use uniform_array::UniformArray;
+ 
++/// The linked shader programs of an [`OpenGl`] renderer, without the ones of draws under a clip.
++#[derive(Debug)]
++struct Programs {
++    // All types of the vertex/fragment shader, indexed by shader_type when has_glyph_texture is true
++    with_glyph_texture: [Option<MainProgram>; 19],
++    // Same shader programs but with has_glyph_texture being false
++    without_glyph_texture: [Option<MainProgram>; 19],
++}
++
++/// Linked shader programs that several [`OpenGl`] renderers can use.
++///
++/// Every renderer links its own set of shader programs, which costs time and, in drivers such as Mesa,
++/// a few megabytes each. Renderers whose OpenGL contexts share objects (one context used for
++/// several windows, or contexts created with `EGLContext` sharing) can be built with the same
++/// cache through [`OpenGl::new_from_function_cstr_with_program_cache`]: the first one links the
++/// programs, the others use them. The programs are deleted when the cache and every renderer using
++/// it are dropped.
++///
++/// A cache must only be used with contexts that share objects, and only from the thread that owns them.
++#[derive(Clone, Debug, Default)]
++pub struct ProgramCache(Rc<RefCell<Option<Rc<Programs>>>>);
++
+ /// Represents an OpenGL renderer.
+ #[allow(clippy::struct_excessive_bools)]
+ #[derive(Debug)]
+@@ -41,10 +63,7 @@ pub struct OpenGl {
+     is_opengles_2_0: bool,
+     view: [f32; 2],
+     screen_view: [f32; 2],
+-    // All types of the vertex/fragment shader, indexed by shader_type when has_glyph_texture is true
+-    main_programs_with_glyph_texture: [Option<MainProgram>; 19],
+-    // Same shader programs but with has_glyph_texture being false
+-    main_programs_without_glyph_texture: [Option<MainProgram>; 19],
++    programs: Rc<Programs>,
+     // The programs of draws under a clip shape, by shader type and glyph texture use, each built when first drawn
+     // with (None if that failed): no other program evaluates a shape, and few of them are ever drawn under one.
+     clip_programs: FnvHashMap<(u8, bool, (bool, bool)), Option<MainProgram>>,
+@@ -97,7 +116,7 @@ impl OpenGl {
+         let context = glow::Context::from_loader_function(load_fn);
+         let version = context.get_parameter_string(glow::VERSION);
+         let is_opengles_2_0 = version.starts_with("OpenGL ES 2.");
+-        Self::new_from_context(context, is_opengles_2_0, false)
++        Self::new_from_context(context, is_opengles_2_0, false, None)
+     }
+ 
+     /// Creates a new OpenGL renderer from a function loader that takes C-style strings.
+@@ -113,7 +132,27 @@ impl OpenGl {
+         let context = glow::Context::from_loader_function_cstr(load_fn);
+         let version = context.get_parameter_string(glow::VERSION);
+         let is_opengles_2_0 = version.starts_with("OpenGL ES 2.");
+-        Self::new_from_context(context, is_opengles_2_0, false)
++        Self::new_from_context(context, is_opengles_2_0, false, None)
++    }
++
++    /// Like [`Self::new_from_function_cstr`], but uses the shader programs of `programs`, which every
++    /// renderer built with it links on first use and shares, instead of a set of its own.
++    ///
++    /// # Safety
++    /// The same as [`Self::new_from_function_cstr`]. In addition, the context must share objects
++    /// with the contexts of every other renderer built with `programs`.
++    #[cfg(not(wasm_unknown))]
++    pub unsafe fn new_from_function_cstr_with_program_cache<F>(
++        load_fn: F,
++        programs: &ProgramCache,
++    ) -> Result<Self, ErrorKind>
++    where
++        F: FnMut(&std::ffi::CStr) -> *const c_void,
++    {
++        let context = glow::Context::from_loader_function_cstr(load_fn);
++        let version = context.get_parameter_string(glow::VERSION);
++        let is_opengles_2_0 = version.starts_with("OpenGL ES 2.");
++        Self::new_from_context(context, is_opengles_2_0, false, Some(programs))
+     }
+ 
+     /// Creates a new OpenGL renderer from a Glutin display.
+@@ -140,10 +179,15 @@ impl OpenGl {
+         };
+ 
+         let context = glow::Context::from_webgl2_context(webgl2_context);
+-        Self::new_from_context(context, true, true)
++        Self::new_from_context(context, true, true, None)
+     }
+ 
+-    fn new_from_context(context: glow::Context, is_opengles_2_0: bool, indexed_fans: bool) -> Result<Self, ErrorKind> {
++    fn new_from_context(
++        context: glow::Context,
++        is_opengles_2_0: bool,
++        indexed_fans: bool,
++        cache: Option<&ProgramCache>,
++    ) -> Result<Self, ErrorKind> {
+         let debug = cfg!(debug_assertions);
+         let antialias = true;
+ 
+@@ -299,8 +343,23 @@ impl OpenGl {
+             ])
+         };
+ 
+-        let main_programs_with_glyph_texture = generate_shader_program_variants(true)?;
+-        let main_programs_without_glyph_texture = generate_shader_program_variants(false)?;
++        let link_programs = || -> Result<Rc<Programs>, ErrorKind> {
++            Ok(Rc::new(Programs {
++                with_glyph_texture: generate_shader_program_variants(true)?,
++                without_glyph_texture: generate_shader_program_variants(false)?,
++            }))
++        };
++        let programs = match cache {
++            Some(cache) => {
++                let mut cached = cache.0.borrow_mut();
++                match &*cached {
++                    Some(programs) => programs.clone(),
++                    None => cached.insert(link_programs()?).clone(),
++                }
++            }
++            None => link_programs()?,
++        };
++
+         // One of them now: a driver that cannot build the clip shape's code fails here, not at a draw.
+         let mut clip_programs = FnvHashMap::default();
+         clip_programs.insert(
+@@ -320,8 +379,7 @@ impl OpenGl {
+             is_opengles_2_0: false,
+             view: [0.0, 0.0],
+             screen_view: [0.0, 0.0],
+-            main_programs_with_glyph_texture,
+-            main_programs_without_glyph_texture,
++            programs,
+             clip_programs,
+             current_clip_bounds: None,
+             current_program: 0,
+@@ -1318,9 +1376,9 @@ impl OpenGl {
+                 .expect("internal error: clip program selected before it was built");
+         }
+         let programs = if self.current_program_needs_glyph_texture {
+-            &self.main_programs_with_glyph_texture
++            &self.programs.with_glyph_texture
+         } else {
+-            &self.main_programs_without_glyph_texture
++            &self.programs.without_glyph_texture
+         };
+         programs[self.current_program as usize]
+             .as_ref()
+@@ -1418,6 +1476,8 @@ impl Renderer for OpenGl {
+         self.current_program = 0;
+         self.current_program_clips = (false, false);
+         self.main_program().bind();
++        // the program may be shared with a renderer that left its own view size in the uniform
++        self.main_program().set_view(self.view);
+ 
+         unsafe {
+             self.context.enable(glow::CULL_FACE);

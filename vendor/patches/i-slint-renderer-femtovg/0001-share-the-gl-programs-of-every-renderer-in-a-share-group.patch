@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Share the GL programs of every renderer in a share group
+
+## Problem
+Every window of a Slint application renders with its own `femtovg::renderer::OpenGl`, which links its own set of shader programs even when its context shares GL objects with the other windows' contexts (a desktop shell: one EGL context, a bar per output, popups created per show). See the femtovg patch "Share linked shader programs between OpenGL renderers" for the cost (5 to 6.5 ms and about 2.7 MB of heap per renderer on Mesa iris).
+
+## Change
+`OpenGLInterface::share_group(&self) -> Option<usize>`, default `None` (behaviour unchanged). Interfaces that return the same id on a thread get one `femtovg::renderer::ProgramCache`, kept in a thread-local map; `OpenGLBackend` builds its renderer with `new_from_function_cstr_with_program_cache` for them.
+
+`opengl::release_share_group(group)` removes a group's entry, for a host whose context is gone: a host that makes a new context in a new group after a lost one would otherwise keep the old group's programs and its `glow::Context` for the life of the thread, once per recovery. The programs are deleted when the last renderer that holds them is cleared, so the host clears them with no context current. `opengl::share_groups()` (hidden) counts the entries, for tests.
+
+Depends on the femtovg patch "Share linked shader programs between OpenGL renderers", which adds `ProgramCache`.
+
+## Measurements
+See the femtovg patch: 99 MB to 84 MB PSS and 62 MB to 47 MB heap for the 8-window example shell, the second and later renderer's construction from 5 to 6.5 ms to 0.2 to 0.4 ms.
+
+## Notes / risks
+The cache must only be used with contexts that share objects, from one thread. An entry stays until `release_share_group` removes it, and an id must not be reused while any context in its group exists: the method's documentation states the contract. Dropping the entry of a group that renderers still use is safe: they keep their own reference.
+
+## Status
+Carried in vendor/i-slint-renderer-femtovg. Not filed upstream.
+---
+ opengl.rs | 48 +++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/opengl.rs b/opengl.rs
+index 09578fb..3baf43d 100644
+--- a/opengl.rs
++++ b/opengl.rs
+@@ -63,6 +63,16 @@ pub unsafe trait OpenGLInterface {
+     /// Returns the address of the OpenGL function specified by name, or a null pointer if the
+     /// function does not exist.
+     fn get_proc_address(&self, name: &std::ffi::CStr) -> *const std::ffi::c_void;
++    /// Identifies the group of contexts that share OpenGL objects with this one. Renderers whose
++    /// interfaces return the same id use one set of linked shader programs on the thread, instead
++    /// of linking their own. The default, `None`, links a set per renderer.
++    ///
++    /// Return the same id only for contexts that share objects (a single context that several
++    /// windows render with, or contexts created with sharing), and an id that is not reused while
++    /// any of them exists.
++    fn share_group(&self) -> Option<usize> {
++        None
++    }
+ }
+ 
+ #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+@@ -124,6 +134,28 @@ impl Drop for SnapshotTargetGuard<'_> {
+     }
+ }
+ 
++#[cfg(not(target_arch = "wasm32"))]
++thread_local! {
++    static PROGRAM_CACHES: RefCell<std::collections::HashMap<usize, femtovg::renderer::ProgramCache>> =
++        Default::default();
++}
++
++/// Forgets the shader programs kept for the share group `group`, which no context uses any more
++/// (see [`OpenGLInterface::share_group`]). The programs are deleted when the last renderer that
++/// uses them is dropped or cleared: do both with no context current, or with one whose objects
++/// those programs are not, since the deletion names them in whatever context is current.
++#[cfg(not(target_arch = "wasm32"))]
++pub fn release_share_group(group: usize) {
++    PROGRAM_CACHES.with(|caches| caches.borrow_mut().remove(&group));
++}
++
++/// How many share groups keep shader programs on this thread, for tests.
++#[doc(hidden)]
++#[cfg(not(target_arch = "wasm32"))]
++pub fn share_groups() -> usize {
++    PROGRAM_CACHES.with(|caches| caches.borrow().len())
++}
++
+ pub struct OpenGLBackend {
+     opengl_context: RefCell<Box<dyn OpenGLInterface>>,
+     snapshot_target: RefCell<Option<femtovg::ImageId>>,
+@@ -146,9 +178,19 @@ impl OpenGLBackend {
+         let opengl_context = Box::new(opengl_context);
+         #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+         let gl_renderer = unsafe {
+-            femtovg::renderer::OpenGl::new_from_function_cstr(|name| {
+-                opengl_context.get_proc_address(name)
+-            })
++            match opengl_context.share_group() {
++                Some(group) => {
++                    let programs = PROGRAM_CACHES
++                        .with(|caches| caches.borrow_mut().entry(group).or_default().clone());
++                    femtovg::renderer::OpenGl::new_from_function_cstr_with_program_cache(
++                        |name| opengl_context.get_proc_address(name),
++                        &programs,
++                    )
++                }
++                None => femtovg::renderer::OpenGl::new_from_function_cstr(|name| {
++                    opengl_context.get_proc_address(name)
++                }),
++            }
+             .unwrap()
+         };
+ 

@@ -1,0 +1,178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Add create_with_deferred_init and run_deferred_init
+
+A host that implements a global's callbacks (`set_global_callback`) can do so only on an instance, and `ComponentDefinition::create` runs the component's `init` before it returns. An `init => { Host.callback(...) }` therefore calls a callback that has no handler yet, and the call is lost without a diagnostic.
+
+## Proposal
+`ComponentDefinition::create_with_deferred_init()` builds the instance with its bindings installed and its window adapter made, without running `init` or instantiating repeaters. `ComponentInstance::run_deferred_init()` runs `init` and instantiates the repeaters, as `create` does. The interpreter already keeps the two steps apart for list-view rows (`init_items_and_bindings`, `finalize_instance`).
+
+## Evidence
+A test of atria's runtime, that a library callback called from `init` reaches the runtime, fails with `create` and passes with the deferred pair.
+
+## Status
+Carried in vendor/slint-interpreter. Not filed upstream.
+---
+ api.rs       | 25 +++++++++++++++++++++++++
+ component.rs | 12 ++++++++++++
+ instance.rs  | 39 ++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/api.rs b/api.rs
+index 0d172af..6a93985 100644
+--- a/api.rs
++++ b/api.rs
+@@ -1501,6 +1501,21 @@ impl ComponentDefinition {
+         Ok(instance)
+     }
+ 
++    /// Creates a new instance of the component whose `init` callbacks have not run, so that
++    /// the callbacks a global exposes can be implemented before `init` calls them. Call
++    /// [`ComponentInstance::run_deferred_init`] once they are.
++    pub fn create_with_deferred_init(&self) -> Result<ComponentInstance, PlatformError> {
++        let instance = ComponentInstance {
++            inner: self.inner.create_with_deferred_init(
++                i_slint_backend_selector::with_global_context(Clone::clone)?,
++            ),
++        };
++        if !instance.is_system_tray_rooted() {
++            instance.inner.window_adapter_ref()?;
++        }
++        Ok(instance)
++    }
++
+     /// Creates a new instance of the component and returns a shared handle to it.
+     #[doc(hidden)]
+     #[cfg(feature = "internal")]
+@@ -1796,6 +1811,16 @@ impl ComponentInstance {
+         VRc::into_dyn(self.inner.vrc().clone())
+     }
+ 
++    /// Runs the `init` callbacks of an instance made with
++    /// [`ComponentDefinition::create_with_deferred_init`], and instantiates its repeaters, as
++    /// [`ComponentDefinition::create`] does. Does nothing for any other instance.
++    pub fn run_deferred_init(&self) {
++        crate::instance::run_deferred_init(self.inner.vrc());
++        if !self.is_system_tray_rooted() {
++            i_slint_core::window::WindowInner::from_pub(self.window()).ensure_tree_instantiated();
++        }
++    }
++
+     fn is_system_tray_rooted(&self) -> bool {
+         self.inner.top_level_type() == i_slint_compiler::llr::TopLevelComponentType::SystemTrayIcon
+     }
+diff --git a/component.rs b/component.rs
+index 765b8cf..38a4ade 100644
+--- a/component.rs
++++ b/component.rs
+@@ -89,6 +89,18 @@ impl ComponentDefinitionInner {
+         self.public().name.as_str()
+     }
+ 
++    /// Instantiate the component without running its `init` code.
++    pub fn create_with_deferred_init(&self, context: SlintContext) -> ComponentInstanceInner {
++        let vrc = Instance::new_with_deferred_init(
++            self.compilation_unit.clone(),
++            self.public_index,
++            self.type_loaders.clone(),
++            self.resources.clone(),
++            context,
++        );
++        ComponentInstanceInner(vrc)
++    }
++
+     /// Instantiate the component, reusing the given `WindowAdapter` instead
+     /// of creating a fresh one via the backend selector.
+     pub fn create_with_existing_window(
+diff --git a/instance.rs b/instance.rs
+index 82c0b9a..3a4f81e 100644
+--- a/instance.rs
++++ b/instance.rs
+@@ -644,6 +644,29 @@ impl Instance {
+             None,
+             context,
+             false,
++            false,
++        )
++    }
++
++    /// Build an instance whose bindings are installed but whose `init` code
++    /// has not run: [`run_deferred_init`] runs it.
++    pub fn new_with_deferred_init(
++        compilation_unit: Rc<CompilationUnit>,
++        public_component_index: PublicComponentIdx,
++        type_loaders: crate::component::TypeLoaders,
++        resources: Rc<crate::component::Resources>,
++        context: SlintContext,
++    ) -> VRc<ItemTreeVTable, Instance> {
++        Self::new_with_options(
++            compilation_unit,
++            public_component_index,
++            None,
++            type_loaders,
++            resources,
++            None,
++            context,
++            false,
++            true,
+         )
+     }
+ 
+@@ -665,6 +688,7 @@ impl Instance {
+             None,
+             context,
+             false,
++            false,
+         )
+     }
+ 
+@@ -687,6 +711,7 @@ impl Instance {
+             None,
+             context,
+             true,
++            false,
+         )
+     }
+ 
+@@ -715,6 +740,7 @@ impl Instance {
+             Some((parent, parent_item_tree_index)),
+             context,
+             false,
++            false,
+         )
+     }
+ 
+@@ -729,6 +755,7 @@ impl Instance {
+         embedded_in: Option<(vtable::VWeak<ItemTreeVTable>, u32)>,
+         context: SlintContext,
+         disable_window_attachment: bool,
++        defer_init: bool,
+     ) -> VRc<ItemTreeVTable, Instance> {
+         let public = &compilation_unit.public_components[public_component_index];
+         let globals = Rc::new(GlobalStorage::new(&compilation_unit, context, resources));
+@@ -758,7 +785,11 @@ impl Instance {
+                 translations.languages.iter().map(|(l, s)| (l.to_string(), *s)),
+             );
+         }
+-        finalize_instance(&vrc);
++        if defer_init {
++            init_items_and_bindings(&vrc);
++        } else {
++            finalize_instance(&vrc);
++        }
+         vrc
+     }
+ 
+@@ -879,6 +910,12 @@ pub(crate) fn finalize_instance(vrc: &VRc<ItemTreeVTable, Instance>) {
+     crate::bindings::run_init_code_for_instance(vrc);
+ }
+ 
++/// Runs the `init_code` of an instance built with
++/// [`Instance::new_with_deferred_init`].
++pub(crate) fn run_deferred_init(vrc: &VRc<ItemTreeVTable, Instance>) {
++    finalize_instance(vrc);
++}
++
+ /// Everything [`finalize_instance`] does except running `init_code`:
+ /// `Item::init()`, bindings, two-way links and timers.
+ pub(crate) fn init_items_and_bindings(vrc: &VRc<ItemTreeVTable, Instance>) {

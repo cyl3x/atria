@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Size a clip's layer from its own box, not from the window's
+ clip
+
+## Problem
+A `Clip` with a border radius renders its children into a cached layer (`render_layer`). The layer's bounds are the children's bounding rect intersected with `get_current_clip()` united with the item's own box, computed under `evaluate_no_tracking`, and the cache entry is invalidated only by what rendering the children reads. The item's geometry is not among those reads, and the current clip is renderer state, not a property. A layer first rendered while the item is small, or while the visible part of the window around it is small in the item's coordinates, keeps that size when the item grows or moves, and the children stay cut at the first frame's size.
+
+## Reproduction
+A `Rectangle` with `clip: true`, a left-only `border-top-left-radius` and `border-bottom-left-radius`, anchored 10 px from the right edge of its window, whose `width` animates from 0 to its content's width, with a `HorizontalLayout` of two children inside. At width 0 the window's right edge is 10 px right of the item's origin, the clip in item coordinates ends there, and the layer is 2 px wide. The background (drawn by the clip itself) grows to full width; the children show a 2 px sliver and the second one is never drawn. Without the radius the clip draws no layer and everything is drawn; with the software renderer too (no layer).
+
+## Change
+For an item that clips its children, the layer's bounds are the children's bounding rect intersected with the item's own box: nothing outside the box is ever shown, so the current clip is not needed and the bounds don't depend on where the box is in the window. The item's geometry is read with tracking, so a change of the box renders the layer again. Items that don't clip (the `Layer` and `Opacity` items) keep their bounds.
+
+## Measurements
+A clip that changes size (or moves) renders its layer on every frame it changes in, which was one render before and a stale image after the first. A clip that doesn't change costs nothing: the entry stays valid.
+
+## Notes / risks
+A clip that moves without changing size renders its layer again per frame, which a cached blit didn't; the geometry has no size-only read. A rounded clip whose box is much larger than the window allocates a layer of its box (limited by its children), not of the window.
+
+## Status
+Carried in vendor/i-slint-core. Not filed upstream. Upstream's master has the same bounds and the same untracked reads.
+---
+ item_rendering.rs | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/item_rendering.rs b/item_rendering.rs
+index 20dc76b..31a1675 100644
+--- a/item_rendering.rs
++++ b/item_rendering.rs
+@@ -918,11 +918,15 @@ where
+     let cache = renderer.layer_cache();
+     let scale_factor = renderer.scale_factor();
+ 
++    // A clipping item shows nothing outside its own box, so its layer is the children's bounds in
++    // that box, which doesn't depend on where the box is in the window.
++    let clips = item_rc.borrow().as_ref().clips_children();
++
+     let compute_bounds = |r: &R| -> LogicalRect {
++        let own_box = LogicalRect::from_size(item_rc.geometry().size);
++        let visible = if clips { own_box } else { r.get_current_clip().union(&own_box) };
+         item_children_bounding_rect(item_rc, &r.window().window_adapter())
+-            .intersection(
+-                &r.get_current_clip().union(&LogicalRect::from_size(item_rc.geometry().size)),
+-            )
++            .intersection(&visible)
+             .unwrap_or_default()
+     };
+ 
+@@ -930,6 +934,10 @@ where
+         // Don't track dependencies of the bounding rect here: the actual
+         // rendering below will track them as it walks the children.
+         let bounding_rect = crate::properties::evaluate_no_tracking(|| compute_bounds(renderer));
++        if clips {
++            // The box is part of the layer's size, so a change of it renders the layer again.
++            let _ = item_rc.geometry();
++        }
+         let physical_origin = bounding_rect.origin.cast() * scale_factor;
+         let layer_size = bounding_rect.size.cast() * scale_factor;
+ 

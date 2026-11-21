@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] List the globals a component definition references
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+## Problem
+A host that runs a service only while a window needs it must know which globals the window's definition reaches. The interpreter holds that in the lowered code only (bindings, handlers, change callbacks, functions, timers, repeaters, popups), and no public API lists it. Reading the properties of every global to find out would start every service.
+
+## Proposal
+`ComponentDefinition::referenced_globals() -> Vec<String>` walks the lowered code of one public component (bindings and their targets, callback handlers, change callbacks, two-way bindings, functions, timers, repeaters, popups, nested sub-components) and the code of the globals it reaches in turn, and returns the names of the globals referenced. What the compiler removed as unused is not listed.
+
+## Measurements
+1.3 to 13 µs per window definition, about 1.7 ms for the example shell.
+
+## Notes / risks
+The names are the interpreter's: a global the root does not export has a mangled one (`Clipboard-16`), so a host that needs to find it resolves it through its own table, not by name.
+
+## Status
+Carried in vendor/slint-interpreter (`component.rs`, `api.rs`). Not filed upstream.
+---
+ api.rs       |   6 +++
+ component.rs | 108 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 114 insertions(+)
+
+diff --git a/api.rs b/api.rs
+index 21fbca9..0ebb16d 100644
+--- a/api.rs
++++ b/api.rs
+@@ -1630,6 +1630,12 @@ impl ComponentDefinition {
+         self.inner.functions().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
+     }
+ 
++    /// atria: the names of the globals this component's code references, directly
++    /// or through the code of the globals it references.
++    pub fn referenced_globals(&self) -> Vec<String> {
++        self.inner.referenced_globals().into_iter().map(|s| s.to_string()).collect()
++    }
++
+     /// Returns the names of all exported global singletons
+     ///
+     /// **Note:** Only globals that are exported or re-exported from the main .slint file will
+diff --git a/component.rs b/component.rs
+index 752bf54..c8e1cb4 100644
+--- a/component.rs
++++ b/component.rs
+@@ -168,6 +168,114 @@ impl ComponentDefinitionInner {
+         &self.compilation_unit.public_components[self.public_index]
+     }
+ 
++    /// atria: the names of the globals this component's lowered code references:
++    /// bindings and their targets, callback handlers, change callbacks, two-way bindings,
++    /// functions, timers, repeaters and popups, and the globals those globals' own code
++    /// references in turn. What the compiler removed as unused is not there.
++    pub fn referenced_globals(&self) -> Vec<SmolStr> {
++        use i_slint_compiler::llr::{Animation, MemberReference, SubComponentIdx};
++        use std::collections::BTreeSet;
++        fn note(reference: &MemberReference, out: &mut BTreeSet<usize>) {
++            if let MemberReference::Global { global_index, .. } = reference {
++                out.insert(usize::from(*global_index));
++            }
++        }
++        fn expression(e: &Expression, out: &mut BTreeSet<usize>) {
++            e.visit_recursive(&mut |e| match e {
++                Expression::PropertyReference(r)
++                | Expression::CallBackCall { callback: r, .. }
++                | Expression::FunctionCall { function: r, .. }
++                | Expression::PropertyAssignment { property: r, .. }
++                | Expression::LayoutCacheAccess { layout_cache_prop: r, .. }
++                | Expression::GridRepeaterCacheAccess { layout_cache_prop: r, .. } => note(r, out),
++                _ => {}
++            });
++        }
++        fn walk(
++            cu: &CompilationUnit,
++            index: SubComponentIdx,
++            seen: &mut BTreeSet<usize>,
++            out: &mut BTreeSet<usize>,
++        ) {
++            if !seen.insert(usize::from(index)) {
++                return;
++            }
++            let sc = &cu.sub_components[index];
++            for e in sc.pre_init_code.iter().chain(&sc.init_code) {
++                expression(&e.borrow(), out);
++            }
++            for (target, binding) in &sc.property_init {
++                note(target, out);
++                expression(&binding.expression.borrow(), out);
++                match &binding.animation {
++                    Some(Animation::Static(e) | Animation::Transition(e)) => expression(e, out),
++                    None => {}
++                }
++            }
++            for (target, e) in &sc.change_callbacks {
++                note(target, out);
++                expression(&e.borrow(), out);
++            }
++            for binding in &sc.two_way_bindings {
++                note(&binding.prop2, out);
++            }
++            for e in sc.animations.values() {
++                expression(e, out);
++            }
++            for e in sc.accessible_prop.values() {
++                expression(&e.borrow(), out);
++            }
++            for e in sc.geometries.iter().flatten() {
++                expression(&e.borrow(), out);
++            }
++            expression(&sc.layout_info_h.borrow(), out);
++            expression(&sc.layout_info_v.borrow(), out);
++            for f in &sc.functions {
++                expression(&f.code.borrow(), out);
++            }
++            for t in &sc.timers {
++                for e in [&t.interval, &t.running, &t.triggered] {
++                    expression(&e.borrow(), out);
++                }
++            }
++            for r in &sc.repeated {
++                expression(&r.model.borrow(), out);
++                walk(cu, r.sub_tree.root, seen, out);
++            }
++            for p in &sc.popup_windows {
++                expression(&p.position.borrow(), out);
++                walk(cu, p.item_tree.root, seen, out);
++            }
++            for m in &sc.menu_item_trees {
++                walk(cu, m.root, seen, out);
++            }
++            for nested in &sc.sub_components {
++                walk(cu, nested.ty, seen, out);
++            }
++        }
++        let cu = &*self.compilation_unit;
++        let mut out = BTreeSet::new();
++        walk(cu, self.public().item_tree.root, &mut BTreeSet::new(), &mut out);
++        // a config's global may reference another in its own code
++        let mut done = BTreeSet::new();
++        while let Some(&next) = out.iter().find(|g| !done.contains(*g)) {
++            done.insert(next);
++            let g = &cu.globals[i_slint_compiler::llr::GlobalIdx::from(next)];
++            let mut more = BTreeSet::new();
++            for b in g.init_values.values() {
++                expression(&b.expression.borrow(), &mut more);
++            }
++            for e in g.change_callbacks.values() {
++                expression(&e.borrow(), &mut more);
++            }
++            for f in &g.functions {
++                expression(&f.code.borrow(), &mut more);
++            }
++            out.extend(more);
++        }
++        out.into_iter().map(|g| cu.globals[i_slint_compiler::llr::GlobalIdx::from(g)].name.clone()).collect()
++    }
++
+     /// Whether the root inherits `Window` or a non-windowed type such as
+     /// `SystemTrayIcon`.
+     #[cfg_attr(not(feature = "internal"), allow(dead_code))]

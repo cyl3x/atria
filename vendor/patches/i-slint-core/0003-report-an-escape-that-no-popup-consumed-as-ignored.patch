@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Report an Escape that no popup consumed as ignored
+
+## Problem
+`WindowInner::process_key_input` answers `KeyEventResult::EventAccepted` for every Escape key press, after it closed a popup or not. A host that forwards the key to the application only when Slint ignored it (a shell's layer-surface window that should hide on Escape, a window adapter that closes a dialog) never sees an Escape that no popup took: Slint swallows it, so the host can't distinguish "a popup closed" from "nothing happened".
+
+## Reproduction
+A window with no popup and a focused `FocusScope` that doesn't handle Escape: `WindowInner::process_key_input` with an Escape press returns `EventAccepted`. With a `PopupWindow` open under `close-policy: close-on-click`, it returns `EventAccepted` too, and only that case consumed the key.
+
+## Change
+`process_key_input` returns `EventAccepted` for Escape only when it closed a top popup; otherwise it falls through to `EventIgnored` like any other key nothing handled.
+
+## Notes / risks
+A host that treated every Escape as accepted now sees it as ignored when no popup closed, which is what it reports for any other unhandled key; a host that ignores the result is unaffected. The `FocusScope` and `Window` paths still run before this branch, so an item that handles Escape still accepts it.
+
+## Status
+Carried in vendor/i-slint-core. Not filed upstream.
+---
+ window.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/window.rs b/window.rs
+index 59f78b4..cea3bd3 100644
+--- a/window.rs
++++ b/window.rs
+@@ -1514,9 +1514,9 @@ impl WindowInner {
+ 
+             if close_on_escape {
+                 window.close_top_popup();
++                self.ensure_tree_instantiated();
++                return crate::input::KeyEventResult::EventAccepted;
+             }
+-            self.ensure_tree_instantiated();
+-            return crate::input::KeyEventResult::EventAccepted;
+         }
+ 
+         self.ensure_tree_instantiated();

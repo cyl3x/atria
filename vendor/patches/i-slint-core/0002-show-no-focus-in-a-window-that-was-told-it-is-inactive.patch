@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Show no focus in a window that was told it is inactive
+
+## Problem
+1. `WindowInner::set_focus_item` sends `FocusIn` to the item whatever `set_active` last said, so `item.focus()` in a window the platform deactivated (`WindowEvent::WindowActiveChanged(false)`) sets `TextInput.has-focus` and shows its cursor, in a window that doesn't have the keyboard. With several windows and one keyboard (several lock surfaces on several outputs, where the compositor gives the keyboard to one), every window whose config focuses a field after its show draws a focused field while its keys go elsewhere. `set_active(true)` later sends `FocusIn` again, so the right window ends up right, and the others stay wrong.
+2. When the focus item is disabled, `set_active(true)` sends it `FocusIn`, which a disabled `TextInput` ignores (`FocusIgnored`, `has_focus` stays false), but the window keeps it as its focus item. `set_focus_item` then drops a later `item.focus()` as "the same item, the focus doesn't change", so after the item is enabled it never shows the focus.
+
+## Reproduction
+Two windows, each with `property <bool> editable` and a `TextInput { enabled: root.editable; }` that `changed editable => { field.focus(); }` focuses; the platform sends `WindowActiveChanged(false)` to one of them before showing it, sets `editable` afterwards: both show `has-focus`. For the second: `enabled: false`, `focus()`, `WindowActiveChanged(false)`, `WindowActiveChanged(true)`, `enabled: true`, `focus()`: `has-focus` stays false.
+
+## Change
+`WindowInner` keeps two flags. `deactivated` is set by `set_active` (true after `false`, false after `true`; it starts false, since a window starts active in Slint's eyes). `focus_in_delivered` says whether the focus item took its last `FocusIn` and hasn't lost it. `publish_focus_item` sends `FocusOut(WindowActivation)` right after an accepted `FocusIn` while `deactivated`, as a deactivation would; the focus item stays, and `set_active(true)` shows it. `set_focus_item` returns early for the same item only when `focus_in_delivered`.
+
+## Notes / risks
+A `FocusScope`'s `focus-gained` and `focus-lost` callbacks both run for a focus asked for while the window is inactive (the `FocusIn` and the deactivating `FocusOut`), as for a focus followed by a deactivation. A window that never receives `set_active(false)` behaves as before.
+
+## Status
+Carried in vendor/i-slint-core. Not filed upstream.
+---
+ window.rs | 31 +++++++++++++++++++++++++++++--
+ 1 file changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/window.rs b/window.rs
+index 55f7fc3..59f78b4 100644
+--- a/window.rs
++++ b/window.rs
+@@ -702,6 +702,10 @@ pub struct WindowInner {
+ 
+     /// ItemRC that currently have the focus (possibly an instance of TextInput)
+     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
++    /// Whether the focus item took the last `FocusIn` it was sent and hasn't lost it since
++    focus_in_delivered: Cell<bool>,
++    /// The window was told it isn't active: a focus asked for now shows when it is
++    deactivated: Cell<bool>,
+     focus_item_visibility_tracker: ChangeTracker,
+     focus_item_position_tracker: ChangeTracker,
+     /// The last text that was sent to the input method
+@@ -793,6 +797,8 @@ impl WindowInner {
+                 ),
+             }),
+             focus_item: Default::default(),
++            focus_in_delivered: Default::default(),
++            deactivated: Default::default(),
+             focus_item_visibility_tracker: Default::default(),
+             focus_item_position_tracker: Default::default(),
+             last_ime_text: Default::default(),
+@@ -1582,7 +1588,7 @@ impl WindowInner {
+         let current_focus_item = self.focus_item.borrow().clone();
+         if let Some(current_focus_item_rc) = current_focus_item.upgrade() {
+             if set_focus {
+-                if current_focus_item_rc == *new_focus_item {
++                if current_focus_item_rc == *new_focus_item && self.focus_in_delivered.get() {
+                     // don't send focus out and in even to the same item if focus doesn't change
+                     return;
+                 }
+@@ -1611,6 +1617,7 @@ impl WindowInner {
+         self.focus_item_visibility_tracker.clear();
+         self.focus_item_position_tracker.clear();
+         let focus_item = self.focus_item.take();
++        self.focus_in_delivered.set(false);
+         assert!(matches!(event, FocusEvent::FocusOut(_)));
+ 
+         if let Some(focus_item_rc) = focus_item.upgrade() {
+@@ -1641,6 +1648,17 @@ impl WindowInner {
+                     &self.window_adapter(),
+                     item,
+                 );
++                self.focus_in_delivered
++                    .set(result == crate::input::FocusEventResult::FocusAccepted);
++                if self.deactivated.get() && self.focus_in_delivered.get() {
++                    // a window that isn't active shows no focus; set_active(true) gives it
++                    item.borrow().as_ref().focus_event(
++                        &FocusEvent::FocusOut(FocusReason::WindowActivation),
++                        &self.window_adapter(),
++                        item,
++                    );
++                    self.focus_in_delivered.set(false);
++                }
+                 // Reveal offscreen item when it gains focus
+                 if result == crate::input::FocusEventResult::FocusAccepted {
+                     self.track_focus_item(item);
+@@ -1653,6 +1671,7 @@ impl WindowInner {
+                 self.focus_item_visibility_tracker.clear();
+                 self.focus_item_position_tracker.clear();
+                 *self.focus_item.borrow_mut() = Default::default();
++                self.focus_in_delivered.set(false);
+                 crate::input::FocusEventResult::FocusAccepted // We were removing the focus, treat that as OK
+             }
+         }
+@@ -1812,8 +1831,16 @@ impl WindowInner {
+             FocusEvent::FocusOut(FocusReason::WindowActivation)
+         };
+ 
++        self.deactivated.set(!have_focus);
++
+         if let Some(focus_item) = self.focus_item.borrow().upgrade() {
+-            focus_item.borrow().as_ref().focus_event(&event, &self.window_adapter(), &focus_item);
++            let result = focus_item.borrow().as_ref().focus_event(
++                &event,
++                &self.window_adapter(),
++                &focus_item,
++            );
++            self.focus_in_delivered
++                .set(have_focus && result == crate::input::FocusEventResult::FocusAccepted);
+         }
+ 
+         // If we lost focus due to for example a global shortcut, then when we regain focus

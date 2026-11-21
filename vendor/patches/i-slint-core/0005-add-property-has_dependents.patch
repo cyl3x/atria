@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Add Property::has_dependents
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+## Problem
+A host that serves costly data only to what reads it has no way to ask whether anything does. A property's dependency list is private, and reading the property to find out would register the host as a reader. atria asks each window's copy of a service property after a frame whether anything reads it, so a service's work runs only while a window displays its data, without every config declaring it.
+
+## Proposal
+`Property::has_dependents(&self) -> bool`: true when a binding or change tracker read the property in its last evaluation and is still alive; false for a constant property. It reads the dependency list's head and changes nothing. It panics, as every accessor of the property does, while the property's own binding is evaluating, so a host calls it between evaluations.
+
+## Evidence
+Tests of atria's demand probe. Asking every property of every shown window costs 7 µs per frame on average and 56 µs at most for the example shell on the `release-quick` profile, and 5 µs and 35 µs with `--release`.
+
+## Status
+Carried in vendor/i-slint-core (`properties.rs`, 14 lines). Not filed.
+---
+ properties.rs | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/properties.rs b/properties.rs
+index 9bd1667..2072142 100644
+--- a/properties.rs
++++ b/properties.rs
+@@ -843,6 +843,14 @@ impl PropertyHandle {
+         // Safety: dependencies is a valid pointer to a DependencyListHead (Cell<*mut ()> internally)
+         unsafe { *(dependencies as *mut *mut ()) == const_sentinel() }
+     }
++
++    fn has_dependents(&self) -> bool {
++        let dependencies = self.dependencies();
++        // SAFETY: `dependencies()` returns the list head in the handle or in its binding, valid until
++        // the binding changes, and nothing runs between that call and this read
++        let head = unsafe { &*dependencies };
++        !head.is_empty() && !self.is_constant()
++    }
+ }
+ 
+ impl Drop for PropertyHandle {
+@@ -1141,6 +1149,12 @@ impl<T: Clone> Property<T> {
+     pub fn is_constant(&self) -> bool {
+         self.handle.is_constant()
+     }
++
++    /// Returns true if a binding or change tracker read this property in its last evaluation
++    /// and is still alive. False for a constant property.
++    pub fn has_dependents(&self) -> bool {
++        self.handle.has_dependents()
++    }
+ }
+ 
+ /// The position of a [`Property`] of any type within a `T`, see [`set_constant_properties`].

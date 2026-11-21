@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Add ComponentInstance::global_property_handle
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Every window instance has its own copy of every global, and the interpreter reaches a global's property only by value (`get_global_property`, `set_global_property`). A host that shows the same state in many windows replays every update into each copy, and can't ask whether anything reads a property without reading it.
+
+## Proposal
+`ComponentInstance::global_property_handle(global, property)` returns the `Pin<Rc<Property<Value>>>` behind an exported global's property, resolved through `<=>` aliases as `get_global_property` resolves it; `None` for a callback, a function or an unknown name. With it a host links one property into every instance with `Property::link_two_way`, so an update costs one write whatever the number of windows, and asks a property whether a binding depends on it. A write through the handle skips the type coercion of `set_global_property`, which the doc comment states.
+
+## Evidence
+A test of atria's runtime links the globals of two instances to one value. An update of a service global costs a flat 55 µs for 1, 4 and 13 windows, against 53, 187 and 582 µs for the replay.
+
+## Status
+Carried in vendor/slint-interpreter (`api.rs`, `component.rs`, `public_api.rs`). Not filed.
+---
+ api.rs        | 12 ++++++++++++
+ component.rs  |  8 ++++++++
+ public_api.rs | 17 +++++++++++++++++
+ 3 files changed, 37 insertions(+)
+
+diff --git a/api.rs b/api.rs
+index 6a93985..21fbca9 100644
+--- a/api.rs
++++ b/api.rs
+@@ -1951,6 +1951,18 @@ impl ComponentInstance {
+         self.inner.get_global_property(global, property).ok_or(GetPropertyError::NoSuchProperty)
+     }
+ 
++    /// The property behind a property of an exported global singleton, without reading it: to
++    /// link it to another instance's with `Property::link_two_way`, or to ask whether anything
++    /// reads it. A write through the handle skips the type check of
++    /// [`Self::set_global_property`]. `None` for a callback, a function or an unknown name.
++    pub fn global_property_handle(
++        &self,
++        global: &str,
++        property: &str,
++    ) -> Option<core::pin::Pin<alloc::rc::Rc<i_slint_core::Property<Value>>>> {
++        self.inner.global_property_handle(global, property)
++    }
++
+     /// Set the value for a property within an exported global singleton used by this component.
+     pub fn set_global_property(
+         &self,
+diff --git a/component.rs b/component.rs
+index 38a4ade..752bf54 100644
+--- a/component.rs
++++ b/component.rs
+@@ -321,6 +321,14 @@ impl ComponentInstanceInner {
+         public_api::get_global(&self.0, global, property)
+     }
+ 
++    pub fn global_property_handle(
++        &self,
++        global: &str,
++        property: &str,
++    ) -> Option<crate::erased::SubComponentProperty> {
++        public_api::global_property_handle(&self.0, global, property)
++    }
++
+     pub fn set_global_property(
+         &self,
+         global: &str,
+diff --git a/public_api.rs b/public_api.rs
+index b925276..1a8f470 100644
+--- a/public_api.rs
++++ b/public_api.rs
+@@ -268,6 +268,23 @@ pub fn get_global(
+     }
+ }
+ 
++/// The property behind a public global's property; `None` for a callback, a function or an
++/// unknown name.
++pub fn global_property_handle(
++    instance: &VRc<ItemTreeVTable, Instance>,
++    global_name: &str,
++    prop_name: &str,
++) -> Option<crate::erased::SubComponentProperty> {
++    let (prop, source_inst) = resolve_global(instance, global_name, prop_name)?;
++    let (target_inst, member) = resolve_global_property(instance, source_inst, prop)?;
++    match member {
++        i_slint_compiler::llr::LocalMemberIndex::Property(idx) => {
++            Some(target_inst.properties[idx].clone())
++        }
++        _ => None,
++    }
++}
++
+ /// Write a property on a public global singleton.
+ pub fn set_global(
+     instance: &VRc<ItemTreeVTable, Instance>,

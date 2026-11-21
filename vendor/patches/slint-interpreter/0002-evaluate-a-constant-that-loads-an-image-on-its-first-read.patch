@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Evaluate a constant that loads an image on its first read
+
+## Problem
+The interpreter evaluates a binding of kind `BindingKind::Constant` at once when it creates an instance (`install_for_global` in `globals.rs`, `install_property_binding` in `bindings.rs`), instead of installing a binding. For `out property <image> picture: @image-url("big.jpg");` that means `Image::load_from_path` runs when the instance is created, and the decoded pixels stay in the property for as long as the instance lives.
+
+Every window has its own instance of every global of its compilation unit, so a global holding a picture that one window shows is decoded once per window, whether or not the window reads it. A 5120 by 1440 JPEG (21 MiB decoded) added 21 MB of heap to each of twelve windows, a tiny OSD as much as the panel. Compiled Slint does not do this: the picture is a static resource that is decoded when a renderer first needs it.
+
+## Reproduction
+```slint
+export global Pictures {
+    out property <image> big: @image-url("big.jpg");
+}
+export component A inherits Window { Rectangle { background: red; } }
+export component B inherits Window { Rectangle { background: green; } }
+```
+Create `A` and `B` from one `ComponentDefinition` and watch the heap: each adds the decoded size of `big.jpg`, though neither reads it.
+
+## Change
+A constant whose expression holds an `ImageReference::Path` is installed as an ordinary binding (`loads_path_image` walks the expression with `visit_recursive`), so it is evaluated on first read and an instance that never reads it never decodes it. Every other constant stays eager: a theme has hundreds, and a binding costs a closure per instance.
+
+## Not fixed here
+A window that does read the picture still decodes its own copy.
+
+## Status
+Carried in vendor/slint-interpreter. Not filed upstream.
+---
+ bindings.rs |  2 +-
+ eval.rs     | 13 +++++++++++++
+ globals.rs  |  4 +++-
+ 3 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/bindings.rs b/bindings.rs
+index 4c8c46b..4f678b8 100644
+--- a/bindings.rs
++++ b/bindings.rs
+@@ -389,7 +389,7 @@ fn install_property_binding(
+     let weak_sub_eval = weak_sub.clone();
+ 
+     use i_slint_compiler::llr::BindingKind;
+-    if binding.kind == BindingKind::Constant {
++    if binding.kind == BindingKind::Constant && !crate::eval::loads_path_image(&expr) {
+         if let Some(owner) = weak_sub_eval.upgrade() {
+             let mut ctx = EvalContext::new(Pin::new(owner));
+             prop.set(eval_expression(&mut ctx, &expr));
+diff --git a/eval.rs b/eval.rs
+index 5c7f65f..e110cb8 100644
+--- a/eval.rs
++++ b/eval.rs
+@@ -1852,6 +1852,19 @@ fn eval_stops(ctx: &mut EvalContext, stops: &[(Expression, Expression)]) -> Vec<
+         .collect()
+ }
+ 
++/// Whether evaluating `expr` decodes an image file. A constant binding that does is
++/// installed as a lazy binding, so an instance that never reads it never decodes it.
++pub(crate) fn loads_path_image(expr: &Expression) -> bool {
++    use i_slint_compiler::expression_types::ImageReference as Ref;
++    let mut found = false;
++    expr.visit_recursive(&mut |e| {
++        if matches!(e, Expression::ImageReference { resource_ref: Ref::Source(SourcePath::File(_)), .. }) {
++            found = true;
++        }
++    });
++    found
++}
++
+ #[cfg_attr(not(feature = "internal-mcu-interpreter"), allow(unused_variables))]
+ fn load_image_reference(
+     resource_ref: &i_slint_compiler::expression_types::ImageReference,
+diff --git a/globals.rs b/globals.rs
+index 12f7e21..07c8d28 100644
+--- a/globals.rs
++++ b/globals.rs
+@@ -270,7 +270,9 @@ fn install_for_global(g: &Rc<GlobalInstance>, storage: &Rc<GlobalStorage>) {
+         match member {
+             LocalMemberIndex::Property(idx) => {
+                 let prop = Pin::as_ref(&g.properties[*idx]);
+-                if binding.kind == i_slint_compiler::llr::BindingKind::Constant {
++                if binding.kind == i_slint_compiler::llr::BindingKind::Constant
++                    && !crate::eval::loads_path_image(&expr)
++                {
+                     let mut ctx = EvalContext::for_global(weak_storage.clone(), cu.clone());
+                     prop.set(eval_expression(&mut ctx, &expr));
+                     continue;

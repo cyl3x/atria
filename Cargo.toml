@@ -228,3 +228,12 @@ debug = "line-tables-only"
 # the renderer and Wayland stack are slow unoptimized; our own crates stay quick to rebuild
 [profile.dev.package."*"]
 opt-level = 2
+
+# the interpreter keeps the compiler's whole object tree alive for tooling atria doesn't use
+[patch.crates-io]
+slint-interpreter = { path = "vendor/slint-interpreter" }
+# one set of linked GL programs for every window
+femtovg = { path = "vendor/femtovg" }
+i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
+# an animated binding's first change to the value it already shows does not animate
+i-slint-core = { path = "vendor/i-slint-core" }

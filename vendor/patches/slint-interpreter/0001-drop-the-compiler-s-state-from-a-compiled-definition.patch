@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Drop the compiler's state from a compiled definition
+
+## Problem
+A compiled `ComponentDefinition` keeps the compiler's type loaders (`TypeLoaders`: the loader, a deep copy of the unmodified one, and the object tree of the public components). The interpreter retains them for `highlight` and `root_component`, which the language server uses. A host that only creates instances never uses them, and every instance holds them for as long as it lives: two thirds of the heap after compiling a 5 700-line config (70 MB retained, 31 MB without).
+
+## Change
+`build_from_document` no longer records `originals`, and `compile` loads the root file with `load_root_file` (no raw snapshot) and builds `TypeLoaders` with neither loader, so the definition drops them once the document is lowered. `highlight` and `ComponentDefinition::root_component` don't work with a definition built this way; nothing in atria uses them.
+
+## Measurements
+A 5 700-line config: 70 MB retained after compiling, 31 MB without the loaders (atria `msg stats`, `atria check --stats`).
+
+## Notes / risks
+Upstream has no switch for this in 1.18 or 1.19; a switch on the compiler's configuration (keep the loaders for tooling, drop them by default for a host that only runs) would let the patch go.
+
+## Status
+Carried in vendor/slint-interpreter. Not filed upstream.
+---
+ component.rs | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/component.rs b/component.rs
+index 562961d..765b8cf 100644
+--- a/component.rs
++++ b/component.rs
+@@ -369,7 +369,7 @@ impl ComponentInstanceInner {
+ pub fn build_from_document(
+     document: &i_slint_compiler::object_tree::Document,
+     compiler_config: &i_slint_compiler::CompilerConfiguration,
+-    mut type_loaders: TypeLoaders,
++    type_loaders: TypeLoaders,
+     font_files: FontFiles,
+     animation_mode: AnimationMode,
+ ) -> Vec<ComponentDefinitionInner> {
+@@ -386,7 +386,6 @@ pub fn build_from_document(
+     let unit = Rc::new(unit);
+     // `lower_to_item_tree` builds `public_components` from `exported_roots()`
+     // in iteration order, so the indices line up.
+-    type_loaders.originals = Rc::new(document.exported_roots().collect());
+     unit.public_components
+         .keys()
+         .map(|public_index| ComponentDefinitionInner {
+@@ -574,7 +573,8 @@ pub async fn build_from_source(
+     // map source-level elements back to runtime items.
+     config.debug_info = true;
+     let diag = i_slint_compiler::diagnostics::BuildDiagnostics::default();
+-    let (mut diag, loader, raw_loader) = i_slint_compiler::load_root_file_with_raw_type_loader(
++    // atria: no raw snapshot, no retained loaders
++    let (mut diag, loader) = i_slint_compiler::load_root_file(
+         &path,
+         source_code,
+         diag,
+@@ -600,8 +600,8 @@ pub async fn build_from_source(
+     }
+     let type_loader = Rc::new(loader);
+     let type_loaders = TypeLoaders {
+-        type_loader: Some(type_loader.clone()),
+-        raw_type_loader: raw_loader.map(Rc::new),
++        type_loader: None,
++        raw_type_loader: None,
+         originals: Default::default(),
+     };
+     let doc = match type_loader.get_document(&path) {

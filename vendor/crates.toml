@@ -1,0 +1,19 @@
+# The registry crates vendor/<crate>/ is generated from: version, and the sha256 of the
+# .crate file as crates.io publishes it (the index's `cksum`, as Cargo.lock records it).
+# tools/vendor.sh upgrade writes it; tools/vendor.sh refresh and the Nix build verify every download against it.
+
+[femtovg]
+version = "0.28.0"
+sha256 = "bdd6dfbb6f827356c8a284b9b7ab83828d6d630fe5457aa59f56092ee49f407a"
+
+[i-slint-core]
+version = "1.19.0"
+sha256 = "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006"
+
+[i-slint-renderer-femtovg]
+version = "1.19.0"
+sha256 = "af1892857762af5466d723f41febf4f80f92d1455de839ca9a76c955bf8793b9"
+
+[slint-interpreter]
+version = "1.19.0"
+sha256 = "1dda5770abc07e5f660488a9ad5ff024d13ab405bb5e3a03f375ef005bc965f2"

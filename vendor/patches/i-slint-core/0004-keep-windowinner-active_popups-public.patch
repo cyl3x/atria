@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Keep WindowInner::active_popups public
+
+## Problem
+A host that shows popups as windows of its own routes pointer input to them itself. Slint sends a window's pointer input to its topmost popup, except for tooltips, and closes the popup when the pointer is elsewhere. A popup that only the host closes (`PopupClosePolicy::NoAutoClose`: a peek, a tooltip of the host's own) would freeze the parent's hover, clicks and scrolls while it is open. Until 1.18 `active_popups` was `pub`, so the host changed such a popup's `window_kind` to `WindowKind::ToolTip`. 1.19 made the field private and `active_popups()` returns a `Ref<[PopupWindow]>`, which cannot change a record.
+
+## Proposal
+Keep the field `pub` (`PopupWindow::window_kind` is already `pub`), or add `WindowInner::set_popup_window_kind(popup_id, kind)`. Better still: treat a `NoAutoClose` popup as a tooltip when routing, which is what the host's change amounts to.
+
+## Status
+Carried in vendor/i-slint-core (`window.rs`, one word). Not filed.
+---
+ window.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/window.rs b/window.rs
+index cea3bd3..aef0acf 100644
+--- a/window.rs
++++ b/window.rs
+@@ -722,7 +722,7 @@ pub struct WindowInner {
+     menubar: RefCell<Option<vtable::VWeak<MenuVTable>>>,
+ 
+     /// Stack of currently active popups
+-    active_popups: RefCell<Vec<PopupWindow>>,
++    pub active_popups: RefCell<Vec<PopupWindow>>,
+     next_popup_id: Cell<NonZeroU32>,
+     overlays: RefCell<Vec<ItemTreeRc>>,
+     had_popup_on_press: Cell<bool>,

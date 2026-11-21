@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Start no animation for the first change to the value a
+ binding shows
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+## Problem
+An animated binding (`animate background { … }`) starts with no previous target value (`AnimatedBindingCallable::evaluate`, `ShouldStart` arm: `animation_data.to_value` is `None`). When one of its dependencies changes for the first time, it compares the new target with `None`, which always differs, and starts an animation from the shown value to the same value. The animation runs until its duration is over and redraws the window on every step of Slint's animation clock.
+
+It matters when the clock is moved before the first change (a backend that moves it once per wake-up, so an event-started animation plays in full, which atria's Wayland backend does): every row created by a repeater, each with an animated binding whose inputs change once after creation, then draws a burst of frames for nothing.
+
+## Reproduction
+```slint
+export component Rows inherits Window {
+    in property <int> tick;
+    in property <[int]> ids;
+    for id in ids: Rectangle {
+        height: 20px;
+        // the dependency changes with tick, the colour doesn't
+        background: tick >= 0 ? #336 : #633;
+        animate background { duration: 400ms; }
+    }
+}
+```
+Set `ids` to a new array (rows are re-created) with the animation clock moving before each update, then set `tick`: each row's `background` starts a 400 ms animation from `#336` to `#336` and the window draws a frame per clock step until it ends. This is the mechanism found in the shell (not run as a standalone program): there, a burst of about 8 frames per re-created row, one frame per update with the change.
+
+## Change
+In the `ShouldStart` arm, when there is no previous target, compare the new one with the value the property shows. If they are equal on this first change, mark the animation `Done` instead of `Delaying`. Later changes compare with the previous target as before. This patch carries this and the second change below.
+
+## Measurements (release, a shell config with a system dropdown, an Intel iGPU, headless sway at 3200×2000 scale 2, atria's Wayland backend moving the clock before the first event of a wake-up)
+| | without the change | with it |
+|---|---|---|
+| system dropdown open, frames per minute | 239 (209–254 over several sessions) | 63 |
+Animations that start with a changed value (bar highlight, a dropdown's fade, an OSD) play in full either way.
+
+## Notes / risks
+The check applies only while `to_value` is `None`, before the animation path has evaluated the binding once; later changes behave as before.
+
+## Second change: an animation starts at the tick of a change nothing evaluated since
+
+### Problem
+`AnimatedBindingCallable::mark_dirty` captures the clock's tick as `dirty_time` when a dependency changes, and the `ShouldStart` arm anchors the animation there. Dirtying removes the binding from its dependencies' lists until it is evaluated again, and the binding stays `ShouldStart` until then: a later change doesn't call `mark_dirty`, so `dirty_time` stays at the first change since the last evaluation. A window that isn't drawn (hidden, or a surface that isn't mapped) evaluates nothing: when it is shown again the animation is anchored at the change that came with the last hide, and a fade that is shorter than the time since then is over before its first frame.
+
+### Reproduction
+A window whose content has `opacity: shown && open ? 1 : 0` with `animate opacity { duration: 1000ms; }`. Close it (`open = false`, then hide the window, which sets `shown` to false: dirty, never evaluated), wait 1.5 s, show it with `open = true` and `shown = true` in one step: the first frame is fully opaque.
+
+### Change
+Anchor at the tick of the evaluation (`current_tick()`), and drop `dirty_time`. A backend that moves the clock before the events of a wake-up and before a frame evaluates in the same wake-up as the change for a window it draws, and at the first frame for one it didn't.
+
+### Notes / risks
+A binding that is evaluated later than its change (a frame callback in between) starts up to a frame late, where it started at the change before.
+
+## Status
+Carried in vendor/i-slint-core. Not filed upstream.
+---
+ properties/ffi.rs                   |  1 -
+ properties/properties_animations.rs | 18 ++++++++++++------
+ 2 files changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/properties/ffi.rs b/properties/ffi.rs
+index 3d573d4..d03b5ee 100644
+--- a/properties/ffi.rs
++++ b/properties/ffi.rs
+@@ -338,7 +338,6 @@ unsafe fn c_set_animated_binding<T: InterpolatedPropertyValue + Clone>(
+                 };
+                 (anim, start_instant)
+             },
+-            dirty_time: Cell::new(crate::animations::current_tick()),
+             carried_velocity: Cell::new(0.0),
+         });
+         handle.0.mark_dirty();
+diff --git a/properties/properties_animations.rs b/properties/properties_animations.rs
+index 6063095..6a3ae5e 100644
+--- a/properties/properties_animations.rs
++++ b/properties/properties_animations.rs
+@@ -365,8 +365,6 @@ pub(super) struct AnimatedBindingCallable<T, A> {
+     pub(super) state: Cell<AnimatedBindingState>,
+     pub(super) animation_data: RefCell<PropertyValueAnimationData<T>>,
+     pub(super) compute_animation_details: A,
+-    /// Tick captured by `mark_dirty`
+-    pub(super) dirty_time: Cell<crate::animations::Instant>,
+     pub(crate) carried_velocity: Cell<f32>,
+ }
+ 
+@@ -407,12 +405,22 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
+                 // Safety: `new_to_value` is a valid mutable reference matching the
+                 // original binding's value type
+                 unsafe { self.original_binding.update(&mut new_to_value as *mut T) };
++                // a first change to the value the property already shows animates nothing
++                let previous_to_value = previous_to_value.or_else(|| Some(value.clone()));
++                if previous_to_value.as_ref() == Some(&new_to_value)
++                    && matches!(animation_data.state, AnimationState::Delaying)
++                    && animation_data.to_value.is_none()
++                {
++                    animation_data.state = AnimationState::Done { iteration_count: 0 };
++                }
+                 animation_data.to_value = Some(new_to_value);
+ 
+                 if animation_data.to_value != previous_to_value {
+                     animation_data.state = AnimationState::Delaying;
+-                    // Anchor timing to when the change was first signalled
+-                    animation_data.start_time = self.dirty_time.get();
++                    // Anchor timing to this evaluation: a binding no frame evaluated since an earlier
++                    // change (a hidden window's) is no longer registered with its dependencies, so
++                    // the tick of its first change is stale and would end the animation unseen
++                    animation_data.start_time = crate::animations::current_tick();
+                     // animation_data.details.iteration_count = 1.;
+                     animation_data.from_value = value.clone();
+                     let (details, start_time) = (self.compute_animation_details)();
+@@ -451,7 +459,6 @@ impl<T: InterpolatedPropertyValue + Clone, A: Fn() -> AnimationDetail> BindingCa
+             self.carried_velocity
+                 .set(self.animation_data.borrow().current_velocity().unwrap_or(0.0));
+             self.state.set(AnimatedBindingState::ShouldStart);
+-            self.dirty_time.set(crate::animations::current_tick());
+         }
+     }
+ 
+@@ -748,7 +755,6 @@ impl<T: Clone + InterpolatedPropertyValue + 'static> Property<T> {
+             state: Cell::new(properties_animations::AnimatedBindingState::NotAnimating),
+             animation_data: RefCell::new(animation_data),
+             compute_animation_details,
+-            dirty_time: Cell::new(crate::animations::current_tick()),
+             carried_velocity: Cell::new(0.0),
+         };
+ 
