@@ -358,6 +358,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-notifications"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-dbus",
+ "atria-e2e",
+ "atria-lease",
+ "atria-test-support",
+ "futures-core",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "atria-pictures"
 version = "0.1.0"
 dependencies = [

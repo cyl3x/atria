@@ -1,0 +1,242 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// A button of a notification: invoking it tells the application `id`.
+export struct NotificationAction {
+    /// The application's key for the action; `default` is the notification's own click.
+    id: string,
+    /// The text of the button.
+    label: string,
+}
+
+/// How much a notification asks for attention (`urgency` hint): a critical one neither expires nor
+/// waits for do-not-disturb to end.
+export enum NotificationUrgency {
+    /// Low, such as "joined the network".
+    low,
+    /// Normal, the default.
+    normal,
+    /// Critical, such as "battery almost empty". Never expires, and pops up despite do-not-disturb.
+    critical,
+}
+
+/// A notification as the shell shows it.
+export struct Notification {
+    /// Stable while it exists, also when the application replaces its content.
+    id: int,
+    /// The name of the application that sent it.
+    app-name: string,
+    /// The application's icon, an icon name or a file's path; empty for none.
+    icon: string,
+    /// Its one-line title.
+    summary: string,
+    /// Plain text: the server announces no markup, so applications send none.
+    body: string,
+    /// The buttons, in the order the application sent them.
+    actions: [NotificationAction],
+    /// How much it asks for attention.
+    urgency: NotificationUrgency,
+    /// When it arrived or was last replaced, in seconds since the Unix epoch (`Clock.now`'s unit).
+    time: float,
+    /// The picture it came with as pixels; empty when it has none or it's a name or file.
+    image: image,
+    /// The picture it came with as an icon name or file's path, for `Icons.notification-icon`;
+    /// empty when it has none or it's pixels.
+    image-icon: string,
+    /// Whether the application takes a reply typed into the notification.
+    reply-accepted: bool,
+    /// The text of the reply's send button.
+    reply-label: string,
+    /// The placeholder text of the reply field.
+    reply-placeholder: string,
+    /// The application's desktop entry, such as `org.mozilla.firefox`; empty when unknown.
+    desktop-entry: string,
+    /// Whether `progress` is known.
+    has-progress: bool,
+    /// How far along the task it reports is, 0 to 1, such as a download or a volume change;
+    /// meaningful only while `has-progress` is true.
+    progress: float,
+    /// What kind it is, as the application sent it, such as `im.received` or `device.added`; empty
+    /// without one.
+    category: string,
+    /// Where it stands among the notifications of its application, newest first: 0 for the newest.
+    /// An application is its desktop entry, else its name, else none: notifications without either
+    /// form one group. Lets a list show one entry per application without looking through the
+    /// others.
+    group-index: int,
+    /// How many notifications its application has in `Notifications.notifications`.
+    group-size: int,
+    /// Whether it shows as a banner now: new, not yet expired or dismissed, and not held back by
+    /// do-not-disturb. The notification stays open after its banner ends, with its actions. With
+    /// `NotificationServer.max-banners` set, a banner past the limit is false while it waits for a
+    /// slot, and true once it shows.
+    banner: bool,
+    /// Whether its banner has left and the row stays in `Notifications.banners` only for the linger
+    /// a placed `NotificationLinger` asks for, so a banner can fade out; `banner` is false then.
+    /// Always false in `Notifications.notifications`.
+    leaving: bool,
+    /// Whether the shell itself posted it (`Notifications.notify`), not an application. Any
+    /// application can send `atria` as its name, so a config that shows the shell's own messages
+    /// differently, or trusts their text, goes by this.
+    own: bool,
+}
+
+/// The desktop's notifications, from the notifications service: the notification server on the
+/// session bus, with its history and do-not-disturb. The server owns the bus name only while a
+/// `Logic` window places `NotificationServer {}`.
+export global Notifications {
+    /// Whether the service runs; it doesn't while the session bus can't be reached with a
+    /// `NotificationServer` placed. The rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether it's the desktop's notification server: false while no `NotificationServer` is
+    /// placed, and while another server holds the name.
+    in property <bool> serving;
+    /// Newest first: the banners and the history alike. Rows are keyed by `id`.
+    in property <[Notification]> notifications;
+    /// The notifications that show as banners now, newest first: those of `notifications` whose
+    /// `banner` is set and the ones whose banner has left within the linger a placed
+    /// `NotificationLinger` asks for, in their places, with `leaving` set. A dismissed one leaves
+    /// `notifications` at once but lingers here.
+    in property <[Notification]> banners;
+    /// Whether do-not-disturb is on: banners are held back, except critical ones. Kept across
+    /// restarts.
+    in property <bool> do-not-disturb;
+    /// Whether a lease holds do-not-disturb: `lease-do-not-disturb` was called and neither
+    /// `release-do-not-disturb`, its end, nor a `set-do-not-disturb` has ended it.
+    in property <bool> do-not-disturb-leased;
+    /// Whether the lease ends by itself: it was taken with a duration.
+    in property <bool> has-do-not-disturb-lease-end;
+    /// When the lease ends, in seconds since the Unix epoch (`Clock.now`'s unit); meaningful while
+    /// `has-do-not-disturb-lease-end`.
+    in property <float> do-not-disturb-lease-end;
+    /// Removes a notification, banner and history alike.
+    ///
+    /// A command.
+    callback dismiss(notification-id: int);
+    /// Removes every notification, banners and history alike.
+    ///
+    /// A command.
+    callback dismiss-all();
+    /// Removes every notification in the group of notification `id` (the one `group-index` and
+    /// `group-size` count), as `dismiss` does for one: each sender hears that the user dismissed
+    /// it. Nothing happens for an unknown id.
+    ///
+    /// A command.
+    callback dismiss-group(notification-id: int);
+    /// Posts a notification of the config's own into the list, without a trip over D-Bus: its
+    /// `app-name` is `atria`, it has no actions, and it pops up, expires and is held back by
+    /// do-not-disturb as any other: it stays in the list after its banner expires. A critical one
+    /// never expires.
+    ///
+    /// A command.
+    callback notify(summary: string, body: string, icon: string, urgency: NotificationUrgency);
+    /// Invokes one of its actions; the notification goes unless the application keeps it. The
+    /// application is sent an xdg-activation token for the window that called with it
+    /// (`ActivationToken`, before `ActionInvoked`), which most applications raise their window
+    /// with.
+    ///
+    /// A command.
+    callback invoke(notification-id: int, action-id: string);
+    /// Sends `text` as the inline reply to notification `id`.
+    ///
+    /// A command.
+    callback reply(notification-id: int, text: string);
+    /// Ends every banner now showing, critical ones included, without closing any notification:
+    /// call it when a notification centre closes, so what it showed doesn't pop up again. Banners
+    /// that arrive afterwards show as usual.
+    ///
+    /// A command.
+    callback mark-seen();
+    /// Turns do-not-disturb on or off.
+    ///
+    /// A setter.
+    callback set-do-not-disturb(enabled: bool);
+    /// Turns do-not-disturb on or off for the duration, or until `release-do-not-disturb` for
+    /// 0. When the lease ends, do-not-disturb goes back to what it was, unless it was set by
+    ///    `set-do-not-disturb` meanwhile: that ends the lease and wins. Taking a lease over a lease
+    ///    keeps the first one's value to go back to. The lease survives a restart of the shell,
+    ///    which resumes it.
+    ///
+    /// A command.
+    callback lease-do-not-disturb(enabled: bool, duration: duration);
+    /// Ends the lease now; does nothing without one.
+    ///
+    /// A command.
+    callback release-do-not-disturb();
+    /// Used by `NotificationServer`; not for configs.
+    pure callback activity-notification-server(
+        low-timeout: duration,
+        normal-timeout: duration,
+        max-banners: int
+    ) -> bool;
+    /// Used by `NotificationHold`; not for configs.
+    pure callback activity-notification-hold() -> bool;
+    /// Used by `NotificationLinger`; not for configs.
+    pure callback activity-notification-linger(duration: duration) -> bool;
+}
+
+/// Makes the shell the desktop's notification server while it exists: it owns
+/// `org.freedesktop.Notifications` and answers the applications' calls, also while every bar is
+/// hidden. Without one the history and do-not-disturb stay, and no application's notification
+/// arrives.
+///
+/// It also sets how long banners stay and how many show at once.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component NotificationServer {
+    /// How long a low-urgency banner stays when its application asks for the default. A timeout the
+    /// application names wins, and a critical banner never expires. Applies to banners that arrive
+    /// after it is set. Elements in several windows join at the largest.
+    in property <duration> low-timeout: 5000ms;
+    /// How long a normal-urgency banner stays when its application asks for the default, as
+    /// `low-timeout` does. Elements in several windows join at the largest.
+    in property <duration> normal-timeout: 10000ms;
+    /// How many banners show at once; 0 for no limit. A newer banner past the limit waits with
+    /// `banner` false and no timer running, and shows once one leaves, in arrival order, with its
+    /// whole time. A banner that starts to leave, lingering or not, frees its slot. One that ends
+    /// while it waits (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner
+    /// never expires, so with a limit of 1 it keeps the later banners waiting until it is
+    /// dismissed. Lowering the limit keeps the banners that already show. Elements in several
+    /// windows join at the largest.
+    in property <int> max-banners;
+    property <bool> active: Notifications.activity-notification-server(low-timeout, normal-timeout, max-banners);
+    changed active => {}
+}
+
+/// Holds the banners while it exists: no banner expires, and when the last one goes each banner
+/// gets the time it had left, at least two seconds. Place it where something keeps banners from
+/// being read: `if area.has-hover: NotificationHold {}` on the banner stack, or
+/// `if State.panel != "": NotificationHold {}` where panels cover or hide it.
+///
+/// It acts while it exists in a counting window.
+export component NotificationHold {
+    property <bool> active: Notifications.activity-notification-hold();
+    changed active => {}
+}
+
+/// Keeps a banner that has left (expired, dismissed, closed by its application, seen) in `banners`
+/// with `leaving` set for `duration`, so the banner can fade out; without one it goes at once. It
+/// holds no banner back: `NotificationHold` is for current ones. Bind `duration` to the fade's:
+/// `NotificationLinger { duration: Theme.animation-duration; }`.
+///
+/// It acts while it exists in a counting window. Elements in several windows are joined per
+/// parameter.
+export component NotificationLinger {
+    /// How long a banner that left stays. Elements in several windows join at the largest.
+    in property <duration> duration;
+    property <bool> active: Notifications.activity-notification-linger(duration);
+    changed active => {}
+}
