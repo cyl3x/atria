@@ -1,0 +1,23 @@
+[package]
+name = "atria-system"
+description = "The System global: CPU, memory, load, temperatures, and processes from /proc and /sys, read only while shown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+atria-core.workspace = true
+rustix = { workspace = true, features = ["fs", "param", "process"] }
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+atria-test-support.workspace = true
+inotify.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

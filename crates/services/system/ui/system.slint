@@ -1,0 +1,257 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { AttemptStatus } from "attempt.slint";
+
+/// CPU usage over the last interval, as fractions of the time, 0 idle to 1 busy.
+export struct SystemCpu {
+    /// All CPUs together.
+    total: float,
+    /// Each CPU by its number.
+    cores: [float],
+    /// `total` of the last 60 samples at most, the oldest first and the current one last. It builds
+    /// up while `cpu` is read and is empty again once it isn't, so a graph is only full if
+    /// something has read it for a while.
+    history: [float],
+}
+
+/// Memory and swap, in bytes.
+export struct SystemMemory {
+    /// All usable memory.
+    total: float,
+    /// What can be used without swapping: free memory and caches that can be dropped. Used memory
+    /// is `total - available`.
+    available: float,
+    /// The page cache, which the kernel drops when memory is needed; part of `available`, not
+    /// additional to it.
+    cached: float,
+    /// All swap; 0 without swap.
+    swap-total: float,
+    /// Unused swap.
+    swap-free: float,
+}
+
+/// How many tasks are running or waiting to run, averaged over 1, 5, and 15 minutes.
+export struct SystemLoad {
+    /// The average over 1 minute.
+    one: float,
+    /// The average over 5 minutes.
+    five: float,
+    /// The average over 15 minutes.
+    fifteen: float,
+}
+
+/// A process.
+export struct SystemProcess {
+    /// Which process it is, which `System.signal` takes; another process that later gets the same
+    /// pid has another id.
+    id: string,
+    /// Its process id.
+    pid: int,
+    /// The executable's name, at most 15 characters.
+    name: string,
+    /// Its command line; empty for kernel threads.
+    command: string,
+    /// CPU usage over the last interval as a share of all CPUs together, 0 idle to 1 every CPU busy
+    /// with it: like `SystemCpu.total`, so a process using one core of four is 0.25.
+    cpu: float,
+    /// Resident memory in bytes.
+    memory: float,
+    /// Whether the user owns it, so `System.signal` can end it.
+    signalable: bool,
+}
+
+/// What a signal does to a process.
+export enum SystemSignal {
+    /// Asks it to end, which it may handle (saving its work) or ignore.
+    term,
+    /// Ends it at once.
+    kill,
+}
+
+/// A sensor, as one selector of `System.sensors` matched it.
+export struct SystemSensor {
+    /// Identifies the row: the device and label.
+    id: string,
+    /// The hwmon device, such as `coretemp`, `k10temp`, `nvme`, or `amdgpu`.
+    device: string,
+    /// The sensor's label, such as `Package id 0` or `Composite`; `temp1` and so on without one.
+    label: string,
+    /// The reading, in °C.
+    value: float,
+    /// Whether `critical` is known: it is meaningful only while this is true.
+    has-critical: bool,
+    /// The critical value, in °C, the device reports; meaningful while `has-critical`.
+    critical: float,
+}
+
+/// A filesystem's size in bytes, as `System.disk` answers it. `df`'s percentage is
+/// `used / (used + available)`, which a config can match: `used` counts the blocks only root may
+/// use, `available` does not.
+export struct SystemDisk {
+    /// The filesystem's size.
+    total: float,
+    /// `total` minus the free blocks, those only root may use included.
+    used: float,
+    /// What an unprivileged user can still write.
+    available: float,
+}
+
+/// Why a signal wasn't sent: what `System.signal-attempt` says when it has failed. The shared
+/// reasons are all it needs: a process that ended is `not-found`, another user's process
+/// `not-allowed`, and the kernel's refusal `failed` with its message.
+export enum SystemFailureReason {
+    /// The kernel refused; `detail` says why.
+    failed,
+    /// The service isn't running, or went away meanwhile.
+    unavailable,
+    /// The process has ended, or its pid belongs to another process now.
+    not-found,
+    /// Another user owns the process (the service signals only the user's own).
+    not-allowed,
+    /// It didn't end in time.
+    timed-out,
+    /// The id isn't a process id.
+    invalid,
+}
+
+/// Why a call failed: the reason to decide on, and a line for a person.
+export struct SystemFailure {
+    /// The reason, to decide on.
+    reason: SystemFailureReason,
+    /// A line for a person: why it failed. Never parsed.
+    detail: string,
+}
+
+/// How the latest call of an action on a target went. `failure` is meaningful while `status` is
+/// `failed`.
+export struct SystemAttempt {
+    /// Where the attempt is.
+    status: AttemptStatus,
+    /// Why it failed, while `status` is `failed`.
+    failure: SystemFailure,
+}
+
+/// CPU, memory, uptime, load, temperature sensors, disk usage, and the busiest processes, from the
+/// system service, which reads `/proc`, `/sys` and `statvfs`.
+///
+/// Nothing announces these values, so they are read on a timer, and only while a counting window
+/// reads them: `cpu`, `memory`, `load` and `uptime` are one sample, as are the two process lists.
+/// The temperature sensors are read for the `System.sensors(selector)` calls a counting window's
+/// binding makes, which some drivers make slow, so a window calls it only where it shows them. The
+/// disk sizes are read for the `System.disk(path)` calls the same way, which costs one `statvfs`
+/// per asked path every 30 seconds while shown.
+export global System {
+    /// Whether `cpu` is known: it is meaningful only while this is true.
+    in property <bool> has-cpu;
+    /// CPU usage; meaningful while `has-cpu`, one interval after it is first read.
+    ///
+    /// Read every 2 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `cpu-every(interval)`.
+    in property <SystemCpu> cpu;
+    /// Whether `memory` is known: it is meaningful only while this is true.
+    in property <bool> has-memory;
+    /// Memory and swap; meaningful while `has-memory`.
+    ///
+    /// Read every 2 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `memory-every(interval)`.
+    in property <SystemMemory> memory;
+    /// Whether `load` is known: it is meaningful only while this is true.
+    in property <bool> has-load;
+    /// The load average; meaningful while `has-load`.
+    ///
+    /// Read every 2 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `load-every(interval)`.
+    in property <SystemLoad> load;
+    /// Whether `uptime` is known: it is meaningful only while this is true.
+    in property <bool> has-uptime;
+    /// The time since boot; meaningful while `has-uptime`.
+    ///
+    /// Read every 2 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `uptime-every(interval)`.
+    in property <duration> uptime;
+    /// The ten processes using the most CPU, the busiest first, keyed by `id`, from the second read
+    /// on.
+    ///
+    /// Read every 3 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `processes-every(interval)`.
+    in property <[SystemProcess]> processes;
+    /// The ten processes using the most memory, the biggest first, keyed by `id`; read together
+    /// with `processes`, so it fills at the same time.
+    ///
+    /// Read every 3 s while a counting window reads it, or at the shortest interval a binding asks
+    /// with `processes-by-memory-every(interval)`.
+    in property <[SystemProcess]> processes-by-memory;
+    /// Sends a signal to a process the user owns. Its attempt (`signal-attempt`) is `busy` while
+    /// the signal is sent, then `done`, or `failed`: `not-found` for a process that ended,
+    /// `not-allowed` for another user's, `invalid` for an id that isn't one, `failed` with the
+    /// kernel's message.
+    ///
+    /// A command.
+    callback signal(process-id: string, signal: SystemSignal);
+    /// `cpu`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback cpu-every(interval: duration) -> SystemCpu;
+    /// `memory`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback memory-every(interval: duration) -> SystemMemory;
+    /// `load`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback load-every(interval: duration) -> SystemLoad;
+    /// `uptime`, read at least every `interval` while the window counts, and the same value as the
+    /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback uptime-every(interval: duration) -> duration;
+    /// `processes`, read at least every `interval` while the window counts, and the same value as
+    /// the property: every reader sees it at the shortest interval asked. An interval of 0 asks
+    /// nothing; one under 100 ms reads every 100 ms.
+    pure callback processes-every(interval: duration) -> [SystemProcess];
+    /// `processes-by-memory`, read at least every `interval` while the window counts, and the same
+    /// value as the property: every reader sees it at the shortest interval asked. An interval of 0
+    /// asks nothing; one under 100 ms reads every 100 ms.
+    pure callback processes-by-memory-every(interval: duration) -> [SystemProcess];
+    /// The sensors one selector matches that could be read without waking a device that's off, one
+    /// row per matched sensor, by device and then sensor number; empty until the first read. The
+    /// sensors are read while a counting window's binding calls this, once for the selectors of all
+    /// windows together, at once and then at the shortest rate any of `cpu`, `memory`, `load` and
+    /// `uptime` is read at, or every 3 seconds without one. A binding that skips the call reads
+    /// nothing, and an element that is only invisible still evaluates a `for` over it: put the call
+    /// under an `if` that follows what is shown. The selectors are `cpu`, which is the CPU's
+    /// sensor, found automatically (`coretemp`'s package, `k10temp`'s or `zenpower`'s `Tdie`, then
+    /// `Tctl`, `cpu_thermal`); `device/label` is one sensor of a hwmon device, such as
+    /// `dell_ddv/CPU`; `device` is all of that device's sensors, such as `nvme`; `*` is every
+    /// sensor. A selector that matches nothing answers an empty list. Ask for `*` only where all
+    /// are listed, since every sensor read costs.
+    ///
+    /// The answer arrives later: until it does, this returns an empty list. A binding that calls
+    /// this asks while its window counts, and runs again when the answer changes. A call that an
+    /// `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback sensors(selector: string) -> [SystemSensor];
+    /// The size of the filesystem `path` is on, in bytes; all 0 (`total` is 0) before the first
+    /// read and for a path that can't be read, which keeps its last answer and is logged at `warn`.
+    /// The disks are read at once for every path a counting window's binding calls this with, then
+    /// every 30 seconds while any is shown: one `statvfs` per asked path, all in one pass on the
+    /// blocking pool. A hung network mount holds that one pass, so the passes never pile up, and
+    /// the others answer late.
+    ///
+    /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
+    /// or false. A binding that calls this asks while its window counts, and runs again when the
+    /// answer changes. A call that an `||`, `&&` or `?:` skips asks nothing then: write it before
+    /// what may skip it, as `Global.query(…) && !other` does.
+    pure callback disk(path: string) -> SystemDisk;
+    /// How the latest `signal` call on this process-id went, as any window, key binding and
+    /// `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched
+    /// it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the
+    /// `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks
+    /// for what is already under way joins it.
+    pure callback signal-attempt(process-id: string) -> SystemAttempt;
+}

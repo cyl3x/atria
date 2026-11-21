@@ -253,6 +253,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-system"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-test-support",
+ "inotify",
+ "rustix",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "atria-test-support"
 version = "0.1.0"
 dependencies = [
