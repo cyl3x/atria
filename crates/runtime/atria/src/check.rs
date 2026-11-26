@@ -112,14 +112,17 @@ fn problems(
     };
     let after_compile = stats::mark();
     heap::release_freed();
-    let config = Config {
+    let after_trim = stats::mark();
+    let mut config = Config {
         loads: 1,
         compile_ms: u64::try_from(compiled.elapsed.as_millis()).unwrap_or(u64::MAX),
         before_compile,
         after_compile,
-        after_trim: stats::mark(),
+        after_trim,
+        compile_heap: 0,
         size: compiled.size,
     };
+    config.add_compile_heap(&before_compile, &after_trim);
     lines.extend(findings(registry, dir, &library, &compiled));
     if let Err(source) = install_headless() {
         lines.push(error(&format!("setting up the check: {source}")));

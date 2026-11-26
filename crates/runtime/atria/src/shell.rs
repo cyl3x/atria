@@ -1358,14 +1358,18 @@ impl Runtime {
         };
         let after_compile = stats::mark();
         heap::release_freed();
-        self.config_stats = ipc::Config {
+        let after_trim = stats::mark();
+        let mut config_stats = ipc::Config {
             loads: self.config_stats.loads.saturating_add(1),
             compile_ms: u64::try_from(compiled.elapsed.as_millis()).unwrap_or(u64::MAX),
             before_compile,
             after_compile,
-            after_trim: stats::mark(),
+            after_trim,
+            compile_heap: 0,
             size: compiled.size,
         };
+        config_stats.add_compile_heap(&before_compile, &after_trim);
+        self.config_stats = config_stats;
         for warning in &compiled.warnings {
             warn!(%warning, "config warning");
         }
@@ -1405,16 +1409,15 @@ impl Runtime {
         let Some(deferred) = self.deferred.take() else {
             return;
         };
+        let before_compile = stats::mark();
         match config::compile_exports(&self.paths.config, &self.library, &deferred.exports) {
             Ok(compiled) => {
-                let after_compile = stats::mark();
                 heap::release_freed();
                 let config_stats = &mut self.config_stats;
                 config_stats.compile_ms = config_stats.compile_ms.saturating_add(
                     u64::try_from(compiled.elapsed.as_millis()).unwrap_or(u64::MAX),
                 );
-                config_stats.after_compile = after_compile;
-                config_stats.after_trim = stats::mark();
+                config_stats.add_compile_heap(&before_compile, &stats::mark());
                 config_stats.size = config::add_sizes(config_stats.size, compiled.size);
                 for warning in &compiled.warnings {
                     if !deferred.warned.contains(&warning.to_string()) {

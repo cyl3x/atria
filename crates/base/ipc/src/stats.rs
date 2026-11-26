@@ -125,8 +125,20 @@ pub struct Config {
     pub after_compile: Mark,
     /// The heap after the free pages were handed back to the kernel.
     pub after_trim: Mark,
+    /// What the compiles added to the heap, in bytes. A first load compiles in two stages with
+    /// the first's windows between them: each stage counts alone, and the marks are the first's.
+    pub compile_heap: u64,
     /// What was compiled.
     pub size: CompiledSize,
+}
+
+impl Config {
+    /// Adds a compile that took the heap from `before` to `after_trim`.
+    pub fn add_compile_heap(&mut self, before: &Mark, after_trim: &Mark) {
+        self.compile_heap = self
+            .compile_heap
+            .saturating_add(after_trim.heap.in_use.saturating_sub(before.heap.in_use));
+    }
 }
 
 /// The heap at one moment of a load.
@@ -422,4 +434,28 @@ pub struct WorkItem {
     pub item: String,
     /// `running`, `starting`, or `backing off` after a failure.
     pub state: String,
+}
+
+#[cfg(test)]
+mod compile_heap_tests {
+    use super::*;
+
+    fn mark(in_use: u64) -> Mark {
+        Mark {
+            heap: Heap { in_use, free: 0 },
+            rss_anon: 0,
+        }
+    }
+
+    #[test]
+    fn two_stages_add_their_own_growth_and_not_the_windows_between() {
+        let mut config = Config::default();
+        config.add_compile_heap(&mark(1_000), &mark(3_000));
+        // the first stage's windows took the heap to 9_000 before the second compile
+        config.add_compile_heap(&mark(9_000), &mark(9_500));
+        assert_eq!(config.compile_heap, 2_500);
+        // a trim that freed more than the compile added is no growth
+        config.add_compile_heap(&mark(9_500), &mark(9_000));
+        assert_eq!(config.compile_heap, 2_500);
+    }
 }

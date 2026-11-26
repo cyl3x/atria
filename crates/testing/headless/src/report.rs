@@ -130,8 +130,7 @@ fn number(value: &Value, pointer: &str) -> Option<f64> {
 /// The heap the shell owns: the compile with its freed temporaries excluded, and the windows'
 /// creation without the first row, which carries the GL setup, which is Mesa's and not ours.
 pub(crate) fn owned_heap(stats: &Value) -> Option<f64> {
-    let compile = number(stats, "/config/after_trim/heap/in_use")?
-        - number(stats, "/config/before_compile/heap/in_use")?;
+    let compile = number(stats, "/config/compile_heap")?;
     let windows: f64 = stats
         .pointer("/windows")?
         .as_array()?
@@ -893,8 +892,7 @@ mod tests {
             "process": { "heap": { "in_use": heap }, "memory": {
                 "pss": 100.0 * 1_048_576.0, "pss_driver": 40.0 * 1_048_576.0 } },
             "config": {
-                "before_compile": { "heap": { "in_use": 1000.0 } },
-                "after_trim": { "heap": { "in_use": 3000.0 } } },
+                "compile_heap": 2000.0 },
             "windows": windows.iter().map(|(heap, shown)| json!({
                 "creation_heap": heap, "shown": shown })).collect::<Vec<_>>(),
         })

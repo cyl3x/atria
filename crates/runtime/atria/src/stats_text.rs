@@ -283,6 +283,10 @@ fn config_section(report: &mut Report, config: &Config) {
         "{} components, {} items, {} properties, {} bindings, {} repeaters, {} globals",
         size.components, size.items, size.properties, size.bindings, size.repeaters, size.globals,
     ));
+    report.line(&format!(
+        "the compile added {} to the heap",
+        bytes(config.compile_heap)
+    ));
     let mark = |label: &str, mark: &Mark| {
         [
             label.to_owned(),
