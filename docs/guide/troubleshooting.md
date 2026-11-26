@@ -14,6 +14,7 @@ atria msg why Audio               # why a service runs, and what asks it for wor
 - [A value that stays empty](#a-value-that-stays-empty)
 - [A service shown as unavailable](#a-service-shown-as-unavailable)
 - [A high idle cost](#a-high-idle-cost)
+- [Animations that stutter](#animations-that-stutter)
 - [`atria msg` cannot reach the shell](#atria-msg-cannot-reach-the-shell)
 
 ## A config that will not load
@@ -98,6 +99,10 @@ A suspect job named `system` is usually a sensor (`System.sensors(…)`): some h
 The journal's warning `a poll held the services thread` names a service whose own code kept every service waiting for more than 50 ms, at most once a minute per service. With `cpu_ms` close to `poll_ms` it computed; with much less it waited, for a blocking call or for memory paged back in. What happened then (a device plugged in, a window opened) usually points to the cause.
 
 If memory is the problem, `msg stats` shows the heap per window and `check --stats` per window kind before the config runs. [Performance](performance.md) has what costs and what to do instead.
+
+## Animations that stutter
+
+A full-screen window that drops frames at a high resolution: start the shell with `ATRIA_RENDERER=gpu` and compare the frame times in `msg stats` ([performance](performance.md#the-renderer)).
 
 ## `atria msg` cannot reach the shell
 

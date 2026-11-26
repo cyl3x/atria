@@ -25,7 +25,9 @@ fn gradients_an_image_a_blur_and_a_path_draw_in_the_first_frames() {
     let session = Session::require();
     let config = copied_config("crates/runtime/atria/tests/e2e/lazy-programs");
     magenta_picture(&config.path().join("magenta.png"));
-    let shell = Shell::start(SHELL, config.path());
+    let shell = Shell::builder(SHELL, config.path())
+        .env("ATRIA_RENDERER", "gpu")
+        .start();
     let window = shell.window("test-lazy-programs");
     window.wait_until_listed();
     expect(&window).to_be_shown();

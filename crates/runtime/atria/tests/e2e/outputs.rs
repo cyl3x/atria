@@ -17,12 +17,21 @@ fn bordered(pixel: [u8; 3]) -> bool {
 }
 
 fn shell(session: &Session) -> Shell {
+    shell_drawing(session, false)
+}
+
+fn shell_drawing(session: &Session, gpu: bool) -> Shell {
     assert_eq!(
         session.outputs().len(),
         1,
         "these tests start from one output"
     );
-    Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/outputs"))
+    let builder = Shell::builder(SHELL, repo("crates/runtime/atria/tests/e2e/outputs"));
+    if gpu {
+        builder.env("ATRIA_RENDERER", "gpu").start()
+    } else {
+        builder.start()
+    }
 }
 
 /// Whether the shell lists a window of `namespace` on `output`.
@@ -193,9 +202,19 @@ fn an_output_change_works_from_a_call_while_no_window_reads_the_outputs() {
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn a_scale_change_redraws_the_window_and_clicks_still_land() {
+    scale_change(false);
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_scale_change_redraws_the_window_and_clicks_still_land_on_the_gpu() {
+    scale_change(true);
+}
+
+fn scale_change(gpu: bool) {
     let session = Session::require();
     let _kept = session.keep_outputs();
-    let shell = shell(&session);
+    let shell = shell_drawing(&session, gpu);
     let output = session.outputs().remove(0);
     let always = shell.window("test-outputs-always");
     expect(&always).to_be_shown();
@@ -226,14 +245,14 @@ fn a_scale_change_redraws_the_window_and_clicks_still_land() {
     // 301x201 at scale 1.5 is 451.5x301.5, a buffer of 452x302, whose border is 3 pixels wide
     // (2 x 1.5). A buffer a pixel short cuts the top row and the right column off the canvas: the
     // border keeps 2 pixels there, and its inner edge sits a pixel further out on the right.
+    // Slint's software renderer draws the window's truncated size, 451x301, so the last column
+    // and row, half inside the window, stay empty there.
     eventually("the whole border at scale 1.5", || {
         let at = |x, y| session.pixel(&output, x, y);
         at(225, 2) == BORDER
             && at(2, 100) == BORDER
             && at(449, 100) == BORDER
-            // the half pixel past 451.5 and the last row are half inside the window
-            && bordered(at(451, 100))
-            && bordered(at(225, 301))
+            && (!gpu || (bordered(at(451, 100)) && bordered(at(225, 301))))
     });
 }
 

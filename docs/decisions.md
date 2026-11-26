@@ -49,7 +49,8 @@ Each record states a decision, the context it answers, what it costs and rules o
 | No. | Decision | In short |
 |---|---|---|
 | 0019 | [The runtime owns a window's lifecycle, so configs animate and show windows without timers](decisions/0019-window-lifecycle-by-runtime.md) | Show, hide, linger and Escape without timers in the config. |
-| 0023 | [Slint runs on atria's own Wayland layer-shell backend](decisions/0023-own-layer-shell-backend.md) | The Wayland platform Slint renders on. |
+| 0023 | [Slint runs on atria's own Wayland layer-shell backend](decisions/0023-own-layer-shell-backend.md) | The Wayland platform Slint renders on (amended by 0044). |
+| 0044 | [Windows draw with the software renderer unless `ATRIA_RENDERER=gpu`](decisions/0044-software-renderer-by-default.md) | The default renderer, and when the GPU one pays. |
 | 0027 | [Keys go only to the shell's own windows; on-screen keyboards and the pad type through Wayland's virtual devices, only where the user allows it](decisions/0027-virtual-input-and-key-routing.md) | Who may type where, and how an on-screen keyboard shows itself. |
 | 0042 | [A window takes a drop and starts a drag through `wl_data_device`, and the content is read and written on the loop](decisions/0042-drops-into-windows.md) | Which drags a window takes and starts, and how their content moves. |
 

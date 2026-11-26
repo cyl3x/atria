@@ -919,7 +919,7 @@ mod tests {
 
     fn report() -> Value {
         json!({
-            "renderer": "llvmpipe",
+            "renderer": "software",
             "idle": { "seconds": 50, "wakeups": 0, "cpu_us": 5000 },
             "settled": { "threads_ours": 5, "pss_own_mb": 108.4, "heap_in_use_mb": 87.9,
                 "owned_heap_mb": 50.4, "hidden_demand": 0 },
@@ -943,7 +943,7 @@ mod tests {
             "common": { "idle_wakeups_max": 0, "growth_heap_kb_per_round_max": 512,
                 "helper_pinentry_mb_max": 2.0, "helper_lock_auth_mb_max": 1.8,
                 "open_panel_wakeups_per_s_max": 300, "open_panel_cpu_ms_per_s_max": 60 },
-            "llvmpipe": { "pss_own_mb_max": 135, "binary_mb_max": 64 },
+            "software": { "pss_own_mb_max": 135, "binary_mb_max": 64 },
             "gpu": { "pss_own_mb_max": 10, "gpu_growth_after_opens_mb_max": 8 },
         })
     }
@@ -1043,7 +1043,7 @@ mod tests {
         let lines = summary(&report());
         assert_eq!(
             lines.first().map(String::as_str),
-            Some("renderer llvmpipe, null cores")
+            Some("renderer software, null cores")
         );
         assert!(lines.iter().any(|line| {
             line.starts_with("growth per round of opens: heap 600 kB (steps ), anonymous RSS 10 kB")
@@ -1064,7 +1064,7 @@ mod tests {
     fn a_report_is_built_from_the_runs_readings() {
         let settled = stats(90.0 * 1_048_576.0, &[(8_000_000.0, true), (2048.0, true)]);
         let inputs = Inputs {
-            renderer: "llvmpipe",
+            renderer: "software",
             cores: 4,
             first_frame_ms: Some(300),
             compile_ms: None,

@@ -54,6 +54,12 @@ Every window instance is a Wayland surface with its own renderer state and its o
 - Watch what a hidden window's `changed` handlers do. A service update is applied once, however many windows there are, so a hidden window costs nothing to feed; but its `changed` handlers and bindings run on every update, shown or not. Guard one that does work with `Surface.shown` ([hidden windows](window-behaviour.md#hidden-windows)).
 - A window with `key-navigation` costs nothing while no key is pressed. A press walks the window's elements once.
 
+### The renderer
+
+Windows draw with the software renderer: a shell redraws small regions, which it rasterises without a GPU context, driver threads or GPU memory per window. On a full shell config that is about 60 MB less memory and half the CPU, with better frame tails ([decision 0044](../decisions/0044-software-renderer-by-default.md)).
+
+Try `ATRIA_RENDERER=gpu` for a full-screen animation at 4K, such as a lock screen's fade, and for `transform-rotation` and `transform-scale`, which the software renderer does not draw. Compare the frame times in `msg stats` before and after.
+
 ### Start-up
 
 The config compiles at every start. The shell shows the bar first and compiles the rest after its first frame when `shell.slint` only re-exports its windows, one `export { Name } from "file.slint";` per file, and the windows that wait set `starts-hidden: true`, bind `shown-while`, or inherit `Logic`, in their own component (not through a base component or a binding). Then only the files the always-shown windows import are compiled before the first frame. A lock window is never deferred, and a config that defines its windows in `shell.slint` itself compiles everything first. [`examples/features/startup`](../../examples/features/startup/shell.slint) is the layout ([decision 0022](../decisions/0022-compile-pipeline.md)).

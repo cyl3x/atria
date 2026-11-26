@@ -1,7 +1,7 @@
 //! The Slint platform on Wayland: every Slint window is a layer surface (or an `xdg_toplevel`, a
-//! window of the compositor's, when it asks), rendered with `FemtoVG`
-//! through one shared EGL context (or, with `ATRIA_RENDERER=software`, with Slint's software
-//! renderer into `wl_shm` buffers, which loads no Mesa), scaled fractionally where the compositor
+//! window of the compositor's, when it asks), rendered with Slint's
+//! software renderer into `wl_shm` buffers, which loads no Mesa (or, with `ATRIA_RENDERER=gpu`,
+//! with `FemtoVG` through one shared EGL context), scaled fractionally where the compositor
 //! supports it, with input (pointer, keyboard, touch), popups and toplevels, the session lock,
 //! the clipboard and drag and drop; and the event loop the UI thread runs.
 //!

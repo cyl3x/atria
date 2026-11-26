@@ -50,7 +50,7 @@ fn started() -> (Shell, tempfile::TempDir) {
     (shell, config)
 }
 
-/// Each window adds what creating it cost; the first one also pays for the GL context, so the
+/// Each window adds what creating it cost; the first one also pays for first-use setup, so the
 /// second smallest of the three that never read the picture is the one that shows what a window
 /// costs. Decoding the picture there would add 64 MiB.
 #[test]

@@ -29,7 +29,7 @@ sudo apt install build-essential git pkg-config libclang-dev libwayland-dev libx
 rustup default stable
 ```
 
-The first line of each command is what the build needs (the development files of wayland, libxkbcommon, GL, fontconfig, PipeWire and PAM, `pkg-config`, libclang and `git`), the second what runs. `libclang` is for the PipeWire bindings and is needed only to build. `mesa` and `libgl1-mesa-dri` are the GPU driver: without one the shell can still run on the software renderer (`ATRIA_RENDERER=software`). The icon theme is for `Icons`; an unknown icon takes a generic one. `pipewire-pulse` is for programs that speak PulseAudio.
+The first line of each command is what the build needs (the development files of wayland, libxkbcommon, GL, fontconfig, PipeWire and PAM, `pkg-config`, libclang and `git`), the second what runs. `libclang` is for the PipeWire bindings and is needed only to build. `mesa` and `libgl1-mesa-dri` are the GPU driver, needed only for `ATRIA_RENDERER=gpu`; the shell draws in software by default. The GL development files stay a build dependency. The icon theme is for `Icons`; an unknown icon takes a generic one. `pipewire-pulse` is for programs that speak PulseAudio.
 
 A service whose daemon is missing says `not-running` and the shell carries on, so add what the config imports: `networkmanager` (Ubuntu `network-manager`) for `Network`, `bluez` for `Bluetooth`, `upower` and `power-profiles-daemon` for `Power`, `polkit` (`polkitd`) for `Polkit`, `fprintd` for a fingerprint that unlocks the lock ([the lock](#4-the-lock)). `Notifications` and `Tray` own their D-Bus names, so stop mako or dunst first (Ubuntu's sway package recommends one).
 

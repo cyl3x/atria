@@ -1,21 +1,20 @@
 {
   "version": 1,
-  "renderer": "llvmpipe",
+  "renderer": "software",
   "cores": 16,
   "startup": {
-    "first_frame_ms": 319,
-    "config_compile_ms": 82
+    "config_compile_ms": 58,
+    "first_frame_ms": 98
   },
   "settled": {
-    "pss_mb": 169.6,
-    "pss_own_mb": 108.4,
-    "pss_anon_mb": 73.1,
-    "rss_mb": 187.8,
-    "heap_in_use_mb": 87.9,
-    "owned_heap_mb": 50.4,
-    "heap_mapping_mb": 58.3,
-    "threads_total": 17,
-    "threads_ours": 5,
+    "heap_in_use_mb": 34.8,
+    "heap_mapping_mb": 35.6,
+    "hidden_demand": 0,
+    "owned_heap_mb": 29.7,
+    "pss_anon_mb": 40.9,
+    "pss_mb": 77.3,
+    "pss_own_mb": 77.3,
+    "rss_mb": 89.6,
     "thread_names": [
       "atria",
       "lock-marker",
@@ -23,289 +22,347 @@
       "services",
       "services-blocki"
     ],
+    "threads_ours": 5,
+    "threads_total": 8,
     "windows": [
       {
-        "namespace": "atria-lock",
+        "creation_heap_kb": 339,
+        "creation_rss_kb": 224,
         "kind": "Locker",
+        "namespace": "atria-lock",
         "shown": false,
-        "starts_hidden": false,
-        "creation_heap_kb": 8204,
-        "creation_rss_kb": 5032
+        "starts_hidden": false
       },
       {
-        "namespace": "atria-bar",
-        "kind": "Bar",
-        "shown": true,
-        "starts_hidden": false,
-        "creation_heap_kb": 908,
-        "creation_rss_kb": 64
-      },
-      {
-        "namespace": "atria-dock",
+        "creation_heap_kb": 1331,
+        "creation_rss_kb": 1180,
         "kind": "Dock",
+        "namespace": "atria-dock",
         "shown": true,
-        "starts_hidden": false,
-        "creation_heap_kb": 505,
-        "creation_rss_kb": 256
+        "starts_hidden": false
       },
       {
-        "namespace": "atria-pinentry",
-        "kind": "PinentryDialog",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 409,
-        "creation_rss_kb": 52
+        "creation_heap_kb": 688,
+        "creation_rss_kb": 32,
+        "kind": "Bar",
+        "namespace": "atria-bar",
+        "shown": true,
+        "starts_hidden": false
       },
       {
-        "namespace": "atria-panel",
-        "kind": "Panel",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 1161,
-        "creation_rss_kb": 8
-      },
-      {
-        "namespace": "atria-osd",
-        "kind": "Osd",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 309,
-        "creation_rss_kb": 4
-      },
-      {
-        "namespace": "atria-network-secrets",
-        "kind": "NetworkSecretsDialog",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 480,
-        "creation_rss_kb": 8
-      },
-      {
-        "namespace": "atria-switcher",
-        "kind": "Switcher",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 268,
-        "creation_rss_kb": 4
-      },
-      {
-        "namespace": "atria-session",
-        "kind": "SessionMenu",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 684,
-        "creation_rss_kb": 12
-      },
-      {
-        "namespace": "atria-chooser",
-        "kind": "Chooser",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 369,
-        "creation_rss_kb": 76
-      },
-      {
-        "namespace": "atria-wheel",
-        "kind": "Wheel",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 305,
-        "creation_rss_kb": 68
-      },
-      {
-        "namespace": "atria-logic",
-        "kind": "Watchers",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 292,
-        "creation_rss_kb": 100
-      },
-      {
-        "namespace": "atria-screenshot",
+        "creation_heap_kb": 239,
+        "creation_rss_kb": 24,
         "kind": "Screenshot",
+        "namespace": "atria-screenshot",
         "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 269,
-        "creation_rss_kb": 92
+        "starts_hidden": true
       },
       {
-        "namespace": "atria-calculator",
+        "creation_heap_kb": 351,
+        "creation_rss_kb": 0,
+        "kind": "NetworkSecretsDialog",
+        "namespace": "atria-network-secrets",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 244,
+        "creation_rss_kb": 0,
         "kind": "CalculatorWindow",
+        "namespace": "atria-calculator",
         "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 309,
-        "creation_rss_kb": 124
+        "starts_hidden": true
       },
       {
-        "namespace": "atria-notifications",
-        "kind": "NotificationPopups",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 252,
-        "creation_rss_kb": 88
-      },
-      {
-        "namespace": "keyboard",
-        "kind": "OnScreenKeyboardWindow",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 263,
-        "creation_rss_kb": 124
-      },
-      {
-        "namespace": "atria-applications",
-        "kind": "ApplicationPicker",
-        "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 345,
-        "creation_rss_kb": 164
-      },
-      {
-        "namespace": "atria-launcher",
+        "creation_heap_kb": 438,
+        "creation_rss_kb": 4,
         "kind": "Launcher",
+        "namespace": "atria-launcher",
         "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 569,
-        "creation_rss_kb": 280
+        "starts_hidden": true
       },
       {
-        "namespace": "atria-notification-centre",
+        "creation_heap_kb": 309,
+        "creation_rss_kb": 4,
+        "kind": "PinentryDialog",
+        "namespace": "atria-pinentry",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 261,
+        "creation_rss_kb": 4,
+        "kind": "Osd",
+        "namespace": "atria-osd",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 1062,
+        "creation_rss_kb": 132,
+        "kind": "Panel",
+        "namespace": "atria-panel",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 299,
+        "creation_rss_kb": 4,
+        "kind": "Chooser",
+        "namespace": "atria-chooser",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 235,
+        "creation_rss_kb": 4,
+        "kind": "OnScreenKeyboardWindow",
+        "namespace": "keyboard",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 255,
+        "creation_rss_kb": 12,
+        "kind": "Wheel",
+        "namespace": "atria-wheel",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 285,
+        "creation_rss_kb": 28,
+        "kind": "ApplicationPicker",
+        "namespace": "atria-applications",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 245,
+        "creation_rss_kb": 36,
+        "kind": "Switcher",
+        "namespace": "atria-switcher",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 478,
+        "creation_rss_kb": 108,
         "kind": "NotificationCentre",
+        "namespace": "atria-notification-centre",
         "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 579,
-        "creation_rss_kb": 316
+        "starts_hidden": true
       },
       {
-        "namespace": "atria-polkit",
+        "creation_heap_kb": 353,
+        "creation_rss_kb": 80,
         "kind": "PolkitDialog",
+        "namespace": "atria-polkit",
         "shown": false,
-        "starts_hidden": true,
-        "creation_heap_kb": 398,
-        "creation_rss_kb": 240
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 587,
+        "creation_rss_kb": 204,
+        "kind": "SessionMenu",
+        "namespace": "atria-session",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 268,
+        "creation_rss_kb": 104,
+        "kind": "Overview",
+        "namespace": "atria-overview",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 221,
+        "creation_rss_kb": 80,
+        "kind": "NotificationPopups",
+        "namespace": "atria-notifications",
+        "shown": false,
+        "starts_hidden": true
+      },
+      {
+        "creation_heap_kb": 250,
+        "creation_rss_kb": 120,
+        "kind": "Watchers",
+        "namespace": "atria-logic",
+        "shown": false,
+        "starts_hidden": true
       }
-    ],
-    "hidden_demand": 0
+    ]
   },
   "idle": {
-    "seconds": 50,
     "cpu_ticks": 0,
-    "wakeups": 0,
     "cpu_us": 0,
-    "threads": []
+    "seconds": 50,
+    "threads": [],
+    "wakeups": 0
   },
   "open_panel": {
+    "cpu_us": 39036,
     "seconds": 10,
-    "wakeups": 453,
-    "cpu_us": 118700
+    "wakeups": 82
   },
   "after_panel": {
+    "cpu_us": 0,
     "seconds": 10,
-    "wakeups": 0,
-    "cpu_us": 0
+    "wakeups": 0
   },
   "gpu": null,
   "two_outputs": {
-    "pss_mb": 174.9,
-    "pss_own_mb": 113.8,
-    "heap_in_use_mb": 93.3,
-    "owned_heap_mb": 56.2,
-    "windows": 25,
+    "heap_in_use_mb": 37.3,
+    "idle_seconds": 50,
     "idle_wakeups": 0,
-    "idle_seconds": 50
+    "owned_heap_mb": 30.3,
+    "pss_mb": 79.2,
+    "pss_own_mb": 79.2,
+    "windows": 26
   },
   "latency_ms": {
     "centre": {
+      "first": 7.381,
+      "repeat": 7.697,
       "samples_ms": [
-        21.26,
-        13.664,
-        14.145
-      ],
-      "first": 21.26,
-      "repeat": 14.145
+        7.381,
+        7.697,
+        7.616,
+        7.875,
+        7.665,
+        8.064,
+        7.522,
+        7.736,
+        8.215,
+        7.301
+      ]
     },
     "notification": {
+      "first": 4.737,
+      "repeat": 5.123,
       "samples_ms": [
-        19.192,
-        10.785,
-        11.087
-      ],
-      "first": 19.192,
-      "repeat": 11.087
+        4.737,
+        5.427,
+        5.262,
+        4.369,
+        4.487,
+        4.61,
+        5.123,
+        5.026,
+        5.516,
+        5.6
+      ]
     },
     "osd": {
+      "first": 3.156,
+      "repeat": 3.145,
       "samples_ms": [
-        10.285,
-        7.694,
-        8.233
-      ],
-      "first": 10.285,
-      "repeat": 8.233
+        3.156,
+        3.474,
+        3.28,
+        3.145,
+        2.82,
+        3.11,
+        2.989,
+        3.178,
+        2.948,
+        3.151
+      ]
     },
     "panel": {
+      "first": 1.533,
+      "repeat": 1.367,
       "samples_ms": [
-        6.109,
-        6.132,
-        6.508
-      ],
-      "first": 6.109,
-      "repeat": 6.508
+        1.533,
+        1.234,
+        1.124,
+        1.351,
+        1.371,
+        1.402,
+        1.638,
+        1.162,
+        1.432,
+        1.367
+      ]
     },
     "tooltip": {
+      "first": 1.109,
+      "repeat": 1.105,
       "samples_ms": [
-        3.528,
-        3.021,
-        3.144
-      ],
-      "first": 3.528,
-      "repeat": 3.144
+        1.109,
+        0.932,
+        1.105,
+        1.333,
+        1.144,
+        1.267,
+        1.069,
+        1.154,
+        1.022,
+        0.851
+      ]
     }
   },
   "growth": {
-    "rounds": 3,
+    "heap_in_use_kb_per_round": 106,
     "heap_in_use_kb_steps": [
-      1155,
-      118
+      127,
+      104,
+      101,
+      108,
+      105,
+      106,
+      104,
+      110,
+      108
     ],
-    "heap_in_use_kb_per_round": 118,
+    "rounds": 10,
+    "rss_anon_kb_per_round": 60,
     "rss_anon_kb_steps": [
-      1904,
-      768
+      -4,
+      60,
+      56,
+      56,
+      52,
+      64,
+      68,
+      60,
+      64
     ],
-    "rss_anon_kb_per_round": 768,
     "threads": 0
   },
   "reload_growth": {
-    "reloads": 10,
+    "heap_in_use_kb_per_reload": 4,
     "heap_in_use_kb_steps": [
-      -93,
-      3,
-      -1280,
-      17,
-      1280,
-      -1269,
-      -2,
-      4
+      -84,
+      18,
+      -1,
+      -1,
+      4,
+      6,
+      5,
+      0
     ],
-    "heap_in_use_kb_per_reload": 5,
+    "reloads": 10,
+    "rss_anon_kb_per_reload": 106,
     "rss_anon_kb_steps": [
-      416,
-      -132,
-      -500,
-      -216,
-      1280,
-      -1548,
-      256,
-      -212
+      608,
+      12,
+      264,
+      -392,
+      160,
+      116,
+      -240,
+      336
     ],
-    "rss_anon_kb_per_reload": -97,
     "threads": -2,
     "windows": 0
   },
-  "binary_mb": 59.6,
+  "binary_mb": 52.1,
   "helpers": {
-    "pinentry_mb": 1.4,
-    "lock_auth_mb": 1.2
+    "lock_auth_mb": 1.2,
+    "pinentry_mb": 1.3
   },
   "tolerance": {
     "timing": {

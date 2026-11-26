@@ -2,7 +2,7 @@
 
 > Read this when working on `crates/runtime/wayland/`, or on anything about surfaces, rendering, scaling or input.
 
-`atria-wayland` implements Slint's `Platform` and `WindowAdapter` on smithay-client-toolkit (sctk), EGL and Slint's FemtoVG renderer ([ADR 0023](../decisions/0023-own-layer-shell-backend.md)). It owns the Wayland connection and everything on it. It does not know what a window shows or when: that is [the framework's](../architecture.md#crates). Compositor state (windows, workspaces) comes from the compositor's service. Slint's own backend documentation (`docs/development/` in its repository: window backend integration, the input event system, animation internals) is the reference for what the platform must do.
+`atria-wayland` implements Slint's `Platform` and `WindowAdapter` on smithay-client-toolkit (sctk) and Slint's software renderer, or with `ATRIA_RENDERER=gpu` EGL and Slint's FemtoVG renderer ([ADR 0023](../decisions/0023-own-layer-shell-backend.md), [ADR 0044](../decisions/0044-software-renderer-by-default.md)). It owns the Wayland connection and everything on it. It does not know what a window shows or when: that is [the framework's](../architecture.md#crates). Compositor state (windows, workspaces) comes from the compositor's service. Slint's own backend documentation (`docs/development/` in its repository: window backend integration, the input event system, animation internals) is the reference for what the platform must do.
 
 ## Compositor requirements
 
@@ -43,10 +43,12 @@ The timeout is zero while a window has a render pending and is not waiting for a
 - **Animations** move Slint's clock, which dirties the animating properties and calls `request_redraw`; the next frame callback draws the next step. The platform adds no frames of its own. An animation a window evaluated while rendering counts for that window only (`Window::has_active_animations()`), so the loop asks both that and the global flag (`State::animating`). No frame callbacks (hidden surface, screen off) means no rendering and no animation work.
 - **Every frame asks for a callback**, the last before a pause included, whose wake-up then finds nothing to draw. Asking only while a further frame is wanted needs a throttle of its own and saves a few of about 60 wake-ups a minute at rest.
 - `eglSwapInterval(0)`: pacing comes from the frame callbacks; a blocking swap would stall the loop. A render that swaps nothing (FemtoVG at size 0) commits no callback, so the window does not wait for one.
-- **Software renderer** (`ATRIA_RENDERER=software`, and the fallback below): the same pacing, with Slint's `SoftwareRenderer` drawing into one of two `wl_shm` buffers per window (`shm.rs`) and damage from the rectangles Slint reports. `RepaintBufferType::SwappedBuffers` assumes the two buffers alternate strictly, so a window whose next buffer the compositor has not released does not render; the release event wakes the loop. Buffers have the size of the EGL window, are made at a window's first frame and go with its surface or a new size. No EGL context is created and no GL driver loads.
+- **Software renderer** (the default, and the fallback of `ATRIA_RENDERER=gpu` below): the same pacing, with Slint's `SoftwareRenderer` drawing into one of two `wl_shm` buffers per window (`shm.rs`) and damage from the rectangles Slint reports. `RepaintBufferType::SwappedBuffers` assumes the two buffers alternate strictly, so a window whose next buffer the compositor has not released does not render; the release event wakes the loop. Buffers have the size of the EGL window, are made at a window's first frame and go with its surface or a new size. No EGL context is created and no GL driver loads.
 - **Frame statistics** (`frames.rs`) are plain integers updated where a frame is drawn and read only on request: frames, mean and longest render call, frames in the last minute.
 
 ## EGL
+
+Only with `ATRIA_RENDERER=gpu`; without it no EGL context is created.
 
 - **Display:** `eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, wl_display)`; the `wl_display` pointer needs wayland-client's `system` backend.
 - **Config:** RGBA 8 bits each (shadows are translucent), stencil 8, OpenGL ES 3.

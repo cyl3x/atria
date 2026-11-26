@@ -154,7 +154,7 @@ Each keeps the session off the live desktop:
 - Every process the session starts carries the marker `ATRIA_TEST_HEADLESS=<session dir>`, and `stop` kills only by that marker, by PID: SIGTERM, then SIGKILL after 5 s with the marker read again. A directory is removed only once no process carries its marker; a `start` that fails or is interrupted stops what it began; `list` shows processes whose directory is gone as `orphaned`, and `stop -n NAME` ends them. Never `pkill` by name: it hits the live shell.
 - The `ATRIA_TEST_*` variables in [environment](guide/reference/environment.md), and `GREETD_SOCK`, point a service at the fakes' stand-ins (rfkill, `/dev/input`, hwmon, the backlight, the kernel's uevents, greetd); without one the service does not start or is unconfigured. `env.rs` says what each is for.
 - Input comes from one virtual keyboard and pointer per run. A keyboard created per call (wtype) disappears after it, which a client sees as an unplugged keyboard; a pointer created per call never enters a surface.
-- EGL clients fall back to llvmpipe there: memory and timing numbers describe software rendering, not the GPU, unless the session started with `--gpu`.
+- EGL clients fall back to llvmpipe there: a shell with `ATRIA_RENDERER=gpu` measures llvmpipe, not the GPU, unless the session started with `--gpu`. The shell draws in software by default and loads no GL driver.
 - A seat without a keyboard or pointer is normal there. Some clients crash on it; test EGL with `glmark2-es2-wayland`.
 
 ### Hyprland

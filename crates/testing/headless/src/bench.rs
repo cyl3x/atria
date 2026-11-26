@@ -37,7 +37,7 @@ const PROC: &str = "/proc";
 /// What `headless bench` takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchOptions {
-    /// Render the session's sway on the GPU.
+    /// Render the session's sway on a render node and the shell with `ATRIA_RENDERER=gpu`.
     pub gpu: bool,
     /// Where the report goes (`<session>/bench.json` without).
     pub json: Option<PathBuf>,
@@ -195,6 +195,8 @@ impl Drop for Pw {
 struct Bench<'a> {
     session: &'a Session,
     bin: PathBuf,
+    /// The shell draws with the GPU renderer (`ATRIA_RENDERER=gpu`), not the default software one.
+    gpu: bool,
     pace: Pace,
     err: &'a mut dyn Write,
 }
@@ -204,8 +206,8 @@ impl Bench<'_> {
         self.session.dir().join("log").join(format!("{name}.log"))
     }
 
-    /// A shell on `config`, with `env` in its environment, at its first frame. llvmpipe's thread
-    /// count and glibc's arena count follow the machine's cores, and so does the heap.
+    /// A shell on `config`, with `env` in its environment, at its first frame. glibc's arena
+    /// count follows the machine's cores, and so does the heap.
     fn start_shell(
         &mut self,
         config: &Path,
@@ -216,7 +218,7 @@ impl Bench<'_> {
         command
             .arg("--config")
             .arg(config)
-            .env("LP_NUM_THREADS", "4")
+            .env("ATRIA_RENDERER", if self.gpu { "gpu" } else { "software" })
             .env("MALLOC_ARENA_MAX", "2")
             .envs(env.iter().copied());
         let started = epoch_secs();
@@ -279,7 +281,7 @@ impl Bench<'_> {
     }
 
     /// The stats of the read with the median heap in use of three, a second apart: one read of
-    /// llvmpipe's heap moves by a few hundred kB between reads.
+    /// the heap moves by a few hundred kB between reads.
     fn settled_stats(&self, pid: u32) -> Result<Value, Error> {
         let mut reads = Vec::new();
         for read in 0..3 {
@@ -456,8 +458,8 @@ impl Bench<'_> {
     }
 
     /// Run 0, thrown away: a round of the interactions fills Mesa's shader cache, which a sandbox
-    /// starts without; cold, llvmpipe compiles every shader a window first draws (250 to 550 ms a
-    /// window), and the runs below would time that instead of the shell.
+    /// starts without; cold, the GPU driver compiles every shader a window first draws (250 to 550 ms
+    /// a window), and the runs below would time that instead of the shell.
     fn warm_up(&mut self, dock: &Path) -> Result<(), Error> {
         let warm_up = self.start_shell(dock, "bench-warm-up", &[])?;
         self.pace.secs(3.0)?;
@@ -626,7 +628,7 @@ impl Bench<'_> {
         let size = |path: &Path| fs::metadata(path).ok().map(|meta| meta.len());
         let beside = |name: &str| self.bin.parent().map(|dir| dir.join(name));
         Ok(report::build(&Inputs {
-            renderer: if options.gpu { "gpu" } else { "llvmpipe" },
+            renderer: if options.gpu { "gpu" } else { "software" },
             cores: std::thread::available_parallelism().map_or(1, usize::from),
             first_frame_ms: idle.first_frame,
             compile_ms: idle.compile,
@@ -735,6 +737,7 @@ fn run(
     let mut bench = Bench {
         session,
         bin: bin.to_path_buf(),
+        gpu: options.gpu,
         pace: Pace::new(cancel),
         err,
     };
@@ -913,7 +916,7 @@ mod tests {
             json: Some(json.clone()),
             ..BenchOptions::default()
         };
-        let report = serde_json::json!({ "renderer": "llvmpipe", "idle": { "wakeups": 3 } });
+        let report = serde_json::json!({ "renderer": "software", "idle": { "wakeups": 3 } });
         let budgets = serde_json::json!({ "common": { "idle_wakeups_max": 0 } });
         let mut out = Vec::new();
         let passed = finish(

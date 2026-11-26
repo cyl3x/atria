@@ -12,17 +12,17 @@ const TICKS: &str = "5";
 /// The five updates of the timers, one a second from the shell's start, and a margin.
 const UPDATES: Duration = Duration::from_millis(5000);
 
-fn shell(config: &str, software: bool) -> Shell {
+fn shell(config: &str, gpu: bool) -> Shell {
     let builder = Shell::builder(SHELL, repo(config));
-    if software {
-        builder.env("ATRIA_RENDERER", "software").start()
+    if gpu {
+        builder.env("ATRIA_RENDERER", "gpu").start()
     } else {
         builder.start()
     }
 }
 
-fn one_frame_per_update_with_an_animated_length(software: bool) {
-    let shell = shell("crates/runtime/atria/tests/e2e/frames-animated", software);
+fn one_frame_per_update_with_an_animated_length(gpu: bool) {
+    let shell = shell("crates/runtime/atria/tests/e2e/frames-animated", gpu);
     let window = shell.window("test-frames-animated");
     expect(&window).to_be_shown();
     wait(Duration::from_millis(500));
@@ -36,8 +36,8 @@ fn one_frame_per_update_with_an_animated_length(software: bool) {
     assert_eq!(frames, 5, "the frames of five updates");
 }
 
-fn one_frame_per_size_change(software: bool) {
-    let shell = shell("crates/runtime/atria/tests/e2e/frames-resize", software);
+fn one_frame_per_size_change(gpu: bool) {
+    let shell = shell("crates/runtime/atria/tests/e2e/frames-resize", gpu);
     let window = shell.window("test-frames-resize");
     expect(&window).to_be_shown();
     wait(Duration::from_millis(500));
@@ -68,7 +68,7 @@ fn an_update_draws_one_frame_though_an_animated_length_is_evaluated() {
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-fn an_update_draws_one_frame_though_an_animated_length_is_evaluated_in_software() {
+fn an_update_draws_one_frame_though_an_animated_length_is_evaluated_on_the_gpu() {
     one_frame_per_update_with_an_animated_length(true);
 }
 
@@ -80,7 +80,7 @@ fn an_auto_sized_window_draws_one_frame_at_each_new_size() {
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-fn an_auto_sized_window_draws_one_frame_at_each_new_size_in_software() {
+fn an_auto_sized_window_draws_one_frame_at_each_new_size_on_the_gpu() {
     one_frame_per_size_change(true);
 }
 
