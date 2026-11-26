@@ -30,7 +30,7 @@ impl Project<ProtocolsState> for IdleView {
 /// Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a video
 /// playing), for `timeout`: true from that long after the last input until the next input,
 /// false before the compositor reports it, while the compositor lacks the protocol, and for a
-/// timeout of 0. Write the call first, as `Idle.idle-for(2min) && !inhibited`: after an `||` or
+/// timeout of 0. Write the call first, as `Idle.idle-for(120s) && !inhibited`: after an `||` or
 /// `&&` that skips it, it doesn't watch the timeout.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = bool)]

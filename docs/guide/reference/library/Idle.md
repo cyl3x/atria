@@ -16,7 +16,7 @@ service.
 
 | Signature | Description |
 |---|---|
-| `pure callback idle-for(timeout: duration) -> bool` | Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a video playing), for `timeout`: true from that long after the last input until the next input, false before the compositor reports it, while the compositor lacks the protocol, and for a timeout of 0. Write the call first, as `Idle.idle-for(2min) && !inhibited`: after an `\|\|` or `&&` that skips it, it doesn't watch the timeout.<br><br>The answer arrives later: until it does, this returns `false`. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
+| `pure callback idle-for(timeout: duration) -> bool` | Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a video playing), for `timeout`: true from that long after the last input until the next input, false before the compositor reports it, while the compositor lacks the protocol, and for a timeout of 0. Write the call first, as `Idle.idle-for(120s) && !inhibited`: after an `\|\|` or `&&` that skips it, it doesn't watch the timeout.<br><br>The answer arrives later: until it does, this returns `false`. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
 
 ## Use
 
