@@ -89,6 +89,7 @@ impl Dispatch<ExtIdleNotificationV1, Duration> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.idle.count();
         let Some(live) = &mut state.idle else {
             return;
         };

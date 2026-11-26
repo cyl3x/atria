@@ -1243,6 +1243,37 @@ async fn a_window_both_protocols_announce_is_one_window_with_the_state_of_the_ma
 }
 
 #[tokio::test]
+async fn an_event_counts_under_the_name_of_its_protocol() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantToplevels(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED]);
+            });
+            until(&mut running.states.toplevels, |state| {
+                !state.toplevels.is_empty()
+            })
+            .await;
+            // the rows of every service running in this binary add up here, so only lower
+            // bounds hold while other tests run beside this one
+            let runs = |name: &str| {
+                atria_core::service_metrics()
+                    .iter()
+                    .flat_map(|row| &row.parts)
+                    .filter(|part| part.name == name)
+                    .map(|part| part.runs)
+                    .sum::<u64>()
+            };
+            assert!(runs("toplevels") >= 2, "a handle and its title");
+            assert!(runs("outputs") >= 1, "the outputs it bound");
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn state_flags_of_values_nobody_knows_are_ignored_and_the_next_array_replaces_the_flags() {
     LocalSet::new()
         .run_until(async {

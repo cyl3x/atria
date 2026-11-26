@@ -1125,6 +1125,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, u64> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.capture.count();
         let Some(job) = state.capture.as_mut().and_then(|live| live.job_mut(*id)) else {
             return;
         };
@@ -1155,6 +1156,7 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, u64> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.capture.count();
         match event {
             ext_image_copy_capture_frame_v1::Event::Transform { transform } => {
                 if let Some(job) = state.capture.as_mut().and_then(|live| live.job_mut(*id)) {
@@ -1183,6 +1185,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, u64> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.capture.count();
         match event {
             zwlr_screencopy_frame_v1::Event::Buffer {
                 format,

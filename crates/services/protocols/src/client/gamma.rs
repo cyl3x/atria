@@ -207,6 +207,7 @@ impl Dispatch<ZwlrGammaControlV1, u32> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.gamma.count();
         let Some(live) = &mut state.gamma else {
             return;
         };

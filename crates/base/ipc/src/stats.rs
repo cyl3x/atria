@@ -375,6 +375,19 @@ pub struct Task {
     pub job_cpu_us: u64,
     /// The most CPU one job took.
     pub job_cpu_max_us: u64,
+    /// How often each of its handlers, work items and kinds of events ran, in the order they
+    /// first did.
+    pub parts: Vec<Part>,
+}
+
+/// How often one handler, work item or kind of event of a service ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    /// Its static name: an action's type, a work item's name, a protocol's.
+    pub name: String,
+    /// How often it ran to its end.
+    pub runs: u64,
 }
 
 /// A cache the shell keeps.

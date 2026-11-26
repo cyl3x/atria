@@ -13,6 +13,7 @@
 //!   because dispatching queues requests (the next step of a transaction, a frame to capture) and
 //!   nothing wakes the loop to send them later.
 
+use atria_core::{EventCounter, event_counter};
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::os::fd::OwnedFd;
@@ -560,8 +561,43 @@ fn connection_error(error: impl std::error::Error + Send + Sync + 'static) -> Er
     }
 }
 
+/// How many events each protocol sent, by the names `atria msg stats` lists them under: a poll of
+/// the connection dispatches every bound protocol's events at once, so only these tell which one
+/// woke the service.
+#[derive(Debug, Clone)]
+struct Events {
+    registry: EventCounter,
+    outputs: EventCounter,
+    toplevels: EventCounter,
+    workspaces: EventCounter,
+    idle: EventCounter,
+    clipboard: EventCounter,
+    capture: EventCounter,
+    gamma: EventCounter,
+    input_method: EventCounter,
+    virtual_keys: EventCounter,
+}
+
+impl Events {
+    fn new() -> Self {
+        Self {
+            registry: event_counter("registry"),
+            outputs: event_counter("outputs"),
+            toplevels: event_counter("toplevels"),
+            workspaces: event_counter("workspaces"),
+            idle: event_counter("idle"),
+            clipboard: event_counter("clipboard"),
+            capture: event_counter("capture"),
+            gamma: event_counter("gamma"),
+            input_method: event_counter("input-method"),
+            virtual_keys: event_counter("virtual-keys"),
+        }
+    }
+}
+
 /// The dispatch state of the connection's event queue.
 pub(crate) struct Client {
+    events: Events,
     globals: GlobalList,
     qh: QueueHandle<Client>,
     outputs: HashMap<u32, Output>,
@@ -616,6 +652,7 @@ impl Client {
         finished_captures: mpsc::UnboundedSender<Finished>,
     ) -> Self {
         Self {
+            events: Events::new(),
             globals,
             qh,
             outputs: HashMap::new(),
@@ -744,6 +781,7 @@ impl Dispatch<WlRegistry, GlobalListContents> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.registry.count();
         match event {
             wl_registry::Event::Global {
                 name,
@@ -782,6 +820,7 @@ impl Dispatch<WlSeat, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        state.events.registry.count();
         if let wl_seat::Event::Capabilities { capabilities } = event {
             let capabilities = capabilities
                 .into_result()

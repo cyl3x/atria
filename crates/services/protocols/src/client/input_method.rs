@@ -261,6 +261,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        state.events.input_method.count();
         let Some(live) = &mut state.input_method else {
             return;
         };

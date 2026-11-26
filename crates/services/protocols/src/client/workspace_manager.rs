@@ -100,6 +100,7 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.workspaces.count();
         match event {
             ext_workspace_manager_v1::Event::WorkspaceGroup { workspace_group } => {
                 match &mut state.workspaces {
@@ -134,6 +135,7 @@ impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.workspaces.count();
         let Some(live) = &mut state.workspaces else {
             return;
         };
@@ -175,6 +177,7 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.workspaces.count();
         let Some(live) = &mut state.workspaces else {
             return;
         };

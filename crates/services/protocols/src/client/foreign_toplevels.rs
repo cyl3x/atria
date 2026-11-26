@@ -119,6 +119,7 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.toplevels.count();
         match event {
             ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } => {
                 match &mut state.toplevels {
@@ -144,6 +145,7 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.toplevels.count();
         let Some(live) = &mut state.toplevels else {
             return;
         };
@@ -187,6 +189,7 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.toplevels.count();
         if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
             match &mut state.toplevels {
                 Some(live) => {
@@ -208,6 +211,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.toplevels.count();
         let Some(live) = &mut state.toplevels else {
             return;
         };

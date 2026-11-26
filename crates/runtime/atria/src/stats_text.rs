@@ -924,6 +924,10 @@ pub(crate) mod tests {
                 job_wall_max_us: 55_000,
                 job_cpu_us: 22_000,
                 job_cpu_max_us: 11_000,
+                parts: vec![atria_ipc::Part {
+                    name: "events".into(),
+                    runs: 31,
+                }],
             }],
             caches: vec![Cache {
                 name: "icons".into(),

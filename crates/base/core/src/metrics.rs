@@ -13,6 +13,10 @@
 //! thread-CPU reads per poll and a short lock when it ends; a blocking job, two clock reads and a
 //! thread-CPU read. Nothing runs on a timer, so an idle shell stays idle.
 //!
+//! **Events:** a source that dispatches many kinds of events at once can count each kind under
+//! its own name with an [`EventCounter`]: one relaxed atomic increment per event, no allocation,
+//! no lock. The kinds are rows among the service's parts, with their runs and no time.
+//!
 //! **Attribution** goes through the service's task: a blocking job started from a task the
 //! service's calls run on counts for the service too; one started from outside lands under
 //! [`OTHER`] unless [`spawn_blocking_as`] names a label.
@@ -75,13 +79,45 @@ pub(crate) struct Counters {
     parts: Mutex<Vec<Part>>,
     /// The work items that run now, set when they change.
     work: Mutex<Vec<WorkState>>,
+    /// The kinds of events the service counts itself, by name.
+    events: Mutex<Vec<(&'static str, Arc<AtomicU64>)>>,
 }
 
 impl Counters {
+    fn event_counter(&self, name: &'static str) -> EventCounter {
+        let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, count)) = events.iter().find(|(known, _)| *known == name) {
+            return EventCounter(Arc::clone(count));
+        }
+        let count = Arc::new(AtomicU64::new(0));
+        events.push((name, Arc::clone(&count)));
+        EventCounter(count)
+    }
+
     /// Whether a blocking job the service started after the start `mark` hasn't finished.
     pub(crate) fn jobs_out(&self, mark: u64) -> bool {
         self.in_flight.after(mark)
     }
+}
+
+/// Counts one kind of event of a service under a name, as a row of [`ServiceMetrics::parts`].
+#[derive(Debug, Clone, Default)]
+pub struct EventCounter(Arc<AtomicU64>);
+
+impl EventCounter {
+    /// Counts one event.
+    pub fn count(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The counter of the events called `name` of the service whose task is running: the same one for
+/// every call with one name. Outside a service's task the counter counts for nobody.
+#[must_use]
+pub fn event_counter(name: &'static str) -> EventCounter {
+    CURRENT
+        .try_with(|counters| counters.event_counter(name))
+        .unwrap_or_default()
 }
 
 /// Counts the starts of calls and blocking jobs, which [`Out`] orders.
@@ -347,7 +383,20 @@ fn add(row: &mut ServiceMetrics, counters: &Counters) {
             .iter()
             .cloned(),
     );
-    for part in parts {
+    let events: Vec<(&'static str, u64)> = counters
+        .events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(name, count)| (*name, load(count)))
+        .filter(|(_, runs)| *runs > 0)
+        .collect();
+    let counted = events.into_iter().map(|(name, runs)| Part {
+        name,
+        runs,
+        ..Part::default()
+    });
+    for part in parts.into_iter().chain(counted) {
         let into = if let Some(index) = row.parts.iter().position(|row| row.name == part.name) {
             row.parts.get_mut(index)
         } else {
@@ -632,6 +681,28 @@ mod tests {
     async fn a_job_outside_a_service_counts_as_other() {
         spawn_blocking(|| ()).await.unwrap();
         assert!(named(OTHER).jobs >= 1);
+    }
+
+    #[tokio::test]
+    async fn events_are_parts_by_name_with_runs_and_no_time() {
+        let registered = Registered::new("metrics-events");
+        metered(Arc::clone(registered.counters()), async {
+            let (a, again) = (event_counter("a"), event_counter("a"));
+            a.count();
+            again.count();
+            event_counter("b").count();
+            // never counted: no row
+            drop(event_counter("c"));
+        })
+        .await;
+        let metrics = named("metrics-events");
+        let rows: Vec<(&str, u64, u64)> = metrics
+            .parts
+            .iter()
+            .map(|part| (part.name.as_str(), part.runs, part.wall_us))
+            .collect();
+        assert_eq!(rows, [("a", 2, 0), ("b", 1, 0)]);
+        event_counter("outside").count();
     }
 
     #[tokio::test]

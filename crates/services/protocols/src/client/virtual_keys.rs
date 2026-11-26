@@ -540,6 +540,7 @@ impl Dispatch<WlKeyboard, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        state.events.virtual_keys.count();
         if let wl_keyboard::Event::Keymap {
             format: WEnum::Value(KeymapFormat::XkbV1),
             fd,

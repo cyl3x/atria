@@ -38,6 +38,7 @@ macro_rules! data_control_dispatch {
                 _conn: &Connection,
                 _qh: &QueueHandle<Self>,
             ) {
+                state.events.clipboard.count();
                 match event {
                     $device_event::Event::DataOffer { id } => {
                         state.clipboard_offer(Offer::$variant(id));
@@ -72,6 +73,7 @@ macro_rules! data_control_dispatch {
                 _conn: &Connection,
                 _qh: &QueueHandle<Self>,
             ) {
+                state.events.clipboard.count();
                 if let $offer_event::Event::Offer { mime_type } = event {
                     state.clipboard_mime(&proxy.id(), mime_type);
                 }
@@ -87,6 +89,7 @@ macro_rules! data_control_dispatch {
                 _conn: &Connection,
                 _qh: &QueueHandle<Self>,
             ) {
+                state.events.clipboard.count();
                 match event {
                     $source_event::Event::Send { fd, .. } => {
                         let bytes = Arc::clone(bytes);

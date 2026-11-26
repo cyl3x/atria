@@ -93,6 +93,7 @@ impl Dispatch<WlOutput, u32> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         if let wl_output::Event::Name { name: output_name } = event
             && let Some(output) = state.outputs.get_mut(name)
         {
@@ -116,6 +117,7 @@ impl Dispatch<ZxdgOutputV1, u32> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         if let zxdg_output_v1::Event::LogicalSize { width, height } = event {
             let scale = state
                 .outputs

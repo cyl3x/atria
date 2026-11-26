@@ -47,8 +47,8 @@ pub use file_watch::{
 pub use image::{CacheStats, Cached, Image, ImageAnswer, ImageCache, Picture, Pixels};
 pub use memory::{lock_pages, protect_memory};
 pub use metrics::{
-    OTHER, PartMetrics, ServiceMetrics, WorkState, counted, ended_blocking_cpu, service_metrics,
-    spawn_blocking, spawn_blocking_as,
+    EventCounter, OTHER, PartMetrics, ServiceMetrics, WorkState, counted, ended_blocking_cpu,
+    event_counter, service_metrics, spawn_blocking, spawn_blocking_as,
 };
 pub use process::{
     Followed, MAX_LINE, MAX_OUTPUT, MAX_STDERR, Output, Process, ProcessError, STOP_PATIENCE,

@@ -920,6 +920,7 @@ mod tests {
                 job_wall_max_us: 55_000,
                 job_cpu_us: 22_000,
                 job_cpu_max_us: 11_000,
+                ..Task::default()
             }],
             caches: vec![Cache {
                 name: "icons".into(),

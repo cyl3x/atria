@@ -25,6 +25,9 @@ const SERVICES_THREADS: &str = "services";
 /// How many threads the threads line names, the busiest first.
 const TOP_THREADS: usize = 5;
 
+/// How many parts a wakeups suspect names, the most often first.
+const TOP_PARTS: usize = 3;
+
 /// The unit rates are shown in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Per {
@@ -61,6 +64,8 @@ struct TaskRate {
     job_cpu_us: u64,
     /// Since start, not in the sample: a maximum has no rate.
     job_wall_max_us: u64,
+    /// How often its parts ran in the sample, the most often first; none that didn't.
+    parts: Vec<(String, u64)>,
     /// The UI thread's time applying the globals' updates.
     apply_us: u64,
 }
@@ -76,6 +81,23 @@ impl TaskRate {
 
     fn wakeups(&self) -> u64 {
         self.polls.saturating_add(self.jobs)
+    }
+
+    /// The parts that ran most, with their rates: `toplevels 9.5/s, events 9.6/s`.
+    fn busiest_parts(&self, seconds: f64) -> String {
+        let rate = |runs: u64| {
+            if seconds > 0.0 {
+                float(runs) / seconds
+            } else {
+                0.0
+            }
+        };
+        self.parts
+            .iter()
+            .take(TOP_PARTS)
+            .map(|(name, runs)| format!("{name} {:.1}/s", rate(*runs)))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -268,9 +290,11 @@ impl Rates {
             }
             let wakeups = self.rate(task.wakeups(), Per::Second);
             if wakeups > WAKEUPS_PER_SECOND {
+                let parts = task.busiest_parts(self.seconds);
                 suspects.push(format!(
-                    "{}: {wakeups:.1} wakeups per second (polls and blocking jobs), over the idle budget of {WAKEUPS_PER_SECOND}",
-                    task.name
+                    "{}: {wakeups:.1} wakeups per second (polls and blocking jobs), over the idle budget of {WAKEUPS_PER_SECOND}{}",
+                    task.name,
+                    if parts.is_empty() { String::new() } else { format!("; most often: {parts}") },
                 ));
             }
             let cpu = self.rate(task.busy_us(), Per::Minute);
@@ -352,8 +376,28 @@ fn task_rate(task: &Task, earlier: &Task, before: &Stats, after: &Stats) -> Task
         job_wall_us: task.job_wall_us.saturating_sub(earlier.job_wall_us),
         job_cpu_us: task.job_cpu_us.saturating_sub(earlier.job_cpu_us),
         job_wall_max_us: task.job_wall_max_us,
+        parts: parts_run(task, earlier),
         apply_us: applied(after).saturating_sub(applied(before)),
     }
+}
+
+/// The parts that ran since `earlier`, the most often first.
+fn parts_run(task: &Task, earlier: &Task) -> Vec<(String, u64)> {
+    let mut parts: Vec<(String, u64)> = task
+        .parts
+        .iter()
+        .map(|part| {
+            let before = earlier
+                .parts
+                .iter()
+                .find(|before| before.name == part.name)
+                .map_or(0, |before| before.runs);
+            (part.name.clone(), part.runs.saturating_sub(before))
+        })
+        .filter(|(_, runs)| *runs > 0)
+        .collect();
+    parts.sort_by_key(|(_, runs)| std::cmp::Reverse(*runs));
+    parts
 }
 
 #[expect(
@@ -463,6 +507,28 @@ mod tests {
         let suspects = Rates::between(&before, &after).suspects();
         assert!(
             suspects[0].contains("6.0 wakeups per second"),
+            "{suspects:?}"
+        );
+    }
+
+    #[test]
+    fn the_wakeups_suspect_names_the_parts_that_ran_most() {
+        let part = |name: &str, runs| atria_ipc::Part {
+            name: name.into(),
+            runs,
+        };
+        let before = stats(0, 0, system(0, 0, 0, 0), 0);
+        let mut after = stats(10_000, 20, system(60, 0, 0, 0), 0);
+        after.tasks[0].parts = vec![
+            part("start", 1),
+            part("events", 60),
+            part("toplevels", 95),
+            part("idle", 3),
+            part("clipboard", 2),
+        ];
+        let suspects = Rates::between(&before, &after).suspects();
+        assert!(
+            suspects[0].ends_with("of 2; most often: toplevels 9.5/s, events 6.0/s, idle 0.3/s"),
             "{suspects:?}"
         );
     }

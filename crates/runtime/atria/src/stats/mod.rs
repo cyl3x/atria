@@ -53,6 +53,14 @@ fn tasks(
             job_wall_max_us: metrics.job_wall_max_us,
             job_cpu_us: metrics.job_cpu_us,
             job_cpu_max_us: metrics.job_cpu_max_us,
+            parts: metrics
+                .parts
+                .into_iter()
+                .map(|part| atria_ipc::Part {
+                    name: part.name,
+                    runs: part.runs,
+                })
+                .collect(),
         })
         .collect()
 }

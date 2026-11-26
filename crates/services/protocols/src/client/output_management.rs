@@ -339,6 +339,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         match event {
             zwlr_output_manager_v1::Event::Head { head } => match &mut state.management {
                 Some(live) => {
@@ -384,6 +385,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         let Some(live) = &mut state.management else {
             return;
         };
@@ -443,6 +445,7 @@ impl Dispatch<ZwlrOutputModeV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         let Some(live) = &mut state.management else {
             return;
         };
@@ -477,6 +480,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ()> for Client {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        state.events.outputs.count();
         let verdict = match event {
             zwlr_output_configuration_v1::Event::Succeeded => Verdict::Succeeded,
             zwlr_output_configuration_v1::Event::Failed => Verdict::Failed,
