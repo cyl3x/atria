@@ -266,8 +266,45 @@
           exec ${headless-command}/bin/headless "$@"
         '';
       };
+      # mold links dev builds; package builds keep the default linker
+      devShell = (craneLib.devShell.override {
+        mkShell = pkgs.mkShell.override { stdenv = pkgs.stdenvAdapters.useMoldLinker pkgs.clangStdenv; };
+      }) {
+        inputsFrom = [ atria ];
+        # the tools the tests start themselves, for a test run outside `headless run`, as programs only: a
+        # package's headers would go into every compiler call (NIX_CFLAGS_COMPILE), and the compositors' and
+        # Qt tools' pass the kernel's limit on one argument
+        packages = [ (pkgs.buildEnv {
+          name = "atria-dev-tools";
+          pathsToLink = [ "/bin" "/share" ];
+          paths = testTools ++ (with pkgs; [
+            headless
+            sway-unwrapped
+            # the second compositor of the headless session (docs/testing.md, "Hyprland")
+            hyprland
+            labwc
+            # `headless watch`
+            wayvnc
+            (slintTool slint-lsp "sha256-6KOlnDcaurRsXdQmgcyjLPyDMFpe+D1CgJPyFtiKb78=" "sha256-x+DrL82HT6r2uubapJE3Yig6tcgRexzI0HtNI3az++w=")
+            (slintTool slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=")
+            cargo-deny
+            cargo-machete
+            # the justfile's commands, and the shell-script check `just all` runs
+            just
+            shellcheck
+            # the README media (cargo run -p atria-e2e --example media)
+            ffmpeg
+            foot
+            swaybg
+            # the icons of the media run, set in examples' media.toml
+            papirus-icon-theme
+          ]);
+        }) ];
+        RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
+        ATRIA_TEST_PAM_MODULES = pamModules;
+      };
     in {
-      inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell;
+      inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell devShell;
 
       # what every check builds first; CI keys its store cache on this derivation, which only manifests, the lock files and the build setup change
       ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless; };
@@ -276,6 +313,17 @@
         # the wrapper's build runs shellcheck
         inherit atria;
         headless-command = headless;
+
+        # cargo's build scripts call `cc` and `clang` in the dev shell, with every input's headers in the flags
+        dev-shell = devShell.overrideAttrs (_: {
+          phases = [ "buildPhase" ];
+          buildPhase = ''
+            printf 'int main(void) { return 0; }\n' > t.c
+            cc -c t.c
+            clang -c t.c
+            touch $out
+          '';
+        });
 
         # the crate and its tests: the library the kit and the runner use, and the command
         headless = craneLib.cargoTest (commonArgs // testProfile // {
@@ -476,37 +524,6 @@
         '';
       };
 
-      # mold links dev builds; package builds keep the default linker
-      devShell = (craneLib.devShell.override {
-        mkShell = pkgs.mkShell.override { stdenv = pkgs.stdenvAdapters.useMoldLinker pkgs.clangStdenv; };
-      }) {
-        inputsFrom = [ atria ];
-        # the tools the tests start themselves, for a test run outside `headless run`
-        packages = testTools ++ (with pkgs; [
-          headless
-          sway-unwrapped
-          # the second compositor of the headless session (docs/testing.md, "Hyprland")
-          hyprland
-          labwc
-          # `headless watch`
-          wayvnc
-          (slintTool slint-lsp "sha256-6KOlnDcaurRsXdQmgcyjLPyDMFpe+D1CgJPyFtiKb78=" "sha256-x+DrL82HT6r2uubapJE3Yig6tcgRexzI0HtNI3az++w=")
-          (slintTool slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=")
-          cargo-deny
-          cargo-machete
-          # the justfile's commands, and the shell-script check `just all` runs
-          just
-          shellcheck
-          # the README media (cargo run -p atria-e2e --example media)
-          ffmpeg
-          foot
-          swaybg
-          # the icons of the media run, set in examples' media.toml
-          papirus-icon-theme
-        ]);
-        RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
-        ATRIA_TEST_PAM_MODULES = pamModules;
-      };
     };
   in {
     packages = forEachSystem (pkgs: rec {

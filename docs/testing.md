@@ -34,6 +34,7 @@ A service's `ui/<name>.slint` has a `check_generated` test, and a failing check 
 | `options-doc` | The NixOS and home-manager option pages match the modules. |
 | `modules`, `modules-stable`, `config-check`, `greeter-session` | The modules evaluate on the pinned and the stable nixpkgs, and what they write loads. |
 | `atria`, `headless`, `pinentry`, `lock-auth` | The package builds, the session tools build and shellcheck, and the helpers link only what they should. |
+| `dev-shell` | `cc` and `clang` compile in the development shell, which cargo's build scripts need. |
 | `end-to-end`, `e2e`, `bench` | The end-to-end shell and the end-to-end binaries in headless sessions, and the benchmark's gates ([below](#end-to-end-tests), [Benchmark](#benchmark)). |
 | `greeter-vm`, `lock-vm`, `polkit-vm` | The greeter, the lock and the Polkit agent with real PAM, logind and polkitd in a VM. |
 
