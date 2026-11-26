@@ -6,6 +6,10 @@
 version = "0.28.0"
 sha256 = "bdd6dfbb6f827356c8a284b9b7ab83828d6d630fe5457aa59f56092ee49f407a"
 
+[i-slint-compiler]
+version = "1.19.0"
+sha256 = "aba9cffaff13694d0123a43f3cb1dad6e6df9ba8fb7dcffad882aaed87e0cef0"
+
 [i-slint-core]
 version = "1.19.0"
 sha256 = "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006"

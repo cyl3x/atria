@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] llr: share the geometry struct type between elements
+
+lower_geometry builds the same `{x, y, width, height}` `Struct` type, a
+BTreeMap of four `LogicalLength` fields, for every element, and wraps
+it in a new `Arc`. A config with a few thousand elements keeps a few
+thousand identical copies of it for as long as the llr lives.
+
+Build the type once per thread and clone the `Arc`. The values map is
+unchanged: it differs per element.
+
+Retained heap after compiling, `glibc` mallinfo2 `uordblks` after a
+trim, debug build, software renderer, 64-bit Linux:
+
+  config        bindings   before    after
+  greeter            303   3.3 MB   3.2 MB
+  config A          4283  23.1 MB  22.4 MB
+  config B          6866  35.7 MB  34.7 MB
+  config C          8646  43.7 MB  42.3 MB
+  config D          4403  24.3 MB  23.5 MB
+
+Risks: the type is shared by identity, so nothing may mutate it through
+`Arc::get_mut` or `make_mut`. Nothing in the compiler does. A
+`thread_local` keeps one `Arc` per compiling thread alive until the
+thread ends.
+---
+ llr/lower_to_item_tree.rs | 27 ++++++++++++++++++---------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/llr/lower_to_item_tree.rs b/llr/lower_to_item_tree.rs
+index 5ad9ebc..50a41b2 100644
+--- a/llr/lower_to_item_tree.rs
++++ b/llr/lower_to_item_tree.rs
+@@ -1234,19 +1234,28 @@ fn collect_testable_properties(
+     result
+ }
+ 
++const GEOMETRY_FIELDS: [&str; 4] = ["x", "y", "width", "height"];
++
++thread_local! {
++    /// The type of every element's geometry: one `Arc` shared instead of one allocation per element.
++    static GEOMETRY_TYPE: Arc<Struct> = Arc::new(Struct::new(
++        GEOMETRY_FIELDS.into_iter().map(|f| (f.into(), Type::LogicalLength)).collect(),
++        StructName::None,
++    ));
++}
++
+ fn lower_geometry(
+     geom: &crate::object_tree::GeometryProps,
+     ctx: &ExpressionLoweringCtx<'_>,
+ ) -> super::Expression {
+-    let mut fields = BTreeMap::default();
+-    let mut values = BTreeMap::default();
+-    for (f, v) in [("x", &geom.x), ("y", &geom.y), ("width", &geom.width), ("height", &geom.height)]
+-    {
+-        fields.insert(f.into(), Type::LogicalLength);
+-        values
+-            .insert(f.into(), super::Expression::PropertyReference(ctx.map_property_reference(v)));
+-    }
+-    super::Expression::Struct { ty: Arc::new(Struct::new(fields, StructName::None)), values }
++    let values = [&geom.x, &geom.y, &geom.width, &geom.height]
++        .into_iter()
++        .zip(GEOMETRY_FIELDS)
++        .map(|(v, f)| {
++            (f.into(), super::Expression::PropertyReference(ctx.map_property_reference(v)))
++        })
++        .collect();
++    super::Expression::Struct { ty: GEOMETRY_TYPE.with(Arc::clone), values }
+ }
+ 
+ /// Call the given function for each constant property in the Component so one can set

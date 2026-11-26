@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] llr: Expression::Struct values as a sorted boxed slice
+
+`llr::Expression::Struct` holds its field values in a
+`BTreeMap<SmolStr, Expression>`. A B-tree leaf is a fixed array of
+eleven slots, allocated whole for the first entry: with
+`size_of::<Expression>()` about 136 bytes, a struct literal of two to
+four fields takes a 1776-byte node for 300 to 640 bytes of payload. In
+a config of a few thousand bindings, these nodes are about a sixth of what
+the lowering keeps.
+
+`ty` already fixes the fields, so store the values as a
+`Box<[(SmolStr, Expression)]>` sorted by field name, which is the
+order a BTreeMap iterates in, in a new `StructValues` type. It offers
+the lookups and iterators the BTreeMap did (`get`, `get_mut`,
+`contains_key`, `iter`, `keys`, `values`, indexing by name, collecting
+from an iterator, conversion from a BTreeMap) with the same iteration
+order, so the output of the generators and of the pretty printer is
+unchanged. `get` is a binary search. Collecting keeps the last value of
+a repeated field, as the BTreeMap did. With the `serde` feature the
+type is serialized as the map it was.
+
+Constructors that collect an iterator need no change; those that insert
+into a BTreeMap first convert it with `.into()`. Readers in this crate,
+in the Rust, C++ and slint-sc generators, and in `slint-interpreter`
+compile unchanged. Built with the `rust`, `cpp`, `slint-sc` and `serde`
+features; the `python` generator was not built.
+
+Retained heap after compiling, `glibc` mallinfo2 `uordblks` after a
+trim, debug build, software renderer, 64-bit Linux, on top of the
+previous change:
+
+  config        bindings   before    after
+  greeter            303   3.2 MB   3.0 MB
+  config A          4283  22.4 MB  18.2 MB
+  config B          6866  34.7 MB  27.8 MB
+  config C          8646  42.3 MB  34.9 MB
+  config D          4403  23.5 MB  19.5 MB
+
+Risks: an insertion into the values after construction is a rebuild
+now, which nothing in the compiler does after lowering; an upstream
+version must also adapt any other reader that names the BTreeMap type.
+---
+ llr/expression.rs              | 113 ++++++++++++++++++++++++++++++++-
+ llr/lower_expression.rs        |   2 +-
+ llr/lower_layout_expression.rs |   8 +--
+ 3 files changed, 117 insertions(+), 6 deletions(-)
+
+diff --git a/llr/expression.rs b/llr/expression.rs
+index 7ca853a..ecad158 100644
+--- a/llr/expression.rs
++++ b/llr/expression.rs
+@@ -20,6 +20,117 @@ use alloc::vec::Vec;
+ use either::Either;
+ use smol_str::SmolStr;
+ 
++/// The field values of an [`Expression::Struct`], sorted by field name, which is the order a
++/// `BTreeMap` iterates in. A `BTreeMap` leaf node reserves eleven slots however few entries it
++/// holds, so a struct literal of a few fields costs several times its payload; this keeps exactly
++/// the entries.
++#[derive(Debug, Clone, Default)]
++pub struct StructValues(Box<[(SmolStr, Expression)]>);
++
++impl StructValues {
++    pub fn get(&self, name: &str) -> Option<&Expression> {
++        let index = self.0.binary_search_by(|(field, _)| field.as_str().cmp(name)).ok()?;
++        self.0.get(index).map(|(_, value)| value)
++    }
++
++    pub fn get_mut(&mut self, name: &str) -> Option<&mut Expression> {
++        let index = self.0.binary_search_by(|(field, _)| field.as_str().cmp(name)).ok()?;
++        self.0.get_mut(index).map(|(_, value)| value)
++    }
++
++    pub fn contains_key(&self, name: &str) -> bool {
++        self.get(name).is_some()
++    }
++
++    pub fn len(&self) -> usize {
++        self.0.len()
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.0.is_empty()
++    }
++
++    /// The entries in field-name order.
++    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&SmolStr, &Expression)> + Clone {
++        self.0.iter().map(|(field, value)| (field, value))
++    }
++
++    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&SmolStr, &mut Expression)> {
++        self.0.iter_mut().map(|(field, value)| (&*field, value))
++    }
++
++    pub fn keys(&self) -> impl ExactSizeIterator<Item = &SmolStr> + Clone {
++        self.0.iter().map(|(field, _)| field)
++    }
++
++    pub fn values(&self) -> impl ExactSizeIterator<Item = &Expression> + Clone {
++        self.0.iter().map(|(_, value)| value)
++    }
++
++    pub fn values_mut(&mut self) -> impl ExactSizeIterator<Item = &mut Expression> {
++        self.0.iter_mut().map(|(_, value)| value)
++    }
++}
++
++/// As a `BTreeMap`'s: when a field repeats, the last value stays.
++impl FromIterator<(SmolStr, Expression)> for StructValues {
++    fn from_iter<I: IntoIterator<Item = (SmolStr, Expression)>>(entries: I) -> Self {
++        let mut entries: Vec<_> = entries.into_iter().collect();
++        entries.sort_by(|(a, _), (b, _)| a.cmp(b));
++        let mut sorted: Vec<(SmolStr, Expression)> = Vec::with_capacity(entries.len());
++        for entry in entries {
++            match sorted.last_mut() {
++                Some(last) if last.0 == entry.0 => *last = entry,
++                _ => sorted.push(entry),
++            }
++        }
++        Self(sorted.into_boxed_slice())
++    }
++}
++
++impl core::ops::Index<&str> for StructValues {
++    type Output = Expression;
++    fn index(&self, name: &str) -> &Expression {
++        self.get(name).expect("no such field")
++    }
++}
++
++impl From<BTreeMap<SmolStr, Expression>> for StructValues {
++    fn from(values: BTreeMap<SmolStr, Expression>) -> Self {
++        Self(values.into_iter().collect())
++    }
++}
++
++impl IntoIterator for StructValues {
++    type Item = (SmolStr, Expression);
++    type IntoIter = alloc::vec::IntoIter<(SmolStr, Expression)>;
++    fn into_iter(self) -> Self::IntoIter {
++        self.0.into_vec().into_iter()
++    }
++}
++
++impl<'a> IntoIterator for &'a StructValues {
++    type Item = (&'a SmolStr, &'a Expression);
++    type IntoIter = Box<dyn Iterator<Item = (&'a SmolStr, &'a Expression)> + 'a>;
++    fn into_iter(self) -> Self::IntoIter {
++        Box::new(self.iter())
++    }
++}
++
++#[cfg(feature = "serde")]
++impl serde::Serialize for StructValues {
++    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
++        serializer.collect_map(self.iter())
++    }
++}
++
++#[cfg(feature = "serde")]
++impl<'de> serde::Deserialize<'de> for StructValues {
++    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
++        Ok(BTreeMap::<SmolStr, Expression>::deserialize(deserializer)?.into())
++    }
++}
++
+ #[derive(Debug, Clone)]
+ #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+ pub enum ArrayOutput {
+@@ -227,7 +338,7 @@ pub enum Expression {
+     Struct {
+         #[cfg_attr(feature = "serde", serde(with = "crate::llr::serialize::structure"))]
+         ty: Arc<crate::langtype::Struct>,
+-        values: BTreeMap<SmolStr, Expression>,
++        values: StructValues,
+     },
+ 
+     EasingCurve(EasingCurve),
+diff --git a/llr/lower_expression.rs b/llr/lower_expression.rs
+index 5e78963..cf7e96a 100644
+--- a/llr/lower_expression.rs
++++ b/llr/lower_expression.rs
+@@ -980,7 +980,7 @@ pub fn make_struct(
+     values: impl IntoIterator<Item = (&'static str, llr_Expression)>,
+ ) -> llr_Expression {
+     let ty = crate::typeregister::builtin_structs::get(&name);
+-    let values: BTreeMap<_, _> =
++    let values: super::StructValues =
+         values.into_iter().map(|(field, value)| (SmolStr::new(field), value)).collect();
+     debug_assert!(values.keys().eq(ty.fields.keys()), "{name:?} doesn't match its definition");
+     llr_Expression::Struct { ty, values }
+diff --git a/llr/lower_layout_expression.rs b/llr/lower_layout_expression.rs
+index 65ed5a3..4511a63 100644
+--- a/llr/lower_layout_expression.rs
++++ b/llr/lower_layout_expression.rs
+@@ -1145,7 +1145,7 @@ fn make_layout_cell_data_struct(
+     if let Some(order) = order {
+         values.insert("layout-order".into(), order);
+     }
+-    llr_Expression::Struct { ty, values }
++    llr_Expression::Struct { ty, values: values.into() }
+ }
+ 
+ #[derive(Clone)]
+@@ -1440,7 +1440,7 @@ fn clamp_wrapping_flex_cross_preferred(
+     let mut values =
+         ty.fields.keys().map(|p| (p.clone(), stored_field(p))).collect::<BTreeMap<_, _>>();
+     values.insert("preferred".into(), new_preferred);
+-    let clamped_struct = llr_Expression::Struct { ty: ty.clone(), values };
++    let clamped_struct = llr_Expression::Struct { ty: ty.clone(), values: values.into() };
+ 
+     // When the direction is known at compile time to be the main axis, clamp
+     // unconditionally. When it is only known at runtime, clamp only in the
+@@ -1916,7 +1916,7 @@ pub(crate) fn get_root_layout_info_v(
+                 name: "layout_info_v_at_preferred_width".into(),
+                 value: at_preferred_width.into(),
+             },
+-            llr_Expression::Struct { ty, values },
++            llr_Expression::Struct { ty, values: values.into() },
+         ]
+         .into(),
+     )
+@@ -2129,7 +2129,7 @@ fn override_layout_info(
+     {
+         values.insert(s.into(), llr_Expression::PropertyReference(ctx.map_property_reference(nr)));
+     }
+-    llr_Expression::CodeBlock([store, llr_Expression::Struct { ty, values }].into())
++    llr_Expression::CodeBlock([store, llr_Expression::Struct { ty, values: values.into() }].into())
+ }
+ 
+ // Called for repeated components in a grid layout, to generate code to provide input for organize_grid_layout().

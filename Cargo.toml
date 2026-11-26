@@ -242,3 +242,5 @@ femtovg = { path = "vendor/femtovg" }
 i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
 # an animated binding's first change to the value it already shows does not animate
 i-slint-core = { path = "vendor/i-slint-core" }
+# the compiled config's heap: shared and smaller data structures
+i-slint-compiler = { path = "vendor/i-slint-compiler" }
