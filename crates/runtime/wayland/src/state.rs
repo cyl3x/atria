@@ -38,7 +38,7 @@ use popups::{PopupRole, PopupStart, PopupsToClose};
 use std::{
     mem,
     rc::{Rc, Weak},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use toplevels::{ToplevelRole, send_toplevel_state};
 
@@ -105,6 +105,10 @@ use crate::{
     transfer::Transfers,
     window::{self, LayerWindow, Request},
 };
+
+/// How long a layer surface waits for the configure that answers its new size, which only a
+/// compositor that doesn't send one makes pass.
+const CONFIGURE_WAIT: Duration = Duration::from_millis(200);
 
 /// The Wayland part of a shown window.
 struct Surface {
@@ -187,6 +191,12 @@ impl Surface {
     }
 
     /// Whether this is a popup of `parent` that takes keys: not a tooltip.
+    /// Whether a configure for the size last asked for is awaited: drawing now would commit a
+    /// buffer of the old size, and the configure draws again.
+    fn resizing(&self) -> bool {
+        matches!(&self.role, Role::Layer(role) if role.resize_until.is_some())
+    }
+
     fn takes_keys_over(&self, parent: &Self) -> bool {
         matches!(&self.role, Role::Popup(role) if !role.tooltip && role.parent == *parent.wl_surface())
     }
@@ -549,6 +559,9 @@ impl State {
             return;
         };
         surface.size = size;
+        if let Role::Layer(role) = &mut surface.role {
+            role.resize_until = None;
+        }
         self.apply_configure(index);
     }
 
@@ -673,7 +686,11 @@ impl State {
         if new_layer {
             role.layer.set_layer(sctk_layer(config.layer));
         }
-        role.requested = config.anchor.requested_size(window.preferred_size());
+        let requested = config.anchor.requested_size(window.preferred_size());
+        if requested != role.requested {
+            role.requested = requested;
+            role.resize_until = Some(Instant::now() + CONFIGURE_WAIT);
+        }
         role.touch_keyboard &= config.keyboard == KeyboardInteractivity::OnDemand;
         place(
             &role.layer,
@@ -767,7 +784,35 @@ impl State {
             role.requested = requested;
             role.layer.set_size(requested.0, requested.1);
             role.layer.commit();
+            role.resize_until = Some(Instant::now() + CONFIGURE_WAIT);
         }
+    }
+
+    /// Ends the wait for a configure that didn't come, so the window draws at the size it has.
+    pub(crate) fn expire_resizes(&mut self) {
+        let now = Instant::now();
+        for surface in &mut self.surfaces {
+            let Role::Layer(role) = &mut surface.role else {
+                continue;
+            };
+            if role.resize_until.is_some_and(|until| until <= now) {
+                role.resize_until = None;
+                tracing::debug!(size = ?role.requested, "no configure for the size asked: drawing at the size it has");
+            }
+        }
+    }
+
+    /// How long until the wait for the nearest configure ends, if any is awaited.
+    pub(crate) fn resize_wait_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.surfaces
+            .iter()
+            .filter_map(|surface| match &surface.role {
+                Role::Layer(role) => role.resize_until,
+                _ => None,
+            })
+            .map(|until| until.saturating_duration_since(now))
+            .min()
     }
 
     /// Applies the size a configure gave a surface; the first one gives it its EGL surface.
@@ -860,6 +905,7 @@ impl State {
         }) || self.surfaces.iter().any(|surface| {
             surface.configured
                 && !surface.frame_pending
+                && !surface.resizing()
                 && surface
                     .window
                     .upgrade()
@@ -872,7 +918,7 @@ impl State {
         let mut lock_drew = false;
         let mut gl_failed = false;
         for surface in &mut self.surfaces {
-            if !surface.configured || surface.frame_pending {
+            if !surface.configured || surface.frame_pending || surface.resizing() {
                 continue;
             }
             let Some(window) = surface.window.upgrade() else {

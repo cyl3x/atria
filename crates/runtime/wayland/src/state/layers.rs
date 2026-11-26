@@ -8,7 +8,7 @@ use smithay_client_toolkit::shell::{
     WaylandSurface,
     wlr_layer::{self, LayerShellHandler, LayerSurface, LayerSurfaceConfigure, SurfaceKind},
 };
-use std::{cell::Cell, rc::Weak};
+use std::{cell::Cell, rc::Weak, time::Instant};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     protocol::wl_callback::{self, WlCallback},
@@ -23,6 +23,9 @@ pub(super) struct LayerRole {
     pub(super) config: LayerConfig,
     /// The logical size last asked for; 0 on axes where the surface stretches.
     pub(super) requested: (u32, u32),
+    /// Until when a configure for `requested` is waited for: the window draws at the size it has
+    /// after that, or at the configure's.
+    pub(super) resize_until: Option<Instant>,
     /// Whether a tapped text field has the keyboard placed exclusive (`touch_keyboard_wanted`).
     pub(super) touch_keyboard: bool,
     /// Whether a popup that grabs is open over the surface (`place_popup_keyboards`).
@@ -299,6 +302,7 @@ impl State {
                 inhibitor,
                 config,
                 requested,
+                resize_until: None,
                 touch_keyboard: false,
                 popup_keyboard: false,
                 zone: Cell::new(0),

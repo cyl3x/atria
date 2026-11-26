@@ -1,9 +1,9 @@
-//! One frame per update: a window draws once for a change of its content, with an animated
-//! property evaluated or not, and an auto-sized window draws once at its new size.
+//! One frame per update: a window draws once for an update that arrives as two wake-ups of the
+//! event loop, and an auto-sized window draws once at its new size.
 
 use std::time::Duration;
 
-use atria_e2e::{Shell, expect, repo};
+use atria_e2e::{Session, Shell, expect, repo};
 
 use super::{SHELL, wait};
 
@@ -36,6 +36,30 @@ fn one_frame_per_update_with_an_animated_length(software: bool) {
     assert_eq!(frames, 5, "the frames of five updates");
 }
 
+fn one_frame_per_size_change(software: bool) {
+    let shell = shell("crates/runtime/atria/tests/e2e/frames-resize", software);
+    let window = shell.window("test-frames-resize");
+    expect(&window).to_be_shown();
+    wait(Duration::from_millis(500));
+    let mark = shell.events().mark();
+    wait(UPDATES);
+    let of = |width: u64| {
+        mark.count_with("frame_committed", |fields| {
+            fields["window"] == "test-frames-resize"
+                && fields["width"] == width
+                && fields["height"] == 20
+        })
+    };
+    // the widths of updates 1 to 5: 80, 120, 40, 80, 120
+    let sizes = [of(40), of(80), of(120)];
+    let frames = mark.count_with("frame_committed", |fields| {
+        fields["window"] == "test-frames-resize"
+    });
+    assert_eq!(window.id("count").text(), TICKS);
+    assert_eq!(sizes, [1, 2, 2], "one frame at each new size");
+    assert_eq!(frames, 5, "no frame at another size");
+}
+
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn an_update_draws_one_frame_though_an_animated_length_is_evaluated() {
@@ -46,4 +70,36 @@ fn an_update_draws_one_frame_though_an_animated_length_is_evaluated() {
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn an_update_draws_one_frame_though_an_animated_length_is_evaluated_in_software() {
     one_frame_per_update_with_an_animated_length(true);
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn an_auto_sized_window_draws_one_frame_at_each_new_size() {
+    one_frame_per_size_change(false);
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn an_auto_sized_window_draws_one_frame_at_each_new_size_in_software() {
+    one_frame_per_size_change(true);
+}
+
+/// A compositor that answers no configure leaves the window drawing at the size it has.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_whose_new_size_is_never_answered_draws_at_the_size_it_has() {
+    let session = Session::require();
+    let shell = shell("crates/runtime/atria/tests/e2e/frames-resize", false);
+    let window = shell.window("test-frames-resize");
+    expect(&window).to_be_shown();
+    wait(Duration::from_millis(300));
+    let mark = shell.events().mark();
+    let frozen = session.freeze_compositor();
+    // the first update, a second after the start, asks for 80 px
+    wait(Duration::from_millis(1300));
+    let drawn = mark.count_with("frame_committed", |fields| {
+        fields["window"] == "test-frames-resize" && fields["width"] == 40
+    });
+    drop(frozen);
+    assert_eq!(drawn, 1, "one frame at the old size, once the wait is over");
 }

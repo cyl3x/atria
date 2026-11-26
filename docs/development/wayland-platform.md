@@ -71,7 +71,7 @@ A layer surface asks for a size; for content-sized surfaces (a switcher, an OSD,
 
 - The size comes from `WindowAdapter::update_window_properties`, which runs before `set_visible(true)` and again whenever a property it read changes; `properties.layout_constraints().preferred` is the content's size, with repeater rows counted from the first call.
 - The surface asks for the preferred size on every axis it does not stretch along, and 0 (the compositor decides) on axes anchored to both edges.
-- When the content changes while shown, ask for the new size (`set_size`, commit) and apply it on the next configure.
+- When the content changes while shown, ask for the new size (`set_size`, commit without a buffer) and draw on the configure that answers it, at that size: a frame at the old size would be drawn again at the new one. A compositor that sends none within 200 ms (`CONFIGURE_WAIT`) leaves the window drawing at the size it has, with a line at debug. A timer Slint schedules for right now, such as the one that reads the new preferred size, runs before the frame, so the first draw after a change already knows of the resize. `NormalWindow` and popups don't wait.
 
 ## Surfaces
 

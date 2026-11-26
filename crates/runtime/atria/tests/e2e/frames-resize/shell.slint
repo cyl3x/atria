@@ -1,0 +1,27 @@
+// An auto-sized window whose content changes width, for the frame tests in tests/e2e/frames.rs.
+// Every tick of the timer changes the text, up to five times. Test hook: the `test-frames-resize`
+// namespace, the `accessible-id` `count`.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Resizing inherits LayerWindow {
+    namespace: "test-frames-resize";
+    anchors: { top: true, left: true };
+    preferred-width: 40px * (1 + mod(root.ticks, 3));
+    preferred-height: 20px;
+    background: #202020;
+
+    property <int> ticks: 0;
+    Timer {
+        interval: 1s;
+        running: root.ticks < 5;
+        triggered => { root.ticks += 1; }
+    }
+
+    Text {
+        text: root.ticks;
+        color: white;
+        accessible-role: text;
+        accessible-id: "count";
+    }
+}

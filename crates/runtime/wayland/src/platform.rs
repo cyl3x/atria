@@ -448,6 +448,7 @@ impl Runtime {
                     self.state.key_repeat_in(),
                     self.state.transfers.next_deadline_in(Instant::now()),
                     self.state.drag_out_wait_in(),
+                    self.state.resize_wait_in(),
                 ]
                 .into_iter()
                 .flatten()
@@ -459,6 +460,7 @@ impl Runtime {
             self.state.expire_tokens();
             self.state.expire_transfers();
             self.state.expire_drag_out();
+            self.state.expire_resizes();
             self.state.settle_keyboard();
             self.state.repeat_held_key();
         }
@@ -470,6 +472,23 @@ impl Runtime {
 /// otherwise the due timers and the change handlers run alone, and the clock moves after all if
 /// they gave a window something to draw.
 fn update_slint(state: &mut State) {
+    run_slint(state);
+    // what Slint schedules for right now while it runs (a window's size follows a change of its
+    // layout that way) comes before the frame, so the frame draws what that settled
+    for _ in 0..ZERO_TIMER_PASSES {
+        if slint::platform::duration_until_next_timer_update() != Some(Duration::ZERO) {
+            break;
+        }
+        clock::run_due_timers();
+        ChangeTracker::run_change_handlers();
+    }
+}
+
+/// How often a loop iteration runs the timers that its timers made due; a timer that restarts
+/// itself at once doesn't hold the loop.
+const ZERO_TIMER_PASSES: usize = 8;
+
+fn run_slint(state: &mut State) {
     let animating = state.animating();
     let timer_due = slint::platform::duration_until_next_timer_update() == Some(Duration::ZERO);
     let start = state.clock.start(animating, timer_due);
