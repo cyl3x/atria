@@ -1,7 +1,7 @@
 //! Microseconds from a trigger to the first buffer on a surface that was not mapped at the
 //! trigger, read from a `WAYLAND_DEBUG` log (wall-clock time of day, UTC).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// What starts the clock of one trigger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,9 @@ pub(crate) fn latencies(log: &str, triggers: &[Trigger]) -> Vec<(String, i64)> {
     let mut found = Vec::new();
     let mut mapped: HashSet<&str> = HashSet::new();
     let mut snapshot: HashSet<&str> = HashSet::new();
+    // a layer surface's destroy unmaps its surface, which a client may reuse; a renderer that
+    // attaches no null buffer first (the software one) leaves that to the destroy
+    let mut layers: HashMap<&str, &str> = HashMap::new();
     let mut started = false;
     let mut origin = 0;
     for line in log.lines() {
@@ -109,6 +112,21 @@ pub(crate) fn latencies(log: &str, triggers: &[Trigger]) -> Vec<(String, i64)> {
         let Some(trigger) = triggers.get(found.len()) else {
             break;
         };
+        if line.contains(".get_layer_surface(") {
+            if let (Some((layer, _)), Some((number, _))) = (
+                objects(line, "zwlr_layer_surface_v1#").next(),
+                objects(line, "wl_surface#").next(),
+            ) {
+                layers.insert(layer, number);
+            }
+        } else if let Some((layer, _)) =
+            objects(line, "zwlr_layer_surface_v1#").find(|(_, rest)| rest.starts_with(".destroy("))
+        {
+            if let Some(number) = layers.remove(layer) {
+                mapped.remove(number);
+            }
+            continue;
+        }
         let mut buffer = false;
         let mut touched = None;
         if let Some(number) = surface(line, ".attach(") {
@@ -200,6 +218,18 @@ mod tests {
         let log = "\
 [01:00:00.100000] -> wl_surface#7.attach(wl_buffer#9, 0, 0)
 [01:00:00.200000] -> wl_surface#7.destroy()
+[01:00:01.300000] -> wl_surface#7.attach(wl_buffer#9, 0, 0)
+";
+        let got = latencies(log, &[trigger("a", Kind::Time, H + 1, "-")]);
+        assert_eq!(got, vec![("a".to_owned(), 300_000)]);
+    }
+
+    #[test]
+    fn a_destroyed_layer_surface_unmaps_the_surface_it_was_made_on() {
+        let log = "\
+[01:00:00.050000] -> zwlr_layer_shell_v1#6.get_layer_surface(new id zwlr_layer_surface_v1#26, wl_surface#7, nil, 2, \"a\")
+[01:00:00.100000] -> wl_surface#7.attach(wl_buffer#9, 0, 0)
+[01:00:00.200000] -> zwlr_layer_surface_v1#26.destroy()
 [01:00:01.300000] -> wl_surface#7.attach(wl_buffer#9, 0, 0)
 ";
         let got = latencies(log, &[trigger("a", Kind::Time, H + 1, "-")]);
