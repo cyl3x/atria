@@ -14,6 +14,7 @@ use std::{
     fmt,
     path::PathBuf,
     rc::Rc,
+    time::Duration,
 };
 
 use i_slint_compiler::{
@@ -21,6 +22,7 @@ use i_slint_compiler::{
     diagnostics::{ByteFormat, SourceLocation, Spanned},
     element_type::{ElementType, PropertyLookupMode},
     expression_tree::{BindingExpression, Callable, Expression},
+    expression_types::Unit,
     langtype::{StructName, Type},
     namedreference::NamedReference,
     native_class::PropertyVisibility,
@@ -29,7 +31,7 @@ use i_slint_compiler::{
     source_path::SourcePath,
 };
 
-use atria_core::definition::{Callable as Declared, Definition, GlobalDef, PropertyId};
+use atria_core::definition::{Callable as Declared, Definition, GlobalDef, PropertyId, RateAskDef};
 use atria_core::runtime::Tables;
 
 use crate::config::{self, Resolved};
@@ -89,6 +91,7 @@ const SHOWN_WHILE_STARTS_SHOWN: &str = "shown-while-starts-shown";
 const SHOWN_WHILE_READS_WATCHED: &str = "shown-while-reads-watched";
 const SECRET_FIELD_HANDLER_REPLACED: &str = "secret-field-handler-replaced";
 const CLICK_AREA_HANDLER_REPLACED: &str = "click-area-handler-replaced";
+const RATE_OVERRIDDEN: &str = "rate-overridden";
 
 /// Every rule's name, as `// atria: allow(<rule>)` takes it.
 #[cfg(test)]
@@ -111,6 +114,7 @@ pub(crate) const RULES: &[&str] = &[
     SHOWN_WHILE_READS_WATCHED,
     SECRET_FIELD_HANDLER_REPLACED,
     CLICK_AREA_HANDLER_REPLACED,
+    RATE_OVERRIDDEN,
 ];
 
 /// The lints of the config in `dir` against the services `definitions`, whose names `tables`
@@ -191,6 +195,7 @@ impl<'a> Linter<'a> {
             self.reveal_edge(&window.component);
             self.lock_transparent(&window.component);
             self.events(&window.component);
+            self.rate_overridden(&window.component);
             if window.showing == Showing::Always {
                 self.shown_while_starts_shown(&window.component);
             }
@@ -946,6 +951,71 @@ impl<'a> Linter<'a> {
         }
     }
 
+    /// A rate ask, `<property>-every(interval)`, that another read of the property in the same
+    /// window asks a shorter interval of, in its scope or one around it: the window follows the
+    /// shortest interval asked, so the ask changes nothing.
+    fn rate_overridden(&mut self, window: &Rc<Component>) {
+        let mut walk = RateWalk {
+            linter: self,
+            scopes: vec![0],
+            reads: Vec::new(),
+        };
+        walk.element(&window.root_element, 0);
+        let reads = walk.reads;
+        let scopes = walk.scopes;
+        let encloses = |outer: usize, inner: usize| {
+            let mut scope = inner;
+            loop {
+                if scope == outer {
+                    return true;
+                }
+                match scopes.get(scope) {
+                    Some(&parent) if parent != scope => scope = parent,
+                    _ => return false,
+                }
+            }
+        };
+        for ask in reads.iter().filter(|read| read.ask) {
+            let shorter = reads
+                .iter()
+                .filter(|read| {
+                    read.global == ask.global
+                        && read.property == ask.property
+                        && read.interval < ask.interval
+                        && encloses(read.scope, ask.scope)
+                })
+                .min_by_key(|read| read.interval);
+            let Some(shorter) = shorter else {
+                continue;
+            };
+            let (line, _) = shorter.at.source_file.as_ref().map_or((0, 0), |file| {
+                file.line_column(shorter.at.span.offset, ByteFormat::Utf8)
+            });
+            let file = shorter
+                .at
+                .source_file
+                .as_ref()
+                .and_then(|file| file.path().as_native_path())
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.report(
+                &ask.at,
+                RATE_OVERRIDDEN,
+                format!(
+                    "{} has no effect: `{}` at {file}:{line} asks every {} in the same window, and the shortest interval wins",
+                    ask.name,
+                    shorter.name,
+                    compact(shorter.interval, " "),
+                ),
+                Some(
+                    "ask the same interval everywhere, or move the faster read under the `if` that needs it"
+                        .to_owned(),
+                ),
+            );
+        }
+    }
+
     /// A `for` over a list that can grow long, outside a `ListView`.
     fn long_for(&mut self, element: &ElementRc) {
         let model = {
@@ -1292,6 +1362,54 @@ fn element_location(element: &ElementRc) -> SourceLocation {
 /// functions, the model of its `for`, its `changed` handlers and states, and, on a component's
 /// root, its `init` code.
 fn each_expression(handle: &ElementRc, mut visit: impl FnMut(&Expression, &SourceLocation)) {
+    each_expression_except_model(handle, &mut visit);
+    if let Some(repeated) = &handle.borrow().repeated {
+        repeated
+            .model
+            .visit_recursive(&mut |inner| visit(inner, &element_location(handle)));
+    }
+}
+
+/// Calls `visit` with the expressions of `element` that a property can depend on: its bindings
+/// and functions and its states, not callback handlers, `changed` handlers or `init` code, which
+/// run once and make no read the services hear of. The model of an `if` or a `for` is left out.
+fn each_dependency_expression(
+    element: &ElementRc,
+    mut visit: impl FnMut(&Expression, &SourceLocation),
+) {
+    each_binding(element, |binding, name, at| {
+        let is_handler = matches!(
+            element
+                .borrow()
+                .lookup_property(name, PropertyLookupMode::InternalName)
+                .property_type,
+            Type::Callback(_)
+        );
+        if !is_handler {
+            binding
+                .expression
+                .visit_recursive(&mut |inner| visit(inner, at));
+        }
+    });
+    let at = element_location(element);
+    for state in &element.borrow().states {
+        let conditions = state.condition.iter();
+        let changes = state
+            .property_changes
+            .iter()
+            .map(|(_, expression, _)| expression);
+        for expression in conditions.chain(changes) {
+            expression.visit_recursive(&mut |inner| visit(inner, &at));
+        }
+    }
+}
+
+/// [`each_expression`] without the model of the element's `if` or `for`, which is read where the
+/// element is, not inside it.
+fn each_expression_except_model(
+    handle: &ElementRc,
+    mut visit: impl FnMut(&Expression, &SourceLocation),
+) {
     let element = handle;
     let mut each = |expression: &Expression, at: &SourceLocation| {
         expression.visit_recursive(&mut |inner| visit(inner, at));
@@ -1299,9 +1417,6 @@ fn each_expression(handle: &ElementRc, mut visit: impl FnMut(&Expression, &Sourc
     each_binding(element, |binding, _, at| each(&binding.expression, at));
     let at = element_location(element);
     let element = element.borrow();
-    if let Some(repeated) = &element.repeated {
-        each(&repeated.model, &at);
-    }
     for expressions in element.change_callbacks.values() {
         for expression in expressions.borrow().iter() {
             each(expression, &at);
@@ -1392,6 +1507,131 @@ fn condition_field(expression: &Expression) -> Option<String> {
         }
         Expression::Struct { values, .. } => string_literal(values.get("field")?),
         _ => None,
+    }
+}
+
+/// A read of a rate-driven property: bare, which asks the property's default interval, or a
+/// `-every` ask.
+struct RateRead<'a> {
+    global: &'a str,
+    property: PropertyId,
+    /// `System.memory` for a bare read, `System.memory-every(3s)` for an ask.
+    name: String,
+    ask: bool,
+    interval: Duration,
+    scope: usize,
+    at: SourceLocation,
+}
+
+/// The reads of rate-driven properties in a window, with the `if` or `for` each is in: `scopes`
+/// holds each scope's parent, the window being scope 0.
+struct RateWalk<'l, 'a> {
+    linter: &'l Linter<'a>,
+    scopes: Vec<usize>,
+    reads: Vec<RateRead<'a>>,
+}
+
+impl RateWalk<'_, '_> {
+    /// `element` and what it holds, and the components it is of, in `scope`.
+    fn element(&mut self, element: &ElementRc, scope: usize) {
+        let mut inner = scope;
+        if element.borrow().repeated.is_some() {
+            inner = self.scopes.len();
+            self.scopes.push(scope);
+            let model = element
+                .borrow()
+                .repeated
+                .as_ref()
+                .map(|repeated| repeated.model.clone());
+            if let Some(model) = model {
+                let at = element_location(element);
+                model.visit_recursive(&mut |expression| self.read(expression, scope, &at));
+            }
+        }
+        each_dependency_expression(element, |expression, at| self.read(expression, inner, at));
+        let children = element.borrow().children.clone();
+        for child in &children {
+            self.element(child, inner);
+        }
+        let base = match &element.borrow().base_type {
+            ElementType::Component(base) => Some(Rc::clone(&base.root_element)),
+            _ => None,
+        };
+        if let Some(base) = base {
+            self.element(&base, inner);
+        }
+    }
+
+    fn read(&mut self, expression: &Expression, scope: usize, at: &SourceLocation) {
+        let Some((global, name, id)) = self.linter.read_of(expression) else {
+            return;
+        };
+        // a `has-…` beside an ask asks nothing of its own
+        let presence = global
+            .properties
+            .iter()
+            .enumerate()
+            .any(|(index, property)| {
+                property.name == name
+                    && property
+                        .read
+                        .is_some_and(|read| read.property.index != index)
+            });
+        if presence {
+            return;
+        }
+        let ask = global.rates.iter().any(|ask| ask.name == name);
+        let interval = if ask {
+            let Expression::FunctionCall { arguments, .. } = expression else {
+                return;
+            };
+            let Some(interval) = arguments.first().and_then(duration_literal) else {
+                return;
+            };
+            if interval.is_zero() {
+                return;
+            }
+            interval.max(RateAskDef::FLOOR)
+        } else {
+            let Some(rate) = global.rates.iter().find(|rate| rate.property == id) else {
+                return;
+            };
+            rate.default
+        };
+        let label = if ask {
+            format!("{}.{name}({})", global.name, compact(interval, ""))
+        } else {
+            format!("{}.{name}", global.name)
+        };
+        self.reads.push(RateRead {
+            global: global.name,
+            property: id,
+            name: label,
+            ask,
+            interval,
+            scope,
+            at: at.clone(),
+        });
+    }
+}
+
+/// The value of a constant duration, through the casts the compiler puts around it.
+fn duration_literal(expression: &Expression) -> Option<Duration> {
+    match expression {
+        Expression::NumberLiteral(millis, Unit::Ms) => {
+            Duration::try_from_secs_f64(*millis / 1000.0).ok()
+        }
+        Expression::Cast { from, .. } => duration_literal(from),
+        _ => None,
+    }
+}
+
+/// `3s` or `500ms` as a config writes it, `3 s` or `500 ms` with a `gap`.
+fn compact(interval: Duration, gap: &str) -> String {
+    if interval.subsec_millis() == 0 {
+        format!("{}{gap}s", interval.as_secs())
+    } else {
+        format!("{}{gap}ms", interval.as_millis())
     }
 }
 
@@ -1954,6 +2194,25 @@ mod tests {
     #[test]
     fn a_for_over_a_long_list_outside_a_list_view_is_hinted() {
         assert_eq!(found("for-long"), ["for-long 10:35"]);
+    }
+
+    #[test]
+    fn a_rate_ask_that_a_shorter_read_in_its_scope_overrides_is_flagged() {
+        assert_eq!(
+            found("rate-overridden"),
+            ["rate-overridden 12:40", "rate-overridden 18:18"]
+        );
+        let printed = printed("rate-overridden");
+        assert!(
+            printed.contains(
+                "System.memory-every(3s) has no effect: `System.memory` at shell.slint:11 asks every 2 s in the same window, and the shortest interval wins"
+            ),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("`System.memory-every(2s)` at shell.slint:17"),
+            "{printed}"
+        );
     }
 
     #[test]

@@ -1,0 +1,62 @@
+// The lint `rate-overridden`: windows join a rate-driven property at the shortest interval asked in
+// their scope, so a longer `-every` ask beside a shorter read does nothing. `System.memory` reads
+// every 2 s by default, `Clock.now` every 60 s.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+import { Clock } from "@atria/clock.slint";
+
+// The bare read at the root outlasts the `if`: the 3 s ask never counts.
+export component Shadowed inherits LayerWindow {
+    Text { text: "" + System.memory.total; }
+    if System.has-memory: Text { text: "" + System.memory-every(3s).total; }
+}
+
+// Both asks exist together: the 5 s one has no effect.
+export component Pair inherits LayerWindow {
+    Text { text: "" + System.memory-every(2s).total; }
+    Text { text: "" + System.memory-every(5s).total; }
+}
+
+// The 1 s ask under the `if` is the faster one on purpose.
+export component Faster inherits LayerWindow {
+    Text { text: "" + System.memory.total; }
+    if System.has-memory: Text { text: "" + System.memory-every(1s).total; }
+}
+
+// An ask under an `if` that holds the shorter read does not exist when the `if` does not.
+export component Narrower inherits LayerWindow {
+    if System.has-memory: Text { text: "" + System.memory.total; }
+    Text { text: "" + System.memory-every(3s).total; }
+}
+
+// The condition is read in the scope outside the `if`.
+export component Condition inherits LayerWindow {
+    if System.memory-every(5s).total > 0: Text { text: "" + System.memory.total; }
+}
+
+// A read in a handler depends on nothing, so it asks nothing.
+export component Handler inherits LayerWindow {
+    TouchArea { clicked => { debug(System.memory.total); } }
+    Text { text: "" + System.memory-every(3s).total; }
+}
+
+// Different windows do not interact.
+export component Apart inherits LayerWindow {
+    Text { text: "" + System.memory.total; }
+}
+
+export component Elsewhere inherits LayerWindow {
+    Text { text: "" + System.memory-every(3s).total; }
+}
+
+export component Slow inherits LayerWindow {
+    Text { text: "" + Clock.now; }
+    Text { text: "" + Clock.now-every(1s); }
+}
+
+export component Computed inherits LayerWindow {
+    in property <duration> step: 5s;
+    Text { text: "" + System.memory.total; }
+    Text { text: "" + System.memory-every(root.step).total; }
+}

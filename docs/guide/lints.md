@@ -30,7 +30,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
-- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`
+- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`
 - [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 
@@ -166,6 +166,18 @@ Fix: show it in a `ListView`, which builds only the visible rows. A short list (
 An invisible element with no `x` or `y` in a parent that is not a layout holds its parent at least as large as itself, though nothing shows it. A `Text { opacity: 0; }` kept only to read its `preferred-width` is the usual case.
 
 Fix: give it `x: 0;` if it only measures, which takes it out of the parent's size and keeps its `preferred-width`; delete it otherwise.
+
+### `rate-overridden`
+
+A window follows a rate-driven property at the shortest interval any of its bindings asks, and a plain read asks the property's default. An `-every(interval)` ask is reported when another read of the property in the same window, at the ask's `if` or `for` or outside it, asks a shorter one: that read exists whenever the ask does, so the ask changes nothing and the window samples faster than written.
+
+```
+warning[rate-overridden]: System.memory-every(3s) has no effect: `System.memory` at bar.slint:413 asks every 2 s in the same window, and the shortest interval wins
+```
+
+A shorter read under an `if` that the ask is not under, or in another window, does not override it. A bare read is never reported, and an interval that is not a constant is skipped.
+
+Fix: ask the same interval everywhere, or move the faster read under the `if` that needs it.
 
 ## Bindings and lists
 
