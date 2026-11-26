@@ -289,6 +289,8 @@
             (slintTool slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=")
             cargo-deny
             cargo-machete
+            # who allocates (docs/performance.md, "Tools")
+            heaptrack
             # the justfile's commands, and the shell-script check `just all` runs
             just
             shellcheck

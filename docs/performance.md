@@ -163,3 +163,5 @@ asks twice, 60 s apart, with the shell idle, and prints each service's costs per
 | How long does startup take? | milestone log lines; `hyperfine` for repeated runs |
 | What makes the binary big? | `cargo bloat --release --crates` |
 | Which threads exist? | `ps -T -p <pid>` |
+
+**heaptrack** profiles a binary built in the same dev shell: its preload loads the shell's glibc, so a binary linked against another one dies in the dynamic linker and heaptrack then hangs. `atria check --config <dir>` is the whole config compile with no window and no GL context; `heaptrack_print --flamegraph-cost-type peak` attributes what the compile keeps.
