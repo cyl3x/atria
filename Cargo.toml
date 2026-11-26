@@ -15,7 +15,7 @@ edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
 # no repository or homepage: no crate is published, and the flake's meta names the project's home
-# publish stays off for 0.x: the vendored patches (vendor/README.md) cannot reach crates.io dependents
+# publish stays off for 0.x: the vendored patches (docs/decisions/0005-vendored-patch-series.md) cannot reach crates.io dependents
 publish = false
 
 # A dependency enters here when the first crate needs it, with default-features decided here;

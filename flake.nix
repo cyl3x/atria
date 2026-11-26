@@ -40,7 +40,7 @@
         cargoDeps = pkgs.rustPlatform.fetchCargoVendor { inherit (final) pname version src; hash = vendorHash; };
       });
 
-      # vendor/<crate>/ is not in the repository: generated from the pinned .crate files by the script developers run (vendor/README.md)
+      # vendor/<crate>/ is not in the repository: generated from the pinned .crate files by the script developers run (docs/decisions/0005-vendored-patch-series.md)
       vendorPins = (lib.importTOML ./vendor/crates.toml);
       vendorTools = lib.fileset.toSource {
         root = ./.;

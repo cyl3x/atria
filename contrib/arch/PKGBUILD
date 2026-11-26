@@ -40,7 +40,7 @@ pkgver() {
 
 prepare() {
   cd atria
-  # the patched Slint and femtovg are generated from vendor/patches (vendor/README.md); this downloads their .crate files.
+  # the patched Slint and femtovg are generated from vendor/patches (docs/decisions/0005-vendored-patch-series.md); this downloads their .crate files.
   # Offline: tools/vendor.sh refresh --from <dir with the .crate files> --out vendor
   tools/vendor.sh refresh
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"

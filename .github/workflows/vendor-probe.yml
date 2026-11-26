@@ -1,6 +1,6 @@
 name: vendor-probe
 
-# reports when the vendored patch series no longer rebases onto the newest Slint or femtovg release (vendor/README.md)
+# reports when the vendored patch series no longer rebases onto the newest Slint or femtovg release (docs/decisions/0005-vendored-patch-series.md)
 on:
   schedule:
     - cron: "43 5 * * 1"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Maintains the vendored crates as a patch series per crate (vendor/README.md).
+# Maintains the vendored crates as a patch series per crate (docs/decisions/0005-vendored-patch-series.md).
 # vendor/<crate>/ is generated, not committed: from the .crate that vendor/crates.toml pins, plus the series.
 #
 #   refresh [<crate>]              generate vendor/<crate> (every crate without one) when its stamp is stale
@@ -253,9 +253,9 @@ cmd_edit() {
 print_left_to_do() {
   cat <<EOF
 $1 is at $2.${emptied:+ Already in the release, dropped from the series: $emptied.}
-Left to do (vendor/README.md, "Upgrade policy"):
+Left to do (docs/decisions/0005-vendored-patch-series.md, "Decision"):
   - the pins: root Cargo.toml and Cargo.lock (vendor/crates.toml is written)
-  - internal API fixes, patches the release made unneeded (tools/vendor.sh drop), the checklist
+  - internal API fixes, and patches the release made unneeded (tools/vendor.sh drop)
 EOF
 }
 
