@@ -856,6 +856,14 @@ impl LayerWindow {
             .saturating_mul(1_000_000_000)
             .saturating_add(u64::try_from(now.tv_nsec).unwrap_or(0));
         self.last_frame_ns.set(Some(nanos));
+        let size = self.size.get();
+        tracing::info!(
+            target: "atria_test",
+            event = "frame_committed",
+            window = self.config.borrow().namespace.as_str(),
+            width = size.width,
+            height = size.height,
+        );
         if self.shown_frame_ns.get().is_none() {
             self.shown_frame_ns.set(Some(nanos));
             tracing::info!(

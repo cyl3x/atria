@@ -15,7 +15,8 @@
 //! it replaces or in its own right: `tracing::info!(target: "atria_test", event = "name", …)`.
 //!
 //! - Window: `shown`, `hidden` (window, step), `hide_deferred` (window), `first_frame_after_show`
-//!   (window), `window_counted` (global, reads: what a window counts of a global, comma-joined).
+//!   (window), `frame_committed` (window, width, height: the physical size drawn), `window_counted`
+//!   (global, reads: what a window counts of a global, comma-joined).
 //! - Drag in: `drag_in_entered` (generation, text, files, reads), `drag_in_read_started`
 //!   (generation, kind), `drag_in_read_done` (generation, kind, length), `drag_in_read_gave_up`
 //!   (generation, kind, reason), `drag_in_read_cancelled` (generation), `drag_in_payload`
