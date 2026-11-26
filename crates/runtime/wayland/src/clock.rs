@@ -1,9 +1,10 @@
 //! When the event loop moves Slint's animation clock.
 //!
 //! Slint keeps every animated property it evaluated since its clock last moved dependent on the
-//! clock: finished animations, zero-length ones and ones whose value didn't change included. Each
-//! move redraws their windows once more, so a window that drew an update
-//! drew it twice when the frame callback right after it moved the clock. The loop moves the clock
+//! clock, zero-length animations and ones that end in that evaluation included; one that finished
+//! earlier is not (patch 0007 in vendor/patches/i-slint-core). Each move redraws the windows of
+//! the dependent ones once more, so a window that drew an update drew it twice when the frame
+//! callback right after it moved the clock. The loop moves the clock
 //! at most once a wake-up, and only where something may need the new time: before the first event
 //! that reaches Slint, while an animation runs, when a timer is due, and before a frame. Wake-ups
 //! for frame callbacks, or for events of other queues (Mesa's buffer releases), leave it.

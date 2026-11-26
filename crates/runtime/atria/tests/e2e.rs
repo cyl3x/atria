@@ -4021,6 +4021,9 @@ mod attempts;
 #[path = "e2e/faults.rs"]
 mod faults;
 
+#[path = "e2e/frames.rs"]
+mod frames;
+
 #[path = "e2e/greeter.rs"]
 mod greeter;
 

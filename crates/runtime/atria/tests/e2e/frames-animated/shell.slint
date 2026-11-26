@@ -1,0 +1,51 @@
+// A window with an animated length that a change re-evaluates without moving it, for the frame
+// tests in tests/e2e/frames.rs. Every second the text changes, up to five times, and 130 ms later
+// a second wake-up of the event loop follows that changes nothing the window shows. Test hook: the
+// `test-frames-animated` namespace, the `accessible-id` `count`.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Animated inherits LayerWindow {
+    namespace: "test-frames-animated";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 40px;
+    background: #202020;
+
+    property <int> ticks: 0;
+    Timer {
+        interval: 1s;
+        running: root.ticks < 5;
+        triggered => { root.ticks += 1; }
+    }
+
+    // starts 130 ms after the first
+    property <bool> late: false;
+    property <int> unseen: 0;
+    Timer {
+        interval: 130ms;
+        running: !root.late;
+        triggered => { root.late = true; }
+    }
+    Timer {
+        interval: 1s;
+        running: root.late && root.unseen < 5;
+        triggered => { root.unseen += 1; }
+    }
+
+    Text {
+        text: root.ticks;
+        color: white;
+        accessible-role: text;
+        accessible-id: "count";
+    }
+
+    Rectangle {
+        x: 20px;
+        y: 20px;
+        width: 20px + 0px * root.ticks;
+        height: 10px;
+        background: #fb4934;
+        animate width { duration: 300ms; }
+    }
+}
