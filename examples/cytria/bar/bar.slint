@@ -410,8 +410,8 @@ export component Bar inherits ThemedWindow {
                     if System.has-cpu || System.has-memory: BarModule {
                         panel: "system";
                         right-command: Settings.commands.btop;
-                        tooltip: "RAM " + Fmt.gib(System.memory.total - System.memory.available)
-                            + "G | Swap " + Fmt.gib(System.memory.swap-total - System.memory.swap-free) + "G";
+                        tooltip: "RAM " + Fmt.gib(System.memory-every(3s).total - System.memory-every(3s).available)
+                            + "G | Swap " + Fmt.gib(System.memory-every(3s).swap-total - System.memory-every(3s).swap-free) + "G";
                         hint: "Right click: btop";
 
                         HorizontalLayout {
