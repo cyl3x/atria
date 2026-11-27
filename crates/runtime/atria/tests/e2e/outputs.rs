@@ -245,14 +245,13 @@ fn scale_change(gpu: bool) {
     // 301x201 at scale 1.5 is 451.5x301.5, a buffer of 452x302, whose border is 3 pixels wide
     // (2 x 1.5). A buffer a pixel short cuts the top row and the right column off the canvas: the
     // border keeps 2 pixels there, and its inner edge sits a pixel further out on the right.
-    // Slint's software renderer draws the window's truncated size, 451x301, so the last column
-    // and row, half inside the window, stay empty there.
     eventually("the whole border at scale 1.5", || {
         let at = |x, y| session.pixel(&output, x, y);
         at(225, 2) == BORDER
             && at(2, 100) == BORDER
             && at(449, 100) == BORDER
-            && (!gpu || (bordered(at(451, 100)) && bordered(at(225, 301))))
+            && bordered(at(451, 100))
+            && bordered(at(225, 301))
     });
 }
 

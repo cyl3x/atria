@@ -98,7 +98,7 @@ use crate::{
     power::Entry,
     presentation::Followed,
     repeat::{KeyRepeat, RepeatingKeys},
-    scale::{narrow, round_u32, to_f32, to_i32, to_physical},
+    scale::{narrow, rendered_logical, round_u32, to_i32, to_physical},
     strip::StripSurface,
     touch::Touches,
     touch_typing::TouchTyping,
@@ -230,11 +230,15 @@ impl Surface {
         window.resize(physical);
         window.set_physical_size(physical);
         let slint_window = window.window();
+        let scale = narrow(self.scale);
         slint_window.dispatch_event(WindowEvent::ScaleFactorChanged {
-            scale_factor: narrow(self.scale),
+            scale_factor: scale,
         });
         slint_window.dispatch_event(WindowEvent::Resized {
-            size: LogicalSize::new(to_f32(width), to_f32(height)),
+            size: LogicalSize::new(
+                rendered_logical(physical.width, scale),
+                rendered_logical(physical.height, scale),
+            ),
         });
         slint_window.request_redraw();
         zone_changed

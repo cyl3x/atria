@@ -17,6 +17,25 @@ pub(crate) fn to_physical(logical: u32, scale: f64) -> u32 {
     round_u32(f64::from(logical) * scale)
 }
 
+/// The logical size to tell Slint so its software renderer draws `physical` pixels: it truncates
+/// `logical × scale`, which leaves the last row or column of a rounded-up buffer empty.
+pub(crate) fn rendered_logical(physical: u32, scale: f32) -> f32 {
+    let mut logical = to_f32(physical) / scale;
+    // the division rounds down just often enough that the product truncates one short
+    for _ in 0..2 {
+        if rendered_physical(logical, scale) >= physical {
+            break;
+        }
+        logical = logical.next_up();
+    }
+    logical
+}
+
+/// The size in pixels Slint's software renderer draws a window of `logical` size at.
+pub(crate) fn rendered_physical(logical: f32, scale: f32) -> u32 {
+    saturate_u32(f64::from(logical * scale))
+}
+
 /// The nearest whole number, saturating at `u32`'s bounds.
 pub(crate) fn round_u32(value: f64) -> u32 {
     saturate_u32(value.round())
@@ -99,6 +118,25 @@ mod tests {
         assert_eq!(valid_scale(1.0 / 120.0), None);
         assert_eq!(valid_scale(f64::from(u32::MAX) / 120.0), None);
         assert_eq!(valid_scale(f64::NAN), None);
+    }
+
+    #[test]
+    fn the_software_renderer_draws_the_whole_buffer() {
+        for scale in [0.5, 1.0, 1.25, 1.5, 2.0, 2.5, 8.0] {
+            for logical in (1..=700).chain([1919, 1920, 2559, 3840]) {
+                let physical = to_physical(logical, f64::from(scale));
+                let told = rendered_logical(physical, scale);
+                assert_eq!(
+                    rendered_physical(told, scale),
+                    physical,
+                    "{logical} at {scale}"
+                );
+                assert!(
+                    (told - to_f32(logical)).abs() < 1.0 / scale,
+                    "{logical} at {scale}"
+                );
+            }
+        }
     }
 
     #[test]
