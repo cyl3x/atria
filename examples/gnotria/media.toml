@@ -54,16 +54,16 @@ mp4 = true
 budget = 8_000_000
 crop = "full"
 steps = [
-    "settle", "hover gnome-topbar status", "wait 400", "record", "wait 1000",
+    "settle", "hover gnome-topbar#status", "wait 400", "record", "wait 1000",
     "call toggle-overview", "wait 3600",
     "call toggle-app-grid", "wait 2800",
     "call toggle-app-grid", "wait 1200",
-    "click gnome-topbar status", "wait 700",
-    "click gnome-topbar tile-menu/wifi", "wait 2600",
+    "click gnome-topbar#status", "wait 700",
+    "click gnome-topbar#tile-menu/wifi", "wait 2600",
     "key Escape", "wait 1000",
     "call volume-down", "wait 250", "call volume-down", "wait 1000",
     "call volume-up", "wait 250", "call volume-up", "wait 1600",
-    "hover gnome-topbar status", "wait 800",
+    "hover gnome-topbar#status", "wait 800",
     "stop",
 ]
 
@@ -93,42 +93,42 @@ name = "quick-settings"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["click gnome-topbar status", "wait 1000", "settle"]
+steps = ["click gnome-topbar#status", "wait 1000", "settle"]
 
 [[capture]]
 name = "wifi"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/wifi", "wait 2500", "settle"]
+steps = ["click gnome-topbar#status", "wait 500", "click gnome-topbar#tile-menu/wifi", "wait 2500", "settle"]
 
 [[capture]]
 name = "bluetooth"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/bluetooth", "wait 2500", "settle"]
+steps = ["click gnome-topbar#status", "wait 500", "click gnome-topbar#tile-menu/bluetooth", "wait 2500", "settle"]
 
 [[capture]]
 name = "power-mode"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar tile-menu/power-mode", "wait 1200", "settle"]
+steps = ["click gnome-topbar#status", "wait 500", "click gnome-topbar#tile-menu/power-mode", "wait 1200", "settle"]
 
 [[capture]]
 name = "sound-output"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["click gnome-topbar status", "wait 500", "click gnome-topbar volume-menu", "wait 1200", "settle"]
+steps = ["click gnome-topbar#status", "wait 500", "click gnome-topbar#volume-menu", "wait 1200", "settle"]
 
 [[capture]]
 name = "date-menu"
 kind = "shot"
 scale = 1
 crop = "full"
-steps = ["notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 4800", "click gnome-topbar clock", "wait 900", "settle"]
+steps = ["notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 4800", "click gnome-topbar#clock", "wait 900", "settle"]
 
 [[capture]]
 name = "switcher"

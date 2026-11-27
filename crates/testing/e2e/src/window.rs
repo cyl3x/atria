@@ -376,8 +376,15 @@ impl Locator {
     /// As [`hover`](Self::hover), at a fraction of the element's width and height instead of its
     /// centre.
     pub fn hover_at(&self, across: f64, down: f64) {
+        self.hover_via(across, down, &|_target| {});
+    }
+
+    /// As [`hover_at`](Self::hover_at), but `approach` is handed the estimated point of the
+    /// element on the layout once it holds still, and moves the pointer there itself (a glide a
+    /// recording shows); the move that follows corrects what the estimate missed.
+    pub fn hover_via(&self, across: f64, down: f64, approach: &dyn Fn((i32, i32))) {
         for attempt in 1..=ATTEMPTS {
-            match self.try_hover_at(across, down) {
+            match self.try_hover_at(across, down, approach) {
                 Ok(()) => return,
                 Err(seen) if attempt == ATTEMPTS => self.fail(&seen),
                 Err(seen) => self.window.log.record(format!(
@@ -388,7 +395,12 @@ impl Locator {
         }
     }
 
-    fn try_hover_at(&self, across: f64, down: f64) -> Result<(), String> {
+    fn try_hover_at(
+        &self,
+        across: f64,
+        down: f64,
+        approach: &dyn Fn((i32, i32)),
+    ) -> Result<(), String> {
         let element = self.settled();
         let centre = (
             element.x + element.width * across,
@@ -407,6 +419,11 @@ impl Locator {
             .unwrap_or_else(|error| self.fail(&format!("cannot place the window: {error}")));
         let mut origin = (f64::from(estimate.0), f64::from(estimate.1));
         let pointer = Pointer::new(&self.window.log);
+        #[expect(clippy::cast_possible_truncation, reason = "a point on a screen")]
+        approach((
+            (origin.0 + centre.0).round() as i32,
+            (origin.1 + centre.1).round() as i32,
+        ));
         for _ in 0..2 {
             let target = ((origin.0 + centre.0).round(), (origin.1 + centre.1).round());
             let before = self.window.stats().and_then(|window| window.pointer);

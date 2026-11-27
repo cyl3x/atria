@@ -171,6 +171,7 @@ fn grabbing(
     jobs: &SyncSender<(PathBuf, Vec<u8>)>,
 ) -> Result<Grabbed, String> {
     let period = Duration::from_micros(1_000_000 / u64::from(fps));
+    let sprite = Sprite::new(scale);
     let mut frames = Vec::new();
     let mut size = (0, 0);
     let mut next = Instant::now();
@@ -183,13 +184,7 @@ fn grabbing(
             size = (width, height);
         }
         if let Some(at_pointer) = pointer.get() {
-            draw_pointer(
-                &mut data,
-                (width, height, offset),
-                region,
-                scale,
-                at_pointer,
-            );
+            sprite.draw(&mut data, (width, height, offset), region, at_pointer);
         }
         // a full queue holds the grabber back: the workers decide the rate they can keep
         jobs.send((path.clone(), data))
@@ -419,65 +414,180 @@ fn ppm_header(data: &[u8]) -> Result<(u32, u32, usize), String> {
     }
 }
 
-/// The arrow of a pointer: `X` outline, `.` fill, tip at the top left.
-const ARROW: [&str; 19] = [
-    "X",
-    "XX",
-    "X.X",
-    "X..X",
-    "X...X",
-    "X....X",
-    "X.....X",
-    "X......X",
-    "X.......X",
-    "X........X",
-    "X.....XXXXX",
-    "X..X..X",
-    "X.X X..X",
-    "XX  X..X",
-    "X    X..X",
-    "     X..X",
-    "      X..X",
-    "      X..X",
-    "       XX",
+/// The arrow's outline in logical pixels, tip at the origin.
+const ARROW: [(f64, f64); 7] = [
+    (0.0, 0.0),
+    (0.0, 17.0),
+    (4.2, 13.2),
+    (7.1, 19.8),
+    (9.9, 18.6),
+    (7.1, 12.2),
+    (12.4, 12.2),
 ];
+/// Half the stroke of the outline, in logical pixels: it reads on light and dark.
+const STROKE: f64 = 0.85;
+/// Room around the arrow in the sprite, in logical pixels.
+const MARGIN: i64 = 2;
+/// Samples a pixel's coverage is taken from, per side.
+const SAMPLES: i64 = 4;
 
-/// Draws the pointer onto the PPM `data` of `region`, where the layout point `at` is.
-fn draw_pointer(
-    data: &mut [u8],
-    (width, height, offset): (u32, u32, usize),
-    region: Bounds,
-    scale: u32,
-    at: (i32, i32),
-) {
-    let step = i64::from(scale);
-    let origin = (
-        i64::from(at.0 - region.0) * step,
-        i64::from(at.1 - region.1) * step,
-    );
-    let (width, height) = (i64::from(width), i64::from(height));
-    for (row, line) in ARROW.iter().enumerate() {
-        for (column, mark) in line.bytes().enumerate() {
-            let colour: u8 = match mark {
-                b'X' => 0,
-                b'.' => 255,
-                _ => continue,
-            };
-            let (row, column) = (
-                i64::try_from(row).unwrap_or(0),
-                i64::try_from(column).unwrap_or(0),
-            );
-            for dy in 0..step {
-                for dx in 0..step {
-                    let (x, y) = (origin.0 + column * step + dx, origin.1 + row * step + dy);
-                    if (0..width).contains(&x) && (0..height).contains(&y) {
-                        let index = offset + usize::try_from((y * width + x) * 3).unwrap_or(0);
-                        if let Some(pixel) = data.get_mut(index..index + 3) {
-                            pixel.fill(colour);
+/// The arrow drawn once at a scale: white with a black outline, anti-aliased.
+#[derive(Debug)]
+pub(crate) struct Sprite {
+    width: i64,
+    height: i64,
+    /// Straight RGBA, row by row.
+    pixels: Vec<[u8; 4]>,
+    scale: i64,
+}
+
+/// The distance from `p` to the segment `a`..`b`.
+fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let along = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    (p.0 - a.0 - along * dx).hypot(p.1 - a.1 - along * dy)
+}
+
+/// Whether `p` is inside the arrow, and its distance to the outline.
+fn probe(p: (f64, f64)) -> (bool, f64) {
+    let mut inside = false;
+    let mut nearest = f64::MAX;
+    for (a, b) in ARROW.iter().zip(ARROW.iter().cycle().skip(1)) {
+        let (a, b) = (*a, *b);
+        nearest = nearest.min(segment_distance(p, a, b));
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+    }
+    (inside, nearest)
+}
+
+impl Sprite {
+    pub(crate) fn new(scale: u32) -> Self {
+        let scale = i64::from(scale.max(1));
+        let (width, height) = ((13 + 2 * MARGIN) * scale, (21 + 2 * MARGIN) * scale);
+        let mut pixels = Vec::new();
+        for row in 0..height {
+            for column in 0..width {
+                let (mut white, mut black) = (0_i64, 0_i64);
+                for sub_y in 0..SAMPLES {
+                    for sub_x in 0..SAMPLES {
+                        #[expect(clippy::cast_precision_loss, reason = "a pixel index")]
+                        let at = |index: i64, sub: i64| {
+                            ((index * SAMPLES + sub) as f64 + 0.5) / (scale * SAMPLES) as f64
+                                - MARGIN as f64
+                        };
+                        let (inside, nearest) = probe((at(column, sub_x), at(row, sub_y)));
+                        if nearest <= STROKE {
+                            black += 1;
+                        } else if inside {
+                            white += 1;
                         }
+                    }
+                }
+                let covered = white + black;
+                let total = SAMPLES * SAMPLES;
+                let tone = if covered == 0 {
+                    0
+                } else {
+                    white * 255 / covered
+                };
+                pixels.push([
+                    u8::try_from(tone).unwrap_or(255),
+                    u8::try_from(tone).unwrap_or(255),
+                    u8::try_from(tone).unwrap_or(255),
+                    u8::try_from(covered * 255 / total).unwrap_or(255),
+                ]);
+            }
+        }
+        Self {
+            width,
+            height,
+            pixels,
+            scale,
+        }
+    }
+
+    /// Draws the arrow onto the PPM `data` of `region`, its tip on the layout point `at`.
+    fn draw(
+        &self,
+        data: &mut [u8],
+        (width, height, offset): (u32, u32, usize),
+        region: Bounds,
+        at: (i32, i32),
+    ) {
+        let origin = (
+            i64::from(at.0 - region.0) * self.scale - MARGIN * self.scale,
+            i64::from(at.1 - region.1) * self.scale - MARGIN * self.scale,
+        );
+        let (frame_width, frame_height) = (i64::from(width), i64::from(height));
+        for row in 0..self.height {
+            for column in 0..self.width {
+                let (across, down) = (origin.0 + column, origin.1 + row);
+                if !(0..frame_width).contains(&across) || !(0..frame_height).contains(&down) {
+                    continue;
+                }
+                let Some([red, green, blue, alpha]) = usize::try_from(row * self.width + column)
+                    .ok()
+                    .and_then(|index| self.pixels.get(index))
+                    .copied()
+                else {
+                    continue;
+                };
+                if alpha == 0 {
+                    continue;
+                }
+                let index =
+                    offset + usize::try_from((down * frame_width + across) * 3).unwrap_or(0);
+                if let Some(pixel) = data.get_mut(index..index + 3) {
+                    for (below, over) in pixel.iter_mut().zip([red, green, blue]) {
+                        let mixed = u32::from(*below) * (255 - u32::from(alpha))
+                            + u32::from(over) * u32::from(alpha);
+                        *below = u8::try_from(mixed / 255).unwrap_or(255);
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(width: u32, height: u32, grey: u8) -> Vec<u8> {
+        let mut data = format!("P6\n{width} {height}\n255\n").into_bytes();
+        data.extend(std::iter::repeat_n(grey, (width * height * 3) as usize));
+        data
+    }
+
+    fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> u8 {
+        data[data.len() - (width * 3 * 100) as usize + ((y * width + x) * 3) as usize]
+    }
+
+    #[test]
+    fn the_arrow_is_outlined_dark_filled_light_and_soft_at_the_edge() {
+        let sprite = Sprite::new(1);
+        let mut data = frame(100, 100, 128);
+        let header = ppm_header(&data).unwrap();
+        sprite.draw(&mut data, header, (0, 0, 100, 100), (20, 20));
+        let at = |x, y| pixel(&data, 100, x, y);
+        // the tip is outline, the inside of the shaft is fill, far away the frame is untouched
+        assert!(at(20, 20) < 60, "{}", at(20, 20));
+        assert!(at(22, 30) > 220, "{}", at(22, 30));
+        assert_eq!(at(60, 60), 128);
+        // somewhere along the outline a pixel is a mix
+        let edge = (20..34).map(|y| at(20, y)).collect::<Vec<_>>();
+        assert!(edge.iter().any(|tone| (30..225).contains(tone)), "{edge:?}");
+    }
+
+    #[test]
+    fn the_arrow_is_drawn_at_the_scale_and_clipped_at_the_frame() {
+        let (one, two) = (Sprite::new(1), Sprite::new(2));
+        assert_eq!(two.width, one.width * 2);
+        let mut data = frame(40, 40, 128);
+        let header = ppm_header(&data).unwrap();
+        two.draw(&mut data, header, (0, 0, 20, 20), (19, 19));
+        two.draw(&mut data, header, (0, 0, 20, 20), (-30, -30));
     }
 }

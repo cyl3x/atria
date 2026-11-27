@@ -129,7 +129,7 @@ steps = ["call toggle-settings", "wait 1500", "settle"]
 name = "tray-menu"
 kind = "shot"
 crop = "full"
-steps = ["rightclick noctria-bar \"label=Chat\"", "wait 1200", "settle"]
+steps = ["rightclick noctria-bar#\"label=Chat\"", "wait 1200", "settle"]
 
 [[capture]]
 name = "switcher"
@@ -188,21 +188,21 @@ mp4 = true
 crop = "full"
 steps = [
     "call toggle-control-center notifications", "wait 1200",
-    "click noctria-control-center notifications/clear", "wait 600",
+    "click noctria-control-center#notifications/clear", "wait 600",
     "hide noctria-control-center", "wait 600",
     "sway output * resolution 1280x720", "wait 800", "settle",
-    "hover noctria-bar bar/workspaces", "wait 1500",
+    "hover noctria-bar#bar/workspaces", "wait 1500",
     "record", "wait 1000",
     "call toggle-launcher", "wait 700", "type f", "wait 250", "type i", "wait 250", "type r", "wait 900",
     "call toggle-launcher", "wait 1000",
     "sway workspace 2", "wait 1000", "sway workspace 1", "wait 1000",
     "call toggle-control-center home", "wait 2200",
-    "click noctria-control-center cc/settings", "wait 1500",
-    "click noctria-settings settings/palette/Dracula", "wait 1200",
-    "click noctria-settings settings/palette/Nord", "wait 1200",
-    "click noctria-settings settings/palette/Noctalia", "wait 1200",
+    "click noctria-control-center#cc/settings", "wait 1500",
+    "click noctria-settings#settings/palette/Dracula", "wait 1200",
+    "click noctria-settings#settings/palette/Nord", "wait 1200",
+    "click noctria-settings#settings/palette/Noctalia", "wait 1200",
     "call toggle-settings", "wait 1000",
-    "hover noctria-bar bar/workspaces", "wait 1200",
+    "hover noctria-bar#bar/workspaces", "wait 1200",
     "stop",
     "sway output * resolution 1920x1080", "wait 800", "settle",
 ]

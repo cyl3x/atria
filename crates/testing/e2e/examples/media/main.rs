@@ -19,6 +19,13 @@
 //!   `NAMESPACE#*`), `margin` and `steps` (listed in `flow.rs`). A gif takes `fps` (15 or 30),
 //!   `budget` (bytes, 1.5 MB by default) and `mp4 = true`, and draws the pointer. `sway output *
 //!   resolution WxH` resizes the output.
+//! - **Pointer steps:** the pointer is a person's. `move PLACE [MS]` glides there (minimum-jerk
+//!   ease on a slight curve, 250 to 700 ms by distance unless given, sampled every 8 ms);
+//!   `click`, `rightclick` glide, rest 140 ms and press for 80 ms; `hover PLACE [MS]` rests (600
+//!   by default); `scroll PLACE NOTCHES` turns the wheel a notch every 90 ms; `drag FROM TO`
+//!   holds the button between two places. A `PLACE` is `NAMESPACE#ID`, `NAMESPACE#label=TEXT` or
+//!   `X,Y` on the layout. `slowtype MS TEXT` types about `MS` apart with a jitter fixed by the
+//!   text. The pointer is drawn in every frame as an anti-aliased arrow at the session's scale.
 //! - **Tour:** a flow file as `EXAMPLE_DIR` (`tools/media/tour.toml`) runs a terminal that
 //!   starts the listed `examples`, each staged at `~/atria/examples/NAME` with its own
 //!   `[settings]`. A capture with `shell = "none"` reaches whichever shell answers the session's
@@ -42,6 +49,7 @@
 mod check;
 mod driver;
 mod flow;
+mod motion;
 mod record;
 
 use std::cell::RefCell;
@@ -57,13 +65,21 @@ use std::time::{Duration, Instant};
 use atria_e2e::{Bounds, Button, Locator, Pointer, Session, Shell, fakes};
 use serde_json::json;
 
-use flow::{Flow, Kind, Plan, ShellKind, Step, Target, merge_settings};
+use flow::{Flow, Kind, Place, Plan, ShellKind, Step, Target, merge_settings};
+use motion::{Glide, typing_pauses};
 use record::{Encoding, PointerAt, Recorder};
 
 /// How long no window may have drawn for a picture to count as at rest.
 const REST: Duration = Duration::from_millis(300);
 /// How long a window may keep drawing before `settle` gives up.
 const SETTLE_WITHIN: Duration = Duration::from_secs(20);
+/// How often a glide moves the pointer: faster than any capture's frame rate.
+const GLIDE_TICK: Duration = Duration::from_millis(8);
+/// The pointer's rest on a target before a press, and how long a click holds the button.
+const DWELL: Duration = Duration::from_millis(140);
+const PRESS: Duration = Duration::from_millis(80);
+/// The time between the notches of a scroll.
+const NOTCH: Duration = Duration::from_millis(90);
 
 static PANIC: Mutex<String> = Mutex::new(String::new());
 
@@ -548,6 +564,68 @@ impl Run<'_> {
         }
     }
 
+    /// Glides the pointer to a point of the layout, drawn in every frame on the way.
+    fn glide_to(&self, to: (i32, i32), millis: Option<u64>) {
+        let pointer = self.session.pointer();
+        let from = Pointer::position().unwrap_or_else(|| {
+            let rest = pointer_rest(self.session.output_rect());
+            pointer.move_to(rest.0, rest.1);
+            rest
+        });
+        let (left, top, width, height) = self.session.output_rect();
+        // the curve may bulge past the edge of the layout, where the pointer cannot go
+        let inside = |at: (i32, i32)| {
+            (
+                at.0.clamp(left, left + width - 1),
+                at.1.clamp(top, top + height - 1),
+            )
+        };
+        let (from, to) = (inside(from), inside(to));
+        let glide = Glide::new(from, to, millis);
+        if glide.is_still() {
+            if from != to {
+                pointer.move_to(to.0, to.1);
+            }
+            self.pointer.set(Some(to));
+            return;
+        }
+        let (started, mut last) = (Instant::now(), from);
+        loop {
+            let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let at = inside(glide.at(elapsed));
+            if at != last {
+                pointer.move_to(at.0, at.1);
+                self.pointer.set(Some(at));
+                last = at;
+            }
+            if elapsed >= glide.millis {
+                break;
+            }
+            pause(GLIDE_TICK);
+        }
+    }
+
+    /// Brings the pointer onto a place: a glide to a point, or to the centre of an element that
+    /// holds still, where the kit then checks the window felt it.
+    fn reach(&self, place: &Place, millis: Option<u64>) {
+        match place {
+            Place::Point(x, y) => self.glide_to((*x, *y), millis),
+            Place::Element(namespace, target) => {
+                self.locator(namespace, target)
+                    .hover_via(0.5, 0.5, &|to| self.glide_to(to, millis));
+            }
+        }
+    }
+
+    fn click(&self, place: &Place, button: Button) {
+        self.reach(place, None);
+        pause(DWELL);
+        let pointer = self.session.pointer();
+        pointer.press(button);
+        pause(PRESS);
+        pointer.release(button);
+    }
+
     /// Moves a pointer that an earlier capture left on an element off the shell's windows, so that
     /// its hover and tooltip are not in this capture's picture, which a step of its own raises
     /// again. A capture with no shell has no windows of the kit's to rest.
@@ -624,6 +702,37 @@ impl Run<'_> {
         steps.iter().try_for_each(|step| self.step(step))
     }
 
+    /// The steps a hand does with the pointer.
+    fn pointer_step(&self, step: &Step) {
+        match step {
+            Step::Move(place, millis) => self.reach(place, *millis),
+            Step::Click(place) => self.click(place, Button::Left),
+            Step::RightClick(place) => self.click(place, Button::Right),
+            Step::Hover(place, millis) => {
+                self.reach(place, None);
+                pause(Duration::from_millis(*millis));
+            }
+            Step::Scroll(place, notches) => {
+                self.reach(place, None);
+                pause(DWELL);
+                for _ in 0..notches.unsigned_abs() {
+                    self.session.pointer().scroll(notches.signum());
+                    pause(NOTCH);
+                }
+            }
+            Step::Drag(from, to) => {
+                self.reach(from, None);
+                pause(DWELL);
+                self.session.pointer().press(Button::Left);
+                pause(PRESS);
+                self.reach(to, None);
+                pause(PRESS);
+                self.session.pointer().release(Button::Left);
+            }
+            _ => {}
+        }
+    }
+
     fn step(&self, step: &Step) -> Result<(), String> {
         match step {
             Step::Call(name, args) => {
@@ -632,22 +741,20 @@ impl Run<'_> {
             }
             Step::Show(namespace, argument) => self.shell.show_with(namespace, argument),
             Step::Hide(namespace) => self.shell.hide(namespace),
-            Step::Click(namespace, target) => self.locator(namespace, target).click(),
-            Step::RightClick(namespace, target) => {
-                self.locator(namespace, target).click_with(Button::Right);
-            }
-            Step::Hover(namespace, target) => self.locator(namespace, target).hover(),
-            Step::Scroll(namespace, target, notches) => {
-                self.locator(namespace, target).scroll(*notches);
-            }
+            Step::Move(..)
+            | Step::Click(_)
+            | Step::RightClick(_)
+            | Step::Hover(..)
+            | Step::Scroll(..)
+            | Step::Drag(..) => self.pointer_step(step),
             Step::Type(text) => self.shell.keyboard().type_text(text),
             Step::SlowType(millis, text) => {
                 let mut buffer = [0; 4];
-                for character in text.chars() {
+                for (character, after) in text.chars().zip(typing_pauses(*millis, text)) {
                     self.shell
                         .keyboard()
                         .type_text(character.encode_utf8(&mut buffer));
-                    pause(Duration::from_millis(*millis));
+                    pause(Duration::from_millis(after));
                 }
             }
             Step::Key(key) => self.shell.keyboard().key(key),

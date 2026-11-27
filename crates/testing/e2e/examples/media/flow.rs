@@ -206,19 +206,45 @@ pub(crate) enum Target {
     Role(String),
 }
 
+/// Where a pointer step goes: an element of a window or a point of the layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Element(String, Target),
+    Point(i32, i32),
+}
+
+impl Place {
+    /// `NAMESPACE#ID`, `NAMESPACE#label=TEXT`, `NAMESPACE#role=ROLE` or `X,Y`.
+    fn parse(word: &str) -> Option<Self> {
+        if let Some((window, id)) = word.split_once('#') {
+            return (!window.is_empty() && !id.is_empty())
+                .then(|| Self::Element(window.to_owned(), target(id)));
+        }
+        let (x, y) = word.split_once(',')?;
+        Some(Self::Point(x.parse().ok()?, y.parse().ok()?))
+    }
+}
+
 /// One action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
     Call(String, Vec<String>),
     Show(String, String),
     Hide(String),
-    Click(String, Target),
+    /// Glides the pointer there, in this many milliseconds or a time that grows with the distance.
+    Move(Place, Option<u64>),
+    /// Glides there, rests a moment, presses and releases.
+    Click(Place),
     /// A click with the secondary button, which opens a context menu.
-    RightClick(String, Target),
-    Hover(String, Target),
-    Scroll(String, Target, i32),
+    RightClick(Place),
+    /// Glides there and rests this many milliseconds.
+    Hover(Place, u64),
+    /// Glides there, then turns the wheel a notch at a time; a positive count scrolls down.
+    Scroll(Place, i32),
+    /// Glides to the first place, holds the button down to the second and lets go.
+    Drag(Place, Place),
     Type(String),
-    /// Types a text a character at a time, this many milliseconds apart.
+    /// Types a text a character at a time, about this many milliseconds apart, unevenly.
     SlowType(u64, String),
     Key(String),
     Chord(String),
@@ -248,6 +274,9 @@ pub(crate) enum Step {
     Record,
     Stop,
 }
+
+/// How long `hover` rests where it arrives.
+const HOVER_REST: u64 = 600;
 
 /// Words split on blanks; a double-quoted run is one word.
 fn words(line: &str) -> Result<Vec<String>, String> {
@@ -353,19 +382,33 @@ impl Step {
             word.parse::<i64>()
                 .map_err(|_error| format!("{line:?}: {word:?} is no number"))
         };
+        let unsigned = |word: &str| {
+            u64::try_from(number(word)?).map_err(|_error| format!("{line:?}: no negative time"))
+        };
+        let place = |word: &str| {
+            Place::parse(word).ok_or_else(|| {
+                format!(
+                    "{line:?}: {word:?} is no place: use NAMESPACE#ID, NAMESPACE#label=TEXT or X,Y"
+                )
+            })
+        };
         Ok(match (verb, args.as_slice()) {
             ("call", [name, rest @ ..]) => Self::Call(name.clone(), rest.to_vec()),
             ("show", [namespace]) => Self::Show(namespace.clone(), String::new()),
             ("show", [namespace, argument]) => Self::Show(namespace.clone(), argument.clone()),
             ("hide", [namespace]) => Self::Hide(namespace.clone()),
-            ("click", [namespace, what]) => Self::Click(namespace.clone(), target(what)),
-            ("rightclick", [namespace, what]) => Self::RightClick(namespace.clone(), target(what)),
-            ("hover", [namespace, what]) => Self::Hover(namespace.clone(), target(what)),
-            ("scroll", [namespace, what, notches]) => {
+            ("move", [at]) => Self::Move(place(at)?, None),
+            ("move", [at, millis]) => Self::Move(place(at)?, Some(unsigned(millis)?)),
+            ("click", [at]) => Self::Click(place(at)?),
+            ("rightclick", [at]) => Self::RightClick(place(at)?),
+            ("hover", [at]) => Self::Hover(place(at)?, HOVER_REST),
+            ("hover", [at, millis]) => Self::Hover(place(at)?, unsigned(millis)?),
+            ("scroll", [at, notches]) => {
                 let notches = i32::try_from(number(notches)?)
                     .map_err(|_error| format!("{line:?}: too many notches"))?;
-                Self::Scroll(namespace.clone(), target(what), notches)
+                Self::Scroll(place(at)?, notches)
             }
+            ("drag", [from, to]) => Self::Drag(place(from)?, place(to)?),
             ("key", [key]) => Self::Key(key.clone()),
             ("chord", [chord]) => Self::Chord(chord.clone()),
             ("wait", [millis]) => Self::Wait(
@@ -388,10 +431,11 @@ impl Step {
             ("call", _) => return Err(wrong("call HANDLER [ARGS...]")),
             ("show", _) => return Err(wrong("show NAMESPACE [ARGUMENT]")),
             ("hide", _) => return Err(wrong("hide NAMESPACE")),
-            ("click" | "rightclick" | "hover", _) => {
-                return Err(wrong("click NAMESPACE ID (or label=TEXT, role=ROLE)"));
-            }
-            ("scroll", _) => return Err(wrong("scroll NAMESPACE ID NOTCHES")),
+            ("move", _) => return Err(wrong("move PLACE [MILLISECONDS]")),
+            ("click" | "rightclick", _) => return Err(wrong("click PLACE")),
+            ("hover", _) => return Err(wrong("hover PLACE [MILLISECONDS]")),
+            ("scroll", _) => return Err(wrong("scroll PLACE NOTCHES")),
+            ("drag", _) => return Err(wrong("drag PLACE PLACE")),
             ("key", _) => return Err(wrong("key KEYSYM")),
             ("chord", _) => return Err(wrong("chord Ctrl+a")),
             ("wait", _) => return Err(wrong("wait MILLISECONDS")),
@@ -503,20 +547,20 @@ mod tests {
             Ok(Step::Call("menu-toggle".into(), vec!["launcher".into()]))
         );
         assert_eq!(
-            Step::parse(r#"click atria-bar "label=Home""#),
-            Ok(Step::Click(
+            Step::parse(r#"click atria-bar#"label=Home""#),
+            Ok(Step::Click(Place::Element(
                 "atria-bar".into(),
                 Target::Label("Home".into())
-            ))
+            )))
         );
         // the text of `type` is taken as written
         assert_eq!(Step::parse("type a  b"), Ok(Step::Type("a  b".into())));
         assert_eq!(
-            Step::parse("rightclick bar bar/tray"),
-            Ok(Step::RightClick(
+            Step::parse("rightclick bar#bar/tray"),
+            Ok(Step::RightClick(Place::Element(
                 "bar".into(),
                 Target::Id("bar/tray".into())
-            ))
+            )))
         );
         assert!(Step::parse("rightclick bar").is_err());
         assert_eq!(
@@ -535,6 +579,52 @@ mod tests {
         assert_eq!(Step::parse("pointer-off"), Ok(Step::PointerOff));
         assert!(Step::parse("wait soon").is_err());
         assert!(Step::parse("dance").is_err());
+    }
+
+    #[test]
+    fn the_pointer_steps_take_a_place_and_a_time() {
+        let bar = |id: &str| Place::Element("bar".into(), Target::Id(id.into()));
+        assert_eq!(
+            Step::parse("move bar#clock"),
+            Ok(Step::Move(bar("clock"), None))
+        );
+        assert_eq!(
+            Step::parse("move 960,540 300"),
+            Ok(Step::Move(Place::Point(960, 540), Some(300)))
+        );
+        assert_eq!(
+            Step::parse("move -5,10"),
+            Ok(Step::Move(Place::Point(-5, 10), None))
+        );
+        assert_eq!(
+            Step::parse("hover bar#clock"),
+            Ok(Step::Hover(bar("clock"), HOVER_REST))
+        );
+        assert_eq!(
+            Step::parse("hover bar#clock 1500"),
+            Ok(Step::Hover(bar("clock"), 1500))
+        );
+        assert_eq!(
+            Step::parse("scroll bar#list -3"),
+            Ok(Step::Scroll(bar("list"), -3))
+        );
+        assert_eq!(
+            Step::parse("drag bar#knob 10,20"),
+            Ok(Step::Drag(bar("knob"), Place::Point(10, 20)))
+        );
+        for wrong in [
+            "move",
+            "move clock",
+            "move bar#",
+            "move 1,x",
+            "move bar#a -5",
+            "move bar#a 1 2",
+            "click bar clock",
+            "scroll bar#a",
+            "drag bar#a",
+        ] {
+            assert!(Step::parse(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

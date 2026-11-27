@@ -45,14 +45,14 @@ steps = [
 
     "slowtype 50 atria --config examples/gnotria", "wait 300", "key Return", "wait-up", "wait 600",
     "call toggle-overview", "wait 2500", "call toggle-overview", "wait 500",
-    "click gnome-topbar status", "wait 2000", "key Escape", "wait 500",
-    "click gnome-topbar clock", "wait 1500", "key Escape", "wait 500",
+    "click gnome-topbar#status", "wait 2000", "key Escape", "wait 500",
+    "click gnome-topbar#clock", "wait 1500", "key Escape", "wait 500",
     "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
 
     "slowtype 50 atria --config examples/noctria", "wait 300", "key Return", "wait-up", "wait 600",
     "call toggle-control-center home", "wait 2000", "hide noctria-control-center", "wait 500",
     "call toggle-launcher", "wait 500", "slowtype 150 =2*21", "wait 1000", "call toggle-launcher", "wait 500",
-    "call toggle-settings", "wait 800", "click noctria-settings settings/palette/Dracula", "wait 1500",
+    "call toggle-settings", "wait 800", "click noctria-settings#settings/palette/Dracula", "wait 1500",
     "call toggle-settings", "wait 500",
     "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
 
