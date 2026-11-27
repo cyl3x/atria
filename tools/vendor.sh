@@ -24,7 +24,7 @@ crate_dir=
 conflict_patch=
 conflict_files=
 emptied=
-crates=(femtovg i-slint-renderer-femtovg i-slint-core i-slint-compiler slint-interpreter)
+crates=(femtovg i-slint-renderer-femtovg i-slint-core i-slint-compiler i-slint-renderer-software slint-interpreter)
 
 # a scratch repo must never reach the user's git configuration: signing would open a prompt on the desktop
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null

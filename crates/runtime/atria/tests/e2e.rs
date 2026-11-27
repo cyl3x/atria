@@ -4048,6 +4048,9 @@ mod overview;
 #[path = "e2e/pictures.rs"]
 mod pictures;
 
+#[path = "e2e/raster.rs"]
+mod raster;
+
 #[path = "e2e/rates.rs"]
 mod rates;
 

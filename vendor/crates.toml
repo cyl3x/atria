@@ -18,6 +18,10 @@ sha256 = "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006"
 version = "1.19.0"
 sha256 = "af1892857762af5466d723f41febf4f80f92d1455de839ca9a76c955bf8793b9"
 
+[i-slint-renderer-software]
+version = "1.19.0"
+sha256 = "fe9a36048b8873b672454eb0b32b904472561bcbca6648ffaa908ed7d38e0111"
+
 [slint-interpreter]
 version = "1.19.0"
 sha256 = "1dda5770abc07e5f660488a9ad5ff024d13ab405bb5e3a03f375ef005bc965f2"

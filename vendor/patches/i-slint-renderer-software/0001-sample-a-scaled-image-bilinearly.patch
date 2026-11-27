@@ -1,0 +1,265 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Sample a scaled image bilinearly
+
+## Problem
+`draw_texture_line` computes each target pixel's source position in 24.8 fixed point and passes its fractions to `fetch_blend_pixel`, which reads only the integer index. Every scaled RGB, RGBA and premultiplied RGBA image is therefore sampled nearest-neighbour: an enlarged icon has hard stairs, and a shrunk one drops all but one source pixel per target pixel (a 24 px tray icon drawn at 16 px, a 256 px icon at 32 px). The GPU renderers filter; SVG images are rasterised at the target size and are fine.
+
+## Proposal
+A scaled draw (either step differs from 1) of those three formats blends the four neighbours of the pixel's centre, `blend_bilinear`, with 8-bit weights.
+- The centre lies half a step into the pixel's footprint, `(step - 1) / 2` source pixels past its first edge. Without that a 2x downscale would still read one source pixel.
+- RGBA is mixed premultiplied, so a transparent pixel's colour does not bleed into its neighbours. With a colorize colour only the alpha channel is mixed.
+- Neighbours clamp at the image's edges, in both orientations of a 90 degree rotation. A tiled image blends its seam with the edge pixel instead of the opposite one.
+- An unscaled draw, the contiguous path, alpha maps, glyphs, Gray8 and RGB565 keep their code.
+
+## Measurements
+A 2x2 checker drawn at 8x8 had the values 0 and 255 only, and now ramps between them. A 256 px image drawn at 16 px blends two neighbours at most: a stripe pattern still aliases there, which the next patch addresses.
+
+## Risks
+Four fetches and a weighted sum per pixel of a scaled image, and only for those. An image deliberately enlarged to look blocky is smoothed, as the GPU renderers smooth it.
+---
+ draw_functions.rs | 209 ++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 194 insertions(+), 15 deletions(-)
+
+diff --git a/draw_functions.rs b/draw_functions.rs
+index ee3321d..6584880 100644
+--- a/draw_functions.rs
++++ b/draw_functions.rs
+@@ -89,8 +89,38 @@ pub(super) fn draw_texture_line(
+         let contiguous = delta == Fixed::from_integer(1)
+             && alpha == 0xff
+             && has_contiguous_path(format, colorize);
++        let bilinear = filters_scaling(format) && !is_unscaled(dx, dy);
++        // the row pair and its weight; a pixel's centre is half a step into its footprint
++        let (row_a, row_step, row_weight) = if bilinear {
++            let at = (row % Fixed::from_integer(source_size.height)).0 + half_step(dy);
++            let (a, b) = neighbours(at >> 8, source_size.height);
++            (a * pixel_stride as usize, (b - a) * pixel_stride as usize * bpp, (at & 0xff) as u8)
++        } else {
++            (0, 0, 0)
++        };
+         while begin < len {
+-            if contiguous {
++            if bilinear {
++                blend_bilinear(
++                    &mut line_buffer[begin..end],
++                    format,
++                    data,
++                    alpha,
++                    colorize,
++                    #[inline(always)]
++                    || {
++                        let at = pos.0 + half_step(dx);
++                        let (a, b) = neighbours(at >> 8, source_size.width);
++                        pos += delta;
++                        Sample {
++                            offset: (row_a + a) * bpp,
++                            step_x: (b - a) * bpp,
++                            step_y: row_step,
++                            fract_x: (at & 0xff) as u8,
++                            fract_y: row_weight,
++                        }
++                    },
++                );
++            } else if contiguous {
+                 draw_contiguous_pixels(
+                     &mut line_buffer[begin..end],
+                     format,
+@@ -133,6 +163,14 @@ pub(super) fn draw_texture_line(
+     } else {
+         let col = off_x + dx * y;
+         let col_fract = col.fract();
++        let bilinear = filters_scaling(format) && !is_unscaled(dx, dy);
++        let (col_a, col_step, col_weight) = if bilinear {
++            let at = (col % Fixed::from_integer(source_size.width)).0 + half_step(dx);
++            let (a, b) = neighbours(at >> 8, source_size.width);
++            (a * bpp, (b - a) * bpp, (at & 0xff) as u8)
++        } else {
++            (0, 0, 0)
++        };
+         let col = (col.truncate() % source_size.width) as usize * bpp;
+         let stride = pixel_stride as usize * bpp;
+         let mut row_delta = dy;
+@@ -163,20 +201,43 @@ pub(super) fn draw_texture_line(
+         end = end.min(len);
+         let mut begin = 0;
+         while begin < len {
+-            fetch_blend_pixel(
+-                &mut line_buffer[begin..end],
+-                format,
+-                data,
+-                alpha,
+-                colorize,
+-                (stride, dy),
+-                #[inline(always)]
+-                |_| {
+-                    let pos = (row.truncate() as usize * stride + col, col_fract, row.fract());
+-                    row += row_delta;
+-                    pos
+-                },
+-            );
++            if bilinear {
++                blend_bilinear(
++                    &mut line_buffer[begin..end],
++                    format,
++                    data,
++                    alpha,
++                    colorize,
++                    #[inline(always)]
++                    || {
++                        let at = row.0 + half_step(dy);
++                        let (a, b) = neighbours(at >> 8, source_size.height);
++                        row += row_delta;
++                        Sample {
++                            offset: a * stride + col_a,
++                            step_x: col_step,
++                            step_y: (b - a) * stride,
++                            fract_x: col_weight,
++                            fract_y: (at & 0xff) as u8,
++                        }
++                    },
++                );
++            } else {
++                fetch_blend_pixel(
++                    &mut line_buffer[begin..end],
++                    format,
++                    data,
++                    alpha,
++                    colorize,
++                    (stride, dy),
++                    #[inline(always)]
++                    |_| {
++                        let pos = (row.truncate() as usize * stride + col, col_fract, row.fract());
++                        row += row_delta;
++                        pos
++                    },
++                );
++            }
+             begin = end;
+             end += tile_len;
+             row = row_init;
+@@ -197,6 +258,124 @@ pub(super) fn draw_texture_line(
+         }
+     };
+ 
++    /// The image pixels a target pixel is blended from: the byte offset of the top-left one and
++    /// the byte steps to its right and lower neighbours, which equal it at an edge, and the
++    /// weights (0..=255) of those two neighbours.
++    struct Sample {
++        offset: usize,
++        step_x: usize,
++        step_y: usize,
++        fract_x: u8,
++        fract_y: u8,
++    }
++
++    fn filters_scaling(format: TexturePixelFormat) -> bool {
++        matches!(
++            format,
++            TexturePixelFormat::Rgb
++                | TexturePixelFormat::Rgba
++                | TexturePixelFormat::RgbaPremultiplied
++        )
++    }
++
++    fn is_unscaled(dx: Fixed<i32, 8>, dy: Fixed<i32, 8>) -> bool {
++        dx == Fixed::from_integer(1) && dy == Fixed::from_integer(1)
++    }
++
++    /// Where a target pixel's centre lies in the source, relative to its first edge.
++    fn half_step(delta: Fixed<i32, 8>) -> i32 {
++        (delta.0 - 256) / 2
++    }
++
++    /// The two source pixels around the position `at` (the pixel index of its floor), clamped to the image.
++    fn neighbours(floor: i32, size: i32) -> (usize, usize) {
++        let last = (size - 1).max(0);
++        (floor.clamp(0, last) as usize, (floor + 1).clamp(0, last) as usize)
++    }
++
++    fn blend_bilinear(
++        line_buffer: &mut [impl TargetPixel],
++        format: TexturePixelFormat,
++        data: &[u8],
++        alpha: u8,
++        color: Color,
++        mut sample: impl FnMut() -> Sample,
++    ) {
++        /// The four neighbours' `N` bytes from `at`, weighted by the fractions (summing to 65536).
++        #[inline(always)]
++        fn corners<const N: usize>(data: &[u8], s: &Sample, at: usize) -> [[u32; N]; 4] {
++            let get = |o: usize| -> [u32; N] {
++                let mut v = [0; N];
++                for (v, b) in v.iter_mut().zip(&data[o + at..o + at + N]) {
++                    *v = *b as u32;
++                }
++                v
++            };
++            let o = s.offset;
++            [get(o), get(o + s.step_x), get(o + s.step_y), get(o + s.step_x + s.step_y)]
++        }
++        #[inline(always)]
++        fn weights(s: &Sample) -> [u32; 4] {
++            let (x, y) = (s.fract_x as u32, s.fract_y as u32);
++            [(256 - x) * (256 - y), x * (256 - y), (256 - x) * y, x * y]
++        }
++        #[inline(always)]
++        fn mix(w: &[u32; 4], v: [u32; 4]) -> u32 {
++            (w[0] * v[0] + w[1] * v[1] + w[2] * v[2] + w[3] * v[3] + 0x8000) >> 16
++        }
++
++        for pix in line_buffer {
++            let s = sample();
++            let w = weights(&s);
++            match format {
++                TexturePixelFormat::Rgb => {
++                    let c = corners::<3>(data, &s, 0);
++                    let p = |i: usize| mix(&w, [c[0][i], c[1][i], c[2][i], c[3][i]]) as u8;
++                    if alpha == 0xff {
++                        *pix = TargetPixel::from_rgb(p(0), p(1), p(2));
++                    } else {
++                        pix.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
++                            alpha,
++                            p(0),
++                            p(1),
++                            p(2),
++                        )))
++                    }
++                }
++                TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied
++                    if color.alpha() > 0 =>
++                {
++                    let c = corners::<1>(data, &s, 3);
++                    let a = mix(&w, [c[0][0], c[1][0], c[2][0], c[3][0]]);
++                    let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
++                    blend_coverage(pix, opaque, color, (a * alpha as u32 / 255) as u8);
++                }
++                TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
++                    let c = corners::<4>(data, &s, 0);
++                    let channel = |i: usize| {
++                        let v = |k: usize| c[k][i];
++                        let weighted = |v: &dyn Fn(usize) -> u32| {
++                            w[0] * v(0) + w[1] * v(1) + w[2] * v(2) + w[3] * v(3) + 0x8000
++                        };
++                        if format == TexturePixelFormat::RgbaPremultiplied || i == 3 {
++                            weighted(&v) >> 16
++                        } else {
++                            // The channels are mixed premultiplied, or a transparent pixel's
++                            // colour bleeds into its neighbours.
++                            ((weighted(&|k| v(k) * c[k][3]) >> 16) + 127) / 255
++                        }
++                    };
++                    let mut p = [channel(0), channel(1), channel(2), channel(3)];
++                    if alpha != 0xff {
++                        p = p.map(|v| v * alpha as u32 / 255);
++                    }
++                    blend_premultiplied(pix, &p.map(|v| v as u8));
++                }
++                _ => unreachable!("rejected by filters_scaling"),
++            }
++        }
++    }
++
+     fn has_contiguous_path(format: TexturePixelFormat, colorize: Color) -> bool {
+         match format {
+             TexturePixelFormat::Rgb => true,

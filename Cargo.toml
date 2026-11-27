@@ -244,3 +244,5 @@ i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
 i-slint-core = { path = "vendor/i-slint-core" }
 # the compiled config's heap: shared and smaller data structures
 i-slint-compiler = { path = "vendor/i-slint-compiler" }
+# a scaled raster image is filtered, not sampled nearest-neighbour
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }

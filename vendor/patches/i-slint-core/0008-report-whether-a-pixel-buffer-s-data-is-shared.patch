@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Report whether a pixel buffer's data is shared
+
+## Problem
+A renderer that derives data from an image's pixels and keeps it for as long as the image lives (a filtered copy at a smaller size, say) cannot tell that the image is gone. It has to hold a clone of the pixel buffer as the key of its cache, and a clone keeps the pixels alive for ever.
+
+## Proposal
+`SharedVector::is_unique` and `SharedPixelBuffer::is_unique` report whether the data has no other owner. A cache that holds the only clone left drops its entry.
+
+## Measurements
+None: a load of the reference count.
+
+## Risks
+The answer is stale once another owner is made or dropped, so it is for a cache's sweep on one thread, not for deciding whether to write.
+---
+ graphics/image.rs | 5 +++++
+ sharedvector.rs   | 6 ++++++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/graphics/image.rs b/graphics/image.rs
+index c3b8fd4..e4f9dbd 100644
+--- a/graphics/image.rs
++++ b/graphics/image.rs
+@@ -109,6 +109,11 @@ impl<Pixel> SharedPixelBuffer<Pixel> {
+     pub fn size(&self) -> IntSize {
+         [self.width, self.height].into()
+     }
++
++    /// Returns true if no other SharedPixelBuffer shares the pixel data.
++    pub fn is_unique(&self) -> bool {
++        self.data.is_unique()
++    }
+ }
+ 
+ impl<Pixel: Clone> SharedPixelBuffer<Pixel> {
+diff --git a/sharedvector.rs b/sharedvector.rs
+index 0691d96..221ce6a 100644
+--- a/sharedvector.rs
++++ b/sharedvector.rs
+@@ -157,6 +157,12 @@ impl<T> SharedVector<T> {
+         }
+     }
+ 
++    /// Return true if no other SharedVector shares the elements
++    pub fn is_unique(&self) -> bool {
++        // Safety: header is always fully allocated (even for SHARED_NULL).
++        unsafe { (*self.inner.as_ptr()).header.refcount.load(atomic::Ordering::Acquire) == 1 }
++    }
++
+     /// Returns the number of elements the vector can hold without reallocating, when not shared
+     fn capacity(&self) -> usize {
+         // Safety: header is always fully allocated (even for SHARED_NULL).

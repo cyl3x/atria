@@ -1,0 +1,18 @@
+// A raster icon much larger than its image, for the test in tests/e2e/raster.rs: `icon.png` is
+// written by the test.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Icon inherits LayerWindow {
+    namespace: "test-raster-icon";
+    anchors: { top: true, left: true };
+    width: 16px;
+    height: 16px;
+
+    Image {
+        source: @image-url("icon.png");
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+    }
+}

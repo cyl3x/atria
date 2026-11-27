@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Sample a box-filtered copy for a draw below half size
+
+## Problem
+Bilinear sampling reads four source pixels, so a raster image drawn at less than half its size still skips the pixels between them: a 256 px icon drawn at 32 px (a tray icon at scale 2) aliases as much as before, and a fine pattern turns into stripes. The GPU renderers avoid it with mipmaps.
+
+## Proposal
+A draw of an embedded raster image (RGB, RGBA or premultiplied RGBA, not tiled) at `source_to_target` below 0.5 uses a copy of the image halved with a 2x2 box filter as many times as brings the scale to [0.5, 1) (a 256 px image drawn at 32 px uses the 64 px copy, which bilinear sampling then halves). Of the two axes the larger scale decides, so neither is shrunk beyond its draw.
+- A copy is made when a draw first needs it, from the previous one, and kept in a thread-local cache beside the clone of the pixel buffer it came from.
+- The cache drops an entry at the start of a render once its clone of the buffer is the last, which `SharedPixelBuffer::is_unique` reports. The copies live as long as the image does.
+- Odd sizes round up, and the last row and column mix what they have. RGBA is mixed weighted by alpha. Other formats, SVG, tiled and glyph draws are unchanged.
+- The cache is not built without the `std` feature.
+
+## Measurements
+A 256 px pattern of one white pixel in three, drawn at 16 px, had pixels of 0 and 255 only; every pixel is now within 12 of the mean of 85.
+Memory: the levels of a 256x256 RGBA image are 128x128, 64x64, ... : 21845 pixels, about 85 KB, kept beside its 256 KB. An image drawn at 32 px keeps two of them (64 KB and 16 KB). Time: building the first levels of a 256 px image is one pass over its pixels, once.
+
+## Risks
+The copies cost memory for as long as an image that is drawn small lives, and a clone of its pixel buffer is held beside them. An image that changes in place makes a new buffer, so it gets new copies.
+---
+ lib.rs |  12 +++++
+ mip.rs | 165 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 177 insertions(+)
+ create mode 100644 mip.rs
+
+diff --git a/lib.rs b/lib.rs
+index 3657b6e..33637f2 100644
+--- a/lib.rs
++++ b/lib.rs
+@@ -21,6 +21,8 @@ mod draw_functions;
+ mod fixed;
+ mod fonts;
+ mod minimal_software_window;
++#[cfg(feature = "std")]
++mod mip;
+ #[cfg(feature = "path")]
+ mod path;
+ mod scene;
+@@ -540,6 +542,8 @@ impl SoftwareRenderer {
+         &self,
+         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+     ) -> PhysicalRegion {
++        #[cfg(feature = "std")]
++        mip::sweep();
+         let pixels_per_line = buffer.line_slice(0).len();
+         let num_lines = buffer.num_lines();
+         let buffer_pixel_count = num_lines * pixels_per_line;
+@@ -2687,6 +2691,14 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+                     target_rect.size.cast()
+                 };
+                 if let Some(buffer) = image_inner.render_to_buffer(Some(svg_target_size)) {
++                    // far below its size, a raster image is drawn from a box-filtered copy
++                    #[cfg(feature = "std")]
++                    let buffer = match image_inner {
++                        ImageInner::EmbeddedImage { .. } if tiled.is_none() => {
++                            mip::for_scale(buffer, source_to_target_x.max(source_to_target_y))
++                        }
++                        _ => buffer,
++                    };
+                     let buf_size = buffer.size().cast::<f32>();
+ 
+                     let alpha = if colorize.alpha() > 0 {
+diff --git a/mip.rs b/mip.rs
+new file mode 100644
+index 0000000..0643662
+--- /dev/null
++++ b/mip.rs
+@@ -0,0 +1,165 @@
++// Copyright © SixtyFPS GmbH <info@slint.dev>
++// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
++
++//! Box-filtered copies of an image at half its size, for draws of the image far below its size.
++//!
++//! A copy is made when a draw first needs it and kept for as long as the image lives: the cache
++//! holds a clone of the image's pixel buffer and drops the entry once that clone is the last.
++
++use alloc::vec::Vec;
++use core::cell::RefCell;
++use i_slint_core::graphics::{Rgb8Pixel, Rgba8Pixel, SharedImageBuffer, SharedPixelBuffer};
++
++struct Entry {
++    source: SharedImageBuffer,
++    /// `levels[n]` is the source halved `n + 1` times.
++    levels: Vec<SharedImageBuffer>,
++}
++
++std::thread_local! {
++    static CACHE: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
++}
++
++/// Drops the copies of images that are gone.
++pub(crate) fn sweep() {
++    CACHE.with_borrow_mut(|cache| cache.retain(|entry| !is_unique(&entry.source)));
++}
++
++/// `buffer`, or its copy halved until a draw at `scale` target pixels per source pixel
++/// shrinks it by no more than half. A NaN scale keeps `buffer`.
++pub(crate) fn for_scale(buffer: SharedImageBuffer, scale: f32) -> SharedImageBuffer {
++    let mut halvings = 0usize;
++    let mut scale = scale;
++    while scale < 0.5 && halvings < 16 {
++        scale *= 2.;
++        halvings += 1;
++    }
++    if halvings == 0 || !is_filterable(&buffer) {
++        return buffer;
++    }
++    sweep();
++    CACHE.with_borrow_mut(|cache| {
++        let at = match cache.iter().position(|entry| same_pixels(&entry.source, &buffer)) {
++            Some(at) => at,
++            None => {
++                cache.push(Entry { source: buffer.clone(), levels: Vec::new() });
++                cache.len() - 1
++            }
++        };
++        let Some(entry) = cache.get_mut(at) else { return buffer };
++        while entry.levels.len() < halvings {
++            let last = entry.levels.last().unwrap_or(&entry.source);
++            if last.width() <= 1 && last.height() <= 1 {
++                break;
++            }
++            let Some(next) = halved(last) else { break };
++            entry.levels.push(next);
++        }
++        entry.levels.get(halvings - 1).or(entry.levels.last()).cloned().unwrap_or(buffer)
++    })
++}
++
++fn is_filterable(buffer: &SharedImageBuffer) -> bool {
++    matches!(
++        buffer,
++        SharedImageBuffer::RGB8(_)
++            | SharedImageBuffer::RGBA8(_)
++            | SharedImageBuffer::RGBA8Premultiplied(_)
++    )
++}
++
++fn is_unique(buffer: &SharedImageBuffer) -> bool {
++    match buffer {
++        SharedImageBuffer::RGB8(b) => b.is_unique(),
++        SharedImageBuffer::RGBA8(b) | SharedImageBuffer::RGBA8Premultiplied(b) => b.is_unique(),
++        _ => true,
++    }
++}
++
++fn same_pixels(a: &SharedImageBuffer, b: &SharedImageBuffer) -> bool {
++    match (a, b) {
++        (SharedImageBuffer::RGB8(a), SharedImageBuffer::RGB8(b)) => {
++            core::ptr::eq(a.as_slice().as_ptr(), b.as_slice().as_ptr()) && a.size() == b.size()
++        }
++        (SharedImageBuffer::RGBA8(a), SharedImageBuffer::RGBA8(b))
++        | (
++            SharedImageBuffer::RGBA8Premultiplied(a),
++            SharedImageBuffer::RGBA8Premultiplied(b),
++        ) => core::ptr::eq(a.as_slice().as_ptr(), b.as_slice().as_ptr()) && a.size() == b.size(),
++        _ => false,
++    }
++}
++
++fn halved(buffer: &SharedImageBuffer) -> Option<SharedImageBuffer> {
++    Some(match buffer {
++        SharedImageBuffer::RGB8(b) => SharedImageBuffer::RGB8(halve(b, |block| {
++            let [r, g, b] = mean(block, |p| [p.r as u32, p.g as u32, p.b as u32]);
++            Rgb8Pixel::new(r, g, b)
++        })),
++        SharedImageBuffer::RGBA8Premultiplied(b) => {
++            SharedImageBuffer::RGBA8Premultiplied(halve(b, |block| {
++                let [r, g, b, a] = mean(block, |p| [p.r as u32, p.g as u32, p.b as u32, p.a as u32]);
++                Rgba8Pixel::new(r, g, b, a)
++            }))
++        }
++        SharedImageBuffer::RGBA8(b) => SharedImageBuffer::RGBA8(halve(b, |block| {
++            let alpha: u32 = block.iter().map(|p| p.a as u32).sum();
++            // weighted by alpha, or a transparent pixel's colour bleeds into its neighbours
++            let colour = |channel: fn(&Rgba8Pixel) -> u8| {
++                if alpha == 0 {
++                    return 0;
++                }
++                let sum: u32 = block.iter().map(|p| channel(p) as u32 * p.a as u32).sum();
++                ((sum + alpha / 2) / alpha).min(255) as u8
++            };
++            let n = block.len().max(1) as u32;
++            Rgba8Pixel::new(
++                colour(|p| p.r),
++                colour(|p| p.g),
++                colour(|p| p.b),
++                ((alpha + n / 2) / n).min(255) as u8,
++            )
++        })),
++        _ => return None,
++    })
++}
++
++/// The rounded mean of each channel `channels` gives for the pixels of `block`.
++fn mean<P, const N: usize>(block: &[P], channels: impl Fn(&P) -> [u32; N]) -> [u8; N] {
++    let mut sum = [0u32; N];
++    for pixel in block {
++        for (sum, c) in sum.iter_mut().zip(channels(pixel)) {
++            *sum += c;
++        }
++    }
++    let n = block.len().max(1) as u32;
++    sum.map(|s| ((s + n / 2) / n).min(255) as u8)
++}
++
++/// Half the size, rounded up, each pixel mixed from its 2x2 block (smaller at the last row and column).
++fn halve<P: Copy + Default>(
++    source: &SharedPixelBuffer<P>,
++    mix: impl Fn(&[P]) -> P,
++) -> SharedPixelBuffer<P> {
++    let (width, height) = (source.width() as usize, source.height() as usize);
++    let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
++    let mut out = SharedPixelBuffer::<P>::new(half_width as u32, half_height as u32);
++    let pixels = source.as_slice();
++    for (y, row) in out.make_mut_slice().chunks_exact_mut(half_width.max(1)).enumerate() {
++        for (x, target) in row.iter_mut().enumerate() {
++            let mut block = [P::default(); 4];
++            let mut len = 0;
++            for sy in 2 * y..(2 * y + 2).min(height) {
++                for sx in 2 * x..(2 * x + 2).min(width) {
++                    if let (Some(p), Some(slot)) = (pixels.get(sy * width + sx), block.get_mut(len))
++                    {
++                        *slot = *p;
++                        len += 1;
++                    }
++                }
++            }
++            *target = mix(block.get(..len).unwrap_or(&[]));
++        }
++    }
++    out
++}
