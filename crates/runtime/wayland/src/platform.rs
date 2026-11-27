@@ -319,7 +319,7 @@ impl Shared {
 }
 
 /// Whether `ATRIA_RENDERER=gpu` asks for the GPU renderer; anything else draws in software.
-fn gpu_renderer_chosen() -> bool {
+pub fn gpu_renderer_chosen() -> bool {
     gpu_requested(std::env::var("ATRIA_RENDERER").ok().as_deref())
 }
 

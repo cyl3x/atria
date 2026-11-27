@@ -353,12 +353,18 @@ impl Shell {
     ///
     /// [`Error::NoConfigDir`], when there's no directory to look at.
     pub fn lint(&self) -> Result<Vec<Lint>, Error> {
+        self.lint_for(atria_wayland::gpu_renderer_chosen())
+    }
+
+    /// [`lint`](Self::lint) for the GPU renderer or the software one.
+    pub(crate) fn lint_for(&self, gpu: bool) -> Result<Vec<Lint>, Error> {
         let library = Rc::new(self.registry.library());
         Ok(lints::run(
             &library,
             self.registry.definitions(),
             self.registry.tables(),
             &self.dir()?,
+            gpu,
         ))
     }
 

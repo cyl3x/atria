@@ -181,10 +181,10 @@ Fix: ask the same interval everywhere, or move the faster read under the `if` th
 
 ### `transform-not-drawn`
 
-The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. The lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
+The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. `atria check` reads `ATRIA_RENDERER` as the shell does and skips this lint when it is `gpu`. Otherwise the lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
 
 ```
-warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer, the default: the element draws untransformed. It draws with `ATRIA_RENDERER=gpu`
+warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the element draws untransformed. With `ATRIA_RENDERER=gpu` it draws, and the check skips this lint
   help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
 ```
 

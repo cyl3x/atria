@@ -6,8 +6,8 @@ The environment variables the shell reads and the files it keeps. A test checks 
 
 | Variable | Read by | Means |
 |---|---|---|
-| `ATRIA_INPUT_METHOD` | the shell | Lets the `InputMethod` global bind `zwp_input_method_v2` to read and write the text fields of other applications. `touch` binds while the seat has a touch device, `always` binds whenever a window needs it; unset, or any other value, is off and `InputMethod.availability` is `not-configured`. It also grants `InputMethod.press` and `release`, the keys through a virtual keyboard. Home-manager sets it with `programs.atria.inputMethod`. |
-| `ATRIA_RENDERER` | the shell | `gpu` draws with the GPU (FemtoVG over EGL) and falls back to software when EGL fails. Unset, or any other value: Slint's software renderer ([why](../../decisions/0044-software-renderer-by-default.md)). |
+| `ATRIA_INPUT_METHOD` | the shell, `atria check` | Lets the `InputMethod` global bind `zwp_input_method_v2` to read and write the text fields of other applications. `touch` binds while the seat has a touch device, `always` binds whenever a window needs it; unset, or any other value, is off and `InputMethod.availability` is `not-configured`. It also grants `InputMethod.press` and `release`, the keys through a virtual keyboard. Home-manager sets it with `programs.atria.inputMethod`. |
+| `ATRIA_RENDERER` | the shell | `gpu` draws with the GPU (FemtoVG over EGL) and falls back to software when EGL fails. Unset, or any other value: Slint's software renderer ([why](../../decisions/0044-software-renderer-by-default.md)). `atria check` skips the `transform-not-drawn` lint when it is `gpu`. |
 | `ATRIA_PINENTRY_FALLBACK` | `pinentry-atria` | The pinentry program to run when no shell shows requests; `--fallback` overrides it ([command line](cli.md)). |
 | `ATRIA_XKB_CONFIG_ROOT` | the build, not the shell | The xkb directory (xkeyboard-config's `share/X11/xkb`) compiled in for the `Compositor` service's layout ids, looked in after `XKB_CONFIG_ROOT`; the Nix package sets it, since NixOS has no `/usr/share/X11/xkb`. |
 

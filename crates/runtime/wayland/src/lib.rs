@@ -50,7 +50,9 @@ pub use keys::{KeyAction, KeyModifiers};
 pub use layer::{
     Anchor, Edge, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins, Rect,
 };
-pub use platform::{Handle, KeyLocks, LockScreen, LockState, Output, WaylandPlatform};
+pub use platform::{
+    Handle, KeyLocks, LockScreen, LockState, Output, WaylandPlatform, gpu_renderer_chosen,
+};
 pub use presentation::Presentation;
 pub use strip::RevealStrip;
 pub use toplevel::{Decorations, ToplevelConfig};

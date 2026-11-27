@@ -126,6 +126,7 @@ pub(crate) fn run<'a>(
     definitions: impl IntoIterator<Item = &'a Definition>,
     tables: &Tables,
     dir: &std::path::Path,
+    gpu: bool,
 ) -> Vec<Lint> {
     let Some(resolved) = config::resolved(dir, library) else {
         return Vec::new();
@@ -138,6 +139,7 @@ pub(crate) fn run<'a>(
         tables,
         resolved: &resolved,
         found: BTreeSet::new(),
+        gpu,
     };
     lints.all();
     lints
@@ -153,6 +155,8 @@ struct Linter<'a> {
     tables: &'a Tables,
     resolved: &'a Resolved,
     found: BTreeSet<Lint>,
+    /// The GPU renderer draws what the software one leaves out.
+    gpu: bool,
 }
 
 /// A component reached from a window, and whether it sits under an `if` or a `for` over a
@@ -224,7 +228,9 @@ impl<'a> Linter<'a> {
                 self.assignments(&element);
                 self.replaced_handlers(&element);
                 self.animated_sizes(&element);
-                self.undrawn_transforms(&element);
+                if !self.gpu {
+                    self.undrawn_transforms(&element);
+                }
                 self.long_for(&element);
                 self.unknown_list_fields(&element);
                 self.hidden_measure(&element);
@@ -565,8 +571,8 @@ impl<'a> Linter<'a> {
         }
     }
 
-    /// A binding of `transform-rotation` or `transform-scale`, which the software renderer, the
-    /// default, leaves out.
+    /// A binding of `transform-rotation` or `transform-scale`, which the software renderer
+    /// leaves out.
     fn undrawn_transforms(&mut self, element: &ElementRc) {
         let mut bound = Vec::new();
         each_binding(element, |_, name, at| {
@@ -585,7 +591,7 @@ impl<'a> Linter<'a> {
                 &at,
                 TRANSFORM_NOT_DRAWN,
                 format!(
-                    "`{name}` is not drawn by the software renderer, the default: the element draws untransformed. It draws with `ATRIA_RENDERER=gpu`"
+                    "`{name}` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the element draws untransformed. With `ATRIA_RENDERER=gpu` it draws, and the check skips this lint"
                 ),
                 Some(
                     "animate the size, the position or the opacity instead, or draw the shape with a `Path`"
@@ -2224,9 +2230,19 @@ mod tests {
         );
         let text = printed("transform-not-drawn");
         assert!(
-            text.contains("`transform-scale` is not drawn by the software renderer, the default"),
+            text.contains(
+                "`transform-scale` is not drawn by the software renderer this check assumes"
+            ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_gpu_renderer_draws_transforms_so_the_lint_is_silent() {
+        let dir = fixtures().join("lint-transform-not-drawn");
+        let lints = |gpu| shell(&dir).lint_for(gpu).unwrap().len();
+        assert_eq!(lints(false), 2);
+        assert_eq!(lints(true), 0);
     }
 
     #[test]
