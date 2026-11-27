@@ -92,6 +92,7 @@ const SHOWN_WHILE_READS_WATCHED: &str = "shown-while-reads-watched";
 const SECRET_FIELD_HANDLER_REPLACED: &str = "secret-field-handler-replaced";
 const CLICK_AREA_HANDLER_REPLACED: &str = "click-area-handler-replaced";
 const RATE_OVERRIDDEN: &str = "rate-overridden";
+const TRANSFORM_NOT_DRAWN: &str = "transform-not-drawn";
 
 /// Every rule's name, as `// atria: allow(<rule>)` takes it.
 #[cfg(test)]
@@ -115,6 +116,7 @@ pub(crate) const RULES: &[&str] = &[
     SECRET_FIELD_HANDLER_REPLACED,
     CLICK_AREA_HANDLER_REPLACED,
     RATE_OVERRIDDEN,
+    TRANSFORM_NOT_DRAWN,
 ];
 
 /// The lints of the config in `dir` against the services `definitions`, whose names `tables`
@@ -222,6 +224,7 @@ impl<'a> Linter<'a> {
                 self.assignments(&element);
                 self.replaced_handlers(&element);
                 self.animated_sizes(&element);
+                self.undrawn_transforms(&element);
                 self.long_for(&element);
                 self.unknown_list_fields(&element);
                 self.hidden_measure(&element);
@@ -558,6 +561,36 @@ impl<'a> Linter<'a> {
                 SIZE_ANIMATED,
                 format!("animating `{name}` runs the layout again every frame"),
                 Some("animate `x`, `y`, `opacity` or a scale instead".to_owned()),
+            );
+        }
+    }
+
+    /// A binding of `transform-rotation` or `transform-scale`, which the software renderer, the
+    /// default, leaves out.
+    fn undrawn_transforms(&mut self, element: &ElementRc) {
+        let mut bound = Vec::new();
+        each_binding(element, |_, name, at| {
+            if matches!(
+                name,
+                "transform-rotation"
+                    | "transform-scale"
+                    | "transform-scale-x"
+                    | "transform-scale-y"
+            ) {
+                bound.push((name.to_owned(), at.clone()));
+            }
+        });
+        for (name, at) in bound {
+            self.report(
+                &at,
+                TRANSFORM_NOT_DRAWN,
+                format!(
+                    "`{name}` is not drawn by the software renderer, the default: the element draws untransformed. It draws with `ATRIA_RENDERER=gpu`"
+                ),
+                Some(
+                    "animate the size, the position or the opacity instead, or draw the shape with a `Path`"
+                        .to_owned(),
+                ),
             );
         }
     }
@@ -2181,6 +2214,19 @@ mod tests {
     #[test]
     fn an_allow_on_a_component_covers_every_animated_size_inside_it() {
         assert_eq!(found("size-animated-component"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_rotation_and_a_scale_are_flagged_and_an_origin_alone_is_not() {
+        assert_eq!(
+            found("transform-not-drawn"),
+            ["transform-not-drawn 8:29", "transform-not-drawn 9:26"]
+        );
+        let text = printed("transform-not-drawn");
+        assert!(
+            text.contains("`transform-scale` is not drawn by the software renderer, the default"),
+            "{text}"
+        );
     }
 
     #[test]

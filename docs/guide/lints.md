@@ -30,7 +30,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
-- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`
+- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`
 - [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 
@@ -178,6 +178,17 @@ warning[rate-overridden]: System.memory-every(3s) has no effect: `System.memory`
 A shorter read under an `if` that the ask is not under, or in another window, does not override it. A bare read is never reported, and an interval that is not a constant is skipped.
 
 Fix: ask the same interval everywhere, or move the faster read under the `if` that needs it.
+
+### `transform-not-drawn`
+
+The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. The lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
+
+```
+warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer, the default: the element draws untransformed. It draws with `ATRIA_RENDERER=gpu`
+  help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
+```
+
+Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform sets `ATRIA_RENDERER=gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
 
 ## Bindings and lists
 

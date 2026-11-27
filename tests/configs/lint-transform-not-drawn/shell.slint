@@ -1,0 +1,20 @@
+// The lint `transform-not-drawn`: the software renderer, the default, leaves out `transform-rotation`
+// and `transform-scale`. An origin alone draws nothing, and is quiet.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Transformed inherits LayerWindow {
+    Rectangle {
+        transform-rotation: 45deg;
+        transform-scale: 0.9;
+    }
+    Rectangle {
+        transform-origin: { x: 0px, y: 0px };
+    }
+    Rectangle {
+        // atria: allow(transform-not-drawn)
+        transform-rotation: 10deg;
+        // atria: allow(transform-not-drawn)
+        transform-scale: 2;
+    }
+}
