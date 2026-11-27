@@ -192,6 +192,7 @@ pub(crate) fn drive(drive: &Drive, flow: &Flow) -> Result<bool, String> {
             return Err(format!("no {tool} on the PATH (nix develop has it)"));
         }
     }
+    check_icon_themes(flow, &std::env::var("XDG_DATA_DIRS").unwrap_or_default())?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     // target/<profile>/examples/media: the binaries the run starts are beside the profile's
     let target = exe
@@ -445,6 +446,44 @@ pub(crate) fn icon_roots(host_data_dirs: &str) -> Vec<PathBuf> {
     }
     roots.push(PathBuf::from("/usr/share"));
     roots
+}
+
+/// The themes among `wanted` that no root has under `icons/NAME/index.theme`.
+fn missing_icon_themes<'a>(wanted: &[&'a str], roots: &[PathBuf]) -> Vec<&'a str> {
+    wanted
+        .iter()
+        .copied()
+        .filter(|theme| {
+            !roots
+                .iter()
+                .any(|root| root.join("icons").join(theme).join("index.theme").is_file())
+        })
+        .collect()
+}
+
+/// Stops a run whose flow names an icon theme the session would not find, before any capture:
+/// the pictures would show empty docks and trays.
+fn check_icon_themes(flow: &Flow, host_data_dirs: &str) -> Result<(), String> {
+    let env = std::env::var("MEDIA_ICON_THEME").ok();
+    let setting = |key: &str| flow.settings.get(key).and_then(toml::Value::as_str);
+    let wanted: Vec<&str> = [
+        env.as_deref().or(flow.icon_theme.as_deref()),
+        setting("icon-theme"),
+        setting("app-icon-theme"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let missing = missing_icon_themes(&wanted, &icon_roots(host_data_dirs));
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "no icon theme {} under icons/ in XDG_DATA_DIRS or the system's data directories: \
+             install it or add its share directory to XDG_DATA_DIRS",
+            missing.join(", ")
+        ))
+    }
 }
 
 /// The curated desktop of the run: twelve ordinary applications and the system's icon themes.
@@ -1019,6 +1058,25 @@ mod tests {
         assert_eq!(&roots[..2], [PathBuf::from("/a"), PathBuf::from("/b")]);
         assert_eq!(roots.last(), Some(&PathBuf::from("/usr/share")));
         assert!(roots.contains(&PathBuf::from("/run/current-system/sw/share")));
+    }
+
+    #[test]
+    fn a_theme_no_root_has_is_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let theme = root.path().join("icons/Papirus");
+        fs::create_dir_all(&theme).unwrap();
+        // a directory without index.theme is not a theme
+        assert_eq!(
+            missing_icon_themes(&["Papirus"], &[root.path().to_path_buf()]),
+            ["Papirus"]
+        );
+        fs::write(theme.join("index.theme"), "").unwrap();
+        let roots = [PathBuf::from("/nonexistent"), root.path().to_path_buf()];
+        assert_eq!(missing_icon_themes(&["Papirus"], &roots), [] as [&str; 0]);
+        assert_eq!(
+            missing_icon_themes(&["Papirus", "Adwaita"], &roots),
+            ["Adwaita"]
+        );
     }
 
     #[test]
