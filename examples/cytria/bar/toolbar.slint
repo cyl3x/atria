@@ -260,57 +260,47 @@ export component Toolbar inherits ThemedWindow {
             }
         }
 
-        // a circle round the corner: the output shows its quarter
-        Rectangle {
+        // a circle round the corner, the output shows its quarter. It holds the tools at their full
+        // size from its centre, the corner, and clips them as it grows.
+        disc := Rectangle {
             x: -root.grown;
             y: root.height - root.grown;
             width: 2 * root.grown;
             height: self.width;
             border-radius: root.grown;
+            clip: true;
             background: Theme.background;
             drop-shadow-blur: Style.lift-blur;
             drop-shadow-color: root.grown > 0 ? Style.lift : transparent;
             // clicks on it stay with it
             TouchArea { }
-        }
-        // where it leaves the side and the bottom
-        if root.grown > 0: SideFlare {
-            x: Style.bezel;
-            y: root.height - root.grown - self.height;
-            left: true;
-        }
-        if root.grown > 0: Flare {
-            x: root.grown;
-            y: root.height - Style.bezel - self.height;
-            up: true;
-        }
-
-        // what the disc holds, at its full size, scaled with it from the corner
-        Rectangle {
-            x: 0;
-            y: root.height - root.radius;
-            width: root.radius;
-            height: root.radius;
-            transform-origin: { x: 0px, y: self.height };
-            transform-scale: root.grown / root.radius;
 
             for spoke[group] in Settings.toolbar: Rectangle {
                 property <angle> at: root.spoke(group);
                 // the line stringing a spoke's tools along it
-                for tool[position] in spoke.tools: Rectangle {
-                    property <length> mid: root.first + (position - 0.5) * root.step;
-                    visible: position > 0;
-                    x: self.mid * Math.cos(at) - self.width / 2;
-                    y: root.radius - self.mid * Math.sin(at) - self.height / 2;
-                    width: root.step;
-                    height: 2px;
-                    transform-rotation: -at;
-                    background: Theme.border;
+                if spoke.tools.length > 1: Path {
+                    property <length> last: root.first + (spoke.tools.length - 1) * root.step;
+                    x: disc.width / 2;
+                    y: disc.height / 2 - root.radius;
+                    width: root.radius;
+                    height: root.radius;
+                    viewbox-width: root.radius / 1px;
+                    viewbox-height: root.radius / 1px;
+                    stroke: Theme.border;
+                    stroke-width: 2px;
+                    MoveTo {
+                        x: root.first * Math.cos(at) / 1px;
+                        y: (root.radius - root.first * Math.sin(at)) / 1px;
+                    }
+                    LineTo {
+                        x: parent.last * Math.cos(at) / 1px;
+                        y: (root.radius - parent.last * Math.sin(at)) / 1px;
+                    }
                 }
                 for tool[position] in spoke.tools: ToolButton {
                     property <length> along: root.first + position * root.step;
-                    x: self.along * Math.cos(at) - self.width / 2;
-                    y: root.radius - self.along * Math.sin(at) - self.height / 2;
+                    x: disc.width / 2 + self.along * Math.cos(at) - self.width / 2;
+                    y: disc.height / 2 - self.along * Math.sin(at) - self.height / 2;
                     tool: tool;
                     name: root.name(tool);
                     keyed: root.keyed;
@@ -334,8 +324,8 @@ export component Toolbar inherits ThemedWindow {
 
             // the corner: the lit tool's name, what it does and its key, else how to pick
             VerticalLayout {
-                x: Style.bezel + Style.module-padding;
-                y: root.radius - Style.bezel - Style.module-padding - self.height;
+                x: disc.width / 2 + Style.bezel + Style.module-padding;
+                y: disc.height / 2 - Style.bezel - Style.module-padding - self.height;
                 width: 136px;
                 height: self.preferred-height;
                 alignment: end;
@@ -361,6 +351,18 @@ export component Toolbar inherits ThemedWindow {
                     if root.lit-index < 0: Hint { hint: { key: "Escape", label: "close" }; }
                 }
             }
+        }
+
+        // where it leaves the side and the bottom
+        if root.grown > 0: SideFlare {
+            x: Style.bezel;
+            y: root.height - root.grown - self.height;
+            left: true;
+        }
+        if root.grown > 0: Flare {
+            x: root.grown;
+            y: root.height - Style.bezel - self.height;
+            up: true;
         }
     }
 }

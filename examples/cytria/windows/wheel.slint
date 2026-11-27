@@ -249,9 +249,9 @@ export component PadWheel inherits ThemedWindow {
         width: root.width;
         height: root.height;
         opacity: Surface.visible ? 1 : 0;
-        transform-scale: Surface.visible ? 1 : 0.94;
+        y: Surface.visible ? 0px : 10px;
         animate opacity { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
-        animate transform-scale { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        animate y { duration: Motion.fade; easing: cubic-bezier(0.33, 1, 0.68, 1); }
 
         // the disc the actions sit on
         Rectangle {
