@@ -36,6 +36,8 @@ let
   unmanaged = home { settings = { inherit theme; }; };
   unmanagedCold = home { settings = { inherit theme; }; hotReload = false; };
   typing = home { inputMethod = "touch"; };
+  gpu = home { renderer = "gpu"; };
+  gpuTyping = home { renderer = "gpu"; inputMethod = "touch"; };
   unit = h: h.config.systemd.user.services.atria;
   # home-manager keeps a unit's Exec lines as lists
   execStart = h: toString (unit h).Service.ExecStart;
@@ -105,6 +107,7 @@ let
   # every part asked for, but not the module itself
   nixosOff = nixosWith { enable = false; pad.enable = true; greeter.enable = true; screencastChooser.enable = true; pinentry.enable = true; };
   nixosFull = nixosWith { pad.enable = true; greeter.enable = true; greeter.settings = { inherit theme; }; greeter.swayConfig = swayLine; };
+  nixosGpuGreeter = nixosWith { greeter.enable = true; greeter.renderer = "gpu"; };
   # fprintd on: NixOS would then add the fingerprint to every PAM service; the fingerprint method asks for it in its own
   nixosLockFprintd = (nixpkgs.lib.nixosSystem {
     modules = [
@@ -239,6 +242,9 @@ let
       && lib.hasSuffix " --hot" (execStart unmanaged) && !lib.hasInfix "--hot" (execStart unmanagedCold);
     "the unit sets ATRIA_INPUT_METHOD only when programs.atria.inputMethod asks for it" =
       (unit unmanaged).Service.Environment or [ ] == [ ] && (unit typing).Service.Environment == [ "ATRIA_INPUT_METHOD=touch" ];
+    "the unit sets ATRIA_RENDERER only when programs.atria.renderer is gpu" =
+      (unit unmanaged).Service.Environment or [ ] == [ ] && (unit gpu).Service.Environment == [ "ATRIA_RENDERER=gpu" ]
+      && (unit gpuTyping).Service.Environment == [ "ATRIA_INPUT_METHOD=touch" "ATRIA_RENDERER=gpu" ];
     "the unit reloads with msg reload" = lib.all (h: toString (unit h).Service.ExecReload == "${lib.getExe atria} msg reload") [ managed managedHot unmanaged unmanagedCold ];
     "a switch reloads when the assembled config changed" =
       lib.all (h: map toString (unit h).Unit.X-Reload-Triggers == [ (toString h.config.xdg.configFile.atria.source) ]) [ managed managedHot ];
@@ -305,6 +311,9 @@ let
       && failingAssertions { } == [ ];
     "the methods reach settings.toml as the runtime reads them: names and flags, with the service left to its default" =
       nixosMethods.programs.atria.lock.settings == { atria.lock.methods = { password = { }; fingerprint = { label = "Fingerprint"; passive = true; }; face-id = { passive = true; }; }; };
+    "the greeter's runtime line sets ATRIA_RENDERER only when greeter.renderer is gpu" =
+      lib.hasInfix "ATRIA_RENDERER=gpu systemd-cat" nixosGpuGreeter.programs.atria.greeter.scripts.inCompositor.text
+      && !lib.hasInfix "ATRIA_RENDERER" inCompositor;
     "the greeter's runtime doesn't watch its config" = !lib.hasInfix "--hot" inCompositor;
     "the NixOS module installs the package" = lib.elem atria nixos.environment.systemPackages;
     "the NixOS module without pad or greeter adds neither" = !nixos.services.greetd.enable && !lib.any (p: p.name == "atria-pad-udev-rules") nixos.services.udev.packages;

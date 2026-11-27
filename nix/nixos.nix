@@ -43,11 +43,14 @@ let
       fi
       cp ${settingsFile} $out/settings.toml
     ''}
-    ${lib.getExe cfg.package} check --config $out || {
+    ${rendererEnv}${lib.getExe cfg.package} check --config $out || {
       echo "programs.atria.greeter.configDir: ${greeter.configDir} has problems (atria check, above)" >&2
       exit 1
     }
   '';
+
+  # software, the default, sets nothing
+  rendererEnv = lib.optionalString (greeter.renderer == "gpu") "ATRIA_RENDERER=gpu ";
 
   user = config.services.greetd.settings.default_session.user;
   stateDir = "/var/lib/atria-greeter";
@@ -60,7 +63,7 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.sway pkgs.systemd ];
     text = ''
       # greetd gives the greeter no log of its own: stderr goes to the journal
-      systemd-cat -t atria-greeter ${lib.getExe cfg.package} --config ${greeterConfig} && touch "$ATRIA_GREETER_RESULT/handed-over"
+      ${rendererEnv}systemd-cat -t atria-greeter ${lib.getExe cfg.package} --config ${greeterConfig} && touch "$ATRIA_GREETER_RESULT/handed-over"
       swaymsg exit
     '';
   };
@@ -238,6 +241,17 @@ in
           config's `Settings` global, and a table a struct-typed
           property of `Settings` of its name, or else the exported global of its name. The greeter runs as its own
           user, so it doesn't see a user's settings.
+        '';
+      };
+
+      renderer = lib.mkOption {
+        type = lib.types.enum [ "software" "gpu" ];
+        default = "software";
+        example = "gpu";
+        description = ''
+          How the greeter's windows draw. `software` is the default: it redraws only the damaged rectangle and loads no GL driver
+          (`docs/decisions/0044-software-renderer-by-default.md`). `gpu` sets `ATRIA_RENDERER=gpu` on the greeter's runtime command
+          and on its config check.
         '';
       };
 

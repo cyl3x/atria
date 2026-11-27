@@ -387,6 +387,41 @@ pkgs.pinentry-curses
 
 
 
+## programs\.atria\.renderer
+
+
+
+How the shell’s windows draw\. ` software ` is the default: it redraws only the damaged rectangle and loads no GL driver, which
+costs less memory and CPU for a shell at rest (` docs/decisions/0044-software-renderer-by-default.md `)\. ` gpu ` sets
+` ATRIA_RENDERER=gpu ` in the shell’s unit and in the config check, for a config that uses ` transform-rotation ` or
+` transform-scale `, which the software renderer doesn’t draw, or a full-screen animation at a high resolution\.
+
+
+
+*Type:*
+one of “software”, “gpu”
+
+
+
+*Default:*
+
+```nix
+"software"
+```
+
+
+
+*Example:*
+
+```nix
+"gpu"
+```
+
+*Declared by:*
+ - [nix/home-manager\.nix](../../../nix/home-manager.nix)
+
+
+
 ## programs\.atria\.settings
 
 

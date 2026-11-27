@@ -12,6 +12,9 @@ let
   settingsFile = settings.file allSettings;
   files = lib.optionalAttrs (settingsFile != null) { "settings.toml" = settingsFile; };
 
+  # what `atria check` and the unit read to pick the renderer; software is the default and sets nothing
+  rendererEnv = lib.optionals (cfg.renderer == "gpu") [ "ATRIA_RENDERER=gpu" ];
+
   # one directory behind one link, so the shell never sees a new shell.slint with old settings
   assembled = pkgs.runCommandLocal "atria-config" { } ''
     cp -r --no-preserve=mode ${cfg.configDir} $out
@@ -27,7 +30,7 @@ let
       cp ${source} $out/${name}
     '') files)}
     # a config that doesn't load would leave the shell with an error window after the switch
-    ${lib.getExe cfg.package} check --config $out || {
+    ${lib.concatStringsSep " " rendererEnv} ${lib.getExe cfg.package} check --config $out || {
       echo "programs.atria.configDir: ${cfg.configDir} has problems (atria check, above)" >&2
       exit 1
     }
@@ -84,6 +87,18 @@ in
 
         Binding takes the seat's one input-method slot, so an input method that starts later (fcitx5) is refused
         while it is bound.
+      '';
+    };
+
+    renderer = lib.mkOption {
+      type = lib.types.enum [ "software" "gpu" ];
+      default = "software";
+      example = "gpu";
+      description = ''
+        How the shell's windows draw. `software` is the default: it redraws only the damaged rectangle and loads no GL driver, which
+        costs less memory and CPU for a shell at rest (`docs/decisions/0044-software-renderer-by-default.md`). `gpu` sets
+        `ATRIA_RENDERER=gpu` in the shell's unit and in the config check, for a config that uses `transform-rotation` or
+        `transform-scale`, which the software renderer doesn't draw, or a full-screen animation at a high resolution.
       '';
     };
 
@@ -225,8 +240,8 @@ in
           RestartMaxDelaySec = "10s";
           # the shell arms systemd's watchdog at runtime, only while the session is locked; the unit sets no WatchdogSec, which would wake an unlocked shell
           NotifyAccess = "main";
-        } // lib.optionalAttrs (cfg.inputMethod != "off") {
-          Environment = [ "ATRIA_INPUT_METHOD=${cfg.inputMethod}" ];
+        } // lib.optionalAttrs (cfg.inputMethod != "off" || rendererEnv != [ ]) {
+          Environment = lib.optional (cfg.inputMethod != "off") "ATRIA_INPUT_METHOD=${cfg.inputMethod}" ++ rendererEnv;
         };
         Install.WantedBy = [ config.wayland.systemd.target ];
       };

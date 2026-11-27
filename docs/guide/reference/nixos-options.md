@@ -108,6 +108,40 @@ absolute path
 
 
 
+## programs\.atria\.greeter\.renderer
+
+
+
+How the greeter’s windows draw\. ` software ` is the default: it redraws only the damaged rectangle and loads no GL driver
+(` docs/decisions/0044-software-renderer-by-default.md `)\. ` gpu ` sets ` ATRIA_RENDERER=gpu ` on the greeter’s runtime command
+and on its config check\.
+
+
+
+*Type:*
+one of “software”, “gpu”
+
+
+
+*Default:*
+
+```nix
+"software"
+```
+
+
+
+*Example:*
+
+```nix
+"gpu"
+```
+
+*Declared by:*
+ - [nix/nixos\.nix](../../../nix/nixos.nix)
+
+
+
 ## programs\.atria\.greeter\.settings
 
 
