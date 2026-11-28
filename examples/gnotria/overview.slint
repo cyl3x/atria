@@ -95,20 +95,25 @@ component PreviewWindow inherits Rectangle {
         width: root.width + 2 * root.grow;
         height: root.height + 2 * root.grow;
         border-radius: Theme.preview-radius;
-        background: root.has-picture ? transparent : Theme.thumb-bg;
+        background: Theme.thumb-bg;
         clip: true;
 
-        if root.has-picture: Image {
+        // the picture arrives after the window is shown: it fades in over the icon
+        Image {
             source: root.picture;
             width: parent.width;
             height: parent.height;
             image-fit: contain;
+            opacity: root.has-picture ? 1 : 0;
+            animate opacity { duration: Theme.fade-in; }
         }
-        if !root.has-picture: AppIcon {
+        AppIcon {
             app-id: root.window.app-id;
             size: min(Theme.grid-icon, parent.width / 2, parent.height / 2);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
+            opacity: root.has-picture ? 0 : 1;
+            animate opacity { duration: Theme.fade-in; }
         }
     }
     Rectangle {
@@ -278,6 +283,8 @@ export component Overview inherits ShellWindow {
                 width: parent.width;
                 height: parent.height;
                 image-fit: cover;
+                opacity: self.source.width > 0 ? 1 : 0;
+                animate opacity { duration: Theme.fade-in; }
             }
             TouchArea {
                 clicked => { root.dismiss(); }
