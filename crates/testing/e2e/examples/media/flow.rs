@@ -16,6 +16,10 @@ pub(crate) struct Flow {
     /// Keys that override the example's `settings.toml` for the run.
     #[serde(default)]
     pub(crate) settings: toml::Table,
+    /// Whether the gifs and videos are made with the shell on the GPU renderer and the session's
+    /// sway on a render node; the stills stay on the software renderer.
+    #[serde(default = "default_gpu")]
+    pub(crate) gpu: bool,
     /// Names of examples (`examples/NAME`) a terminal of the recording runs: each is staged at
     /// `~/atria/examples/NAME` with the `[settings]` of its own `media.toml` merged in.
     #[serde(default)]
@@ -102,6 +106,10 @@ pub(crate) struct Capture {
     pub(crate) mp4: bool,
 }
 
+fn default_gpu() -> bool {
+    true
+}
+
 fn default_fps() -> u32 {
     15
 }
@@ -115,6 +123,15 @@ fn default_budget() -> u64 {
 pub(crate) enum Kind {
     Shot,
     Gif,
+    /// An MP4 only, with no budget: the tour of a shell.
+    Video,
+}
+
+impl Kind {
+    /// Whether the capture records frames between `record` and `stop`.
+    pub(crate) fn records(self) -> bool {
+        self != Self::Shot
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -505,6 +522,9 @@ impl Plan {
         {
             return Err(wrap("fps, budget and mp4 are for a gif".to_owned()));
         }
+        if capture.kind == Kind::Video && (capture.mp4 || capture.budget != default_budget()) {
+            return Err(wrap("a video is an MP4 with no budget".to_owned()));
+        }
         let crop = Crop::parse(&capture.crop).map_err(wrap)?;
         if capture.shell == ShellKind::None && crop != Crop::Full {
             return Err(wrap("with no shell the crop is full".to_owned()));
@@ -523,8 +543,10 @@ impl Plan {
             Kind::Shot if opens + closes > 0 => {
                 return Err(wrap("a shot has no record and stop".to_owned()));
             }
-            Kind::Gif if opens != 1 || closes != 1 || record_at > stop_at => {
-                return Err(wrap("a gif has one record, then one stop".to_owned()));
+            Kind::Gif | Kind::Video if opens != 1 || closes != 1 || record_at > stop_at => {
+                return Err(wrap(
+                    "a gif or video has one record, then one stop".to_owned(),
+                ));
             }
             _ => {}
         }
@@ -728,5 +750,24 @@ mod tests {
         assert!(set("fps = 24").is_err());
         let shot = "name = \"x\"\nkind = \"shot\"\ncrop = \"full\"\nsteps = []\n";
         assert!(Plan::new(toml::from_str(&format!("{shot}mp4 = true")).unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_video_is_an_mp4_with_no_budget() {
+        assert!(Plan::new(capture("video", r#"["record", "wait 5", "stop"]"#)).is_ok());
+        assert!(Plan::new(capture("video", r#"["settle"]"#)).is_err());
+        let text =
+            "name = \"x\"\nkind = \"video\"\ncrop = \"full\"\nsteps = [\"record\", \"stop\"]\n";
+        let set = |keys: &str| Plan::new(toml::from_str(&format!("{text}{keys}")).unwrap());
+        assert!(set("fps = 30").is_ok());
+        assert!(set("budget = 5").is_err());
+        assert!(set("mp4 = true").is_err());
+    }
+
+    #[test]
+    fn the_gpu_is_on_unless_a_flow_turns_it_off() {
+        let flow = |keys: &str| Flow::load(&format!("{keys}\ncapture = []\n")).unwrap().gpu;
+        assert!(flow(""));
+        assert!(!flow("gpu = false"));
     }
 }

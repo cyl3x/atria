@@ -25,6 +25,8 @@ pub(crate) struct Encoding {
     pub(crate) budget: u64,
     /// Whether an MP4 of the same frames is written next to the GIF.
     pub(crate) mp4: bool,
+    /// The output is the MP4 alone, with no budget.
+    pub(crate) video: bool,
 }
 
 /// Where the pointer is, shared with the grabber: packed `x << 32 | y`, or `NONE`. A hidden pointer
@@ -284,7 +286,12 @@ fn assemble(
             return Err("no frame was grabbed".to_owned());
         }
         let (width, height) = *size;
-        let Encoding { fps, budget, mp4 } = encoding;
+        let Encoding {
+            fps,
+            budget,
+            mp4,
+            video,
+        } = encoding;
         let period = 1.0 / f64::from(fps);
         let gaps: Vec<f64> = frames
             .iter()
@@ -320,8 +327,10 @@ fn assemble(
             "fps={fps},split[a][b];[a]palettegen=stats_mode=diff[p];\
              [b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
         );
-        encode(&list, &["-vf", &filter, "-loop", "0"], out)?;
-        if mp4 {
+        if !video {
+            encode(&list, &["-vf", &filter, "-loop", "0"], out)?;
+        }
+        if mp4 || video {
             // H.264 in yuv420p needs even sides
             let filter = format!("fps={fps},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p");
             let args = [
@@ -335,6 +344,18 @@ fn assemble(
                 "+faststart",
             ];
             encode(&list, &args, &out.with_extension("mp4"))?;
+        }
+        if video {
+            let bytes = fs::metadata(out)
+                .map_err(|error| format!("{}: {error}", out.display()))?
+                .len();
+            return Ok(Assembled {
+                width,
+                height,
+                frames: frames.len(),
+                bytes,
+                interval_ms,
+            });
         }
         let bytes = fs::metadata(out)
             .map_err(|error| format!("{}: {error}", out.display()))?

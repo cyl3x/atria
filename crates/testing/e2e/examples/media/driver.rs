@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use atria_headless::{Session, StartOptions};
+use atria_headless::{Gpu, Session, StartOptions};
 use serde_json::Value;
 
 use crate::flow::Flow;
@@ -25,6 +25,8 @@ pub(crate) struct Drive {
     pub(crate) scales: Vec<u32>,
     /// A flow file instead of an example's directory: the tour.
     pub(crate) tour: Option<PathBuf>,
+    /// `--gpu` or `--software`; the flow's `gpu` when neither.
+    pub(crate) gpu: Option<bool>,
 }
 
 /// What the outer half hands the inner one.
@@ -35,6 +37,8 @@ pub(crate) struct Inner {
     /// The flow the captures read, when it is not the example's own.
     pub(crate) flow: Option<PathBuf>,
     pub(crate) tour: bool,
+    /// The recordings use the GPU: the session's sway on a render node, the shell on `gpu`.
+    pub(crate) gpu: bool,
     pub(crate) work: PathBuf,
     pub(crate) target: PathBuf,
     pub(crate) host_path: String,
@@ -246,6 +250,8 @@ pub(crate) fn drive(drive: &Drive, flow: &Flow) -> Result<bool, String> {
                 .map(PathBuf::from)
         }),
         tour: drive.tour.is_some(),
+        gpu: drive.gpu.unwrap_or(flow.gpu)
+            && flow.capture.iter().any(|capture| capture.kind.records()),
         work: work.path().to_path_buf(),
         target: target.clone(),
         host_path: std::env::var("PATH").unwrap_or_default(),
@@ -345,17 +351,20 @@ impl Inner {
         if self.tour {
             args.push("--tour".into());
         }
+        if self.gpu {
+            args.push("--gpu".into());
+        }
         args
     }
 
     /// The inner half's arguments, as `args` makes them.
     pub(crate) fn parse(args: &[String]) -> Result<Self, String> {
-        let usage = "usage: media --inner EXAMPLE OUT --scales 1,2 --work DIR --target DIR --host-path P --host-data-dirs D [--flow FILE] [--tour]";
+        let usage = "usage: media --inner EXAMPLE OUT --scales 1,2 --work DIR --target DIR --host-path P --host-data-dirs D [--flow FILE] [--tour] [--gpu]";
         let mut words = args.iter();
         let mut positional = Vec::new();
         let (mut scales, mut work, mut target, mut host_path, mut host_data_dirs) =
             (None, None, None, None, None);
-        let (mut flow, mut tour) = (None, false);
+        let (mut flow, mut tour, mut gpu) = (None, false, false);
         while let Some(word) = words.next() {
             let mut value = || words.next().cloned().ok_or(usage);
             match word.as_str() {
@@ -366,6 +375,7 @@ impl Inner {
                 "--host-data-dirs" => host_data_dirs = Some(value()?),
                 "--flow" => flow = Some(PathBuf::from(value()?)),
                 "--tour" => tour = true,
+                "--gpu" => gpu = true,
                 _ => positional.push(PathBuf::from(word)),
             }
         }
@@ -381,6 +391,7 @@ impl Inner {
             scales,
             flow,
             tour,
+            gpu,
             work: work.ok_or(usage)?,
             target: target.ok_or(usage)?,
             host_path: host_path.ok_or(usage)?,
@@ -901,6 +912,7 @@ fn scales(inner: &Inner, session: &Session, home: &Path) -> Result<bool, String>
         session
             .start(&StartOptions {
                 scale: f64::from(scale),
+                gpu: inner.gpu.then_some(Gpu::First),
                 ..StartOptions::default()
             })
             .map_err(|error| error.to_string())?;
@@ -933,6 +945,9 @@ fn scales(inner: &Inner, session: &Session, home: &Path) -> Result<bool, String>
             .arg(&inner.example)
             .arg(&inner.out)
             .args(["--scale", &scale.to_string()]);
+        if inner.gpu {
+            capture.env("MEDIA_GPU", "1");
+        }
         if let Some(flow) = &inner.flow {
             capture.arg("--flow").arg(flow);
         }
@@ -1029,6 +1044,7 @@ mod tests {
             scales: vec![1, 2],
             flow: Some(PathBuf::from("/f.toml")),
             tour: true,
+            gpu: true,
             work: PathBuf::from("/run/media.x"),
             target: PathBuf::from("/t/debug"),
             host_path: "/bin:/usr/bin".to_owned(),
@@ -1087,6 +1103,7 @@ mod tests {
             scales: vec![1],
             flow: None,
             tour: false,
+            gpu: false,
             work: PathBuf::from("/run/media.x"),
             target: PathBuf::from("/t/debug"),
             host_path: "/bin".to_owned(),

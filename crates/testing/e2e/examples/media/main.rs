@@ -15,10 +15,14 @@
 //! - **Flow file:** top-level `icon-theme`, `sway` (commands run once), `between` (steps after
 //!   each capture), `[terminal]` (the demo terminals' colours) and `[settings]` (keys over the
 //!   example's `settings.toml`, for the run only), then `[[capture]]`: `name`, `kind` (`shot`,
-//!   `gif`), `scale`, `crop` (`full`, `NAMESPACE`, `NAMESPACE#ID`, `NAMESPACE#label=TEXT`,
+//!   `gif`, `video`), `scale`, `crop` (`full`, `NAMESPACE`, `NAMESPACE#ID`, `NAMESPACE#label=TEXT`,
 //!   `NAMESPACE#*`), `margin` and `steps` (listed in `flow.rs`). A gif takes `fps` (15 or 30),
 //!   `budget` (bytes, 1.5 MB by default) and `mp4 = true`, and draws the pointer. `sway output *
 //!   resolution WxH` resizes the output.
+//! - **Video:** `kind = "video"` makes an MP4 alone, no budget.
+//! - **GPU:** with `gpu = true` (the default) or `--gpu`, the session's sway renders on a render
+//!   node and the gifs and videos run the shell with `ATRIA_RENDERER=gpu`; `--software` and
+//!   `gpu = false` turn it off. The stills stay on the software renderer.
 //! - **Pointer steps:** the pointer is a person's. `move PLACE [MS]` glides there (minimum-jerk
 //!   ease on a slight curve, 250 to 700 ms by distance unless given, sampled every 8 ms);
 //!   `click`, `rightclick` glide, rest 140 ms and press for 80 ms; `hover PLACE [MS]` rests (600
@@ -119,7 +123,7 @@ struct Arguments {
     flow: PathBuf,
 }
 
-const USAGE: &str = "usage: media EXAMPLE_DIR|FLOW_FILE OUT_DIR [--scale 1|2]";
+const USAGE: &str = "usage: media EXAMPLE_DIR|FLOW_FILE OUT_DIR [--scale 1|2] [--gpu|--software]";
 
 fn scale_of(word: Option<String>) -> Result<u32, String> {
     word.and_then(|text| text.parse::<u32>().ok())
@@ -137,10 +141,15 @@ fn mode() -> Result<Mode, String> {
     }
     let mut paths = Vec::new();
     let mut scales = vec![1, 2];
+    let mut gpu = None;
     let mut args = words.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--scale" {
             scales = vec![scale_of(args.next())?];
+        } else if arg == "--gpu" {
+            gpu = Some(true);
+        } else if arg == "--software" {
+            gpu = Some(false);
         } else {
             paths.push(PathBuf::from(arg));
         }
@@ -163,6 +172,7 @@ fn mode() -> Result<Mode, String> {
         out,
         scales,
         tour,
+        gpu,
     }))
 }
 
@@ -277,10 +287,22 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
     let example = with_settings(example, settings, &session)?;
     let mut compositor_set = false;
     let mut results = Vec::new();
-    for kind in [ShellKind::Atria, ShellKind::LockShell, ShellKind::None] {
+    // the recordings run on the GPU renderer, the stills on the software one
+    let gpu_wanted = env::var_os("MEDIA_GPU").is_some_and(|value| value == "1");
+    for (kind, gpu) in [
+        (ShellKind::Atria, false),
+        (ShellKind::Atria, true),
+        (ShellKind::LockShell, false),
+        (ShellKind::None, false),
+    ] {
         let mine: Vec<&Plan> = plans
             .iter()
-            .filter(|plan| plan.capture.shell == kind && plan.capture.scale.has(scale))
+            .filter(|plan| {
+                plan.capture.shell == kind
+                    && plan.capture.scale.has(scale)
+                    && (gpu_wanted && plan.capture.kind.records() && kind == ShellKind::Atria)
+                        == gpu
+            })
             .collect();
         if mine.is_empty() {
             continue;
@@ -289,6 +311,7 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
             kind,
             &example,
             theme.as_deref().map(|_| config_home.as_path()),
+            gpu,
         );
         let run = Run {
             shell: &shell,
@@ -328,7 +351,7 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
 
 /// Starts the shell of `kind` on `config`, or attaches to whichever one the terminal starts.
 /// `config_home` holds the GTK settings that name the icon theme, when there is one.
-fn launch(kind: ShellKind, config: &Path, config_home: Option<&Path>) -> Shell {
+fn launch(kind: ShellKind, config: &Path, config_home: Option<&Path>, gpu: bool) -> Shell {
     let (name, var, config_first) = match kind {
         ShellKind::Atria => ("atria", "MEDIA_ATRIA", false),
         ShellKind::LockShell => ("lock-shell", "MEDIA_LOCK_SHELL", true),
@@ -336,6 +359,9 @@ fn launch(kind: ShellKind, config: &Path, config_home: Option<&Path>) -> Shell {
     };
     let binary = env::var(var).unwrap_or_else(|_| name.to_owned());
     let mut builder = Shell::builder(&binary, config);
+    if gpu {
+        builder = builder.env("ATRIA_RENDERER", "gpu");
+    }
     // the session's fresh home, where the runner put the wallpaper, rather than a directory of the
     // shell's own
     if let Ok(home) = env::var("HOME") {
@@ -528,6 +554,7 @@ fn result(plan: &Plan, scale: u32, made: Result<Made, String>) -> serde_json::Va
     let kind = match plan.capture.kind {
         Kind::Shot => "shot",
         Kind::Gif => "gif",
+        Kind::Video => "video",
     };
     match made {
         Ok(made) => json!({
@@ -904,7 +931,7 @@ impl Run<'_> {
     fn capture(&self, plan: &Plan) -> Result<Made, String> {
         match plan.capture.kind {
             Kind::Shot => self.shot(plan),
-            Kind::Gif => self.gif(plan),
+            Kind::Gif | Kind::Video => self.gif(plan),
         }
     }
 
@@ -961,7 +988,8 @@ impl Run<'_> {
     }
 
     fn gif(&self, plan: &Plan) -> Result<Made, String> {
-        let (file, path) = self.file(plan, "gif");
+        let video = plan.capture.kind == Kind::Video;
+        let (file, path) = self.file(plan, if video { "mp4" } else { "gif" });
         let frames = self.out.join(format!("{FRAMES}{}", plan.capture.name));
         let mut recorder: Option<Recorder> = None;
         let mut made = None;
@@ -977,6 +1005,7 @@ impl Run<'_> {
                         fps: plan.capture.fps,
                         budget: plan.capture.budget,
                         mp4: plan.capture.mp4,
+                        video,
                     },
                 )?);
                 Ok(())
