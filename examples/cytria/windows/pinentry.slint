@@ -9,7 +9,7 @@ import { Caption, Label, Prose } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
 import { Motion } from "../style.slint";
-import { DialogFoot, Fact, Facts, IslandDialog, Status } from "dialog.slint";
+import { DialogFoot, Excerpt, IslandDialog, Status } from "dialog.slint";
 
 export component PinentryDialog inherits ThemedWindow {
     namespace: "atria-pinentry";
@@ -30,6 +30,17 @@ export component PinentryDialog inherits ThemedWindow {
     pure function bare(text: string) -> string {
         return Strings.replace("\\s*:\\s*$", text, "");
     }
+    // gpg wraps its texts at 64 columns: lines join, paragraphs stay
+    pure function unwrap(text: string) -> string {
+        return Strings.replace("\u{1}", Strings.replace("\n", Strings.replace("\n\n", Strings.trim(text), "\u{1}"), " "), "\n\n");
+    }
+
+    // a key's unlock names it as `…:\n"user ID"\nkey, ID …,\ncreated …`: the sentence, the user ID
+    // and the key's facts apart
+    property <string> description: Strings.trim(Pinentry.request.description);
+    property <string> user-id: Strings.capture("\\n\"([^\"\\n]+)\"\\n", root.description);
+    property <string> message: root.unwrap(root.user-id != "" ? Strings.capture("^([\\s\\S]*?)\\n\"", root.description) : root.description);
+    property <string> key-facts: root.unwrap(Strings.capture("\\n\"[^\"\\n]+\"\\n([\\s\\S]*)$", root.description));
 
     // the answers are cleared as soon as they are sent
     property <string> secret;
@@ -86,24 +97,35 @@ export component PinentryDialog inherits ThemedWindow {
 
         IslandDialog {
             name: "pinentry";
+            asking: Pinentry.has-request;
             up: Pinentry.has-request && Surface.visible;
             glyph: root.asking ? "\u{f084}" : "\u{f059}";
-            title: root.or(Pinentry.request.title, root.asking ? @tr("Unlock the key") : @tr("GnuPG"));
-            note: Pinentry.queued > 0 ? @tr("{} more waiting", Pinentry.queued) : "";
+            title: root.or(Pinentry.request.title, !root.asking ? @tr("GnuPG")
+                : Pinentry.request.has-repeat-prompt ? @tr("New passphrase") : @tr("Unlock the key"));
+            // who asks, as gpg-agent names it: any program of the user can ask for a passphrase
+            note: !Pinentry.request.has-requested-by ? (Pinentry.queued > 0 ? @tr("{} more waiting", Pinentry.queued) : "")
+                : Pinentry.queued > 0 ? @tr("asked by {} · {} more waiting", Pinentry.request.requested-by, Pinentry.queued)
+                : @tr("asked by {}", Pinentry.request.requested-by);
             accent: root.accent;
 
-            if Pinentry.request.description != "": Prose {
-                text: Pinentry.request.description;
+            if root.message != "": Prose {
+                text: root.message;
                 accessible-role: text;
                 accessible-label: "description";
             }
-            // who asks, as gpg-agent says it: any program of the user can ask for a passphrase
-            Facts {
-                Fact {
-                    name: @tr("Asked by");
-                    value: Pinentry.request.has-requested-by ? Pinentry.request.requested-by : @tr("not gpg-agent: be careful what you type");
+            // the key to unlock: its user ID, then size, ID and date
+            if root.user-id != "": Excerpt {
+                glyph: "\u{f084}";
+                Label { text: root.user-id; font-size: Theme.caption-size; wrap: word-wrap; }
+                if root.key-facts != "": Label {
+                    text: root.key-facts;
+                    color: Theme.muted;
+                    font-size: Theme.caption-size;
+                    font-weight: 400;
+                    wrap: word-wrap;
                 }
             }
+            if !Pinentry.request.has-requested-by: Status { text: @tr("Not asked by gpg-agent: be careful what you type"); warning: true; }
 
             if root.asking: VerticalLayout {
                 spacing: 8px;
@@ -133,8 +155,10 @@ export component PinentryDialog inherits ThemedWindow {
                     height: 40px;
                     text <=> root.repeated;
                     input-type: InputType.password;
-                    glyph: "\u{f01e}";
-                    placeholder: root.or(root.bare(Pinentry.request.repeat-prompt), @tr("Repeat"));
+                    glyph: "\u{f084}";
+                    // gpg's label alone ("Repeat:", "Nochmal:") doesn't say what again
+                    placeholder: @tr("{} ({})", root.or(root.bare(Pinentry.request.prompt), @tr("Passphrase")),
+                        Strings.lower(root.or(root.bare(Pinentry.request.repeat-prompt), @tr("Repeat"))));
                     accent: root.accent;
                     framed: true;
                     accepted => { root.submit(); }
@@ -207,7 +231,7 @@ export component PinentryDialog inherits ThemedWindow {
                     clicked => { Pinentry.confirm(Pinentry.request.id, false); }
                 }
                 Button {
-                    glyph: root.asking ? "\u{f09c}" : "\u{f00c}";
+                    glyph: root.asking && !Pinentry.request.has-repeat-prompt ? "\u{f09c}" : "\u{f00c}";
                     text: root.or(Pinentry.request.ok-label, root.asking ? @tr("Unlock") : @tr("OK"));
                     checked: true;
                     accent: root.accent;

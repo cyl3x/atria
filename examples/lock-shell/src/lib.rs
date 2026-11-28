@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 /// The password every lock accepts, and the fake polkit helper.
 pub const PASSWORD: &str = "open-sesame";
 
+/// The answer after which the fake polkit helper reports two failed fingerprint touches before it
+/// refuses, as a reader does.
+pub const TOUCHES: &str = "touch";
+
 /// The session's directory when this process runs inside a headless session: the check the
 /// end-to-end kit makes before it types or starts a shell (`ATRIA_TEST_HEADLESS` names the session
 /// and the display is inside it), and the system bus is the session's own; else why not.

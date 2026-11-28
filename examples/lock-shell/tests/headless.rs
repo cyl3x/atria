@@ -8,6 +8,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ use atria_e2e::{
     Button, PadButton, PadKind, PolkitRequest, Session, Shell, eventually, expect, repo,
 };
 use atria_ipc::{self as ipc, Request, Response};
+use lock_shell::TOUCHES;
 
 /// Waits for the clock, which no event ends: the lock's own timers are what a test of them measures.
 #[expect(
@@ -2514,5 +2516,211 @@ fn a_reload_before_the_dialog_drew_starts_the_helper_after_the_new_dialogs_frame
             .contains("answer unpresented-1: authorized"),
         "polkitd's log"
     );
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
+/// Cytria's lock with a controller: cross is no Return that answers an empty password, which
+/// the lock would count as a wrong one. A typed wrong password is counted, so the line that
+/// shows a refusal is the one the test watches.
+#[test]
+#[ignore = "end-to-end: runs in a headless session with the fakes (docs/testing.md)"]
+fn the_cross_button_at_cytrias_lock_answers_nothing() {
+    let session = session_that_unlocks_on_failure();
+    assert_eq!(session.outputs().len(), 1, "the kit finds one lock window");
+    drop(std::fs::remove_file(marker()));
+    session.fakes().logind().clear_log();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Lock");
+    session.fakes().logind().lock();
+    eventually("the lock window", || lock_windows(&shell) == 1);
+    let window = shell.window(LOCKER);
+    expect(&window).to_have_keyboard();
+    let refused = window.label("Wrong password");
+    assert_eq!(refused.count(), 0, "a refusal before any answer");
+
+    let pad = session.fakes().pad();
+    pad.plug(PadKind::Playstation);
+    shell.wait_until_available("Pad");
+    pad.tap(PadButton::Cross);
+    pad.tap(PadButton::Circle);
+    pad.tap(PadButton::Down);
+    pause(Duration::from_secs(2));
+    assert_eq!(refused.count(), 0, "a controller key answered the lock");
+
+    // the lock shows a refusal where this test looks
+    session.keyboard().type_text("bad");
+    session.keyboard().key("Return");
+    eventually("a wrong password to show", || refused.count() > 0);
+
+    session.keyboard().chord("Ctrl+a");
+    session.keyboard().type_text(PASSWORD);
+    session.keyboard().key("Return");
+    eventually("the lock windows gone", || lock_windows(&shell) == 0);
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
+/// Cytria's polkit dialog: a reader's touches add a pair of lines each, and the dialog shows the
+/// latest failure once and the reader's cue in the card (the hint line, whose label is
+/// `fingerprint`).
+#[test]
+#[ignore = "end-to-end: runs in a headless session with the fakes (docs/testing.md)"]
+fn cytrias_polkit_dialog_shows_a_failed_touch_once() {
+    let session = session_that_unlocks_on_failure();
+    session.fakes().polkit().clear_log();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Polkit");
+    eventually("the agent registered with polkitd", || {
+        session
+            .fakes()
+            .polkit()
+            .log()
+            .iter()
+            .any(|line| line.starts_with("RegisterAuthenticationAgent"))
+    });
+    let request = session.fakes().polkit().requesting(
+        &PolkitRequest::new()
+            .cookie("walk-1")
+            .message("Authentication is needed"),
+    );
+    let dialog = shell.window("atria-polkit");
+    expect(&dialog).to_have_keyboard();
+    let touch_failed = dialog.label("Failed to match fingerprint");
+    let refused = dialog.label("Authentication failure");
+    let cue = dialog.label("fingerprint");
+    let field = dialog.role("text-input");
+    eventually("a touched reader to be reported", || {
+        if field.count() > 0 && field.value().is_empty() {
+            session.keyboard().type_text(TOUCHES);
+            session.keyboard().key("Return");
+        }
+        refused.count() > 0
+    });
+    pause(Duration::from_millis(500));
+    assert_eq!(refused.count(), 1, "the latest failure once");
+    assert_eq!(
+        touch_failed.count(),
+        0,
+        "a failure that a later one replaced"
+    );
+    assert_eq!(cue.count(), 1, "the reader's cue in the card");
+    assert_eq!(dialog.label("Place your finger on the reader").count(), 0);
+
+    eventually("the right answer to complete the request", || {
+        if field.count() > 0 && field.value().is_empty() {
+            session.keyboard().type_text(PASSWORD);
+            session.keyboard().key("Return");
+        }
+        request.is_done()
+    });
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
+/// Cytria's polkit dialog names the program of a Nix store path, shows the command in a box of its
+/// own, and tags the field "Administrator" for root.
+#[test]
+#[ignore = "end-to-end: runs in a headless session with the fakes (docs/testing.md)"]
+fn cytrias_polkit_dialog_shows_the_command_short_and_the_administrator() {
+    let session = session_that_unlocks_on_failure();
+    session.fakes().polkit().clear_log();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Polkit");
+    eventually("the agent registered with polkitd", || {
+        session
+            .fakes()
+            .polkit()
+            .log()
+            .iter()
+            .any(|line| line.starts_with("RegisterAuthenticationAgent"))
+    });
+    let request = session.fakes().polkit().requesting(
+        &PolkitRequest::new()
+            .cookie("walk-1")
+            .message("Authentication is needed to run `true' as the super user")
+            .detail("program", "/usr/bin/true")
+            .detail(
+                "command_line",
+                "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-coreutils-9.5/bin/true --version",
+            )
+            .identity("unix-user:0"),
+    );
+    let dialog = shell.window("atria-polkit");
+    eventually("the command", || {
+        dialog.label("true --version").count() == 1
+    });
+    expect(dialog.label("Administrator")).to_have_count(1);
+    assert_eq!(dialog.label("Program").count(), 0, "a program fact");
+    assert_eq!(
+        dialog.label("org.freedesktop.policykit.exec").count(),
+        0,
+        "the action id"
+    );
+
+    session.keyboard().key("Escape");
+    eventually("the request refused", || request.is_done());
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
+/// A pinentry request as gpg-agent makes it, through `pinentry-atria`: the lines in order, which
+/// the program reads while its `GETPIN` waits for an answer. It is a program of the package,
+/// beside the test shell's binary.
+fn pinentry_asking(lines: &[&str]) -> std::process::Child {
+    let program = std::path::Path::new(LOCK_SHELL)
+        .parent()
+        .expect("the binary's directory")
+        .join("pinentry-atria");
+    let mut child = Command::new(program)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("running pinentry-atria");
+    // the pipe stays open while the child lives, as gpg-agent keeps it
+    let input = child.stdin.as_mut().expect("its standard input");
+    for line in lines {
+        writeln!(input, "{line}").expect("writing to pinentry-atria");
+    }
+    child
+}
+
+/// Cytria's pinentry dialog: gpg's 64-column lines join, a key's user ID and facts sit in a box, a
+/// repeat prompt is a new passphrase, and a program that isn't gpg-agent gets a warning.
+#[test]
+#[ignore = "end-to-end: runs in a headless session with the fakes (docs/testing.md)"]
+fn cytrias_pinentry_dialog_joins_gpgs_lines_and_boxes_the_key() {
+    let session = session_that_unlocks_on_failure();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Pinentry");
+    let dialog = shell.window("atria-pinentry");
+
+    let mut unlock = pinentry_asking(&[
+        "SETDESC Please enter the passphrase to unlock the%0AOpenPGP secret key:%0A\"Alice <alice@example.org>\"%0A4096-bit RSA key, ID 0123456789ABCDEF,%0Acreated 2024-01-01.",
+        "SETPROMPT Passphrase:",
+        "GETPIN",
+    ]);
+    eventually("the key's facts joined in one line", || {
+        dialog
+            .label("4096-bit RSA key, ID 0123456789ABCDEF, created 2024-01-01.")
+            .count()
+            == 1
+    });
+    expect(dialog.label("Alice <alice@example.org>")).to_have_count(1);
+    expect(dialog.label("Unlock the key")).to_have_count(1);
+    expect(dialog.label("Not asked by gpg-agent: be careful what you type")).to_have_count(1);
+    session.keyboard().key("Escape");
+    drop(unlock.kill());
+    drop(unlock.wait());
+
+    let mut repeat = pinentry_asking(&[
+        "SETDESC Please enter the new passphrase",
+        "SETPROMPT Passphrase:",
+        "SETREPEAT Repeat:",
+        "GETPIN",
+    ]);
+    eventually("the new passphrase's title", || {
+        dialog.label("New passphrase").count() == 1
+    });
+    expect(dialog.label("Passphrase (repeat)").with_role("text-input")).to_have_count(1);
+    session.keyboard().key("Escape");
+    drop(repeat.kill());
+    drop(repeat.wait());
     assert!(shell.quit(), "the shell left with a failure");
 }

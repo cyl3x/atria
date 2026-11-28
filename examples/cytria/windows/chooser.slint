@@ -2,7 +2,7 @@
 // screencast-chooser` and reads `Monitor: <output>`, `Window: <id>` or nothing (declined) from
 // stdout. The screencast's only consent: nothing starts selected, and no answer counts until armed.
 
-import { Armed, ExclusiveZone, Ipc, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
+import { Armed, ExclusiveZone, Ipc, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
 import { Toplevels } from "@atria/toplevels.slint";
@@ -31,6 +31,7 @@ export component Chooser inherits ThemedWindow {
     exclusive-zone: ExclusiveZone.ignore;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
+    shown-while: root.call != 0;
     // the fold back into the island, and a frame
     linger: Motion.fold + 20ms;
     forward-focus: keys;
@@ -71,7 +72,6 @@ export component Chooser inherits ThemedWindow {
         root.keyboard-moved = false;
         root.hovered-tiles = 0;
         tiles.content-y = 0px;
-        if root.call != 0 { Shell.show(root.namespace); }
         return "";
     }
 
@@ -80,7 +80,6 @@ export component Chooser inherits ThemedWindow {
             Ipc.reply(root.call, choice);
             root.call = 0;
         }
-        Shell.hide(root.namespace);
     }
 
     function pick(index: int) {
@@ -121,6 +120,7 @@ export component Chooser inherits ThemedWindow {
 
             IslandDialog {
                 name: "chooser";
+                asking: root.call != 0;
                 up: root.up;
                 glyph: "\u{f108}";
                 title: @tr("Share your screen");

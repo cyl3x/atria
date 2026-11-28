@@ -6,11 +6,12 @@ import { Armed, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, Surface } 
 import { Polkit, PolkitPhase } from "@atria/polkit.slint";
 import { Strings } from "@atria/strings.slint";
 import { Button, ListGroup, ListRow, TextField } from "../lib/controls.slint";
-import { Caption, Label, Prose, SectionLabel } from "../lib/text.slint";
+import { AuthStatus, FingerprintCue, FingerprintHint } from "../lib/lock-face.slint";
+import { Label, Prose, SectionLabel } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
 import { Motion } from "../style.slint";
-import { DialogFoot, Fact, Facts, IslandDialog, Status } from "dialog.slint";
+import { DialogFoot, Excerpt, IslandDialog } from "dialog.slint";
 
 export component PolkitDialog inherits ThemedWindow {
     namespace: "atria-polkit";
@@ -28,13 +29,46 @@ export component PolkitDialog inherits ThemedWindow {
     property <string> answer;
     property <bool> asking: Polkit.request.phase == PolkitPhase.prompt;
     property <bool> several: Polkit.request.identities.length > 1;
-    // what PAM or the agent said last is a problem: the notices list it, and a refusal has no words of its own
-    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
-    property <int> facts: Lists.count-polkit-detail(Polkit.request.details, [Lists.one-of("key", ["program", "command_line"])]);
     // what the field holds was typed for one request: polkitd may replace it meanwhile
     property <string> request: Polkit.request.id;
     changed request => { root.answer = ""; }
     armed := Armed { key: Polkit.request.id; }
+
+    // a Nix store path, or a profile's or wrapper's bin, as its program's name (the hash and the
+    // package say nothing to decide on); polkit's `quotes' go
+    pure function short(text: string) -> string {
+        return Strings.replace("`([^`']*)'", Strings.replace("(/nix/store/[0-9a-z]{32}-([^\\s'`]*/)?|/run/(current-system/sw|wrappers)/bin/)([^/\\s'`]+)", text, "$4"), "$1");
+    }
+    property <int> command-index: Lists.find-polkit-detail(Polkit.request.details, [Lists.equals("key", "command_line")]);
+    property <string> command: root.command-index >= 0 ? root.short(Polkit.request.details[root.command-index].value) : "";
+    property <int> who: Lists.find-polkit-identity(Polkit.request.identities, [Lists.equals("id", Polkit.request.identity-id)]);
+    property <bool> admin: Polkit.request.identity-id == "root";
+    property <string> user: root.admin ? @tr("Administrator") : root.who >= 0 ? Polkit.request.identities[root.who].name : Polkit.request.identity-id;
+
+    // PAM's latest line of each kind, as the lock shows them: a fingerprint reader adds a pair per
+    // touch, and the list empties only once an answer is sent; the reader's cue apart
+    property <[int]> infos: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "false")]);
+    property <[int]> errors: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "true")]);
+    property <[int]> cues: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "false"), Lists.matches("text", FingerprintCue.pattern)]);
+    property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
+    property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
+    property <int> cue: root.cues.length > 0 ? root.cues[root.cues.length - 1] : -1;
+    // polkit's helper says nothing of a refusal: the words are ours
+    pure function failure() -> string {
+        if root.error >= 0 { return FingerprintCue.short(Polkit.request.notices[root.error].text); }
+        if Polkit.request.phase == PolkitPhase.failed { return @tr("Cannot continue"); }
+        if Polkit.request.failures > 0 && Polkit.request.phase != PolkitPhase.checking { return @tr("Wrong password"); }
+        return "";
+    }
+    pure function progress() -> string {
+        if Polkit.request.phase == PolkitPhase.checking { return @tr("Checking…"); }
+        if !root.asking && Polkit.request.phase != PolkitPhase.failed && root.cue < 0 { return @tr("Waiting for polkit…"); }
+        return "";
+    }
+    // a disabled field refuses focus, so init's may not have taken
+    changed asking => {
+        if root.asking { field.focus-input(); }
+    }
 
     // an unarmed answer is dropped, not kept for later
     function submit() {
@@ -57,6 +91,7 @@ export component PolkitDialog inherits ThemedWindow {
 
         IslandDialog {
             name: "polkit";
+            asking: Polkit.has-request;
             up: Polkit.has-request && Surface.visible;
             glyph: "\u{f023}";
             title: @tr("Authentication required");
@@ -64,16 +99,14 @@ export component PolkitDialog inherits ThemedWindow {
             accent: Theme.palette.yellow;
 
             Prose {
-                text: Polkit.request.message;
+                text: root.short(Polkit.request.message);
                 accessible-role: text;
                 accessible-label: "message";
             }
-            // for pkexec: the program and its command line; other details have nothing to show
-            if root.facts > 0: Facts {
-                for detail in Polkit.request.details: VerticalLayout {
-                    if detail.key == "program": Fact { name: @tr("Program"); value: detail.value; }
-                    if detail.key == "command_line": Fact { name: @tr("Command"); value: detail.value; }
-                }
+            // pkexec's command: its program's name and the arguments
+            if root.command != "": Excerpt {
+                glyph: "\u{f120}";
+                Label { text: root.command; font-size: Theme.caption-size; font-weight: 400; wrap: word-wrap; }
             }
 
             if root.several: VerticalLayout {
@@ -93,15 +126,18 @@ export component PolkitDialog inherits ThemedWindow {
 
             VerticalLayout {
                 spacing: 8px;
-                if root.asking: TextField {
+                field := TextField {
                     height: 40px;
                     text <=> root.answer;
                     input-type: Polkit.request.prompt-secret ? InputType.password : InputType.text;
                     glyph: "\u{f084}";
-                    tag: root.several ? "" : Polkit.request.identity-id;
+                    tag: root.several ? "" : root.user;
                     // PAM's question ends in a colon, which a placeholder doesn't want
                     placeholder: Polkit.request.prompt != "" ? Strings.replace("\\s*:\\s*$", Polkit.request.prompt, "") : @tr("Password");
-                    accent: Theme.palette.yellow;
+                    editable: root.asking;
+                    opacity: root.asking ? 1 : 0.5;
+                    // refused: red until the next try, as the lock's
+                    accent: root.failure() != "" ? Theme.palette.red : Theme.palette.yellow;
                     framed: true;
                     init => { self.focus-input(); }
                     // a held Return repeats into a dialog that arms under it
@@ -115,27 +151,16 @@ export component PolkitDialog inherits ThemedWindow {
                     accepted => { root.submit(); }
                     cancelled => { root.cancel(); }
                 }
-                if !root.asking: Rectangle {
-                    height: 40px;
-                    background: Theme.raised;
-                    border-radius: Theme.radius;
-                    Caption {
-                        x: 14px;
-                        text: Polkit.request.phase == PolkitPhase.checking ? @tr("Checking…")
-                            : Polkit.request.phase == PolkitPhase.failed ? @tr("Cannot continue") : @tr("Waiting for polkit…");
-                    }
+                if root.cue >= 0: FingerprintHint { text: FingerprintCue.short(Polkit.request.notices[root.cue].text); }
+                AuthStatus {
+                    failure: root.failure();
+                    progress: root.progress();
+                    notice: root.info >= 0 && root.info != root.cue ? FingerprintCue.short(Polkit.request.notices[root.info].text) : "";
+                    caps: root.asking && Keyboard.caps-lock;
                 }
-                if Polkit.request.failures > 0 && !root.problem: Status {
-                    text: Polkit.request.failures > 1 ? @tr("Authentication failed, try again ({} refused)", Polkit.request.failures)
-                        : @tr("Authentication failed, try again");
-                    failure: true;
-                }
-                if root.asking && Keyboard.caps-lock: Status { text: @tr("Caps Lock is on"); warning: true; }
-                for notice in Polkit.request.notices: Status { text: notice.text; failure: notice.error; }
             }
 
             DialogFoot {
-                caption: Polkit.request.action-id;
                 Button {
                     text: @tr("Cancel");
                     flat: true;

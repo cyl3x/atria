@@ -2,13 +2,14 @@
 // a field for PAM's question. The password unlocks, and so does a passive method beside it
 // (`[atria.lock.methods.<id>]` in settings.toml, a fingerprint reader for one).
 
-import { AttemptStatus, Keyboard, LockWindow, Surface } from "@atria/lib.slint";
+import { AttemptStatus, Keyboard, Lists, LockWindow, Surface } from "@atria/lib.slint";
 import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
+import { PadKey } from "@atria/pad.slint";
 import { Strings } from "@atria/strings.slint";
 import { Card } from "../lib/card.slint";
 import { KeySizes, TypedKeys } from "../lib/keys.slint";
 import { TextField } from "../lib/controls.slint";
-import { Backdrop, FingerprintCue, FingerprintHint, LockClock, StatusPill } from "../lib/lock-face.slint";
+import { AuthStatus, Backdrop, FingerprintCue, FingerprintHint, LockClock } from "../lib/lock-face.slint";
 import { Theme } from "../lib/theme.slint";
 import { LockBackground } from "lock-background.slint";
 
@@ -17,14 +18,24 @@ export component LockScreen inherits LockWindow {
     default-font-size: Theme.font-size;
     background: Theme.background;
 
-    pure function status() -> string {
+    // what the password did, under the card as polkit's field shows it (AuthStatus)
+    pure function failure() -> string {
         if Lock.keyboard-elsewhere { return @tr("Don't type: another program has the keyboard"); }
         if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {}", root.wait-text()); }
-        if Lock.checking { return @tr("Checking…"); }
-        if Lock.phase == LockPhase.unlocking { return @tr("Unlocking…"); }
+        if root.error >= 0 { return FingerprintCue.short(Lock.notices[root.error].text); }
         if !root.failed { return ""; }
         return Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret ? @tr("Wrong password") : @tr("The password couldn't be checked");
     }
+    pure function progress() -> string {
+        if Lock.checking { return @tr("Checking…"); }
+        if Lock.phase == LockPhase.unlocking { return @tr("Unlocking…"); }
+        return "";
+    }
+    // the modules' latest line of each kind: they may add one per try until the next attempt
+    property <[int]> infos: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "false")]);
+    property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
+    property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
+    property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
     // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
     property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
 
@@ -77,6 +88,11 @@ export component LockScreen inherits LockWindow {
         if root.editable { field.focus-input(); }
     }
 
+    // the pad's keys would reach the field as arrows, Return and Escape: cross would answer an empty
+    // password
+    callback pad-key-pressed(key: PadKey) -> EventResult;
+    pad-key-pressed(key) => { return EventResult.accept; }
+
     // a field on every output: the keys go where the compositor puts them
     init => {
         root.wait-left = Lock.retry-in;
@@ -128,7 +144,8 @@ export component LockScreen inherits LockWindow {
                 height: 40px;
                 input-type: Lock.prompt-secret ? InputType.password : InputType.text;
                 glyph: "\u{f023}";
-                framed: true;
+                // every output's field has focus in its window: the ring marks where the keys go
+                framed: Surface.keyboard-focused;
                 // refused: the ring turns red until the next try
                 accent: root.failed ? Theme.palette.red : Theme.accent;
                 placeholder: Lock.prompt != "" ? Strings.replace("\\s*:\\s*$", Lock.prompt, "") : @tr("Password");
@@ -148,25 +165,15 @@ export component LockScreen inherits LockWindow {
             }
         }
 
-        // what the password did, what PAM's modules said and Caps Lock, under the card so it keeps
-        // its size
-        VerticalLayout {
+        // under the card, so it keeps its size
+        AuthStatus {
             x: (root.width - self.width) / 2;
             y: card.y + card.height + 12px;
             width: card.width;
-            spacing: 6px;
-            if root.status() != "": StatusPill {
-                text: root.status();
-                color: root.failed || Lock.keyboard-elsewhere ? Theme.palette.red : Theme.muted;
-            }
-            for notice in Lock.notices: StatusPill {
-                text: notice.text;
-                color: notice.error ? Theme.palette.red : Theme.muted;
-            }
-            if Keyboard.caps-lock: StatusPill {
-                text: @tr("Caps Lock is on");
-                color: Theme.palette.yellow;
-            }
+            failure: root.failure();
+            progress: root.progress();
+            notice: root.info >= 0 ? FingerprintCue.short(Lock.notices[root.info].text) : "";
+            caps: Keyboard.caps-lock;
         }
 
         // typed with `Keyboard.send` into the field, which keeps the focus

@@ -1,5 +1,5 @@
 // What the lock screen (windows/lock.slint) is made of: the picture behind, the clock above the
-// card, a passive method's line in it.
+// card, a passive method's line in it, and the status under it, which polkit's dialog shows too.
 
 import { Clock } from "@atria/clock.slint";
 import { Strings } from "@atria/strings.slint";
@@ -37,6 +37,8 @@ export component LockClock inherits VerticalLayout {
 
 /// pam_fprintd's cues without the finger's name, to fit a line; other messages pass as they are.
 export global FingerprintCue {
+    /// What of PAM's lines is the reader's, for `Lists.matches("text", …)`.
+    out property <string> pattern: "(?i)finger|reader";
     public pure function short(text: string) -> string {
         if Strings.matches("^Swipe your .+ across ", text) { return @tr("Swipe across the fingerprint reader"); }
         if Strings.matches("^Place your .+ on .+ again$", text) { return @tr("Touch the reader again"); }
@@ -89,4 +91,19 @@ export component StatusPill inherits HorizontalLayout {
             color: root.color;
         }
     }
+}
+
+/// What an authentication did, alike under the lock's and polkit's field: the latest failure, what
+/// is under way, PAM's latest other line, Caps Lock. The reader's cue is the fingerprint line's, in
+/// the card.
+export component AuthStatus inherits VerticalLayout {
+    in property <string> failure;
+    in property <string> progress;
+    in property <string> notice;
+    in property <bool> caps;
+    spacing: 6px;
+    if root.failure != "": StatusPill { text: root.failure; color: Theme.palette.red; }
+    if root.progress != "": StatusPill { text: root.progress; color: Theme.muted; }
+    if root.notice != "": StatusPill { text: root.notice; color: Theme.muted; }
+    if root.caps: StatusPill { text: @tr("Caps Lock is on"); color: Theme.palette.yellow; }
 }

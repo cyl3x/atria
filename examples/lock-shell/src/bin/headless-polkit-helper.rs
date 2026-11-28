@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use lock_shell::PASSWORD;
+use lock_shell::{PASSWORD, TOUCHES};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use zbus::Variant;
 
@@ -76,7 +76,14 @@ async fn authenticate(socket: &str, user: &str) -> Result<(), String> {
             .map_err(|error| format!("writing standard output: {error}"))
     };
     say("PAM_PROMPT_ECHO_OFF Password: \n").await?;
-    if read().await? != PASSWORD {
+    let answer = read().await?;
+    if answer == TOUCHES {
+        for _ in 0..2 {
+            say("PAM_TEXT_INFO Place your finger on the reader\nPAM_ERROR_MSG Failed to match fingerprint\n")
+                .await?;
+        }
+    }
+    if answer != PASSWORD {
         say("PAM_ERROR_MSG Authentication failure\nFAILURE\n").await?;
         return Ok(());
     }

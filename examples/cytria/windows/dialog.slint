@@ -1,13 +1,15 @@
 // A dialog grown out of the focused output's centre island (polkit, pinentry, the screencast
 // chooser); the bar widens the island to it (State.dialog-width).
 
-import { Caption, Glyph, Label } from "../lib/text.slint";
+import { Glyph, Label } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { Anchor, State } from "../state.slint";
 import { Motion, Style } from "../style.slint";
 import { Flare } from "../bar/island.slint";
 
 export component IslandDialog inherits Rectangle {
+    // its request is there: the island widens to it before the window maps
+    in property <bool> asking;
     // on screen: grown out of the island, else folding back into it
     in property <bool> up;
     // which dialog it is (State.dialog-owner)
@@ -24,7 +26,7 @@ export component IslandDialog inherits Rectangle {
     property <length> grown: max(State.anchor-face, root.body-width + 2 * root.pad);
     // clears the island's width only if it set it last: another dialog may still be up
     function publish() {
-        if root.up {
+        if root.asking {
             State.dialog-owner = root.name;
             State.dialog-width = root.grown;
         } else if State.dialog-owner == root.name {
@@ -34,8 +36,8 @@ export component IslandDialog inherits Rectangle {
     }
     init => { root.publish(); }
     // it stays with the output it opened on
-    changed up => {
-        if root.up { Anchor.pin(); }
+    changed asking => {
+        if root.asking { Anchor.pin(); }
         root.publish();
     }
     changed grown => { root.publish(); }
@@ -150,32 +152,22 @@ export component DialogFoot inherits HorizontalLayout {
     @children
 }
 
-// a line of the request's facts, such as what it runs
-export component Fact inherits HorizontalLayout {
-    in property <string> name;
-    in property <string> value;
-    spacing: 10px;
-    Caption { width: 70px; text: root.name; vertical-alignment: top; }
-    Label {
-        horizontal-stretch: 1;
-        text: root.value;
-        font-size: Theme.caption-size;
-        font-weight: 400;
-        wrap: word-wrap;
-        vertical-alignment: top;
-    }
-}
-
-// the facts in a recessed box
-export component Facts inherits Rectangle {
+// what the request is about, in a recessed box behind a glyph
+export component Excerpt inherits Rectangle {
+    in property <string> glyph;
     background: Theme.background.darker(0.15);
     border-radius: Theme.card-radius;
     border-width: 1px;
     border-color: Theme.border.with-alpha(0.5);
-    VerticalLayout {
+    HorizontalLayout {
         padding: 10px;
-        spacing: 4px;
-        @children
+        spacing: 10px;
+        Glyph { text: root.glyph; color: Theme.muted; font-size: Theme.caption-size; vertical-alignment: top; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            @children
+        }
     }
 }
 

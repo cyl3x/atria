@@ -3893,6 +3893,24 @@ fn the_chooser_answers_the_window_tile_clicked_and_escape_answers_nothing() {
     expect(&window).to_be_hidden();
 }
 
+/// Cytria's chooser shows while a request waits and hides with the answer: Escape declines.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn cytrias_chooser_shows_while_a_request_waits_and_escape_declines() {
+    let _session = Session::require();
+    let shell = Shell::start(SHELL, repo("examples/cytria"));
+    let window = shell.window("atria-chooser");
+    let answers = shell.dir().join("chooser-answer");
+    let mut call = ask_the_chooser(&answers);
+    expect(&window).to_be_shown();
+    shell.keyboard().key("Escape");
+    eventually("the call to end", || {
+        call.try_wait().ok().flatten().is_some()
+    });
+    expect(&window).to_be_hidden();
+    assert_eq!(fs::read_to_string(&answers).expect("the answer"), "");
+}
+
 /// The width and height in pixels of the PNG at `path`, from its header.
 fn png_size(path: &Path) -> (u32, u32) {
     let bytes = fs::read(path).expect("the PNG");
