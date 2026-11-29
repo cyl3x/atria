@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use atria_core::{MAX_NAME_CHARS, MAX_TEXT_CHARS, bounded_line};
 use tokio::io::{
     AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader,
 };
@@ -315,23 +316,27 @@ pub(crate) enum Line {
 /// prefix. `None` for what isn't the protocol.
 pub(crate) fn parse(raw: &[u8]) -> Option<Line> {
     let text = String::from_utf8_lossy(&unescape(raw)).into_owned();
-    let after = |prefix: &str| text.strip_prefix(prefix).map(|rest| rest.trim().to_owned());
-    if let Some(question) = after("PAM_PROMPT_ECHO_OFF ") {
+    // a PAM module's text is shown as it wrote it: no control or bidirectional characters
+    let after = |prefix: &str, max_chars| {
+        text.strip_prefix(prefix)
+            .map(|rest| bounded_line(rest, max_chars).trim().to_owned())
+    };
+    if let Some(question) = after("PAM_PROMPT_ECHO_OFF ", MAX_NAME_CHARS) {
         return Some(Line::Prompt(Prompt {
             kind: PromptKind::Secret,
             text: question,
         }));
     }
-    if let Some(question) = after("PAM_PROMPT_ECHO_ON ") {
+    if let Some(question) = after("PAM_PROMPT_ECHO_ON ", MAX_NAME_CHARS) {
         return Some(Line::Prompt(Prompt {
             kind: PromptKind::Visible,
             text: question,
         }));
     }
-    if let Some(message) = after("PAM_ERROR_MSG ") {
+    if let Some(message) = after("PAM_ERROR_MSG ", MAX_TEXT_CHARS) {
         return Some(Line::Error(message));
     }
-    if let Some(message) = after("PAM_TEXT_INFO ") {
+    if let Some(message) = after("PAM_TEXT_INFO ", MAX_TEXT_CHARS) {
         return Some(Line::Info(message));
     }
     if text.starts_with("SUCCESS") {
@@ -425,7 +430,7 @@ mod tests {
     fn escapes_are_undone_like_glib_does() {
         assert_eq!(
             parse(br#"PAM_TEXT_INFO tab\there \"quoted\" back\\slash"#),
-            Some(Line::Info("tab\there \"quoted\" back\\slash".into()))
+            Some(Line::Info("tab here \"quoted\" back\\slash".into()))
         );
         // the two UTF-8 bytes of an umlaut, in octal
         assert_eq!(
@@ -438,11 +443,28 @@ mod tests {
         );
         assert_eq!(
             parse(br"PAM_TEXT_INFO one\ntwo"),
-            Some(Line::Info("one\ntwo".into()))
+            Some(Line::Info("one two".into()))
         );
         assert_eq!(
             parse(br"PAM_TEXT_INFO ends with a backslash\"),
             Some(Line::Info("ends with a backslash".into()))
+        );
+    }
+
+    #[test]
+    fn a_modules_text_has_no_bidirectional_or_control_characters() {
+        assert_eq!(
+            parse("PAM_PROMPT_ECHO_OFF Pass\u{202e}drow\u{7}: ".as_bytes()),
+            Some(prompt(PromptKind::Secret, "Passdrow:"))
+        );
+        assert_eq!(
+            parse("PAM_TEXT_INFO a\u{2067}b\u{1b}c".as_bytes()),
+            Some(Line::Info("abc".into()))
+        );
+        let long = format!("PAM_ERROR_MSG {}", "x".repeat(1 << 20));
+        assert_eq!(
+            parse(long.as_bytes()),
+            Some(Line::Error("x".repeat(MAX_TEXT_CHARS)))
         );
     }
 

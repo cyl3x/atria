@@ -31,7 +31,7 @@
 //!   `XDG_CURRENT_DESKTOP` (`DesktopNames` joined with `:`). greetd starts the session once the
 //!   greeter's process, the compositor it ran, exits, and terminates it after 5 s.
 
-use atria_core::Secret;
+use atria_core::{MAX_NAME_CHARS, MAX_TEXT_CHARS, Secret, bounded_line};
 use tracing::debug;
 
 use crate::ipc::{AuthMessageType, ErrorType, Request, Response};
@@ -39,6 +39,9 @@ use crate::state::{
     Failure, FailureKind, Notice, NoticeKind, Prompt, PromptKind, Session, SessionId, Stage,
     UserName,
 };
+
+/// The most notices a login keeps; a module that talks more loses its oldest.
+const MAX_NOTICES: usize = 16;
 
 #[derive(Debug, Default)]
 pub(crate) struct Conversation {
@@ -192,21 +195,26 @@ impl Conversation {
                 auth_message_type,
                 auth_message,
             } => {
-                let text = auth_message.trim().to_owned();
+                // a PAM module's text is shown as it wrote it: no control or bidirectional characters
+                let text = |max_chars| bounded_line(&auth_message, max_chars).trim().to_owned();
                 match auth_message_type {
                     AuthMessageType::Secret => {
                         if let Some(secret) = self.secret.take() {
                             return Some(self.respond(user, Some(secret)));
                         }
-                        self.ask(user, PromptKind::Secret, text);
+                        self.ask(user, PromptKind::Secret, text(MAX_NAME_CHARS));
                         None
                     }
                     AuthMessageType::Visible => {
-                        self.ask(user, PromptKind::Visible, text);
+                        self.ask(user, PromptKind::Visible, text(MAX_NAME_CHARS));
                         None
                     }
-                    AuthMessageType::Info => Some(self.notice(user, NoticeKind::Info, text)),
-                    AuthMessageType::Error => Some(self.notice(user, NoticeKind::Error, text)),
+                    AuthMessageType::Info => {
+                        Some(self.notice(user, NoticeKind::Info, text(MAX_TEXT_CHARS)))
+                    }
+                    AuthMessageType::Error => {
+                        Some(self.notice(user, NoticeKind::Error, text(MAX_TEXT_CHARS)))
+                    }
                 }
             }
             Response::Success => {
@@ -260,6 +268,9 @@ impl Conversation {
     }
 
     fn notice(&mut self, user: UserName, kind: NoticeKind, text: String) -> Request {
+        if self.notices.len() >= MAX_NOTICES {
+            self.notices.remove(0);
+        }
         self.notices.push(Notice { kind, text });
         self.respond(user, None)
     }
@@ -461,6 +472,32 @@ mod tests {
         c.begin(user("alice"), None);
         assert_eq!(json(c.receive(ask(AuthMessageType::Secret, "  "))), NOTHING);
         assert_eq!(c.login(), &prompt("alice", PromptKind::Secret, ""));
+    }
+
+    #[test]
+    fn a_flood_of_notices_keeps_the_newest_sixteen() {
+        let mut c = Conversation::default();
+        c.begin(user("alice"), None);
+        for number in 0..MAX_NOTICES + 5 {
+            let message = format!("line {number}");
+            assert_eq!(
+                json(c.receive(ask(AuthMessageType::Info, &message))),
+                respond(None)
+            );
+        }
+        assert_eq!(c.notices().len(), MAX_NOTICES);
+        assert_eq!(c.notices()[0].text, "line 5");
+        assert_eq!(c.notices()[MAX_NOTICES - 1].text, "line 20");
+    }
+
+    #[test]
+    fn a_modules_text_has_no_bidirectional_or_control_characters() {
+        let mut c = Conversation::default();
+        c.begin(user("alice"), None);
+        c.receive(ask(AuthMessageType::Info, "a\u{202e}b\u{1b}c"));
+        assert_eq!(c.notices()[0].text, "abc");
+        c.receive(ask(AuthMessageType::Secret, "Pass\u{2067}word\u{7}: "));
+        assert_eq!(c.login(), &prompt("alice", PromptKind::Secret, "Password:"));
     }
 
     #[test]
