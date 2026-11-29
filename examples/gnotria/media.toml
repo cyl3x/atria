@@ -4,10 +4,10 @@
 # the icons of the applications, in the GTK setting the shell reads
 icon-theme = "Papirus"
 
-# sway as the shell is meant to run: no title bars or borders and no gaps, as GNOME tiles
+# sway as the shell is meant to run: no title bars or borders and a 10 px gap
 sway = [
-    "gaps inner all set 0",
-    "gaps outer all set 0",
+    "gaps inner all set 10",
+    "gaps outer all set 10",
     "default_border none",
     "default_floating_border none",
     "titlebar_padding 1",

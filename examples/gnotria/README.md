@@ -88,14 +88,14 @@ bindsym XF86MonBrightnessDown nop atria call brightness-down
 
 `session-dialog` takes `log-out`, `reboot` or `power-off`. The Alt+Tab switcher closes when Alt is let go, which sway reports to `switcher-commit`.
 
-GNOME tiles without title bars, borders or gaps:
+GNOME tiles without title bars or borders, with a gap:
 
 ```
 default_border none
 default_floating_border none
 titlebar_padding 1
-gaps inner 0
-gaps outer 0
+gaps inner 10
+gaps outer 10
 ```
 
 ## Settings
