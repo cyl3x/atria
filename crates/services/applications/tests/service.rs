@@ -404,13 +404,20 @@ async fn launch_search_wants_the_applications_too_and_both_wishes_count() {
         })
         .await;
 
-        // let a read that the files just written still have pending finish first
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        // reads run in order: one that has seen this file has finished the ones before it
+        fixture.write("last.desktop", "Last", "Exec=last\n");
+        until(&mut running.snapshot, |state| {
+            names(state) == ["Browser", "Editor", "Last"]
+        })
+        .await;
         running.mailbox.demand(wanting(false, false));
         running.settled().await;
         fixture.write("mail.desktop", "Mail", "Exec=mail\n");
         tokio::time::sleep(Duration::from_millis(600)).await;
-        assert_eq!(names(&running.snapshot.borrow()), ["Browser", "Editor"]);
+        assert_eq!(
+            names(&running.snapshot.borrow()),
+            ["Browser", "Editor", "Last"]
+        );
         running.shutdown().await;
     });
 }

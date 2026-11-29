@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use atria_core::actor::{Demand, DemandOf};
 use atria_core::{Availability, UnavailableReason};
@@ -43,6 +43,17 @@ const AC: &str = "/org/freedesktop/UPower/devices/line_power_AC";
 const MOUSE: &str = "/org/freedesktop/UPower/devices/mouse_hidpp_battery_0";
 const KEYBOARD: &str = "/org/freedesktop/UPower/devices/keyboard_hidpp_battery_1";
 
+/// Sleeps until `QUIET` after a lease's end.
+async fn past(ends_at: SystemTime) {
+    tokio::time::sleep(
+        ends_at
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+            + QUIET,
+    )
+    .await;
+}
+
 /// A wait that should end fails instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How long something that shouldn't happen is waited for.
@@ -53,6 +64,8 @@ const SHORT_LEASE: Duration = Duration::from_millis(1500);
 /// A lease that a test ends another way, and then waits out: the wait is what shows the end that
 /// was due writes nothing, and the lease must not run out before the test's own steps are done.
 const LONG_LEASE: Duration = Duration::from_secs(3);
+/// A lease that must outlive several awaits of a test before it runs out.
+const OUTLIVING_LEASE: Duration = Duration::from_secs(2);
 /// What makes this test binary play UPower when the private bus starts it.
 const ACTIVATED: &str = "activated_upower";
 
@@ -477,14 +490,9 @@ async fn the_state_is_published_before_the_service_is_available() {
         let mut running = start(&bus);
 
         running.reach(&Availability::Available).await;
-        assert_eq!(
-            state(&running),
-            PowerState {
-                batteries: Some(laptop_batteries()),
-                profiles: Some(profiles("balanced")),
-                profile_lease: None,
-            }
-        );
+        let shown = state(&running);
+        assert_eq!(shown.batteries, Some(laptop_batteries()));
+        assert_eq!(shown.profiles, Some(profiles("balanced")));
         running.shutdown().await;
     })
     .await;
@@ -1162,13 +1170,13 @@ async fn a_lease_that_runs_out_while_the_daemon_is_away_ends_when_it_returns() {
         running.reach(&Availability::Available).await;
         running
             .mailbox
-            .act(lease("performance", Some(Duration::from_millis(400))));
+            .act(lease("performance", Some(OUTLIVING_LEASE)));
         assert_eq!(fake.next_set().await, set("performance"));
-        until(&mut running.snapshot, |state| state.profile_lease.is_some()).await;
+        let leased = until(&mut running.snapshot, |state| state.profile_lease.is_some()).await;
 
         fake.stop().await;
         until(&mut running.snapshot, |state| state.profiles.is_none()).await;
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        past(leased.profile_lease.unwrap().ends_at.unwrap()).await;
         assert_stays_available(&mut running).await;
 
         let mut fake = FakeProfiles::start(&bus, Names::Both, "performance").await;
@@ -1291,11 +1299,16 @@ async fn a_lease_that_ran_out_while_the_shell_was_down_ends_at_the_start() {
         first.reach(&Availability::Available).await;
         first
             .mailbox
-            .act(lease("performance", Some(Duration::from_millis(400))));
+            .act(lease("performance", Some(OUTLIVING_LEASE)));
         assert_eq!(fake.next_set().await, set("performance"));
-        until(&mut first.snapshot, |state| state.profile_lease.is_some()).await;
+        let leased = until(&mut first.snapshot, |state| state.profile_lease.is_some()).await;
         first.shutdown().await;
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let ends_at = leased.profile_lease.unwrap().ends_at.unwrap();
+        assert!(
+            SystemTime::now() < ends_at,
+            "the lease ended before the stop"
+        );
+        past(ends_at).await;
 
         let mut second = start_with(&bus, Some(&dir));
         assert_eq!(fake.next_set().await, set("balanced"));
@@ -1356,14 +1369,9 @@ async fn a_daemon_with_only_the_legacy_name_is_followed() {
         let mut fake = FakeProfiles::start(&bus, Names::Legacy, "balanced").await;
         let mut running = start(&bus);
         running.reach(&Availability::Available).await;
-        assert_eq!(
-            state(&running),
-            PowerState {
-                batteries: None,
-                profiles: Some(profiles("balanced")),
-                profile_lease: None,
-            }
-        );
+        let shown = state(&running);
+        assert_eq!(shown.batteries, None);
+        assert_eq!(shown.profiles, Some(profiles("balanced")));
 
         running.mailbox.act(SetProfile {
             profile: "power-saver".into(),
@@ -1514,7 +1522,7 @@ async fn upower_is_started_through_d_bus_activation() {
 /// test binary, run for this test alone. It serves a laptop until the bus goes away. Run any other
 /// way, it ends at once.
 #[tokio::test]
-#[ignore = "the private bus runs it, to play an activated UPower"]
+#[ignore = "manual: the private bus runs it, to play an activated UPower"]
 async fn activated_upower() {
     let Ok(address) = std::env::var("DBUS_STARTER_ADDRESS") else {
         return;

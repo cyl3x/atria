@@ -849,6 +849,7 @@ impl Binding {
             _ => {}
         }
         if let Some(old) = self.state.borrow_mut().running.take() {
+            tracing::info!(target: "atria_test", event = "script_stopped", global = self.declaration.global);
             info!(
                 global = self.declaration.global,
                 "script stopped: nothing reads or asks it"
@@ -927,6 +928,7 @@ impl Binding {
             spawned.handle.clone(),
             tell,
         ));
+        tracing::info!(target: "atria_test", event = "script_started", global = self.declaration.global);
         info!(global = self.declaration.global, "script started");
         let mut state = self.state.borrow_mut();
         state.values.clear();

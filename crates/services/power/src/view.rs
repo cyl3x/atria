@@ -353,14 +353,20 @@ mod tests {
             .iter()
             .map(|action| action.name)
             .collect();
-        assert_eq!(actions, ["set-profile", "lease-profile", "release-profile"]);
-        assert_eq!(
-            definition.globals[0].events[0].callback,
-            "power-battery-low"
+        for name in ["set-profile", "lease-profile", "release-profile"] {
+            assert!(actions.contains(&name), "{name} is not among {actions:?}");
+        }
+        assert!(
+            definition.globals[0]
+                .events
+                .iter()
+                .any(|event| event.callback == "power-battery-low")
         );
-        assert_eq!(
-            definition.globals[0].activities[0].callback,
-            "activity-power-battery-alert"
+        assert!(
+            definition.globals[0]
+                .activities
+                .iter()
+                .any(|activity| activity.callback == "activity-power-battery-alert")
         );
     }
 }

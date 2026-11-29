@@ -797,13 +797,20 @@ async fn the_triggers_click_and_the_left_stick_points() {
             "{seen:?}"
         );
         controller.send(&[(EV_ABS, ABS_X, 128)]).await;
-        sleep(Duration::from_millis(100)).await;
+        // a click after the centring: the motion that came before it is seen by now
+        controller.send(&[(EV_KEY, BTN_TR2, 1)]).await;
+        controller.send(&[(EV_KEY, BTN_TR2, 0)]).await;
+        compositor
+            .seen_until(|seen| seen.contains(&left_button(false)))
+            .await;
         let before = compositor.seen();
         sleep(Duration::from_millis(100)).await;
         assert_eq!(compositor.seen(), before, "the pointer kept moving");
         // pushed that far, it's the D-pad's right as well, for the shell's desktop actions
         button(&mut pad, "right", true).await;
         button(&mut pad, "right", false).await;
+        button(&mut pad, "r2", true).await;
+        button(&mut pad, "r2", false).await;
     })
     .await;
 }

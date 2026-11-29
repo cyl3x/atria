@@ -5448,9 +5448,10 @@ fn a_paste_from_a_source_that_never_writes_gives_up_and_the_ui_goes_on() {
         "e2e paste from a silent source: the next key landed {:?} after it was typed",
         started.elapsed()
     );
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "the UI stalled after the paste gave up"
+    shell.budget(
+        "the UI after a paste gave up",
+        started.elapsed(),
+        Duration::from_secs(2),
     );
 }
 
@@ -5825,10 +5826,10 @@ fn a_source_that_writes_what_it_should_not_is_refused_once() {
         // the shell answers while the read waits
         let asked = Instant::now();
         expect(window.id("state")).to_have_text("away");
-        assert!(
-            asked.elapsed() < Duration::from_millis(800),
-            "{name}: the shell was slow to answer ({:?})",
-            asked.elapsed()
+        shell.budget(
+            &format!("{name}: the shell answers while the read waits"),
+            asked.elapsed(),
+            Duration::from_millis(800),
         );
         // a bad text is read and found bad, the rest give up
         eventually(&format!("the read of {name} to end"), || {

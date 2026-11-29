@@ -387,9 +387,10 @@ fn a_reload_whose_windows_never_draw_thaws_after_a_second_and_counts_what_has_dr
     });
     let held = reloaded.elapsed() + Duration::from_millis(500);
     assert!(
-        held >= Duration::from_millis(700) && held < Duration::from_secs(3),
+        held >= Duration::from_millis(700),
         "the demand thawed after {held:?}"
     );
+    shell.budget("the frozen demand thaws", held, Duration::from_secs(3));
 
     drop(frozen);
     drop(reload.join());

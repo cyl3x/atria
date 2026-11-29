@@ -148,10 +148,10 @@ fn a_reload_while_a_window_lingers_ends_hidden_and_the_window_shows_again() {
     eventually("the fading window off the screen", || {
         session.pixel(&output, POINT.0, POINT.1) == UNDER
     });
-    assert!(
-        reloading.elapsed() < FADE / 2,
-        "the old window faded out by itself: {:?}",
-        reloading.elapsed()
+    shell.budget(
+        "the old window leaves at the reload, not by its fade",
+        reloading.elapsed(),
+        FADE / 2,
     );
 
     // past where the old linger would have ended: nothing of it shows or hides the new window

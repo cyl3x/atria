@@ -106,6 +106,12 @@ impl Hold {
             }
         }
         if !late.is_empty() {
+            tracing::info!(
+                target: "atria_test",
+                event = "hold_timed_out",
+                reason = "delivery",
+                services = late.join(","),
+            );
             warn!(
                 services = ?late,
                 bound_ms = u64::try_from(bound.as_millis()).unwrap_or(u64::MAX),
@@ -204,10 +210,18 @@ impl Services {
                 let mut deadline = pin!(After::new(ACTION_BOUND));
                 tokio::select! {
                     () = &mut quiet => debug!(service = name, "an action's hold ended"),
-                    () = &mut deadline => warn!(
-                        service = name,
-                        "an action's service didn't go quiet in time: its window stops counting"
-                    ),
+                    () = &mut deadline => {
+                        tracing::info!(
+                            target: "atria_test",
+                            event = "hold_timed_out",
+                            reason = "quiet",
+                            services = name,
+                        );
+                        warn!(
+                            service = name,
+                            "an action's service didn't go quiet in time: its window stops counting"
+                        );
+                    }
                 }
                 if let (Some(inner), Some(hold)) = (inner.upgrade(), kept.take()) {
                     let services = Self(inner);

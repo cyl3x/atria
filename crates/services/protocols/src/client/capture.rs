@@ -1285,7 +1285,7 @@ mod tests {
     /// The output is idle: wlroots' screencopy-v1 asks for a frame itself (`needs_frame`), so
     /// sway commits and answers without any damage.
     #[tokio::test]
-    #[ignore = "needs a headless session: see the doc comment"]
+    #[ignore = "manual: needs a headless session, see the doc comment"]
     async fn screencopy_captures_an_output_where_ext_is_missing() {
         let session = PathBuf::from(
             std::env::var_os("ATRIA_TEST_HEADLESS").expect("not inside a headless session"),

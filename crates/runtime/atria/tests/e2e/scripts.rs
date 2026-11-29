@@ -16,17 +16,15 @@ fn log(shell: &Shell) -> String {
 }
 
 fn started(shell: &Shell, global: &str) -> usize {
-    log(shell)
-        .matches(&format!("script started global=\"{global}\""))
-        .count()
+    shell
+        .events()
+        .count_with("script_started", |fields| fields["global"] == global)
 }
 
 fn stopped(shell: &Shell, global: &str) -> usize {
-    log(shell)
-        .matches(&format!(
-            "script stopped: nothing reads or asks it global=\"{global}\""
-        ))
-        .count()
+    shell
+        .events()
+        .count_with("script_stopped", |fields| fields["global"] == global)
 }
 
 /// A `changed` handler in a `Logic` window reads the global when the window is made, which is

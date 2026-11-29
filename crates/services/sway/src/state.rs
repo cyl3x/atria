@@ -650,7 +650,7 @@ mod tests {
 
     /// The service's work for one focus change; run with `--release -- --ignored --nocapture`.
     #[test]
-    #[ignore = "a measurement, not a check"]
+    #[ignore = "measurement: not a check"]
     fn bench_snapshot_after_a_focus_change() {
         let tree = thirty_windows();
         let workspaces: Vec<WorkspaceReply> = (1..=5)

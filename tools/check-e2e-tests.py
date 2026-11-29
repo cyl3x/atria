@@ -1,7 +1,7 @@
 """Every integration test that needs the headless session runs in `checks.e2e` (docs/testing.md,
 "End-to-end tests"): one marked `#[ignore = "end-to-end: ..."]` is a binary listed in flake.nix's
-`e2eTests`, and an ignore that names the headless session without that mark says what it is instead
-(`measurement:` or `manual:`)."""
+`e2eTests`. Every other ignore, in `src/` too, starts with `manual:` or `measurement:`, or with
+`needs docs/`, which the flake's docs check runs."""
 
 import argparse
 import re
@@ -16,18 +16,21 @@ listed = set(re.findall(r'"([\w-]+:[\w-]+)"', re.search(r"e2eTests = \{.*?\n    
 problems = []
 found = set()
 
-for tests in sorted([*root.glob("crates/**/tests"), *root.glob("examples/*/tests")]):
-    manifest = tests.parent / "Cargo.toml"
+KNOWN = ("manual:", "measurement:", "needs docs/")
+
+for directory in sorted([*root.glob("crates/**/tests"), *root.glob("crates/**/src"), *root.glob("examples/*/tests"), *root.glob("examples/*/src")]):
+    manifest = directory.parent / "Cargo.toml"
     package = re.search(r'^name = "([^"]+)"', manifest.read_text(), re.M).group(1)
-    for file in sorted(tests.glob("*.rs")):
+    in_tests = directory.name == "tests"
+    for file in sorted(directory.glob("*.rs") if in_tests else directory.rglob("*.rs")):
         for reason in re.findall(r'#\[ignore = "([^"]*)"', file.read_text()):
             where = file.relative_to(root)
-            if reason.startswith("end-to-end:"):
+            if reason.startswith("end-to-end:") and in_tests:
                 found.add(f"{package}:{file.stem}")
                 if f"{package}:{file.stem}" not in listed:
                     problems.append(f"{where}: an end-to-end test, but {package}:{file.stem} is not in e2eTests in flake.nix")
-            elif "headless" in reason and not reason.startswith(("measurement:", "manual:")):
-                problems.append(f"{where}: ignore reason {reason!r} names the headless session: start it with end-to-end:, measurement: or manual:")
+            elif not reason.startswith(KNOWN):
+                problems.append(f"{where}: ignore reason {reason!r} has no known prefix: use end-to-end: (in tests/), manual:, measurement: or needs docs/")
 
 for entry in sorted(listed - found):
     problems.append(f"flake.nix lists {entry}, which has no test marked end-to-end:")

@@ -33,17 +33,30 @@ fn tool(name: &str) -> String {
 }
 
 /// Linux-PAM's modules: `$ATRIA_TEST_PAM_MODULES`, else the store path the dev shell's pkg-config
-/// points at.
+/// points at, else the first directory of the distributions that holds `pam_unix.so`.
 fn modules() -> String {
     if let Ok(dir) = std::env::var("ATRIA_TEST_PAM_MODULES") {
         return dir;
     }
-    std::env::var("PKG_CONFIG_PATH")
-        .unwrap()
-        .split(':')
-        .find(|path| path.contains("linux-pam"))
-        .map(|path| format!("{}/security", path.trim_end_matches("/pkgconfig")))
-        .expect("no linux-pam in PKG_CONFIG_PATH")
+    let store = std::env::var("PKG_CONFIG_PATH").ok().and_then(|paths| {
+        paths
+            .split(':')
+            .find(|path| path.contains("linux-pam"))
+            .map(|path| format!("{}/security", path.trim_end_matches("/pkgconfig")))
+    });
+    store
+        .or_else(|| {
+            [
+                "/usr/lib/security",
+                "/usr/lib64/security",
+                "/usr/lib/x86_64-linux-gnu/security",
+                "/lib/security",
+            ]
+            .into_iter()
+            .find(|dir| Path::new(dir).join("pam_unix.so").is_file())
+            .map(str::to_owned)
+        })
+        .expect("no PAM modules found: set ATRIA_TEST_PAM_MODULES to the directory of pam_unix.so")
 }
 
 /// Writes an executable file through a process of its own. A file this process holds open for
@@ -497,13 +510,11 @@ async fn claim_run(backoff_ms: u64) -> (usize, Duration) {
     });
     let pid = env.pids("fingerprint")[0];
     let killed = Instant::now();
-    assert!(
-        Command::new("kill")
-            .args(["-9", &format!("-{pid}")])
-            .status()
-            .unwrap()
-            .success()
-    );
+    rustix::process::kill_process_group(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
     until(&mut fx.running.snapshot, |state| {
         method(state, "fingerprint") == MethodState::Paused
     })

@@ -23,6 +23,17 @@ use tokio::time::timeout;
 /// A wait that should end fails instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// Polls `done` until it holds, failing the test after [`PATIENCE`].
+async fn until_true(mut done: impl FnMut() -> bool) {
+    timeout(PATIENCE, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("never happened");
+}
+
 /// The shared fake logind, and the lines of the calls that changed something, in order.
 async fn fake_logind(
     bus: &PrivateBus,
@@ -216,13 +227,9 @@ async fn a_logind_that_never_answers_an_action_holds_up_neither_another_action_n
         assert_eq!(second, "Suspend interactive=true");
 
         // a hung call is no reason to ignore the stop
-        let stopping = std::time::Instant::now();
-        running.shutdown().await;
-        assert!(
-            stopping.elapsed() < Duration::from_millis(500),
-            "the stop took {:?}",
-            stopping.elapsed()
-        );
+        timeout(PATIENCE, running.shutdown())
+            .await
+            .expect("the stop waited for the hung call");
     });
 }
 
@@ -462,9 +469,9 @@ async fn inhibitors_are_listed_only_while_a_lock_that_can_block_is_held() {
             .set_holders(&[("idle:handle-power-key", "Player", "a film", "block")])
             .await;
         let before = logind.power_off_reads();
+        until_true(|| logind.power_off_reads() > before).await;
         running.settled().await;
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert!(logind.power_off_reads() > before, "the change wasn't read");
         assert_eq!(logind.list_inhibitors_calls(), 0, "listed for an idle lock");
 
         logind

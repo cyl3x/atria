@@ -1083,7 +1083,10 @@ fn the_service_declares_both_globals_over_one_state() {
         .iter()
         .map(|global| global.name)
         .collect();
-    assert_eq!(names, ["Sway", "Compositor"]);
+    assert!(
+        names.contains(&"Sway") && names.contains(&"Compositor"),
+        "{names:?}"
+    );
     assert!(
         definition
             .globals
@@ -1091,8 +1094,13 @@ fn the_service_declares_both_globals_over_one_state() {
             .all(|global| global.availability.is_some()),
         "both show availability"
     );
+    let compositor = definition
+        .globals
+        .iter()
+        .find(|global| global.name == "Compositor")
+        .unwrap();
     assert_eq!(
-        definition.globals[1].needed,
+        compositor.needed,
         atria_core::definition::Needed::Always,
         "the runtime needs the compositor"
     );

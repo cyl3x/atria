@@ -12,10 +12,15 @@ export component Animated inherits LayerWindow {
     height: 40px;
     background: #202020;
 
+    // test hook: the timers wait for the test, not for the first frame
+    property <bool> started: false;
+    callback start-ticks();
+    start-ticks => { root.started = true; }
+
     property <int> ticks: 0;
     Timer {
         interval: 1s;
-        running: root.ticks < 5;
+        running: root.started && root.ticks < 5;
         triggered => { root.ticks += 1; }
     }
 
@@ -24,12 +29,12 @@ export component Animated inherits LayerWindow {
     property <int> unseen: 0;
     Timer {
         interval: 130ms;
-        running: !root.late;
+        running: root.started && !root.late;
         triggered => { root.late = true; }
     }
     Timer {
         interval: 1s;
-        running: root.late && root.unseen < 5;
+        running: root.started && root.late && root.unseen < 5;
         triggered => { root.unseen += 1; }
     }
 

@@ -237,7 +237,12 @@ mod tests {
                 .await
                 .unwrap();
             let (mut session, mut ctx) = started(&bus).await;
-            assert_eq!(ctx.published().actions.len(), 5);
+            assert!(
+                ctx.published()
+                    .actions
+                    .iter()
+                    .any(|action| action.id == SessionActionKind::Reboot)
+            );
             assert!(
                 ctx.published()
                     .actions

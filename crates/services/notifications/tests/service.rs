@@ -14,7 +14,7 @@ use std::fs;
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use atria_core::Availability;
 use atria_core::actor::{Demand, DemandOf};
@@ -1083,20 +1083,26 @@ async fn setting_do_not_disturb_ends_the_lease_and_wins() {
         serving(&mut running).await;
         running
             .mailbox
-            .act(lease(true, Some(Duration::from_millis(600))));
-        until(&mut running.snapshot, |state| {
+            .act(lease(true, Some(Duration::from_secs(2))));
+        let leased = until(&mut running.snapshot, |state| {
             state.do_not_disturb_lease.is_some()
         })
         .await;
+        let ends_at = leased.do_not_disturb_lease.unwrap().ends_at.unwrap();
 
         // the same value as the lease set: the lease is still the user's to end
         running.mailbox.act(SetDoNotDisturb { enabled: true });
-        until(&mut running.snapshot, |state| {
-            state.do_not_disturb_lease.is_none()
-        })
-        .await;
+        running.settled().await;
+        assert_eq!(published(&running).do_not_disturb_lease, None);
         assert!(!saved_lease(&dir).exists());
-        tokio::time::sleep(Duration::from_millis(900)).await;
+        tokio::time::sleep(
+            ends_at
+                .duration_since(SystemTime::now())
+                .unwrap_or_default()
+                + QUIET,
+        )
+        .await;
+        running.settled().await;
         assert!(published(&running).do_not_disturb);
         running.shutdown().await;
     })
@@ -1162,15 +1168,16 @@ async fn a_lease_that_ran_out_while_the_shell_was_down_ends_at_the_start() {
         let dir = TempDir::new().unwrap();
         let mut first = start(&bus, &settings(&dir));
         serving(&mut first).await;
-        first
-            .mailbox
-            .act(lease(true, Some(Duration::from_millis(300))));
-        until(&mut first.snapshot, |state| {
+        first.mailbox.act(lease(true, Some(Duration::from_secs(2))));
+        let leased = until(&mut first.snapshot, |state| {
             state.do_not_disturb_lease.is_some()
         })
         .await;
+        let ends_at = leased.do_not_disturb_lease.unwrap().ends_at.unwrap();
         first.shutdown().await;
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        let left = ends_at.duration_since(SystemTime::now());
+        assert!(left.is_ok(), "the lease ended before the shell stopped");
+        tokio::time::sleep(left.unwrap_or_default() + QUIET).await;
 
         let mut second = start(&bus, &settings(&dir));
         let state = serving(&mut second).await;

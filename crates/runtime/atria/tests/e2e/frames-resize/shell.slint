@@ -11,10 +11,15 @@ export component Resizing inherits LayerWindow {
     preferred-height: 20px;
     background: #202020;
 
+    // test hook: the timers wait for the test, not for the first frame
+    property <bool> started: false;
+    callback start-ticks();
+    start-ticks => { root.started = true; }
+
     property <int> ticks: 0;
     Timer {
         interval: 1s;
-        running: root.ticks < 5;
+        running: root.started && root.ticks < 5;
         triggered => { root.ticks += 1; }
     }
 

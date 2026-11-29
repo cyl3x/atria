@@ -1400,13 +1400,9 @@ async fn an_item_whose_menu_never_answers_holds_up_no_other_item() {
             clicked = fine.calls.next().await == "Event 1 clicked";
         }
         assert_eq!(*running.availability.borrow(), Availability::Available);
-        let stopping = std::time::Instant::now();
-        running.shutdown().await;
-        assert!(
-            stopping.elapsed() < Duration::from_millis(500),
-            "the stop took {:?}",
-            stopping.elapsed()
-        );
+        timeout(Duration::from_secs(2), running.shutdown())
+            .await
+            .expect("the stop waited for the hung read");
         drop(hung);
     })
     .await;

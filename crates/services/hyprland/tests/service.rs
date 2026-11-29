@@ -1398,20 +1398,26 @@ fn the_service_declares_the_compositor_global_the_runtime_needs() {
         .iter()
         .map(|global| global.name)
         .collect();
-    assert_eq!(names, ["Hyprland", "Compositor"]);
+    let global = |name: &str| {
+        definition
+            .globals
+            .iter()
+            .find(|global| global.name == name)
+            .unwrap_or_else(|| panic!("no {name} among {names:?}"))
+    };
     assert_eq!(
-        definition.globals[0].needed,
+        global("Hyprland").needed,
         atria_core::definition::Needed::ByReference
     );
     assert_eq!(
-        definition.globals[1].needed,
+        global("Compositor").needed,
         atria_core::definition::Needed::Always
     );
     let shared = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../compositor/ui/compositor.slint"),
     )
     .unwrap();
-    assert_eq!(definition.globals[1].slint(), shared);
+    assert_eq!(global("Compositor").slint(), shared);
 }
 
 #[test]

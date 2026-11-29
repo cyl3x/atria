@@ -3,14 +3,17 @@
 
 use std::time::Duration;
 
-use atria_e2e::{Session, Shell, expect, repo};
+use atria_e2e::{Session, Shell, Window, eventually_within, expect, repo};
 
 use super::{SHELL, wait};
 
 const TICKS: &str = "5";
 
-/// The five updates of the timers, one a second from the shell's start, and a margin.
-const UPDATES: Duration = Duration::from_millis(5000);
+/// The five updates of the timers, one a second from `start-ticks`, and a margin.
+const UPDATES: Duration = Duration::from_secs(15);
+
+/// A late wake-up of the event loop would draw a sixth frame in this time.
+const QUIET: Duration = Duration::from_millis(300);
 
 fn shell(config: &str, gpu: bool) -> Shell {
     let builder = Shell::builder(SHELL, repo(config));
@@ -21,14 +24,20 @@ fn shell(config: &str, gpu: bool) -> Shell {
     }
 }
 
+fn five_ticks(window: &Window) {
+    eventually_within(UPDATES, "five ticks", || window.id("count").text() == TICKS);
+    wait(QUIET);
+}
+
 fn one_frame_per_update_with_an_animated_length(gpu: bool) {
     let shell = shell("crates/runtime/atria/tests/e2e/frames-animated", gpu);
     let window = shell.window("test-frames-animated");
     expect(&window).to_be_shown();
     wait(Duration::from_millis(500));
     let mark = shell.events().mark();
+    shell.call("start-ticks", &[]);
     // no request meanwhile: one moves the animation clock and draws the window again
-    wait(UPDATES);
+    five_ticks(&window);
     let frames = mark.count_with("frame_committed", |fields| {
         fields["window"] == "test-frames-animated"
     });
@@ -42,7 +51,8 @@ fn one_frame_per_size_change(gpu: bool) {
     expect(&window).to_be_shown();
     wait(Duration::from_millis(500));
     let mark = shell.events().mark();
-    wait(UPDATES);
+    shell.call("start-ticks", &[]);
+    five_ticks(&window);
     let of = |width: u64| {
         mark.count_with("frame_committed", |fields| {
             fields["window"] == "test-frames-resize"
@@ -95,7 +105,8 @@ fn a_window_whose_new_size_is_never_answered_draws_at_the_size_it_has() {
     wait(Duration::from_millis(300));
     let mark = shell.events().mark();
     let frozen = session.freeze_compositor();
-    // the first update, a second after the start, asks for 80 px
+    // the first update, a second after the call, asks for 80 px
+    shell.call("start-ticks", &[]);
     wait(Duration::from_millis(1300));
     let drawn = mark.count_with("frame_committed", |fields| {
         fields["window"] == "test-frames-resize" && fields["width"] == 40

@@ -972,7 +972,7 @@ mod tests {
     /// Uses the user's own systemd: it makes a scope that ends with its last process, a few
     /// seconds later.
     #[tokio::test]
-    #[ignore = "creates a scope in the user's systemd"]
+    #[ignore = "manual: creates a scope in the user's systemd"]
     async fn under_the_users_systemd_what_a_program_leaves_behind_is_in_its_scope() {
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");

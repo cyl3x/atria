@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::future::{Future, poll_fn};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -2142,6 +2142,10 @@ async fn a_block_nobody_reads_is_still_found_and_lifted() {
 
 #[tokio::test]
 async fn an_rfkill_that_cant_be_written_keeps_the_adapter_off_and_shows_the_block() {
+    if fs::metadata("/proc/self").is_ok_and(|own| own.uid() == 0) {
+        eprintln!("skipped: root writes a read-only file, so the rfkill device can't be refused");
+        return;
+    }
     local(async {
         let dir = TempDir::new().unwrap();
         let fifo = dir.path().join("rfkill");

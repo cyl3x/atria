@@ -115,6 +115,6 @@ mod tests {
         // lets the writer go
         let reader = rustix::fs::open(&pipe, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty());
         assert!(reader.is_ok());
-        assert!(writer.join().is_ok());
+        assert!(writer.join().unwrap().is_ok());
     }
 }

@@ -25,7 +25,9 @@
 //!   `drag_out_taken`, `drag_out_action_chosen` (action), `drag_out_dropped`, `drag_out_ended`
 //!   (how), `drag_out_timed_out`; `too_many_readers`.
 //! - Services: `service_available` (service), `service_unavailable` (service, reason),
-//!   `demand_changed` (service, reads), `hold_started` and `hold_ended` (held, services).
+//!   `demand_changed` (service, reads), `hold_started` and `hold_ended` (held, services),
+//!   `hold_timed_out` (reason `delivery` or `quiet`, services), `script_started` and
+//!   `script_stopped` (global).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

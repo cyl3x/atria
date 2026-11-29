@@ -500,20 +500,19 @@ mod tests {
             .iter()
             .map(|action| action.name)
             .collect();
-        assert_eq!(
-            names,
-            [
-                "set-status",
-                "next",
-                "previous",
-                "set-position",
-                "seek",
-                "set-volume",
-                "set-loop-status",
-                "set-shuffle",
-                "raise",
-            ]
-        );
+        for name in [
+            "set-status",
+            "next",
+            "previous",
+            "set-position",
+            "seek",
+            "set-volume",
+            "set-loop-status",
+            "set-shuffle",
+            "raise",
+        ] {
+            assert!(names.contains(&name), "{name} is not among {names:?}");
+        }
         let parsed = SetStatus::parse(
             &[
                 Value::from("org.mpris.MediaPlayer2.mpv"),

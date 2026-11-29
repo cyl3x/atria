@@ -2052,34 +2052,46 @@ mod tests {
             .unwrap()
     }
 
-    /// The lints of the config in `dir`, which must check clean, as `rule line:column`.
-    fn found_in(dir: &Path) -> Vec<String> {
+    /// The lints of the config in `dir`, which must check clean.
+    fn all_in(dir: &Path) -> Vec<Lint> {
         let shell = shell(dir);
         let checked = shell.check().unwrap();
         assert!(!checked.failed(), "{}: {:?}", dir.display(), checked.lines);
-        shell
-            .lint()
-            .unwrap()
+        shell.lint().unwrap()
+    }
+
+    /// The `rule` lints of the config in `dir`, as `rule line:column`: a rule added later may
+    /// fire on the same config.
+    fn found_in(dir: &Path, rule: &str) -> Vec<String> {
+        all_in(dir)
             .iter()
+            .filter(|lint| lint.rule == rule)
             .map(|lint| format!("{} {}:{}", lint.rule, lint.line, lint.column))
             .collect()
     }
 
-    /// The lints of `tests/configs/lint-<rule>`.
+    /// The `rule` lints of `tests/configs/lint-<rule>`.
     fn found(rule: &str) -> Vec<String> {
-        found_in(&fixtures().join(format!("lint-{rule}")))
+        found_in(&fixtures().join(format!("lint-{rule}")), rule)
     }
 
-    /// The printed lints of `tests/configs/lint-<rule>`, help lines included.
+    /// The printed `rule` lints of `tests/configs/lint-<rule>`, help lines included.
     fn printed(rule: &str) -> String {
-        let lints = shell(&fixtures().join(format!("lint-{rule}")))
-            .lint()
-            .unwrap();
-        lints
+        all_in(&fixtures().join(format!("lint-{rule}")))
             .iter()
+            .filter(|lint| lint.rule == rule)
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn every_fixture_shows_only_its_rule() {
+        for rule in RULES {
+            let lints = all_in(&fixtures().join(format!("lint-{rule}")));
+            let others: Vec<_> = lints.iter().filter(|lint| lint.rule != *rule).collect();
+            assert!(others.is_empty(), "lint-{rule} also shows {others:?}");
+        }
     }
 
     #[test]
@@ -2151,7 +2163,10 @@ mod tests {
              export component Dialog inherits LayerWindow { Text { text: Network.secret-requests.length; } }\n",
         )
         .unwrap();
-        assert_eq!(found_in(placed.path()), Vec::<String>::new());
+        assert_eq!(
+            found_in(placed.path(), "activity-missing"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -2219,7 +2234,13 @@ mod tests {
 
     #[test]
     fn an_allow_on_a_component_covers_every_animated_size_inside_it() {
-        assert_eq!(found("size-animated-component"), Vec::<String>::new());
+        assert_eq!(
+            found_in(
+                &fixtures().join("lint-size-animated-component"),
+                "size-animated"
+            ),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -2240,7 +2261,14 @@ mod tests {
     #[test]
     fn the_gpu_renderer_draws_transforms_so_the_lint_is_silent() {
         let dir = fixtures().join("lint-transform-not-drawn");
-        let lints = |gpu| shell(&dir).lint_for(gpu).unwrap().len();
+        let lints = |gpu| {
+            shell(&dir)
+                .lint_for(gpu)
+                .unwrap()
+                .iter()
+                .filter(|lint| lint.rule == "transform-not-drawn")
+                .count()
+        };
         assert_eq!(lints(false), 2);
         assert_eq!(lints(true), 0);
     }

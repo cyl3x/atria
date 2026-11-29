@@ -43,6 +43,25 @@ fn log(shell: &Shell) -> String {
     fs::read_to_string(shell.dir().join("shell.log")).unwrap_or_default()
 }
 
+/// How often a hold gave up waiting, for `reason`: `delivery` of a service's data or `quiet`.
+fn timed_out(shell: &Shell, reason: &str) -> usize {
+    shell
+        .events()
+        .count_with("hold_timed_out", |fields| fields["reason"] == reason)
+}
+
+fn stopped_count(shell: &Shell, global: &str) -> usize {
+    shell
+        .events()
+        .count_with("script_stopped", |fields| fields["global"] == global)
+}
+
+fn started_count(shell: &Shell, global: &str) -> usize {
+    shell
+        .events()
+        .count_with("script_started", |fields| fields["global"] == global)
+}
+
 /// Nothing counts `global` and no window is listed for it: idle at zero.
 fn idle(shell: &Shell, global: &str) -> bool {
     demand_of(shell, global).is_empty() && shell.why(global).windows.is_empty()
@@ -50,10 +69,7 @@ fn idle(shell: &Shell, global: &str) -> bool {
 
 /// Nothing counts the script global `global`: its program stopped.
 fn stopped(shell: &Shell, global: &str) -> bool {
-    demand_of(shell, global).is_empty()
-        && log(shell).contains(&format!(
-            "script stopped: nothing reads or asks it global=\"{global}\""
-        ))
+    demand_of(shell, global).is_empty() && stopped_count(shell, global) > 0
 }
 
 fn listed(answer: Option<String>) -> usize {
@@ -80,9 +96,10 @@ fn the_first_call_to_a_hidden_window_finds_the_services_current() {
     if took > FIRST_CALL_NOTE {
         eprintln!("e2e hold: above {FIRST_CALL_NOTE:?}: a static read set per handler is next");
     }
-    assert!(
-        took < Duration::from_millis(200),
-        "no bound was needed: {took:?}"
+    shell.budget(
+        "the first call to a hidden switcher",
+        took,
+        Duration::from_millis(200),
     );
     assert!(
         !log(&shell).contains("didn't deliver in time"),
@@ -138,9 +155,10 @@ fn a_call_runs_after_the_bound_when_a_service_never_delivers() {
         took >= Duration::from_millis(180),
         "the call waited for the bound: {took:?}"
     );
-    assert!(took < Duration::from_secs(2), "and not longer: {took:?}");
+    shell.budget("a call past a silent service", took, Duration::from_secs(2));
     let log = log(&shell);
     assert!(log.contains("didn't deliver in time"), "{log}");
+    assert_eq!(timed_out(&shell, "delivery"), 1, "{log}");
     assert!(
         log.contains("Silent"),
         "the warning names the service: {log}"
@@ -157,10 +175,10 @@ fn a_call_to_a_hidden_window_waits_for_a_programs_first_line() {
     let shell = started();
     let called = Instant::now();
     assert_eq!(shell.call("hold-printed", &[]).as_deref(), Some("7"));
-    assert!(
-        called.elapsed() < Duration::from_millis(190),
-        "{:?}",
-        called.elapsed()
+    shell.budget(
+        "a call that waits for a first line",
+        called.elapsed(),
+        Duration::from_millis(190),
     );
     assert!(!log(&shell).contains("didn't deliver in time"));
     eventually("the program to stop with the hold", || {
@@ -297,7 +315,7 @@ fn the_hold_of_an_action_ends_when_the_service_is_quiet() {
     eventually("nothing counted for Capture after the save", || {
         idle(&shell, "Capture")
     });
-    assert!(!log(&shell).contains("didn't go quiet in time"));
+    assert_eq!(timed_out(&shell, "quiet"), 0);
 }
 
 /// A service with a call that lasts as long as its connection (the notification server's) goes
@@ -316,16 +334,8 @@ fn an_action_of_a_service_with_a_lasting_call_ends_its_hold_at_once() {
     eventually("the action's hold to end", || {
         log(&shell).contains("an action's hold ended")
     });
-    assert!(
-        sent.elapsed() < Duration::from_secs(1),
-        "the hold lasted {:?}",
-        sent.elapsed()
-    );
-    assert!(
-        !log(&shell).contains("didn't go quiet in time"),
-        "{}",
-        log(&shell)
-    );
+    shell.budget("an action's hold", sent.elapsed(), Duration::from_secs(1));
+    assert_eq!(timed_out(&shell, "quiet"), 0, "{}", log(&shell));
 }
 
 /// A handler that shows its window turns an `if` true that reads a script global and a service
@@ -341,16 +351,8 @@ fn a_call_that_shows_a_reader_in_an_if_starts_the_work_once() {
     });
     // past the frames that settle the window
     wait(Duration::from_millis(600));
-    let log = log(&shell);
-    assert_eq!(
-        log.matches("script started global=\"Lister\"").count(),
-        1,
-        "{log}"
-    );
-    assert!(
-        !log.contains("script stopped: nothing reads or asks it global=\"Lister\""),
-        "{log}"
-    );
+    assert_eq!(started_count(&shell, "Lister"), 1);
+    assert_eq!(stopped_count(&shell, "Lister"), 0);
     assert!(!demand_of(&shell, "Compositor").is_empty(), "still counted");
 }
 
@@ -378,17 +380,14 @@ fn a_call_to_a_hidden_window_does_not_make_the_asks_it_made_when_shown() {
     });
     let called = Instant::now();
     shell.call("hold-pick", &[]);
-    assert!(
-        called.elapsed() < Duration::from_millis(150),
-        "{:?}",
-        called.elapsed()
+    shell.budget(
+        "a call to a stopped program's window",
+        called.elapsed(),
+        Duration::from_millis(150),
     );
     // the program started again for the read, and was told no ask
     eventually("the program to start again", || {
-        log(&shell)
-            .matches("script started global=\"Slow\"")
-            .count()
-            == 2
+        started_count(&shell, "Slow") == 2
     });
     wait(Duration::from_millis(300));
     assert_eq!(asks(&shell), 1, "the hold asked again");
@@ -409,6 +408,7 @@ fn a_call_that_shows_its_window_makes_a_service_read_once() {
     let before = reads();
     shell.call("hold-power", &[]);
     expect(&shell.window(POWER)).to_be_shown();
+    eventually("the service to read", || reads() > before);
     wait(Duration::from_millis(600));
     assert_eq!(reads() - before, 1, "{}", log(&shell));
 }
