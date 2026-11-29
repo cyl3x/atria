@@ -613,6 +613,7 @@ impl Call {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use zbus::{ObjectPath, Variant};
 
     use super::*;
@@ -638,6 +639,26 @@ mod tests {
             width,
             height,
             argb,
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn pixmaps_of_any_size_are_read_without_panicking_and_allocate_what_their_data_backs(
+            sizes in proptest::collection::vec(
+                (prop_oneof![-2_i32..12, any::<i32>()], prop_oneof![-2_i32..12, any::<i32>()]),
+                0..4,
+            ),
+            data in proptest::collection::vec(any::<u8>(), 0..300),
+            size in prop_oneof![0_u32..40, any::<u32>()],
+        ) {
+            let pixmaps: Vec<_> = sizes
+                .into_iter()
+                .map(|(width, height)| pixmap(width, height, &data))
+                .collect();
+            if let Some(pixels) = best_pixmap(&pixmaps, size) {
+                prop_assert!(pixels.rgba().len() <= data.len());
+            }
         }
     }
 

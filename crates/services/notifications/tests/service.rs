@@ -2022,6 +2022,41 @@ async fn a_sandboxed_sender_replaces_no_tagged_notification_of_another_connectio
 }
 
 #[tokio::test]
+async fn a_replaces_id_and_a_tag_naming_one_notification_replace_it_once() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let mut running = start(&bus, &settings(&dir));
+        serving(&mut running).await;
+        let client = Client::connect(&bus).await;
+        let tag = HashMap::from([("x-canonical-private-synchronous", Variant::from("volume"))]);
+
+        let first = client
+            .notify(Notify {
+                hints: tag.clone(),
+                ..notify("Volume 30")
+            })
+            .await;
+        until(&mut running.snapshot, |state| find(state, first).is_some()).await;
+        let second = client
+            .notify(Notify {
+                replaces_id: first,
+                hints: tag,
+                ..notify("Volume 90")
+            })
+            .await;
+        assert_eq!(second, first);
+        let state = until(&mut running.snapshot, |state| {
+            find(state, first).is_some_and(|shown| shown.summary == "Volume 90")
+        })
+        .await;
+        assert_eq!(ids(&state), [first]);
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn the_ids_of_a_run_are_saved_before_the_first_is_handed_out() {
     local(async {
         let bus = PrivateBus::start();

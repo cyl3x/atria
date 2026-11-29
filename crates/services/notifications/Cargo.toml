@@ -27,4 +27,5 @@ zbus = { workspace = true, features = ["service"] }
 [dev-dependencies]
 atria-e2e.workspace = true
 atria-test-support.workspace = true
+proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

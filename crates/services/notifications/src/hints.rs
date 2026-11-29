@@ -449,6 +449,7 @@ impl<'de> Visitor<'de> for UrgencyVisitor {
 mod tests {
     use std::collections::HashMap;
 
+    use proptest::prelude::*;
     use zbus::Variant;
     use zbus::wire::serialized::Context;
     use zbus::wire::{LE, to_bytes};
@@ -752,6 +753,39 @@ mod tests {
                 .is_none()
         );
         assert!(raw(2, 2, 6, false, 8, 3, 12).normalize().is_some());
+    }
+
+    /// A number that is mostly small and sometimes anything, so both the sizes that fit data and
+    /// the ones that overflow come up.
+    fn number() -> impl Strategy<Value = i32> {
+        prop_oneof![-2_i32..12, any::<i32>()]
+    }
+
+    proptest! {
+        #[test]
+        fn an_image_of_any_fields_is_read_without_panicking_and_allocates_what_its_data_backs(
+            width in number(),
+            height in number(),
+            rowstride in number(),
+            has_alpha in any::<bool>(),
+            bits_per_sample in prop_oneof![Just(8), number()],
+            channels in prop_oneof![Just(3), Just(4), number()],
+            data in proptest::collection::vec(any::<u8>(), 0..200),
+        ) {
+            let image = RawImage {
+                width,
+                height,
+                rowstride,
+                has_alpha,
+                bits_per_sample,
+                channels,
+                data,
+            };
+            if let Some(pixels) = image.normalize() {
+                // three bytes of data for every four of pixels, at the most
+                prop_assert!(pixels.rgba().len() * 3 <= image.data.len() * 4);
+            }
+        }
     }
 
     #[test]

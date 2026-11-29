@@ -26,5 +26,6 @@ atria-e2e.workspace = true
 atria-test-support.workspace = true
 futures-core.workspace = true
 image.workspace = true
+proptest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

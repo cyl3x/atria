@@ -385,6 +385,43 @@ mod tests {
         out
     }
 
+    /// A PNG header that claims `width` by `height` of 16-bit RGBA and has no image data.
+    fn header_only_png(width: u32, height: u32) -> Vec<u8> {
+        let mut header = b"IHDR".to_vec();
+        header.extend(width.to_be_bytes());
+        header.extend(height.to_be_bytes());
+        header.extend([16, 6, 0, 0, 0]);
+        let mut crc = u32::MAX;
+        for &byte in &header {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+        file.extend(13u32.to_be_bytes());
+        file.extend(&header);
+        file.extend((!crc).to_be_bytes());
+        file
+    }
+
+    #[test]
+    fn a_header_that_claims_more_than_the_allocation_cap_is_refused_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let bomb = dir.path().join("bomb.png");
+        // 4096 by 4096 at 8 bytes a pixel: within the side limit, twice the allocation cap
+        std::fs::write(&bomb, header_only_png(MAX_SIDE, MAX_SIDE)).unwrap();
+
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || drop(sent.send(decoded(&bomb, 32))));
+        let answer = received.recv_timeout(std::time::Duration::from_secs(1));
+        assert!(matches!(answer, Ok(None)), "{answer:?}");
+    }
+
     #[test]
     fn a_raster_beyond_the_limits_is_refused() {
         let dir = tempfile::tempdir().unwrap();
