@@ -46,6 +46,29 @@ export component Screenshot inherits ThemedWindow {
     property <length> sel-y;
     property <length> sel-width;
     property <length> sel-height;
+    // eight handles, sides under corners so that a corner wins where they meet: -1, 0 and 1 are
+    // the near edge, the middle and the far edge of the selection on each axis
+    property <[{ x: int, y: int, commands: string }]> handles: [
+        { x: 0, y: -1, commands: "M 2 2 L 14 2" },
+        { x: 0, y: 1, commands: "M 2 14 L 14 14" },
+        { x: -1, y: 0, commands: "M 2 2 L 2 14" },
+        { x: 1, y: 0, commands: "M 14 2 L 14 14" },
+        { x: -1, y: -1, commands: "M 2 14 L 2 2 L 14 2" },
+        { x: 1, y: -1, commands: "M 2 2 L 14 2 L 14 14" },
+        { x: -1, y: 1, commands: "M 2 2 L 2 14 L 14 14" },
+        { x: 1, y: 1, commands: "M 14 2 L 14 14 L 2 14" },
+    ];
+    // the handle being dragged, -1 for none; the selection's edges when it was grabbed, the point
+    // it opposes and the pointer, which the handle jumps to
+    property <int> grabbed: -1;
+    property <length> grab-left;
+    property <length> grab-top;
+    property <length> grab-right;
+    property <length> grab-bottom;
+    property <length> fixed-x;
+    property <length> fixed-y;
+    property <length> moving-x;
+    property <length> moving-y;
     // a clicked window stays picked; until then the one under the pointer is
     property <bool> window-held;
     // asked to save: the save's outcome hands over to the editor or the clipboard, or says why not
@@ -65,6 +88,7 @@ export component Screenshot inherits ThemedWindow {
         root.has-selection = false;
         root.window-held = false;
         root.dragging = false;
+        root.grabbed = -1;
         root.saving = false;
         root.failure = "";
         root.own = true;
@@ -98,6 +122,7 @@ export component Screenshot inherits ThemedWindow {
 
     function pick-mode(pick: Pick) {
         root.pick = pick;
+        root.grabbed = -1;
         root.has-selection = false;
         root.window-held = false;
         root.failure = "";
@@ -201,19 +226,19 @@ export component Screenshot inherits ThemedWindow {
                 }
             }
             if root.has-selection: Rectangle {
-                for mark in [
-                    { x: 0, y: 0, commands: "M 2 14 L 2 2 L 14 2" },
-                    { x: 1, y: 0, commands: "M 2 2 L 14 2 L 14 14" },
-                    { x: 0, y: 1, commands: "M 2 2 L 2 14 L 14 14" },
-                    { x: 1, y: 1, commands: "M 14 2 L 14 14 L 2 14" },
-                ]: Path {
-                    x: mark.x == 0 ? root.sel-x - 4px : root.sel-x + root.sel-width - self.width + 4px;
-                    y: mark.y == 0 ? root.sel-y - 4px : root.sel-y + root.sel-height - self.height + 4px;
+                for handle in root.handles: Path {
+                    // a side's bar needs a side long enough to tell it from its corners
+                    visible: (handle.x != 0 && handle.y != 0)
+                        || (root.tools && (handle.x == 0 ? root.sel-width >= 64px : root.sel-height >= 64px));
+                    x: handle.x == -1 ? root.sel-x - 4px : handle.x == 1 ? root.sel-x + root.sel-width - self.width + 4px
+                        : root.sel-x + root.sel-width / 2 - self.width / 2;
+                    y: handle.y == -1 ? root.sel-y - 4px : handle.y == 1 ? root.sel-y + root.sel-height - self.height + 4px
+                        : root.sel-y + root.sel-height / 2 - self.height / 2;
                     width: 16px;
                     height: 16px;
                     viewbox-width: 16;
                     viewbox-height: 16;
-                    commands: mark.commands;
+                    commands: handle.commands;
                     stroke: Theme.palette.pink;
                     stroke-width: 3px;
                 }
@@ -252,6 +277,47 @@ export component Screenshot inherits ThemedWindow {
                         let x = clamp(self.mouse-x, 0px, root.width);
                         let y = clamp(self.mouse-y, 0px, root.height);
                         root.select(min(root.start-x, x), min(root.start-y, y), abs(x - root.start-x), abs(y - root.start-y));
+                    }
+                }
+            }
+
+            // the handles: a press within 20 px of one adjusts the selection; the toolbar's way only
+            if root.tools && root.pick == Pick.region && root.has-selection: Rectangle {
+                for handle[index] in root.handles: TouchArea {
+                    visible: (handle.x != 0 && handle.y != 0) || (handle.x == 0 ? root.sel-width >= 64px : root.sel-height >= 64px);
+                    x: root.sel-x + (handle.x + 1) * root.sel-width / 2 - 20px;
+                    y: root.sel-y + (handle.y + 1) * root.sel-height / 2 - 20px;
+                    width: 40px;
+                    height: 40px;
+                    mouse-cursor: handle.x != 0 && handle.y != 0
+                        ? ((root.grabbed == index ? (root.moving-x - root.fixed-x) / 1px * ((root.moving-y - root.fixed-y) / 1px) : handle.x * handle.y * 1.0) > 0
+                            ? MouseCursor.nwse-resize : MouseCursor.nesw-resize)
+                        : handle.x == 0 ? MouseCursor.ns-resize : MouseCursor.ew-resize;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                            root.grabbed = index;
+                            root.grab-left = root.sel-x;
+                            root.grab-top = root.sel-y;
+                            root.grab-right = root.sel-x + root.sel-width;
+                            root.grab-bottom = root.sel-y + root.sel-height;
+                            root.fixed-x = handle.x == -1 ? root.grab-right : root.grab-left;
+                            root.fixed-y = handle.y == -1 ? root.grab-bottom : root.grab-top;
+                            root.moving-x = root.fixed-x;
+                            root.moving-y = root.fixed-y;
+                        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                            root.grabbed = -1;
+                        }
+                    }
+                    moved => {
+                        if root.grabbed == index {
+                            root.moving-x = clamp(self.x + self.mouse-x, 0px, root.width);
+                            root.moving-y = clamp(self.y + self.mouse-y, 0px, root.height);
+                            let left = handle.x == -1 ? root.moving-x : root.grab-left;
+                            let right = handle.x == 1 ? root.moving-x : root.grab-right;
+                            let top = handle.y == -1 ? root.moving-y : root.grab-top;
+                            let bottom = handle.y == 1 ? root.moving-y : root.grab-bottom;
+                            root.select(min(left, right), min(top, bottom), abs(right - left), abs(bottom - top));
+                        }
                     }
                 }
             }
@@ -381,7 +447,8 @@ export component Screenshot inherits ThemedWindow {
                         }
                         if root.failure == "": Hint {
                             hint: {
-                                label: !root.tools || root.pick == Pick.region ? @tr("drag a region")
+                                label: root.tools && root.pick == Pick.region && root.has-selection ? @tr("drag a handle to adjust")
+                                    : !root.tools || root.pick == Pick.region ? @tr("drag a region")
                                     : root.pick == Pick.window ? @tr("click a window")
                                     : @tr("click captures the screen"),
                                 key: "",

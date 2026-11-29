@@ -2697,22 +2697,23 @@ fn the_keyboard_layouts_are_read_from_sway_and_the_bar_shows_a_choice_only() {
     expect(bar.label("keyboard layout")).to_have_count(0);
 }
 
-/// The example shell in a directory of its own, with `settings` as its `settings.toml`.
-fn example_shell_with(settings: &str) -> tempfile::TempDir {
-    fn copy(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).unwrap();
-            }
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+/// The example shell in a directory of its own, with `settings` as its `settings.toml`.
+fn example_shell_with(settings: &str) -> tempfile::TempDir {
     let config = tempfile::tempdir().unwrap();
-    copy(&repo("tests/e2e-shell"), config.path());
+    copy_tree(&repo("tests/e2e-shell"), config.path());
     fs::write(config.path().join("settings.toml"), settings).unwrap();
     config
 }
@@ -3957,6 +3958,86 @@ fn a_screenshot_region_is_the_drag_times_the_scale() {
     let expected = |logical: f64| (logical * scale).round() as u32;
     let picture = saved().expect("the saved picture");
     assert_eq!(png_size(&picture), (expected(240.0), expected(130.0)));
+}
+
+/// Cytria's region selection: a side, then a corner grabbed 15 px off, move the selection's edges
+/// and a click inside clears it.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn cytrias_region_selection_is_adjusted_by_its_handles() {
+    let session = Session::require();
+    let pictures = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
+    copy_tree(&repo("examples/cytria"), config.path());
+    let settings = config.path().join("settings.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    assert!(text.contains("screenshot-dir = \"\""));
+    fs::write(
+        &settings,
+        text.replace(
+            "screenshot-dir = \"\"",
+            &format!("screenshot-dir = {:?}", pictures.path()),
+        ),
+    )
+    .unwrap();
+    let shell = Shell::start(SHELL, config.path());
+    let window = shell.window("atria-screenshot");
+    window.wait_until_listed();
+    let pointer = shell.pointer();
+    let drag = |from: (i32, i32), to: (i32, i32)| {
+        pointer.move_to(from.0, from.1);
+        pointer.press(Button::Left);
+        pointer.move_to(i32::midpoint(from.0, to.0), i32::midpoint(from.1, to.1));
+        pointer.move_to(to.0, to.1);
+        pointer.release(Button::Left);
+    };
+    // the overlay takes pointer input a moment after it shows
+    let draw_until_adjustable = || {
+        eventually("a drawn region to offer its handles", || {
+            drag((400, 300), (1200, 800));
+            window.label("drag a handle to adjust").count() == 1
+        });
+    };
+    let open = || {
+        shell.call("screenshot", &["tools"]);
+        expect(&window).to_be_shown();
+        expect(window.role("button").with_label("Capture")).to_be_visible();
+    };
+
+    open();
+    draw_until_adjustable();
+    // the right side's middle, then the top side's, which has moved to the middle of 400 to 1400
+    drag((1200, 550), (1400, 550));
+    drag((900, 300), (900, 200));
+    // the bottom-left corner, grabbed 15 px off
+    drag((385, 815), (300, 900));
+    shell.keyboard().key("Return");
+    eventually("the picture to be saved", || {
+        fs::read_dir(pictures.path()).unwrap().any(|entry| {
+            entry.is_ok_and(|entry| entry.path().extension().is_some_and(|e| e == "png"))
+        })
+    });
+    let picture = fs::read_dir(pictures.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "png"))
+        .expect("the saved picture");
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let expected = |logical: f64| (logical * scale).round() as u32;
+    assert_eq!(png_size(&picture), (expected(1100.0), expected(700.0)));
+
+    open();
+    draw_until_adjustable();
+    pointer.move_to(800, 550);
+    pointer.press(Button::Left);
+    pointer.release(Button::Left);
+    expect(window.label("drag a region")).to_be_visible();
 }
 
 /// The full examples, each a whole shell; a new one adds a line.
