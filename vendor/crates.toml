@@ -22,6 +22,10 @@ sha256 = "af1892857762af5466d723f41febf4f80f92d1455de839ca9a76c955bf8793b9"
 version = "1.19.0"
 sha256 = "fe9a36048b8873b672454eb0b32b904472561bcbca6648ffaa908ed7d38e0111"
 
+[nonstick]
+version = "0.1.2"
+sha256 = "de28bc5222f0f8495fdf5134dd91b7dc880bfdc1fa0646499d80c13d7ebbbd46"
+
 [slint-interpreter]
 version = "1.19.0"
 sha256 = "1dda5770abc07e5f660488a9ad5ff024d13ab405bb5e3a03f375ef005bc965f2"

@@ -1,8 +1,8 @@
 //! The lock's authentication methods against real PAM: Linux-PAM's own modules from the store
-//! (`pam_faillock`, `pam_exec`, `pam_deny`, `pam_permit`, and a fake second factor compiled from
-//! `tests/fixtures/otp.c`), read from a temporary directory by the `test-confdir` helper. Never
-//! `/etc/pam.d`, and never the user's PAM: the helper has no stack without
-//! `$ATRIA_TEST_PAM_CONFDIR`. The compositor is a `FakePlatform`.
+//! (`pam_faillock`, `pam_exec`, `pam_deny`, `pam_permit`, and two compiled from `tests/fixtures/`:
+//! a fake second factor, `otp.c`, and a recorder of `pam_setcred`, `setcred.c`), read from a
+//! temporary directory by the `test-confdir` helper. Never `/etc/pam.d`, and never the user's PAM:
+//! the helper has no stack without `$ATRIA_TEST_PAM_CONFDIR`. The compositor is a `FakePlatform`.
 #![cfg(test)]
 
 use std::fs;
@@ -156,6 +156,33 @@ impl Env {
             "password",
             &self.exec_stack(&self.check(), "expose_authtok", with_faillock),
         );
+    }
+
+    /// The password stack with the module of `tests/fixtures/setcred.c` last; `extra` is its
+    /// second argument. Returns the file it records the flags of `pam_setcred` to.
+    fn setcred_stack(&self, extra: &str) -> PathBuf {
+        let module = self.path("setcred.so");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/setcred.c");
+        assert!(
+            Command::new("cc")
+                .args(["-shared", "-fPIC", "-o"])
+                .arg(&module)
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let record = self.path("setcred.log");
+        let stack = self.exec_stack(&self.check(), "expose_authtok", false);
+        self.stack(
+            "password",
+            &format!(
+                "{stack}auth required {} {} {extra}\n",
+                module.display(),
+                record.display()
+            ),
+        );
+        record
     }
 
     fn starts(&self, id: &str) -> usize {
@@ -635,6 +662,68 @@ local! {
             state.phase == LockPhase::Unlocking
         })
         .await;
+        fx.running.shutdown().await;
+    }
+}
+
+/// `PAM_REFRESH_CRED`
+const REFRESH_CRED: &str = "16";
+
+local! {
+    /// A success refreshes the credentials once, and a failure leaves them alone.
+    async fn an_unlock_refreshes_the_credentials_and_a_refusal_does_not() {
+        let env = Env::new();
+        let record = env.setcred_stack("");
+        let mut fx = locked(&env, vec![spec("password", false)], 60, 100).await;
+        answer(&fx, "wrong");
+        until(&mut fx.running.snapshot, |state| state.failure.is_some()).await;
+        assert!(!record.exists(), "a refusal records nothing");
+        answer(&fx, "right");
+        until(&mut fx.running.snapshot, |state| {
+            state.phase == LockPhase::Unlocking
+        })
+        .await;
+        assert_eq!(fs::read_to_string(&record).unwrap().trim(), REFRESH_CRED);
+        fx.running.shutdown().await;
+    }
+}
+
+local! {
+    /// A passive success refreshes too.
+    async fn a_passive_success_refreshes_the_credentials() {
+        let env = Env::new();
+        let record = env.setcred_stack("");
+        let ok = env.script("ok.sh", "exit 0");
+        let module = env.path("setcred.so");
+        let stack = env.exec_stack(&ok, "stdout", false);
+        env.stack(
+            "fingerprint",
+            &format!("{stack}auth required {} {}\n", module.display(), record.display()),
+        );
+        let methods = vec![spec("password", false), spec("fingerprint", true)];
+        let mut fx = locked(&env, methods, 60, 100).await;
+        until(&mut fx.running.snapshot, |state| {
+            state.phase == LockPhase::Unlocking
+        })
+        .await;
+        assert_eq!(fs::read_to_string(&record).unwrap().trim(), REFRESH_CRED);
+        fx.running.shutdown().await;
+    }
+}
+
+local! {
+    /// A refresh that fails is no refusal.
+    async fn a_failing_refresh_still_unlocks() {
+        let env = Env::new();
+        let record = env.setcred_stack("fail");
+        let mut fx = locked(&env, vec![spec("password", false)], 60, 100).await;
+        answer(&fx, "right");
+        let state = until(&mut fx.running.snapshot, |state| {
+            state.phase == LockPhase::Unlocking || state.failure.is_some()
+        })
+        .await;
+        assert_eq!(state.value.phase, LockPhase::Unlocking, "{state:?}");
+        assert_eq!(fs::read_to_string(&record).unwrap().trim(), REFRESH_CRED);
         fx.running.shutdown().await;
     }
 }

@@ -248,3 +248,5 @@ i-slint-core = { path = "vendor/i-slint-core" }
 i-slint-compiler = { path = "vendor/i-slint-compiler" }
 # a scaled raster image is filtered, not sampled nearest-neighbour
 i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
+# an application sets credentials: a lock refreshes them after an unlock
+nonstick = { path = "vendor/nonstick" }

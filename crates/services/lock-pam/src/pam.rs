@@ -7,12 +7,13 @@ use atria_core::Secret;
 use atria_lock::MessageKind;
 use atria_lock::helper::{self, MethodEnd};
 use nonstick::{
-    AuthnFlags, BinaryData, ConversationAdapter, ErrorCode, Result as PamResult, Transaction,
-    TransactionBuilder,
+    AuthnFlags, BaseFlags, BinaryData, ConversationAdapter, CredAction, ErrorCode,
+    Result as PamResult, Transaction, TransactionBuilder,
 };
 
 /// Runs `service`'s `authenticate` for `user` as one method of the lock. No account management:
-/// it would refuse a user whose password expired, and the user is logged in already.
+/// it would refuse a user whose password expired, and the user is logged in already. A success
+/// is followed by `setcred(REFRESH)`, which renews tickets; its failure is logged, never a refusal.
 ///
 /// PAM's messages go to `report` as they come, and a question goes to `ask` (echoed or not, and
 /// its label), whose answer is PAM's; `None` fails the conversation. A `passive` method answers
@@ -39,7 +40,15 @@ pub(crate) fn method(
     let result = TransactionBuilder::new_with_service(service)
         .username(user)
         .build(conversation.into_conversation())
-        .and_then(|mut transaction| transaction.authenticate(AuthnFlags::empty()));
+        .and_then(|mut transaction| {
+            transaction.authenticate(AuthnFlags::empty())?;
+            // the unlock stands: a module that can't refresh has no say in it
+            if let Err(error) = transaction.set_credentials(CredAction::Refresh, BaseFlags::empty())
+            {
+                tracing::info!(service, %error, "PAM could not refresh the credentials");
+            }
+            Ok(())
+        });
     method_end(
         result,
         prompted.get(),

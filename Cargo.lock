@@ -3775,8 +3775,6 @@ dependencies = [
 [[package]]
 name = "nonstick"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de28bc5222f0f8495fdf5134dd91b7dc880bfdc1fa0646499d80c13d7ebbbd46"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
