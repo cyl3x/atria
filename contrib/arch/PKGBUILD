@@ -10,7 +10,7 @@ license=('GPL-3.0-or-later' 'MIT')
 # sway 1.11 is the oldest compositor the platform is tested on; fontconfig and libxkbcommon are linked, PipeWire's libraries too
 depends=('wayland' 'libxkbcommon' 'libglvnd' 'fontconfig' 'libpipewire' 'pam'
          'sway>=1.11' 'pipewire' 'ttf-dejavu' 'tzdata' 'xkeyboard-config')
-makedepends=('git' 'rust' 'clang' 'pkgconf')
+makedepends=('git' 'curl' 'rust' 'clang' 'pkgconf')
 optdepends=('mesa: OpenGL driver for the GPU renderer'
             'wireplumber: the default audio device and its profiles'
             'pipewire-pulse: audio for PulseAudio clients'

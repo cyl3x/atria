@@ -5,7 +5,7 @@ atria is a Nix flake first ([install and start atria](how-to/install.md)). This 
 ## What you need
 
 - **sway 1.11 or later.** The platform needs the keyboard focus rules of sway 1.10 and the `ext-*` protocols of 1.11. **Ubuntu 24.04 is not supported:** its sway 1.9 takes the keyboard from a window that holds it on demand, so a typing field loses it as soon as it is clicked. Hyprland 0.54 or later works as an alpha and is not covered here ([compositors](compositors.md)).
-- **Rust 1.99 or later** (`rust-version` in the root `Cargo.toml`). Arch's `rust` package has it. Ubuntu 26.04's `rustc` is older, so use `rustup` there.
+- **Rust 1.99 or later** (`rust-version` in the root `Cargo.toml`). Arch's `rust` package has it. Ubuntu 26.04's `rustc` is older, so use `rustup` there; the checkout's `rust-toolchain.toml` pins 1.99.1, which rustup downloads on the first build.
 - **A font and a time zone database.** Without a font, text draws nothing. Without `tzdata`, the calculator's prelude fails (`Calculator` has no units) and `Clock`'s zones are all UTC.
 
 What a sway version lacks is not an error: a global whose protocol is missing has the `availability` `not-supported` ([compositors](compositors.md)). sway 1.11 lacks `ext-workspace-v1` and single-window capture, which sway 1.12 has.
@@ -23,15 +23,15 @@ sudo pacman -S --needed base-devel git clang pkgconf wayland libxkbcommon libglv
 **Ubuntu 26.04 or later:**
 
 ```sh
-sudo apt install build-essential git pkg-config libclang-dev libwayland-dev libxkbcommon-dev \
+sudo apt install build-essential git curl pkg-config libclang-dev libwayland-dev libxkbcommon-dev \
   libegl-dev libfontconfig-dev libpipewire-0.3-dev libpam0g-dev rustup sway pipewire wireplumber \
   pipewire-pulse fonts-dejavu-core tzdata xkb-data libgl1-mesa-dri adwaita-icon-theme
 rustup default stable
 ```
 
-The first line of each command is what the build needs (the development files of wayland, libxkbcommon, GL, fontconfig, PipeWire and PAM, `pkg-config`, libclang and `git`), the second what runs. `libclang` is for the PipeWire bindings and is needed only to build. `mesa` and `libgl1-mesa-dri` are the GPU driver, needed only for `ATRIA_RENDERER=gpu`; the shell draws in software by default. The GL development files stay a build dependency. The icon theme is for `Icons`; an unknown icon takes a generic one. `pipewire-pulse` is for programs that speak PulseAudio.
+The first line of each command is what the build needs (the development files of wayland, libxkbcommon, GL, fontconfig, PipeWire and PAM, `pkg-config`, libclang, `git` and `curl`), the second what runs. `libclang` is for the PipeWire bindings and is needed only to build. `mesa` and `libgl1-mesa-dri` are the GPU driver, needed only for `ATRIA_RENDERER=gpu`; the shell draws in software by default. The GL development files stay a build dependency. The icon theme is for `Icons`; an unknown icon takes a generic one. `pipewire-pulse` is for programs that speak PulseAudio.
 
-A service whose daemon is missing says `not-running` and the shell carries on, so add what the config imports: `networkmanager` (Ubuntu `network-manager`) for `Network`, `bluez` for `Bluetooth`, `upower` and `power-profiles-daemon` for `Power`, `polkit` (`polkitd`) for `Polkit`, `fprintd` for a fingerprint that unlocks the lock ([the lock](#4-the-lock)). `Notifications` and `Tray` own their D-Bus names, so stop mako or dunst first (Ubuntu's sway package recommends one).
+A service whose daemon is missing says `not-running` and the shell carries on, so add what the config imports: `networkmanager` (Ubuntu `network-manager`) for `Network`, `bluez` for `Bluetooth`, `upower` and `power-profiles-daemon` for `Power`, `polkit` (`polkitd`) for `Polkit`, `fprintd` (Ubuntu also `libpam-fprintd`, which holds `pam_fprintd`) for a fingerprint that unlocks the lock ([the lock](#4-the-lock)). `Notifications` and `Tray` own their D-Bus names, so stop mako or dunst first.
 
 ## 2. Build and install
 
@@ -41,7 +41,7 @@ tools/vendor.sh refresh
 cargo build --release --locked -p atria
 ```
 
-**`tools/vendor.sh refresh` is not optional:** the workspace builds patched copies of Slint 1.19.0 and `femtovg` 0.28.0 from `vendor/`, which is generated from the upstream `.crate` files and the patch series in `vendor/patches/` and is not in the repository; without it cargo stops and names the command. It needs `git` and a network, runs once per clone, and is silent when `vendor/` is current (run it again after a pull that changes `vendor/patches/` or `vendor/crates.toml`). `--locked` matters: the build uses the checkout's own `Cargo.lock`. A first release build takes a quarter of an hour on four cores and 10 to 20 GB of disk in `target/`.
+**`tools/vendor.sh refresh` is not optional:** the workspace builds patched copies of Slint 1.19.0 and `femtovg` 0.28.0 from `vendor/`, which is generated from the upstream `.crate` files and the patch series in `vendor/patches/` and is not in the repository; without it cargo stops and names the command. It needs `git`, `curl` and a network, runs once per clone, and is silent when `vendor/` is current (run it again after a pull that changes `vendor/patches/` or `vendor/crates.toml`). `--locked` matters: the build uses the checkout's own `Cargo.lock`. A first release build takes a quarter of an hour on four cores and 10 to 20 GB of disk in `target/`.
 
 **For a distribution's package:** atria builds its own patched Slint and femtovg from `vendor/`, so a distribution's Slint package cannot be used. An offline build downloads the `.crate` files that `vendor/crates.toml` pins (it lists each one's version and sha256) before the build, then runs `tools/vendor.sh refresh --from <dir with the .crate files> --out vendor` in place of the plain `refresh`; `cargo fetch --locked` or a vendored registry supplies the rest.
 
@@ -91,7 +91,7 @@ account  required    pam_permit.so
 
 **Do not `include` `common-auth` (Ubuntu) or `system-auth` (Arch).** They carry what the distribution adds to every login, and the lock must accept only what its methods accept:
 
-- Ubuntu's `common-auth` is generated from every enabled PAM profile. With `fprintd` installed, its profile puts `pam_fprintd` before `pam_unix`: the check then waits up to ten seconds for a finger, and a match ends the stack with no password. A touch or a token must not unlock a screen unless it is a lock method of its own.
+- Ubuntu's `common-auth` is generated from every enabled PAM profile. With `libpam-fprintd` installed, its profile puts `pam_fprintd` before `pam_unix`: the check then waits up to ten seconds for a finger, and a match ends the stack with no password. A touch or a token must not unlock a screen unless it is a lock method of its own.
 - Arch's `system-auth` has `pam_faillock` around `pam_unix`, and anything an administrator adds to it reaches the lock.
 
 The trade-off: `pam_unix` reads `/etc/shadow` only. A user from systemd-homed, LDAP or SSSD needs that module's line in place of `pam_unix` (`pam_systemd_home.so`, `pam_sss.so`). Check it as yourself, with a wrong, the right and an empty password (the helper reads one line from stdin; exit 0 is a match):

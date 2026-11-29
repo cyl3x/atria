@@ -90,7 +90,8 @@ fetch_crate() {
     file="$cache/crates/$name-$version.crate"
     if [ ! -s "$file" ]; then
       mkdir -p "$cache/crates"
-      curl -fsSL "https://static.crates.io/crates/$name/$name-$version.crate" -o "$file.part"
+      curl -fsSL "https://static.crates.io/crates/$name/$name-$version.crate" -o "$file.part" ||
+        die "cannot download $name $version from crates.io (it needs curl and a network)"
       mv "$file.part" "$file"
     fi
   fi
