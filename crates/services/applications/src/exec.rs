@@ -1,8 +1,9 @@
 //! The `Exec` line of a desktop entry, turned into a program and its arguments.
 //!
-//! The value is unescaped as a string first (`\s`, `\n`, `\t`, `\r`, `\\`), then split the way the
-//! desktop entry specification says: spaces separate arguments, double quotes group, and inside
-//! quotes a backslash escapes `"`, `` ` ``, `$` and `\`. No shell is involved, so nothing else is
+//! The value arrives with its string escapes already read (`read_entry`). It is split the way the
+//! desktop entry specification says, a backslash as `GLib` reads it: spaces separate arguments,
+//! double quotes group, outside quotes a backslash makes the next character literal, and inside
+//! quotes it escapes only `"`, `` ` ``, `$` and `\`. No shell is involved, so nothing else is
 //! special. Field codes are expanded last, per argument.
 
 use std::path::Path;
@@ -32,7 +33,7 @@ struct Token {
 /// percent sign.
 pub(crate) fn expand(exec: &str, fields: &Fields<'_>) -> Vec<String> {
     let mut arguments = Vec::new();
-    for token in split(&unescape(exec)) {
+    for token in split(exec) {
         if token.text == "%i" && !token.quoted {
             if !fields.icon.is_empty() {
                 arguments.push("--icon".to_owned());
@@ -62,30 +63,6 @@ pub(crate) fn program(exec: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The string escapes of the desktop entry specification; any other backslash stays.
-fn unescape(value: &str) -> String {
-    let mut text = String::with_capacity(value.len());
-    let mut characters = value.chars();
-    while let Some(character) = characters.next() {
-        if character != '\\' {
-            text.push(character);
-            continue;
-        }
-        match characters.next() {
-            Some('s') => text.push(' '),
-            Some('n') => text.push('\n'),
-            Some('t') => text.push('\t'),
-            Some('r') => text.push('\r'),
-            Some('\\') | None => text.push('\\'),
-            Some(other) => {
-                text.push('\\');
-                text.push(other);
-            }
-        }
-    }
-    text
-}
-
 fn split(line: &str) -> Vec<Token> {
     let mut tokens = Vec::new();
     let mut current: Option<Token> = None;
@@ -103,6 +80,17 @@ fn split(line: &str) -> Vec<Token> {
                     .quoted = true;
             }
             '\\' if in_quotes && matches!(characters.peek(), Some('"' | '`' | '$' | '\\')) => {
+                if let Some(escaped) = characters.next() {
+                    current
+                        .get_or_insert_with(|| Token {
+                            text: String::new(),
+                            quoted: false,
+                        })
+                        .text
+                        .push(escaped);
+                }
+            }
+            '\\' if !in_quotes && characters.peek().is_some() => {
                 if let Some(escaped) = characters.next() {
                     current
                         .get_or_insert_with(|| Token {
@@ -170,16 +158,19 @@ mod tests {
     #[test]
     fn quotes_group_and_escape() {
         assert_eq!(
-            expanded(r#"editor "my file" "say \\"hi\\" \\$HOME" a"b c"d"#),
+            expanded(r#"editor "my file" "say \"hi\" \$HOME" a"b c"d"#),
             ["editor", "my file", r#"say "hi" $HOME"#, "ab cd"]
         );
     }
 
     #[test]
-    fn the_string_escapes_apply_before_the_quoting() {
-        // the file holds four backslashes: one after the string escape, one inside the quotes
-        assert_eq!(expanded(r#"editor "a\\\\b""#), [r"editor", r"a\b"]);
-        assert_eq!(expanded(r"editor a\sb"), ["editor", "a", "b"]);
+    fn a_backslash_is_literal_in_quotes_and_escapes_outside() {
+        assert_eq!(
+            expanded(r#"editor "a\b" "\s+" "c\\d""#),
+            ["editor", r"a\b", r"\s+", r"c\d"]
+        );
+        assert_eq!(expanded(r"editor a\ b C:\\x"), ["editor", "a b", r"C:\x"]);
+        assert_eq!(expanded(r"editor a\"), ["editor", r"a\"]);
     }
 
     #[test]
@@ -229,9 +220,14 @@ mod tests {
     }
 
     #[test]
-    fn a_backslash_escapes_only_inside_quotes_and_only_what_the_specification_names() {
-        assert_eq!(expanded(r"editor a\b"), ["editor", r"a\b"]);
+    fn inside_quotes_a_backslash_escapes_only_what_the_specification_names() {
         assert_eq!(expanded(r#"editor "a\b""#), ["editor", r"a\b"]);
-        assert_eq!(expanded(r#"editor a\"b c"#), ["editor", r"a\b c"]);
+        assert_eq!(expanded(r#"editor "a\"b c""#), ["editor", r#"a"b c"#]);
+    }
+
+    #[test]
+    fn outside_quotes_a_backslash_makes_the_next_character_literal() {
+        assert_eq!(expanded(r"editor a\b"), ["editor", "ab"]);
+        assert_eq!(expanded(r#"editor a\"b c"#), ["editor", r#"a"b"#, "c"]);
     }
 }

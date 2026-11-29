@@ -1,5 +1,6 @@
 //! Reading the desktop entries of the applications directories.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -219,6 +220,29 @@ fn desktop_file_id(root: &Path, path: &Path) -> Option<String> {
     Some(parts.join("-"))
 }
 
+/// `text` with every backslash that doesn't start one of the specification's escapes (`\s`, `\n`,
+/// `\t`, `\r`, `\\`) doubled, so it reads as itself. The parser fails the whole file on such a
+/// backslash (`Keywords=C\;C++;`, `Comment[xx]=a\qb`).
+fn keep_unknown_escapes(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut kept = String::with_capacity(text.len() + 8);
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        kept.push(character);
+        if character != '\\' {
+            continue;
+        }
+        if matches!(characters.peek(), Some('s' | 'n' | 't' | 'r' | '\\')) {
+            kept.extend(characters.next());
+        } else {
+            kept.push('\\');
+        }
+    }
+    Cow::Owned(kept)
+}
+
 /// The application an entry describes, or `None` when it isn't one to show: another `Type`, no
 /// name or `Exec`, `NoDisplay`, `Hidden`, not for this desktop, or a `TryExec` that isn't there.
 fn read_entry(backends: &Backends, id: &str, path: &Path) -> Option<Application> {
@@ -226,7 +250,11 @@ fn read_entry(backends: &Backends, id: &str, path: &Path) -> Option<Application>
         tracing::debug!(path = %path.display(), "desktop entry isn't a regular text file within its size cap");
         return None;
     };
-    let entry = match DesktopEntry::from_str(path, &text, Some(backends.locales.as_slice())) {
+    let entry = match DesktopEntry::from_str(
+        path,
+        &keep_unknown_escapes(&text),
+        Some(backends.locales.as_slice()),
+    ) {
         Ok(entry) => entry,
         Err(error) => {
             tracing::debug!(path = %path.display(), error = %error_chain(&error), "desktop entry isn't read");
@@ -264,7 +292,7 @@ fn read_entry(backends: &Backends, id: &str, path: &Path) -> Option<Application>
         .unwrap_or_default()
         .into_iter()
         .filter(|keyword| !keyword.is_empty())
-        .map(std::borrow::Cow::into_owned)
+        .map(Cow::into_owned)
         .collect();
     let categories = entry
         .categories()
@@ -279,11 +307,11 @@ fn read_entry(backends: &Backends, id: &str, path: &Path) -> Option<Application>
             name: name.into_owned(),
             generic_name: entry
                 .generic_name(locales)
-                .map(std::borrow::Cow::into_owned)
+                .map(Cow::into_owned)
                 .unwrap_or_default(),
             comment: entry
                 .comment(locales)
-                .map(std::borrow::Cow::into_owned)
+                .map(Cow::into_owned)
                 .unwrap_or_default(),
             icon: entry.icon().unwrap_or_default().to_owned(),
             wm_class: entry.startup_wm_class().unwrap_or_default().to_owned(),
@@ -345,6 +373,10 @@ mod tests {
 
     fn entry(extra: &str) -> String {
         format!("[Desktop Entry]\nType=Application\nName=App\nExec=app\n{extra}")
+    }
+
+    fn entry_with_exec(exec: &str) -> String {
+        format!("[Desktop Entry]\nType=Application\nName=App\nExec={exec}\n")
     }
 
     fn backends(directories: &[&Path]) -> Backends {
@@ -692,6 +724,42 @@ mod tests {
             second.application.map(|app| app.id).as_deref(),
             Some("b.desktop")
         );
+    }
+
+    #[test]
+    fn exec_values_are_unescaped_once() {
+        let fields = crate::exec::Fields {
+            name: "",
+            icon: "",
+            path: Path::new(""),
+        };
+        let files = directory(&[
+            ("grep.desktop", &entry_with_exec(r#"grep -P "\\s+" f"#)),
+            ("wine.desktop", &entry_with_exec(r"wine C:\\\\x")),
+        ]);
+        let backends = backends(&[files.path()]);
+        let arguments = |id| {
+            let app = read_one(&backends, id).unwrap();
+            crate::exec::expand(&app.exec, &fields)
+        };
+        assert_eq!(arguments("grep.desktop"), ["grep", "-P", r"\s+", "f"]);
+        assert_eq!(arguments("wine.desktop"), ["wine", r"C:\x"]);
+    }
+
+    #[test]
+    fn a_bad_escape_does_not_hide_an_entry() {
+        let files = directory(&[(
+            "a.desktop",
+            &entry("Keywords=C\\;C++;\nComment[xx]=a\\qb\nComment=tail\\\n"),
+        )]);
+        assert_eq!(ids(&scan(&backends(&[files.path()]))), ["a.desktop"]);
+    }
+
+    #[test]
+    fn only_unknown_escapes_are_doubled() {
+        assert_eq!(keep_unknown_escapes(r"a\sb\\c\nd"), r"a\sb\\c\nd");
+        assert_eq!(keep_unknown_escapes(r"C\;C++;\q\"), r"C\\;C++;\\q\\");
+        assert_eq!(keep_unknown_escapes(r"\\\x"), r"\\\\x");
     }
 
     #[test]
