@@ -19,6 +19,8 @@ pub(crate) enum Event {
     Urgent(Address),
     /// `closewindow`.
     Closed(Address),
+    /// `windowtitlev2`: the window's title, which the held windows take without a read.
+    Title(Address, String),
     /// `activelayout`: a keyboard changed its layout; the keyboards are read again.
     Layout,
     /// `configreloaded`: everything is read again, the keyboards included, since the config may
@@ -52,7 +54,6 @@ const WORKSPACES: &[&str] = &[
 const WINDOWS: &[&str] = &[
     "openwindow",
     "movewindowv2",
-    "windowtitlev2",
     "fullscreen",
     "changefloatingmode",
     "togglegroup",
@@ -72,6 +73,12 @@ pub(crate) fn parse(line: &str) -> Event {
     match name {
         "activewindowv2" => Event::Active(Address::parse(data)),
         "urgent" => Address::parse(data).map_or(Event::Ignored, Event::Urgent),
+        "windowtitlev2" => data
+            .split_once(',')
+            .and_then(|(address, title)| {
+                Some(Event::Title(Address::parse(address)?, title.to_owned()))
+            })
+            .unwrap_or(Event::Windows),
         "closewindow" => Address::parse(data).map_or(Event::Windows, Event::Closed),
         "activelayout" => Event::Layout,
         "configreloaded" => Event::Reloaded,
@@ -192,11 +199,19 @@ mod tests {
     }
 
     #[test]
+    fn a_retitle_carries_the_title_with_its_commas() {
+        assert_eq!(
+            parse("windowtitlev2>>55d0c8f0,a, b"),
+            Event::Title(Address(0x55d0_c8f0), "a, b".to_owned())
+        );
+        assert_eq!(parse("windowtitlev2>>nothing"), Event::Windows);
+    }
+
+    #[test]
     fn the_events_that_change_the_state_are_read_again_once_each() {
         for line in [
             "openwindow>>55d0c8f0,1,kitty,~",
             "movewindowv2>>55d0c8f0,2,2",
-            "windowtitlev2>>55d0c8f0,renamed",
             "fullscreen>>1",
             "openlayer>>panel",
             "closelayer>>panel",

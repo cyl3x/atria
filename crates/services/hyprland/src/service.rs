@@ -362,7 +362,33 @@ impl Hyprland {
     /// leaves them out. The state stays as it is, as it does when a run fails.
     fn unfollow_windows(&mut self, _ctx: &mut Ctx<Self>) {
         self.followed = false;
-        self.replies.clients = Vec::new();
+        if self.tracking.urgent.is_empty() {
+            self.replies.clients = Vec::new();
+        }
+    }
+
+    /// The windows are held and kept current: a window reads them, or one is urgent, which only
+    /// their workspaces tell where.
+    fn reading_windows(&self) -> bool {
+        self.followed || !self.tracking.urgent.is_empty()
+    }
+
+    fn retitle(&mut self, address: Address, title: &str) -> Retitle {
+        if !self.reading_windows() {
+            return Retitle::NotRead;
+        }
+        match self
+            .replies
+            .clients
+            .iter_mut()
+            .find(|client| Address::parse(&client.address) == Some(address))
+        {
+            Some(client) => {
+                title.clone_into(&mut client.title);
+                Retitle::Done
+            }
+            None => Retitle::Unknown,
+        }
     }
 
     fn republish(&mut self, ctx: &mut Ctx<Self>) {
@@ -388,7 +414,7 @@ impl Hyprland {
     /// Reads what a dispatcher may have changed without an event: the layout, and the windows
     /// while they are followed.
     async fn read_again(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.replies = if self.followed {
+        self.replies = if self.reading_windows() {
             Replies::read(&self.sockets.requests).await?
         } else {
             Replies::read_layout(&self.sockets.requests).await?
@@ -417,6 +443,7 @@ impl Hyprland {
         let mut stale = Stale::default();
         let mut keyboards_stale = false;
         let mut submap_changed = false;
+        let mut retitled = false;
         for line in batch? {
             let event = events::parse(&line);
             if let Event::Submap(name) = &event {
@@ -430,20 +457,32 @@ impl Hyprland {
             {
                 (self.bindings)(request);
             }
+            if let Event::Title(address, title) = &event {
+                match self.retitle(*address, title) {
+                    Retitle::Done => retitled = true,
+                    Retitle::Unknown => stale = stale.and(Stale::WINDOWS),
+                    Retitle::NotRead => {}
+                }
+            }
             stale = stale.and(self.tracking.apply(&event));
         }
         if keyboards_stale {
             let devices = read(&self.sockets.requests, "j/devices").await?;
             self.layouts = self.keyboards.read(&devices, &self.registry);
         }
-        let windows = self.followed && stale.windows;
+        let windows = self.reading_windows() && stale.windows;
         if windows {
             self.replies = Replies::read(&self.sockets.requests).await?;
             self.tracking.retain_existing(&self.replies);
         } else if stale.layout {
             self.replies = Replies::read_layout(&self.sockets.requests).await?;
         }
-        if windows || stale.layout || keyboards_stale || submap_changed {
+        // the last urgent window got the focus or closed
+        let dropped = !self.reading_windows() && !self.replies.clients.is_empty();
+        if dropped {
+            self.replies.clients = Vec::new();
+        }
+        if windows || stale.layout || retitled || dropped || keyboards_stale || submap_changed {
             self.republish(ctx);
         }
         Ok(())
@@ -581,6 +620,13 @@ impl Replies {
     }
 }
 
+enum Retitle {
+    Done,
+    /// The window isn't among the held ones: they are read again.
+    Unknown,
+    NotRead,
+}
+
 /// What the events of a batch made stale.
 #[derive(Debug, Default, Clone, Copy)]
 struct Stale {
@@ -642,9 +688,11 @@ impl Tracking {
                 }
                 Stale::WINDOWS
             }
-            Event::Layout | Event::Submap(_) | Event::Custom(_) | Event::Ignored => {
-                Stale::default()
-            }
+            Event::Layout
+            | Event::Title(..)
+            | Event::Submap(_)
+            | Event::Custom(_)
+            | Event::Ignored => Stale::default(),
         }
     }
 
@@ -734,7 +782,6 @@ mod tests {
             "openlayer>>panel",
             "closelayer>>panel",
             "activewindowv2>>5d0000a1",
-            "urgent>>5d0000a2",
             "closewindow>>5d0000a3",
         ]
         .map(str::to_owned)
@@ -743,7 +790,6 @@ mod tests {
         assert_eq!(*ctx.published(), before);
         // what the events tell about the focus is kept all the same
         assert_eq!(hyprland.tracking.active, Address::parse("5d0000a1"));
-        assert!(hyprland.tracking.urgent.contains(&Address(0x5d00_00a2)));
     }
 
     #[tokio::test]

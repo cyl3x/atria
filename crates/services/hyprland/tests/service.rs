@@ -479,7 +479,6 @@ async fn events_about_windows_and_layers_read_nothing_while_no_window_reads_them
             "windowtitlev2>>5d0000a1,renamed",
             "openwindow>>5d0000a1,1,kitty,~",
             "activewindowv2>>5d0000a2",
-            "urgent>>5d0000a5",
             "fullscreen>>1",
             "openlayer>>panel",
             "closelayer>>panel",
@@ -731,6 +730,59 @@ async fn urgency_is_kept_from_the_event_until_the_window_is_focused() {
             .until(|state| state.windows.iter().all(|w| !w.urgent))
             .await;
         assert!(state.workspaces.iter().all(|w| !w.urgent));
+        running.shutdown().await;
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_that_retitles_itself_in_a_loop_costs_no_read() {
+    local!(async {
+        let fake = FakeHyprland::listening("0.57");
+        let mut running = started(&fake).await;
+        assert_eq!(reads(&fake), [1, 1, 1]);
+
+        // one write each: a batch for every title
+        for round in 0..40 {
+            fake.push(&[&format!("windowtitlev2>>5d0000a1,title, {round}")]);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let state = running
+            .until(|state| {
+                state
+                    .windows
+                    .iter()
+                    .any(|w| w.id.0 == "1a1" && w.title == "title, 39")
+            })
+            .await;
+        assert!(state.windows.iter().any(|w| w.title != "title, 39"));
+        assert_eq!(reads(&fake), [1, 1, 1]);
+        running.shutdown().await;
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn urgency_reaches_the_workspace_while_no_window_reads_the_windows() {
+    local!(async {
+        let fake = FakeHyprland::listening("0.57");
+        let mut running = started_unread(&fake).await;
+        assert_eq!(reads(&fake), [0, 1, 1]);
+
+        fake.push(&["urgent>>5d0000a5"]);
+        let state = running
+            .until(|state| state.workspaces.iter().any(|w| w.urgent))
+            .await;
+        assert!(state.workspaces.iter().any(|w| w.id.0 == "2" && w.urgent));
+
+        fake.push(&["activewindowv2>>5d0000a5"]);
+        running
+            .until(|state| state.workspaces.iter().all(|w| !w.urgent))
+            .await;
+        // nothing is urgent: the windows are not read again
+        let after = reads(&fake);
+        fake.push(&["fullscreen>>0", "workspacev2>>1,1"]);
+        fake.wait_for_requests("j/workspaces", after[1] + 1).await;
+        assert_eq!(reads(&fake)[0], after[0]);
+        assert_eq!(running.state().windows.len(), 0);
         running.shutdown().await;
     });
 }
