@@ -35,6 +35,7 @@
 mod app;
 mod decode;
 mod images;
+mod inherit;
 mod release;
 mod service;
 mod theme;

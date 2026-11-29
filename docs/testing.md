@@ -215,6 +215,7 @@ The `ATRIA_TEST_…` variables are for the tests and the private [headless sessi
 | `ATRIA_TEST_PAUSE` | Set (and not `0`), a failing end-to-end test prints its session's name and waits for Enter on stdin before its shell ends; end of input resumes at once. |
 | `ATRIA_TEST_BLESS` | Set, a test that compares a generated file with its committed copy writes the file first ([generated files](#generated-files)). |
 | `ATRIA_TEST_ICONS_CWD_PROBE` | Marks the child process of an `Icons` test that checks the working directory is never searched for icons. |
+| `ATRIA_TEST_ICONS_INHERITS_PROBE` | Marks the child process of an `Icons` test that checks a theme inherited at the second level is searched; holds the icon's expected path. |
 | `ATRIA_HYPRLAND` | The Hyprland binary of the test session; without it, `Hyprland` on the `PATH` ([Hyprland](#hyprland)). |
 | `ATRIA_LABWC` | The labwc binary Hyprland of the test session nests in; without it, `labwc` on the `PATH`. |
 

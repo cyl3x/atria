@@ -7,6 +7,7 @@ use atria_core::Pixels;
 use atria_pictures::{decoded, file_path};
 
 use crate::app::{Resolver, icon_of};
+use crate::inherit;
 
 /// The longest file name Linux allows, so the longest an icon name can be.
 const NAME_MAX: usize = 255;
@@ -63,17 +64,39 @@ fn theme_path(name: &str, size: u32, theme: &str) -> Option<PathBuf> {
     if !is_theme_name(name) {
         return None;
     }
+    let size = u16::try_from(size).unwrap_or(u16::MAX);
     // no `with_cache()`: its process-wide table keeps every name asked for, found or not, and
     // never evicts one; the Icons cache remembers the answers within its bound
-    freedesktop_icons::lookup(name)
-        // the pixels wanted, as a size at scale 1: themes rarely have scaled directories, which
-        // the lookup matches only exactly
-        .with_size(u16::try_from(size).unwrap_or(u16::MAX))
-        .with_theme(theme)
-        .find()
-        // its last fallback reads a bare name as a path, relative to the working directory: the
-        // shell's home, which a sandboxed sender's icon name mustn't reach
-        .filter(|path| path.is_absolute())
+    let find = |theme: &str| {
+        freedesktop_icons::lookup(name)
+            // the pixels wanted, as a size at scale 1: themes rarely have scaled directories,
+            // which the lookup matches only exactly
+            .with_size(size)
+            .with_theme(theme)
+            .find()
+    };
+    let found = find(theme);
+    let ancestors = inherit::ancestors(theme);
+    // the lookup follows `Inherits` one level, then falls back to hicolor and the pixmaps: a
+    // result outside the theme and its ancestors is that fallback, and a theme further up may
+    // have the icon
+    let found = if ancestors.levels.len() < 2
+        || found.as_deref().is_some_and(|path| ancestors.contain(path))
+    {
+        found
+    } else {
+        ancestors
+            .levels
+            .iter()
+            .skip(1)
+            .flatten()
+            .filter_map(|name| find(name))
+            .find(|path| ancestors.contain(path))
+            .or(found)
+    };
+    // its last fallback reads a bare name as a path, relative to the working directory: the
+    // shell's home, which a sandboxed sender's icon name mustn't reach
+    found.filter(|path| path.is_absolute())
 }
 
 /// Whether `name` can be the file name of an icon in a theme: no `/` or NUL, and short enough
@@ -138,6 +161,56 @@ mod tests {
     fn cwd_probe() {
         if std::env::var_os(CWD_PROBE).is_some() {
             assert_eq!(path_of("atria-cwd-probe", 32, "hicolor"), None);
+        }
+    }
+
+    const INHERITS_PROBE: &str = "ATRIA_TEST_ICONS_INHERITS_PROBE";
+
+    /// `child` inherits `parent`, which inherits `grand`, which inherits `child` again; only
+    /// `grand` has the icon. The lookup reads the environment's icon directories once per
+    /// process, so the probe runs in a child of this test binary.
+    #[test]
+    fn an_icon_of_a_grandparent_theme_is_found_and_a_cycle_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let theme = |name: &str, inherits: &str| {
+            let root = dir.path().join("icons").join(name);
+            std::fs::create_dir_all(root.join("16x16/apps")).unwrap();
+            std::fs::write(
+                root.join("index.theme"),
+                format!(
+                    "[Icon Theme]\nName={name}\nInherits={inherits}\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n"
+                ),
+            )
+            .unwrap();
+            root
+        };
+        theme("hicolor", "");
+        theme("child", "parent");
+        theme("parent", "grand");
+        let grand = theme("grand", "child");
+        image::RgbaImage::new(1, 1)
+            .save(grand.join("16x16/apps/atria-deep.png"))
+            .unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "decode::tests::inherits_probe", "--nocapture"])
+            .current_dir(dir.path())
+            .env(INHERITS_PROBE, grand.join("16x16/apps/atria-deep.png"))
+            .env("HOME", dir.path())
+            .env("XDG_DATA_HOME", dir.path())
+            .env("XDG_DATA_DIRS", dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn inherits_probe() {
+        if let Some(expected) = std::env::var_os(INHERITS_PROBE) {
+            assert_eq!(
+                theme_path("atria-deep", 16, "child"),
+                Some(PathBuf::from(expected))
+            );
+            assert_eq!(theme_path("atria-none", 16, "child"), None);
         }
     }
 
