@@ -265,8 +265,10 @@ export component Overview inherits ShellWindow {
             clicked => { root.dismiss(); }
         }
 
-        // the workspace's box: its wallpaper where one is set, else the base colour
-        if !root.searching: Rectangle {
+        // the workspace's box: its wallpaper where one is set, else the base colour. A search hides
+        // it and its windows by opacity, so that the pictures are still there when it ends
+        Rectangle {
+            opacity: root.searching ? 0 : 1;
             x: root.box-x;
             y: root.box-y;
             width: root.box-width;
@@ -292,7 +294,8 @@ export component Overview inherits ShellWindow {
         }
         // the windows in rows of a centred grid, each at its own aspect ratio and at most 0.95 of
         // its size in the box; they travel from where they sit as the box grows
-        if !root.searching: Rectangle {
+        Rectangle {
+            opacity: root.searching ? 0 : 1;
             x: root.box-x;
             y: root.box-y;
             width: root.box-width;
@@ -326,6 +329,11 @@ export component Overview inherits ShellWindow {
                 }
                 close => { Compositor.close(window.id); }
             }
+        }
+
+        // what the hidden windows would take a click for
+        if root.searching: TouchArea {
+            clicked => { root.dismiss(); }
         }
 
         // the thumbnails, with more than one workspace
