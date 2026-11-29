@@ -559,8 +559,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("helper");
         std::fs::write(&file, "").unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4755)).unwrap();
-        assert!(!is_setuid_root(&file), "owned by the test's user, not root");
+        // a build sandbox (Nix's) refuses the setuid bit
+        match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4755)) {
+            Ok(()) => assert!(!is_setuid_root(&file), "owned by the test's user, not root"),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                eprintln!("the setuid case skipped: {error}");
+            }
+            Err(error) => panic!("{error}"),
+        }
         assert!(!is_setuid_root(dir.path()), "a directory");
         assert!(!is_setuid_root(&dir.path().join("none")));
     }
