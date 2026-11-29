@@ -30,7 +30,7 @@ hot-corner = true
 # "overview" shows the dash in the overview only; "always" adds a dock that hides under windows
 dock = "overview"
 # the dash's pinned applications, in order
-pinned = ["firefox", "foot", "org.gnome.Nautilus"]
+pinned = ["firefox", "foot", "yazi"]
 
 # --- calendar ---
 # 0 is the locale's; 1 (Monday) to 7 (Sunday) sets it

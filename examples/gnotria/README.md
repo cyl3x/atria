@@ -126,9 +126,9 @@ The pictures are made by `cargo run -p atria-e2e --example media -- examples/gno
 
 ## Showcase
 
-The overview with the dash, then the app grid, Quick Settings with its Wi-Fi menu and a volume change ([MP4](media/showcase.mp4)).
+The overview from its key with a search, the app grid from the dash, then Quick Settings with its Wi-Fi menu. [The full tour (MP4)](media/tour.mp4).
 
-<p><img src="media/showcase.gif" width="100%" alt="The overview, the app grid, Quick Settings and the OSD"></p>
+<p><img src="media/showcase.gif" width="100%" alt="The overview, the app grid and Quick Settings"></p>
 
 ## Pictures
 

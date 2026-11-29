@@ -4,8 +4,25 @@
 # the icons of the applications, in the GTK setting the shell reads
 icon-theme = "Papirus"
 
+# the real programs the stories open
+# the recordings run at 1.2 times the written pace
+pace = 1.2
+programs = ["micro", "yazi", "eog", "mpd", "ncmpcpp", "mpd-mpris"]
+
 # sway as the shell is meant to run: no title bars or borders and a 10 px gap
 sway = [
+    "for_window [app_id=\"org.gnome.eog\"] floating enable",
+    "for_window [app_id=\"org.gnome.eog\"] resize set 1100 720",
+    "for_window [app_id=\"org.gnome.eog\"] move position center",
+    "bindsym --release Super_L nop atria call toggle-overview",
+    "bindsym Mod4+a nop atria call toggle-app-grid",
+    "bindsym Mod4+Tab nop atria call switcher-show",
+    "bindsym Mod1+Tab nop atria call switcher-next",
+    "bindsym Mod1+F2 nop atria call run-dialog",
+    "bindsym Mod4+Shift+q nop atria call session-dialog power-off",
+    "bindsym Print nop atria call screenshot",
+    "bindsym Mod4+k nop atria call toggle-keyboard",
+    "bindsym XF86AudioLowerVolume nop atria call volume-down",
     "gaps inner all set 10",
     "gaps outer all set 10",
     "default_border none",
@@ -45,27 +62,84 @@ foreground = "#fafafb"
 regular = ["#241f31", "#c01c28", "#2ec27e", "#f5c211", "#1e78e4", "#9841bb", "#0ab9dc", "#c0bfbc"]
 bright = ["#5e5c64", "#ed333b", "#57e389", "#f8e45c", "#51a1ff", "#c061cb", "#4fd2fd", "#f6f5f4"]
 
-# the showcase: the overview with the windows and the dash (the longest beat), then the app grid,
-# Quick Settings with its Wi-Fi list and a volume change, from the idle desktop back to it
+# the showcase: the overview from its key, a search, the app grid from the dash, Quick Settings and its Wi-Fi list;
+# from the idle desktop back to it. Everything is the pointer's or a key's: the bindings are the README's
 [[capture]]
 name = "showcase"
 kind = "gif"
 scale = 1
 fps = 30
-mp4 = true
 budget = 8_000_000
 crop = "full"
 steps = [
-    "settle", "hover gnome-topbar#status", "wait 400", "record", "wait 1000",
-    "call toggle-overview", "wait 3600",
-    "call toggle-app-grid", "wait 2800",
-    "call toggle-app-grid", "wait 1200",
-    "click gnome-topbar#status", "wait 700",
-    "click gnome-topbar#tile-menu/wifi", "wait 2600",
-    "key Escape", "wait 1000",
-    "call volume-down", "wait 250", "call volume-down", "wait 1000",
-    "call volume-up", "wait 250", "call volume-up", "wait 1600",
-    "hover gnome-topbar#status", "wait 800",
+    "settle", "record", "wait 900",
+    "key Super_L", "wait 1800",
+    "slowtype 90 te", "wait 1200", "key Escape", "wait 800",
+    "click gnome-overview#dock-show-apps", "wait 1400",
+    "hover gnome-app-grid#grid/org.gnome.Calendar.desktop 1000", "key Escape", "wait 700",
+    "click gnome-topbar#status", "wait 1100",
+    "click gnome-topbar#tile-menu/wifi", "wait 1600",
+    "key Escape", "wait 400", "key Escape", "wait 500",
+    "move 1919,1079", "wait 400", "pointer-off", "wait 400",
+    "stop",
+]
+
+# the tour, a day in GNOME: each step follows from the one before. Pointer and keys throughout;
+# what no input reaches is a notification (an application sends it) or a fake. Music starts
+# paused: ncmpcpp plays it, mpd-mpris makes it the session's player.
+[[capture]]
+name = "tour"
+kind = "video"
+fps = 30
+crop = "full"
+windows = ["foot"]
+steps = [
+    "settle",
+    "sway exec \"busctl --user call org.mpris.MediaPlayer2.mpd /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause\"",
+    "settle", "record", "wait 900",
+    # the hot corner: the overview, a search that leaves it as it was, the editor from a search
+    "move 0,0", "wait 1400",
+    "slowtype 90 fir", "wait 1300", "key Escape", "wait 1000",
+    "slowtype 90 micro", "wait 1000", "key Return", "wait 2000",
+    # the editor is up; the keyboard rises and the word is typed, slowly
+    "chord Super+k", "wait 1000", "slowtype 160 Hello", "wait 1500", "chord Super+k", "wait 500",
+    # the dash's Show Apps: Music; Enter plays the first track
+    "key Super_L", "wait 1300", "click gnome-overview#dock-show-apps", "wait 1200",
+    "click gnome-app-grid#grid/ncmpcpp.desktop", "wait 2000", "key Return", "wait 1500",
+    # Quick Settings, opened once: volume, headphones, output, Night Light, power mode
+    "click gnome-topbar#status", "wait 1300",
+    "drag gnome-topbar#volume 1700,123", "wait 900",
+    "click gnome-topbar#tile-menu/bluetooth", "wait 1200",
+    "click gnome-topbar#bluetooth/50:C2:ED:00:AA:11", "wait 2400",
+    "click gnome-topbar#tile-menu/bluetooth", "wait 600",
+    "click gnome-topbar#volume-menu", "wait 1500",
+    "click gnome-topbar#volume-menu", "wait 600",
+    "click gnome-topbar#tile/night-light", "wait 1500",
+    "click gnome-topbar#tile-menu/power-mode", "wait 1200",
+    "click gnome-topbar#profile/power-saver", "wait 1800",
+    "key Escape", "wait 400", "key Escape", "wait 500",
+    # the volume keys, a mail banner read and dismissed, the clock: the track, the notification
+    "key XF86AudioLowerVolume", "wait 150", "key XF86AudioLowerVolume", "wait 150", "key XF86AudioLowerVolume", "wait 900",
+    "notify Mail \"Ada Lovelace\" \"Notes on the engine are attached\" internet-mail", "wait 2000",
+    "click \"gnome-banners#label=Ada Lovelace&role=button\"", "wait 700",
+    "click gnome-topbar#clock", "wait 1500",
+    "click gnome-topbar#date-media-next", "wait 1500",
+    "key Escape", "wait 500",
+    # back to the terminal: a privileged command
+    "chord Alt+Tab", "wait 1000", "sway [title=~/demo] focus", "wait 300",
+    "slowtype 90 pkexec systemctl restart cups", "key Return", "wait 2000", "key Escape", "wait 1500",
+    # the screenshot takes the editor
+    "key Print", "wait 1300", "click gnome-screenshot#shot-mode/window", "wait 1200",
+    "click gnome-screenshot#label=foot&role=button", "wait 900",
+    "click gnome-screenshot#shot-capture", "wait 1500", "key Escape", "wait 400",
+    # Alt+F2 starts the image viewer on a picture
+    "chord Alt+F2", "wait 1000", "slowtype 90 eog ~/Pictures/wallpaper.png", "wait 500", "key Return", "wait 2000",
+    # the windows, one after another
+    "chord Super+Tab", "wait 1200", "chord Alt+Tab", "wait 1000", "key Escape", "wait 500",
+    # the power menu and its dialog
+    "click gnome-topbar#status", "wait 1200", "click gnome-topbar#power", "wait 1200",
+    "click gnome-topbar#session/power-off", "wait 1800", "key Escape", "wait 500",
+    "move 1919,1079", "wait 400", "pointer-off", "wait 500",
     "stop",
 ]
 
