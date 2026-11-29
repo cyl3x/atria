@@ -681,6 +681,7 @@ dependencies = [
  "atria-headless-fakes",
  "atria-test-support",
  "futures-core",
+ "nix 0.29.0",
  "rustix 1.1.6",
  "serde",
  "tempfile",

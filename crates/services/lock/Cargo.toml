@@ -14,6 +14,7 @@ workspace = true
 atria-core.workspace = true
 atria-dbus.workspace = true
 futures-core.workspace = true
+nix = { workspace = true, features = ["user"] }
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 thiserror.workspace = true

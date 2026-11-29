@@ -8,6 +8,7 @@
 //! `prompt hidden TEXT` and `prompt visible TEXT`; an answer is one line on standard input. A
 //! passive helper fails every question at once. The exit code is the verdict ([`MethodEnd`]).
 
+use nix::unistd::{Uid, User};
 use rustix::process::getuid;
 
 use crate::state::MessageKind;
@@ -151,49 +152,62 @@ fn sanitize(text: &str) -> String {
         .collect()
 }
 
-/// The login name of the user this process runs as, found by uid in `/etc/passwd`.
+/// The login name of the user this process runs as, found by uid through the name service.
 ///
 /// # Errors
 ///
-/// When the uid has no entry there (a user that only a name service knows): the name `$USER`
-/// would give isn't trusted to pick whose password unlocks the session.
+/// When the uid has no entry: the name `$USER` would give isn't trusted to pick whose password
+/// unlocks the session.
 pub fn current_user() -> Result<String, String> {
     let uid = getuid().as_raw();
-    let passwd = std::fs::read_to_string("/etc/passwd")
-        .map_err(|error| format!("reading /etc/passwd: {error}"))?;
-    user_of(&passwd, uid)
-        .map(str::to_owned)
-        .ok_or_else(|| format!("no user with uid {uid} in /etc/passwd"))
+    user_named(User::from_uid(Uid::from_raw(uid)), uid)
 }
 
-/// The login name of `uid` in `passwd`'s text.
-fn user_of(passwd: &str, uid: u32) -> Option<&str> {
-    passwd.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        let name = fields.next()?;
-        let id = fields.nth(1)?;
-        (id.parse() == Ok(uid) && !name.is_empty() && !name.starts_with(['+', '-'])).then_some(name)
-    })
+fn user_named(found: nix::Result<Option<User>>, uid: u32) -> Result<String, String> {
+    match found {
+        Ok(Some(user)) if !user.name.is_empty() => Ok(user.name),
+        Ok(_) => Err(format!("no user with uid {uid}")),
+        Err(error) => Err(format!("looking up uid {uid}: {error}")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn user(name: &str) -> User {
+        User {
+            name: name.to_owned(),
+            passwd: std::ffi::CString::default(),
+            uid: Uid::from_raw(1000),
+            gid: nix::unistd::Gid::from_raw(100),
+            gecos: std::ffi::CString::default(),
+            dir: "/".into(),
+            shell: "/bin/sh".into(),
+        }
+    }
+
     #[test]
-    fn the_user_is_found_by_uid_and_only_by_uid() {
-        let passwd = "\
-root:x:0:0:root:/root:/bin/bash
-+@nis::::::
-alice:x:1000:100:Alice:/home/alice:/bin/fish
-bob:x:1001:100::/home/bob:/bin/bash
-broken line
-";
-        assert_eq!(user_of(passwd, 1000), Some("alice"));
-        assert_eq!(user_of(passwd, 1001), Some("bob"));
-        assert_eq!(user_of(passwd, 0), Some("root"));
-        assert_eq!(user_of(passwd, 1002), None);
-        assert_eq!(user_of("", 0), None);
+    fn a_user_the_name_service_knows_is_named() {
+        assert_eq!(
+            user_named(Ok(Some(user("alice"))), 1000),
+            Ok("alice".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_uid_without_an_entry_or_a_failed_lookup_is_an_error() {
+        assert!(user_named(Ok(None), 1000).is_err());
+        assert!(user_named(Ok(Some(user(""))), 1000).is_err());
+        assert!(user_named(Err(nix::errno::Errno::EIO), 1000).is_err());
+    }
+
+    #[test]
+    fn the_current_user_is_the_one_the_name_service_gives_for_the_uid() {
+        let expected = User::from_uid(Uid::from_raw(getuid().as_raw()));
+        if let Ok(Some(expected)) = expected {
+            assert_eq!(current_user(), Ok(expected.name));
+        }
     }
 
     #[test]
