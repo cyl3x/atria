@@ -35,8 +35,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use tokio::time::Instant;
 use tracing::debug;
 
 use crate::state::SensorReading;
@@ -349,6 +350,7 @@ impl Selection {
     /// probe answers `ENODATA`) is left out.
     pub(crate) fn read(&mut self, interval: Duration) -> Readings {
         self.read_timed(interval, &mut |path| {
+            // the tokio clock: a read takes no time on a paused one
             let start = Instant::now();
             let read = read_input(path);
             (read, start.elapsed())

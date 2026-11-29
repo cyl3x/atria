@@ -224,6 +224,14 @@ async fn read_once(inotify: &mut Inotify, count: usize) {
     }
 }
 
+/// A wall-aligned tick lands within the timer's resolution of its period.
+fn assert_tick(elapsed: Duration, period: Duration) {
+    assert!(
+        (period..period + Duration::from_millis(2)).contains(&elapsed),
+        "{elapsed:?} isn't a tick of {period:?}"
+    );
+}
+
 fn watch(fixture: &Fixture, relative: &str, mask: WatchMask) -> Inotify {
     let inotify = Inotify::init().unwrap();
     inotify.watches().add(fixture.path(relative), mask).unwrap();
@@ -284,7 +292,7 @@ async fn usage_is_read_at_once_and_cpu_usage_after_one_interval() {
         // CPU 0 busy all the time, CPU 1 idle all the time
         fixture.cpu(&[(200, 200, 1000), (150, 150, 400), (50, 50, 600)]);
         let snapshot = until(&mut running.snapshot, |snapshot| snapshot.cpu.is_some()).await;
-        assert_eq!(demanded.elapsed(), Duration::from_secs(2));
+        assert_tick(demanded.elapsed(), Duration::from_secs(2));
         assert_eq!(
             snapshot.cpu,
             Some(CpuUsage {
@@ -332,7 +340,7 @@ async fn only_the_selected_sensors_are_read_at_the_usage_interval_or_a_default()
         let started = Instant::now();
         running.mailbox.demand(reading(None, None, &["cpu"]));
         let snapshot = until(&mut running.snapshot, |snapshot| {
-            rows(snapshot, "cpu").is_some()
+            rows(snapshot, "cpu") == Some(vec![("coretemp".into(), 55.0)])
         })
         .await;
         read_once(&mut cpu, 1).await;
@@ -349,7 +357,7 @@ async fn only_the_selected_sensors_are_read_at_the_usage_interval_or_a_default()
                 .is_some_and(|rows| rows.iter().any(|(_, value)| (value - 56.0).abs() < 1e-9))
         })
         .await;
-        assert_eq!(started.elapsed(), Duration::from_secs(3));
+        assert_tick(started.elapsed(), Duration::from_secs(3));
         read_once(&mut cpu, 1).await;
         assert!(unread(&mut other));
 
@@ -373,7 +381,7 @@ async fn only_the_selected_sensors_are_read_at_the_usage_interval_or_a_default()
                 .is_some_and(|rows| rows.iter().any(|(_, value)| (value - 57.0).abs() < 1e-9))
         })
         .await;
-        assert_eq!(widened.elapsed(), Duration::from_secs(2));
+        assert_tick(widened.elapsed(), Duration::from_secs(2));
 
         // a selector that leaves the live set takes its answer with it
         running
@@ -430,7 +438,7 @@ async fn processes_are_listed_by_their_cpu_time_over_the_interval() {
             !snapshot.processes.is_empty()
         })
         .await;
-        assert_eq!(demanded.elapsed(), Duration::from_secs(1));
+        assert_tick(demanded.elapsed(), Duration::from_secs(1));
         assert_eq!(
             snapshot.processes,
             [
