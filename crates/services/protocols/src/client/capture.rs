@@ -1520,10 +1520,16 @@ mod tests {
         let live = wayland.client.capture.as_mut().expect("capture is live");
         live.still.pixels = Some(still(1));
         for round in 0..30 {
-            wayland
-                .client
-                .save_still(round, directory.path().join(format!("{round}.png")), None);
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            let file = directory.path().join(format!("{round}.png"));
+            wayland.client.save_still(round, file.clone(), None);
+            // each save ends before the next starts, so only finished work can be left behind
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !file.exists() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the still is saved");
         }
         let live = wayland.client.capture.as_ref().expect("capture is live");
         assert!(live.work.len() <= 2, "{} entries held", live.work.len());
