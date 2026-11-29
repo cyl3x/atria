@@ -133,6 +133,8 @@ export component BarModule inherits Rectangle {
     in property <bool> compact;
     in property <string> panel;
     in property <string> panel-data;
+    // what a test or a recording names it by: the dropdown it opens
+    in property <string> id: root.panel;
     // the button that opens the dropdown; a tray item with only a menu opens it with any
     in property <PointerEventButton> panel-button: PointerEventButton.left;
     in property <bool> panel-any-button;
@@ -186,6 +188,9 @@ export component BarModule inherits Rectangle {
     }
 
     height: Style.bar-height;
+    accessible-role: button;
+    accessible-id: root.id;
+    accessible-label: root.tooltip;
 
     // the highlight: a pill inside the island
     pill := Rectangle {

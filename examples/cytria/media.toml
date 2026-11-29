@@ -4,8 +4,32 @@
 # the icons of the applications, in the GTK setting the shell reads
 icon-theme = "Papirus"
 
+# the real programs the stories open
+# the recordings run at 1.2 times the written pace
+pace = 1.2
+programs = ["micro", "yazi", "eog", "mpd", "ncmpcpp", "mpd-mpris"]
+
+# the session draws this colour as its wallpaper: the bezel's corners are painted in it (settings.toml)
+background = "#28365a"
+
+# the on-screen keyboard types into the session's windows
+input-method = "always"
+
 # sway as the shell is meant to run: tiled windows with the gap and border the README names
 sway = [
+    "for_window [app_id=\"org.gnome.eog\"] floating enable",
+    "for_window [app_id=\"org.gnome.eog\"] resize set 1100 720",
+    "for_window [app_id=\"org.gnome.eog\"] move position center",
+    "focus_follows_mouse no",
+    "bindsym Mod4+space nop atria call menu-toggle launcher",
+    "bindsym Mod4+c nop atria call menu-toggle calculator",
+    "bindsym Mod4+Shift+e nop atria call menu-toggle power",
+    "bindsym Mod4+b nop atria call menu-toggle bluetooth",
+    "bindsym Mod4+Tab nop atria call switcher-show",
+    "bindsym Mod1+Tab nop atria call switcher-next",
+    "bindsym Mod4+k nop atria call toggle-keyboard",
+    "bindsym Shift+Print nop atria call screenshot tools",
+    "bindsym XF86AudioLowerVolume nop atria call volume-down",
     "gaps inner all set 8",
     "gaps outer all set 8",
     "default_border pixel 2",
@@ -25,10 +49,17 @@ between = [
     "settle",
 ]
 
+[settings]
+wallpaper = "#28365a"
+
+# a screenshot opens in the image viewer
+[settings.commands]
+screenshot-editor = "eog \"$1\""
+
 # the disc, filled as a power user's would be: only for the run, with tools that do nothing
 [[settings.toolbar]]
 tools = [
-    { icon = "", label = "Screenshot", description = "Pick a region, a window or the screen", exec = "true", key = "Shift Print" },
+    { icon = "", label = "Screenshot", description = "Pick a region, a window or the screen", exec = "atria msg call screenshot tools", key = "Shift Print" },
     { icon = "", label = "Screencast", description = "Choose what to share", exec = "true", key = "Super Shift c" },
     { icon = "", label = "Recorder", description = "Record the screen, again to stop", exec = "true", key = "Super Shift r" },
 ]
@@ -76,24 +107,93 @@ regular = ["#252C34", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#bd8df7", "#7
 bright = ["#383D46", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#f5a9e1", "#71d8eb", "#ffffff"]
 
 
-# the showcase: the launcher, a dropdown unfolding from the bar, the tool disc (the longest beat)
-# and a volume change, from the idle desktop back to it
+# the showcase: the media and audio dropdowns opened from the bar, the launcher from its key, the tool disc and its ring;
+# from the idle desktop back to it. Everything is the pointer's or a key's: the bindings are the README's; Next is undone, so the player is the first track again
 [[capture]]
 name = "showcase"
 kind = "gif"
 fps = 30
-mp4 = true
 budget = 8_000_000
 crop = "full"
 steps = [
-    "settle", "record", "wait 1000",
-    "call menu-toggle launcher", "wait 600", "type t", "wait 180", "type e", "wait 180", "type r", "wait 900",
-    "key Escape", "wait 800",
-    "call panel-toggle media", "wait 2400", "call panel-close", "wait 800",
-    "call toolbar-toggle", "wait 1600", "key Tab", "wait 500", "key Right", "wait 500", "key Right", "wait 500",
-    "key Up", "wait 1100", "key Escape", "wait 900",
-    "call volume-down", "wait 250", "call volume-down", "wait 1000",
-    "call volume-up", "wait 250", "call volume-up", "wait 2200",
+    "settle", "record", "wait 900",
+    "click atria-bar#media", "wait 1300",
+    "click \"atria-panel#label=Next track&role=button\"", "wait 900",
+    "click \"atria-panel#label=Previous track&role=button\"", "wait 800",
+    "click atria-bar#audio", "wait 1100",
+    "drag atria-panel#output-volume 1560,131", "wait 900",
+    "key Escape", "wait 400",
+    "chord Super+space", "wait 1200", "slowtype 90 ter", "wait 1100",
+    "key Escape", "wait 400",
+    "click atria-bar#tools", "wait 1300", "key Tab", "wait 600", "key Right", "wait 600", "key Right", "wait 600",
+    "key Up", "wait 1300", "key Escape", "wait 600",
+    "move 1919,1079", "wait 500", "pointer-off", "wait 500",
+    "stop",
+]
+
+# the tour, a working morning: each step follows from the one before. Pointer and keys throughout;
+# what no input reaches is a notification (an application sends it) or a fake (the charge, the
+# controller). Music starts paused: ncmpcpp plays it, mpd-mpris makes it the session's player.
+[[capture]]
+name = "tour"
+kind = "video"
+fps = 30
+crop = "full"
+windows = ["foot", "editor"]
+steps = [
+    "settle",
+    "sway exec \"busctl --user call org.mpris.MediaPlayer2.mpd /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause\"",
+    "sway [app_id=micro] focus", "settle", "record", "wait 800",
+    # a banner: read, then dismissed with its button; the calendar
+    "notify Calendar \"Standup in 10 minutes\" \"Room 4, the daily\" office-calendar", "wait 2000",
+    "click atria-notifications#label=Dismiss&role=button", "wait 700",
+    "click atria-bar#calendar", "wait 1200", "click atria-panel#next", "wait 1100",
+    "key Escape", "wait 400",
+    # the launcher starts Music; Enter plays the first track, and the module follows
+    "chord Super+space", "wait 1200", "slowtype 90 mus", "wait 900", "key Return", "wait 1700",
+    "key Return", "wait 1500",
+    "click atria-bar#media", "wait 1200",
+    "click atria-panel#label=Pause&role=button", "wait 1500",
+    "click \"atria-panel#label=Next track&role=button\"", "wait 1500",
+    "key Escape", "wait 400",
+    # headphones: the menu stays while they connect
+    "click atria-bar#bluetooth", "wait 1200",
+    "click \"atria-panel#device/00:1A:7D:DA:71:13/50:C2:ED:00:AA:11\"", "wait 2000",
+    "key Escape", "wait 400",
+    # the volume keys: the level edge
+    "key XF86AudioLowerVolume", "wait 150", "key XF86AudioLowerVolume", "wait 150", "key XF86AudioLowerVolume", "wait 900",
+    # the switcher to the terminal: a build, then the system module
+    "chord Super+Tab", "wait 1200", "click atria-switcher#label=~/demo&role=button", "wait 400",
+    "sway [title=~/demo] focus", "slowtype 90 cargo build --release", "key Return", "wait 1500",
+    "click atria-bar#system", "wait 1800",
+    "click atria-panel#by-memory", "wait 1500",
+    "key Escape", "wait 400",
+    # a signed commit and a privileged command: pinentry and polkit
+    "slowtype 90 git commit -S -m Notes", "key Return", "wait 1800",
+    "slowtype 90 correct horse", "key Return", "wait 1700",
+    "slowtype 90 pkexec systemctl restart cups", "key Return", "wait 1800",
+    "key Escape", "wait 1500",
+    # mail: read, then dismissed
+    "notify Mail \"Ada Lovelace\" \"Notes on the engine are attached\" internet-mail", "wait 2000",
+    "click atria-notifications#label=Dismiss&role=button", "wait 700",
+    # a sum for the notes: the calculator, then the editor with the on-screen keyboard
+    "chord Super+c", "wait 1200", "slowtype 90 3*42", "wait 1500", "key Escape", "wait 400",
+    "click 960,300", "wait 400", "chord Super+k", "wait 1200",
+    "click keyboard#key-1", "wait 100", "click keyboard#key-2", "wait 100", "click keyboard#key-6", "wait 1500",
+    "click keyboard#key-hide", "wait 600",
+    # the tool disc starts the screenshot; the window selection takes the editor, which opens in the viewer
+    "click atria-bar#tools", "wait 1400", "click atria-toolbar#label=Screenshot&role=button", "wait 1300",
+    "click atria-screenshot#label=Window&role=radio-button", "wait 900", "click 960,300", "wait 900",
+    "click atria-screenshot#label=Capture&role=button", "wait 2500",
+    "chord Ctrl+w", "wait 700",
+    # the battery runs low: its module
+    "fakes upower set 9 discharging", "wait 2000",
+    "click atria-notifications#label=Dismiss&role=button", "wait 700",
+    "click atria-bar#battery", "wait 1800", "click atria-panel#profile/power-saver", "wait 1500", "key Escape", "wait 400",
+    # a controller: the wheel, a pick
+    "fakes pad press guide", "wait 1300", "fakes pad stick 0.6 0.8", "wait 800", "fakes pad tap cross", "wait 1500",
+    "key Escape", "fakes pad release guide", "wait 400",
+    "move 1919,1079", "wait 400", "pointer-off", "wait 600",
     "stop",
 ]
 

@@ -438,6 +438,7 @@ export component Bar inherits ThemedWindow {
                 CustomModules { position: CustomPosition.stats; }
                 ScratchpadSlot { }
                 if Settings.toolbar.length > 0: BarModule {
+                    id: "tools";
                     glyph: "\u{f552}";
                     tint: Theme.palette.pink;
                     pad: Style.tool-padding;

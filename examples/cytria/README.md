@@ -7,9 +7,9 @@ A full shell for sway: a bar of islands with dropdowns, a launcher, a window swi
 
 ## Showcase
 
-The launcher, a dropdown unfolding from the bar, and the tool disc.
+The media and audio dropdowns opened from the bar, the launcher from its key, and the tool disc. [The full tour (MP4)](media/tour.mp4).
 
-<img src="media/showcase.gif" alt="The launcher, the media dropdown and the tool disc" width="100%">
+<img src="media/showcase.gif" alt="The media and audio dropdowns, the launcher and the tool disc" width="100%">
 
 ## Gallery
 
