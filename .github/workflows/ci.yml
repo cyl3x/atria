@@ -24,8 +24,8 @@ jobs:
       key: ${{ steps.plan.outputs.key }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
@@ -35,7 +35,7 @@ jobs:
           echo "key=nix-deps-${{ runner.os }}-$(nix eval --raw .#legacyPackages.x86_64-linux.ci.depsDrv | cut -d- -f1 | cut -d/ -f4)" >> "$GITHUB_OUTPUT"
           echo "matrix=$(nix eval --json .#legacyPackages.x86_64-linux.ci.matrix)" >> "$GITHUB_OUTPUT"
       # the Nix store through GitHub's documented cache API; Magic Nix Cache relies on an undocumented one
-      - uses: nix-community/cache-nix-action@135667ec418502fa5a3598af6fb9eb733888ce6a # v6.1.3
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: ${{ steps.plan.outputs.key }}
           # an older entry still holds the toolchain and most of the dependencies' inputs
@@ -55,18 +55,18 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.deps.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # the NixOS VM tests need /dev/kvm, which the runner has but only opens to root
       - name: Open KVM to the runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
-      - uses: nix-community/cache-nix-action@135667ec418502fa5a3598af6fb9eb733888ce6a # v6.1.3
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: ${{ needs.deps.outputs.key }}
           save: false
@@ -86,7 +86,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/e2e-evidence"
           sudo find /nix/var/nix/builds /tmp -maxdepth 3 \( -name e2e-evidence -o -name e2e-report.json \) -exec cp -r {} "$RUNNER_TEMP/e2e-evidence/" \; 2>/dev/null || true
           sudo chown -R "$USER" "$RUNNER_TEMP/e2e-evidence"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: e2e-evidence-${{ matrix.name }}
@@ -97,7 +97,7 @@ jobs:
       - name: Collect the bench report
         if: matrix.name == 'bench'
         run: cp -rL "$(nix build .#checks.x86_64-linux.bench --no-link --print-out-paths)" bench-report
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.name == 'bench'
         with:
           name: bench-report
@@ -108,10 +108,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # cargo reads the generated vendored crates for the metadata
       - run: tools/vendor.sh refresh
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       # the dev shell would build the headless tool too; deny needs only cargo for the metadata
       - name: Licences, advisories, bans, sources
         run: nix shell nixpkgs#cargo nixpkgs#cargo-deny --command cargo deny check
@@ -122,8 +122,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - run: nix build --print-build-logs .#checks.x86_64-linux.repo .#checks.x86_64-linux.options-doc
 
   # the pinned checksums against crates.io, and the series against the pinned sources: the sandbox has no network (docs/testing.md, "What CI enforces")
@@ -132,6 +132,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/vendor.sh refresh
       - run: tools/check-vendor.sh --upstream

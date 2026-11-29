@@ -5,6 +5,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']
+
   - package-ecosystem: cargo
     directory: /
     schedule:
@@ -15,6 +19,6 @@ updates:
           - minor
           - patch
     ignore:
-      - dependency-name: "slint*"
-      - dependency-name: "i-slint-*"
-      - dependency-name: "femtovg"
+      - dependency-name: 'slint*'
+      - dependency-name: 'i-slint-*'
+      - dependency-name: 'femtovg'
