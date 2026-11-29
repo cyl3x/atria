@@ -6,10 +6,11 @@
 import { AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, Lists, PointerInput, Screen, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureRegion, CaptureTarget } from "@atria/capture.slint";
 import { Clock } from "@atria/clock.slint";
+import { Compositor, CompositorWindow } from "@atria/compositor.slint";
 import { Exec } from "@atria/exec.slint";
+import { Images } from "@atria/images.slint";
 import { Notifications, NotificationUrgency } from "@atria/notifications.slint";
 import { Sources } from "@atria/sources.slint";
-import { Toplevel, Toplevels } from "@atria/toplevels.slint";
 import { Glyph, ShellWindow } from "widgets.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "theme.slint";
@@ -404,35 +405,51 @@ export component Screenshot inherits ShellWindow {
 
         if root.mode == "window": Rectangle {
             background: Theme.overview-bg;
-            property <[int]> shown: Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("output", Screen.name)]);
-            property <int> columns: max(1, min(shown.length, 4));
-            property <int> rows: ceil(shown.length / columns);
-            property <length> tile-width: min(320px, (parent.width - 200px) / columns - 24px);
-            property <length> tile-height: self.tile-width * 9 / 16;
+            property <int> current: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name), Lists.equals("visible", "true")]);
+            property <[CompositorWindow]> shown: Compositor.windows-of(self.current >= 0 ? Compositor.workspaces[self.current].id : "");
+            // the windows in a centred grid, each at its own shape: tall windows side by side, wide ones in near-square cells
+            property <bool> tall: self.shown.length > 0 && self.shown[0].height > self.shown[0].width;
+            property <float> columns: self.tall ? max(1, min(self.shown.length, 4)) : max(1, Math.ceil(Math.sqrt(self.shown.length)));
+            property <float> rows: max(1, Math.ceil(self.shown.length / self.columns));
+            property <length> gap: 24px;
+            property <length> top: 48px;
+            property <length> cell-width: (parent.width - 160px - (self.columns - 1) * self.gap) / self.columns;
+            property <length> cell-height: (parent.height - self.top - 190px - (self.rows - 1) * self.gap) / self.rows;
+            // the wallpaper, dimmed, shows in the gaps between the windows
+            if Settings.wallpaper != "": Image {
+                source: Images.cover(Settings.wallpaper, Screen.width, Screen.height);
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+                opacity: self.source.width > 0 ? 0.5 : 0;
+            }
             TouchArea { clicked => { root.picked = ""; } }
-            for index[at] in shown: tile := Rectangle {
-                property <Toplevel> window: Toplevels.toplevels[index];
-                property <bool> picked: root.picked == self.window.id;
-                width: parent.tile-width;
-                height: parent.tile-height;
-                x: (parent.width - parent.columns * (parent.tile-width + 24px) + 24px) / 2 + mod(at, parent.columns) * (parent.tile-width + 24px);
-                y: (parent.height - parent.rows * (parent.tile-height + 24px) + 24px) / 2 + floor(at / parent.columns) * (parent.tile-height + 24px);
+            for window[at] in shown: tile := Rectangle {
+                property <float> grid-row: Math.floor(at / parent.columns);
+                property <float> in-row: min(parent.columns, parent.shown.length - self.grid-row * parent.columns);
+                property <float> fit: min(parent.cell-width / 1px / window.width, parent.cell-height / 1px / window.height);
+                property <bool> picked: root.picked == window.id;
+                width: window.width * self.fit * 1px;
+                height: window.height * self.fit * 1px;
+                x: (parent.width - self.in-row * parent.cell-width - (self.in-row - 1) * parent.gap) / 2 + (at - self.grid-row * parent.columns) * (parent.cell-width + parent.gap) + (parent.cell-width - self.width) / 2;
+                y: parent.top + self.grid-row * (parent.cell-height + parent.gap) + (parent.cell-height - self.height) / 2;
+                visible: window.visible;
                 border-radius: Theme.small-radius;
                 background: Theme.thumb-bg;
                 border-width: Theme.shot-window-border;
-                border-color: self.picked ? Theme.accent : win-area.has-hover ? Theme.accent.darker(0.15) : transparent;
+                border-color: self.picked ? Theme.accent : win-area.has-hover ? Theme.accent.darker(0.15) : Theme.osd-text.with-alpha(0.2);
                 accessible-role: button;
-                accessible-label: self.window.title;
-                accessible-id: "shot-window/" + self.window.id;
+                accessible-label: window.title;
+                accessible-id: "shot-window/" + window.id;
                 accessible-checkable: true;
                 accessible-checked: self.picked;
-                accessible-action-default => { root.picked = self.window.id; }
+                accessible-action-default => { root.picked = window.id; }
 
                 Image {
-                    source: Capture.preview({ kind: CaptureKind.toplevel, id: tile.window.id }, tile.width, tile.height);
+                    source: Capture.preview({ kind: CaptureKind.toplevel, id: window.id }, tile.width, tile.height);
                     width: parent.width;
                     height: parent.height;
-                    image-fit: contain;
+                    image-fit: fill;
                 }
                 if tile.picked: Rectangle {
                     width: 24px;
@@ -451,7 +468,7 @@ export component Screenshot inherits ShellWindow {
                 win-area := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
-                        if tile.picked { root.take(false); } else { root.picked = tile.window.id; }
+                        if tile.picked { root.take(false); } else { root.picked = window.id; }
                     }
                 }
             }
