@@ -769,4 +769,29 @@ mod tests {
         let scan = scan(&backends(&[&missing, files.path()]));
         assert_eq!(ids(&scan), ["a.desktop"]);
     }
+
+    #[test]
+    fn directories_are_read_down_to_the_depth_limit_and_no_deeper() {
+        let files = directory(&[
+            (&format!("{}a.desktop", "d/".repeat(DEPTH)), &entry("")),
+            (&format!("{}b.desktop", "e/".repeat(DEPTH + 1)), &entry("")),
+        ]);
+        let scan = scan(&backends(&[files.path()]));
+        assert_eq!(ids(&scan), [format!("{}a.desktop", "d-".repeat(DEPTH))]);
+        // the ninth directory of the deeper tree is not entered
+        assert_eq!(scan.directories.len(), 2 * DEPTH);
+    }
+
+    #[test]
+    fn empty_keywords_are_not_indexed() {
+        let files = directory(&[("a.desktop", &entry("Keywords=editor;;text;\n"))]);
+        let scan = scan(&backends(&[files.path()]));
+        let keywords: Vec<String> = scan.applications[0]
+            .index
+            .keywords
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(keywords, ["editor", "text"]);
+    }
 }

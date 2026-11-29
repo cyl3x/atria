@@ -1280,6 +1280,58 @@ async fn an_answer_is_busy_until_the_request_ends_and_then_fails_not_found() {
 }
 
 #[tokio::test]
+async fn an_answer_fails_as_moved_on_when_another_identity_is_chosen_while_it_is_checked() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let polkitd = Polkitd::start(&bus.address).await.unwrap();
+        let mut running = start(&bus, Some(helper_that(dir.path(), "exec sleep 600")));
+        running.until_available().await;
+        running.mailbox.demand(placed());
+        registered(&polkitd).await;
+        let request = Request {
+            identities: vec![ROOT.into(), "unix-user:65534".into()],
+            cookie: Some("cookie-1".into()),
+            ..Request::default()
+        };
+        let _call = polkitd.begin(request).await.unwrap();
+        let request = asking(&mut running).await.request.unwrap();
+        let Some(other) = request
+            .identities
+            .iter()
+            .find(|identity| identity.name != request.identity)
+            .map(|identity| identity.name.clone())
+        else {
+            // the name service doesn't know the second user
+            return;
+        };
+
+        let key = tried(&running, &request.id.to_string(), "right");
+        until(&mut running.snapshot, |state| {
+            state
+                .request
+                .as_ref()
+                .is_some_and(|request| request.phase == Phase::Checking)
+        })
+        .await;
+        running.mailbox.act(SelectIdentity {
+            request_id: request.id.to_string(),
+            identity_id: other.0,
+        });
+        let value = running.attempt_ended(&key).await;
+        assert_eq!(
+            value
+                .failure::<PolkitFailureReason>()
+                .map(|failure| failure.reason),
+            Some(PolkitFailureReason::Failed),
+            "{value:?}"
+        );
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_helper_that_ends_without_a_verdict_fails_the_answer_ended_and_the_request_waits() {
     local(async {
         let bus = PrivateBus::start();

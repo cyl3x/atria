@@ -2136,4 +2136,24 @@ mod tests {
         assert_eq!(showing(&store), [first.0]);
         assert!(!get(&store, waiting).banner);
     }
+
+    #[test]
+    fn a_notification_withheld_by_do_not_disturb_never_waits_for_a_slot() {
+        let mut store = store();
+        let now = Instant::now();
+        store.set_rules(rules(5, 10, 1), now);
+        store.set_do_not_disturb(true, now);
+        let critical = notify(
+            &mut store,
+            Incoming {
+                urgency: Urgency::Critical,
+                ..incoming("critical")
+            },
+            now,
+        );
+        let withheld = notify(&mut store, incoming("withheld"), now);
+        store.dismiss(critical, now);
+        assert_eq!(showing(&store), Vec::<u32>::new());
+        assert!(!get(&store, withheld).banner);
+    }
 }

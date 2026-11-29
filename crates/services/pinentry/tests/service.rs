@@ -708,6 +708,40 @@ async fn quality_checks_wait_for_a_pause_in_typing() {
     .await;
 }
 
+#[tokio::test]
+async fn a_quality_check_needs_a_passphrase_request_with_a_bar() {
+    local(async {
+        let no_bar = pin_ask();
+        let confirmation = Ask {
+            mode: Some(Mode::Confirm),
+            quality_bar: Some("Quality:".into()),
+            ..pin_ask()
+        };
+        for (what, ask) in [("no bar", no_bar), ("a confirmation", confirmation)] {
+            let mut running = start().await;
+            let mut program = connect(&running).await;
+            program.send(&ToShell::Ask(Box::new(ask))).await;
+            until(&mut running.snapshot, |state| state.request.is_some()).await;
+            let id = current(&running);
+            running.mailbox.act(CheckQuality {
+                request_id: id.to_string(),
+                secret: secret("abc"),
+            });
+            sleep(atria_pinentry::QUALITY_PAUSE * 2).await;
+            running.mailbox.act(Cancel {
+                request_id: id.to_string(),
+            });
+            assert_eq!(
+                program.receive().await,
+                ToProgram::Answer(Reply::Cancelled),
+                "{what}"
+            );
+            running.shutdown().await;
+        }
+    })
+    .await;
+}
+
 /// What a program says before a `GETPIN` that gpg-agent allows an external cache for.
 fn cached_ask() -> Ask {
     Ask {
@@ -1275,6 +1309,24 @@ async fn a_request_with_a_timeout_stops_waiting_for_the_store_when_it_is_up() {
         )
         .await
         .unwrap();
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_request_with_a_timeout_waits_for_the_store_until_the_timeout_is_up() {
+    local(async {
+        let (running, _fake, _bus) = start_with_secrets(Item::Hangs).await;
+        let mut program = connect(&running).await;
+        let ask = Ask {
+            // far past the wait, so a slow machine can't reach it
+            timeout: 3,
+            ..cached_ask()
+        };
+        program.send(&ToShell::Ask(Box::new(ask))).await;
+        sleep(Duration::from_millis(500)).await;
+        assert!(shown_state(&running).request.is_none());
         running.shutdown().await;
     })
     .await;

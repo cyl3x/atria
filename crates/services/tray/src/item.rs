@@ -943,4 +943,142 @@ mod tests {
         assert_eq!(tooltip.text.chars().count(), MAX_TEXT_CHARS);
         assert!(tooltip.text.starts_with("line\nxx"));
     }
+
+    #[test]
+    fn the_mirror_takes_a_pixmap_and_a_megabyte_of_strings() {
+        assert_eq!(MAX_MIRRORED_BYTES, MAX_PIXMAP_BYTES + 1024 * 1024);
+    }
+
+    #[test]
+    fn each_signal_makes_its_own_properties_stale() {
+        for (signal, expected) in [
+            ("NewTitle", vec!["Title"]),
+            ("NewIcon", vec!["IconName", "IconPixmap", "IconThemePath"]),
+            (
+                "NewIconThemePath",
+                vec!["IconName", "IconPixmap", "IconThemePath"],
+            ),
+            (
+                "NewAttentionIcon",
+                vec!["AttentionIconName", "AttentionIconPixmap"],
+            ),
+            (
+                "NewOverlayIcon",
+                vec!["OverlayIconName", "OverlayIconPixmap"],
+            ),
+            ("NewToolTip", vec!["ToolTip"]),
+            ("NewStatus", vec!["Status"]),
+            ("NewMenu", vec!["ItemIsMenu", "Menu"]),
+        ] {
+            let groups = Groups::for_signal(signal).unwrap();
+            let mut names = groups.names();
+            names.extend(groups.typed_names());
+            names.sort_unstable();
+            assert_eq!(names, expected, "{signal}");
+        }
+        assert_eq!(Groups::for_signal("XAyatanaNewLabel"), None);
+    }
+
+    #[test]
+    fn only_the_icon_signals_make_an_icon_stale() {
+        for (signal, icon) in [
+            ("NewIcon", true),
+            ("NewIconThemePath", true),
+            ("NewAttentionIcon", true),
+            ("NewOverlayIcon", true),
+            ("NewTitle", false),
+            ("NewToolTip", false),
+            ("NewStatus", false),
+            ("NewMenu", false),
+        ] {
+            let groups = Groups::for_signal(signal).unwrap();
+            assert_eq!(groups.has_icon(), icon, "{signal}");
+        }
+        let title = Groups::for_signal("NewTitle").unwrap();
+        let overlay = Groups::for_signal("NewOverlayIcon").unwrap();
+        assert!(title.with(overlay).has_icon());
+        assert!(!Groups::default().has_icon());
+    }
+
+    #[test]
+    fn a_typed_read_fills_the_slot_of_its_pixmap() {
+        let pixels = argb_to_pixels(1, 1, &[0xff, 1, 2, 3]).unwrap();
+        for name in ["IconPixmap", "AttentionIconPixmap", "OverlayIconPixmap"] {
+            let mut typed = Typed::default();
+            typed.set(Read::Pixmap(name, Some(pixels.clone())));
+            let slots = [&typed.icon, &typed.attention, &typed.overlay];
+            let filled: Vec<bool> = slots.iter().map(|slot| slot.is_some()).collect();
+            let expected = match name {
+                "IconPixmap" => [true, false, false],
+                "AttentionIconPixmap" => [false, true, false],
+                _ => [false, false, true],
+            };
+            assert_eq!(filled, expected, "{name}");
+        }
+    }
+
+    fn tracked_with(icons: [Option<&str>; 3], theme_path: Option<&str>) -> Tracked {
+        let address = Address::parse(":1.5/StatusNotifierItem", None).unwrap();
+        let mut tracked = Tracked::new(address, OwnedUniqueName::try_from(":1.5").unwrap());
+        let [icon, attention_icon, overlay_icon] = icons.map(|name| {
+            name.map(|name| Icon {
+                name: name.to_owned(),
+                pixels: None,
+            })
+        });
+        tracked.item = Some(Item {
+            icon,
+            attention_icon,
+            overlay_icon,
+            icon_theme_path: theme_path.map(PathBuf::from),
+            ..nothing()
+        });
+        tracked
+    }
+
+    #[test]
+    fn only_icon_names_that_name_files_are_loaded_without_a_theme_path() {
+        let tracked = tracked_with(
+            [Some("/opt/a.png"), Some("file:///opt/b.png"), Some("plain")],
+            None,
+        );
+        assert_eq!(tracked.file_names(), ["/opt/a.png", "file:///opt/b.png"]);
+    }
+
+    #[test]
+    fn a_theme_path_makes_every_named_icon_loadable_once() {
+        let tracked = tracked_with([Some("plain"), Some("plain"), Some("")], Some("/opt/icons"));
+        assert_eq!(tracked.file_names(), ["plain"]);
+        let tracked = tracked_with([Some("/opt/a.png"), Some("/opt/a.png"), None], None);
+        assert_eq!(tracked.file_names(), ["/opt/a.png"]);
+    }
+
+    #[test]
+    fn a_category_is_read_by_its_name() {
+        assert_eq!(category(Some("Communications")), Category::Communications);
+        assert_eq!(category(Some("SystemServices")), Category::SystemServices);
+        assert_eq!(category(Some("Hardware")), Category::Hardware);
+        assert_eq!(category(None), Category::ApplicationStatus);
+    }
+
+    #[test]
+    fn of_equal_pixmaps_the_first_is_kept() {
+        let first = [0xff, 1, 2, 3];
+        let second = [0xff, 4, 5, 6];
+        let pixmaps = [pixmap(1, 1, &first), pixmap(1, 1, &second)];
+        for size in [1, 16] {
+            let pixels = best_pixmap(&pixmaps, size).unwrap();
+            assert_eq!(pixels.rgba(), [1, 2, 3, 0xff], "size {size}");
+        }
+    }
+
+    #[test]
+    fn a_pixmap_with_a_side_of_zero_is_skipped() {
+        let data = [0xff, 1, 2, 3];
+        for empty in [pixmap(0, 4, &[]), pixmap(4, 0, &[])] {
+            let pixmaps = [empty, pixmap(1, 1, &data)];
+            let pixels = best_pixmap(&pixmaps, 0).unwrap();
+            assert_eq!(pixels.rgba(), [1, 2, 3, 0xff]);
+        }
+    }
 }

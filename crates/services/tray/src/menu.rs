@@ -803,4 +803,94 @@ mod tests {
         let large = png(1024, 1024, png::ColorType::Rgba, &vec![0; 1024 * 1024 * 4]);
         assert!(decode_png(&large, usize::MAX).is_none());
     }
+
+    #[test]
+    fn a_toggle_state_is_read_by_its_number() {
+        for (state, expected) in [
+            (Some(0), ToggleState::Off),
+            (Some(1), ToggleState::On),
+            (Some(-1), ToggleState::Indeterminate),
+            (None, ToggleState::Indeterminate),
+        ] {
+            assert_eq!(
+                toggle(Some("checkmark"), state),
+                Toggle::Checkmark(expected)
+            );
+            assert_eq!(toggle(Some("radio"), state), Toggle::Radio(expected));
+        }
+        assert_eq!(toggle(None, Some(1)), Toggle::None);
+    }
+
+    #[test]
+    fn a_child_that_is_not_a_node_is_skipped_with_its_siblings_kept() {
+        let kept = node(2, vec![("label", Variant::from("Kept"))], vec![]);
+        let root = (
+            0,
+            HashMap::new(),
+            vec![Variant::from("junk"), Variant::from(kept)],
+        );
+        let entries = read(root);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].label, "Kept");
+    }
+
+    /// A PNG of one pixel row, with the pixel format the test gives.
+    fn png_of(
+        color: png::ColorType,
+        depth: png::BitDepth,
+        palette: Option<&[u8]>,
+        data: &[u8],
+        width: u32,
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, 1);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        if let Some(palette) = palette {
+            encoder.set_palette(palette);
+        }
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(data).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    #[test]
+    fn png_pixels_of_any_depth_and_palette_are_decoded_to_eight_bit_rgba() {
+        let sixteen = png_of(
+            png::ColorType::Rgba,
+            png::BitDepth::Sixteen,
+            None,
+            &[0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xff, 0xff],
+            1,
+        );
+        let pixels = decode_png(&sixteen, usize::MAX).unwrap();
+        assert_eq!(pixels.rgba(), [0x12, 0x56, 0x9a, 0xff]);
+
+        let palette = png_of(
+            png::ColorType::Indexed,
+            png::BitDepth::Eight,
+            Some(&[10, 20, 30, 40, 50, 60]),
+            &[1],
+            1,
+        );
+        let pixels = decode_png(&palette, usize::MAX).unwrap();
+        assert_eq!(pixels.rgba(), [40, 50, 60, 0xff]);
+
+        // 1 bit a pixel, eight pixels in a byte
+        let bits = png_of(
+            png::ColorType::Grayscale,
+            png::BitDepth::One,
+            None,
+            &[0b1010_0000],
+            4,
+        );
+        let pixels = decode_png(&bits, usize::MAX).unwrap();
+        assert_eq!(
+            pixels.rgba(),
+            [
+                255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255
+            ]
+        );
+    }
 }

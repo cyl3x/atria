@@ -695,7 +695,7 @@ mod tests {
     use super::*;
     use crate::helper::Helper;
     use crate::machine::Entry;
-    use crate::state::{Identity, Phase};
+    use crate::state::{Identity, Phase, Secret};
 
     type Done = Box<dyn FnOnce(Presented) + Send>;
 
@@ -963,5 +963,67 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::NoHelper { .. }), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_wait_that_gave_up_for_another_request_cancels_nothing() {
+        let bus = PrivateBus::start();
+        let _polkitd = Polkitd::start(&bus.address).await.unwrap();
+        let dir = TempDir::new().unwrap();
+        let (mut polkit, mut ctx) = started(&bus, &dir, Script::ui([None])).await;
+        ctx.set_demand(placed());
+        let (outcome, _answer) = oneshot::channel();
+        polkit
+            .call(
+                Call::Begin {
+                    entry: entry("cookie-1"),
+                    outcome,
+                },
+                &mut ctx,
+            )
+            .await;
+        polkit
+            .presentation(Ok((99, Waited::Nobody)), &mut ctx)
+            .await;
+        assert!(ctx.published().request.is_some());
+    }
+
+    async fn heard(polkit: &mut Polkit) -> Option<(u64, Heard)> {
+        poll_fn(|cx| polkit.heard.poll_recv(cx)).await
+    }
+
+    #[tokio::test]
+    async fn a_helper_reads_until_its_verdict_and_stop_ends_it() {
+        let bus = PrivateBus::start();
+        let _polkitd = Polkitd::start(&bus.address).await.unwrap();
+        let dir = TempDir::new().unwrap();
+        let (mut polkit, _ctx) = started(&bus, &dir, Script::ui([])).await;
+        let user = UserName("alice".into());
+        let cookie = Cookie("cookie-1".into());
+
+        polkit.start_helper(1, &user, &cookie).await.unwrap();
+        assert!(matches!(
+            heard(&mut polkit).await,
+            Some((1, Heard::Line(Line::Prompt(_))))
+        ));
+        let Some(session) = &mut polkit.helper else {
+            panic!("the helper runs");
+        };
+        session.writer.secret(&Secret::from("pw")).await.unwrap();
+        assert!(matches!(
+            heard(&mut polkit).await,
+            Some((1, Heard::Line(Line::Success)))
+        ));
+        let Some(session) = polkit.helper.take() else {
+            panic!("the helper runs");
+        };
+        timeout(Duration::from_secs(5), session.reader)
+            .await
+            .expect("the reader ends with the verdict")
+            .unwrap();
+
+        polkit.start_helper(2, &user, &cookie).await.unwrap();
+        polkit.stop();
+        assert!(polkit.helper.is_none());
     }
 }

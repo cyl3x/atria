@@ -475,3 +475,20 @@ pub struct ParameterDef {
     /// Its value in an element that doesn't set it: the activity's [`Default`].
     pub default: Value,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_function_of_a_global_without_a_reason_is_busy_or_done() {
+        assert_eq!(
+            Progress::<Unreported>::Busy.plain_value(),
+            AttemptValue::BUSY
+        );
+        assert_eq!(
+            Progress::<Unreported>::Done.plain_value(),
+            AttemptValue::DONE
+        );
+    }
+}
