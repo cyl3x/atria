@@ -71,6 +71,58 @@ impl PointerAt {
     }
 }
 
+/// The keys a step pressed, shown at the bottom of the picture from the press to [`CAPTION_HOLD`]
+/// after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Caption {
+    pub(crate) at: Instant,
+    pub(crate) text: String,
+}
+
+const CAPTION_HOLD: Duration = Duration::from_millis(600);
+
+/// How a `key` or `chord` step reads on screen: `Super+space` as `Super + Space`.
+pub(crate) fn caption_text(keys: &str) -> String {
+    let name = |key: &str| match key {
+        "XF86AudioLowerVolume" => "Volume Down".to_owned(),
+        "XF86AudioRaiseVolume" => "Volume Up".to_owned(),
+        "XF86AudioMute" => "Mute".to_owned(),
+        "Escape" => "Esc".to_owned(),
+        "Return" => "Enter".to_owned(),
+        "space" => "Space".to_owned(),
+        key => {
+            let mut chars = key.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+    };
+    keys.split('+').map(name).collect::<Vec<_>>().join(" + ")
+}
+
+/// The drawtext filters that show `captions` at the bottom centre, with times relative to `start`.
+fn caption_filters(start: Instant, captions: &[Caption]) -> String {
+    let mut filters = String::new();
+    for caption in captions {
+        let from = caption.at.saturating_duration_since(start).as_secs_f64();
+        let to = from + CAPTION_HOLD.as_secs_f64();
+        let text: String = caption
+            .text
+            .chars()
+            .filter(|character| {
+                character.is_alphanumeric() || *character == ' ' || *character == '+'
+            })
+            .collect();
+        write!(
+            filters,
+            ",drawtext=font=sans:text='{text}':fontcolor=white:fontsize=h/32:box=1:boxcolor=black@0.65:boxborderw=14:x=(w-text_w)/2:y=h-text_h-h/20:enable='between(t,{from:.3},{to:.3})'"
+        )
+        .unwrap_or_default();
+    }
+    filters
+}
+
 /// Frames compressed at once; a grab takes about as long as two compressions.
 const WORKERS: usize = 3;
 
@@ -253,7 +305,7 @@ impl Recorder {
 
     /// Ends the grabbing and assembles `out`: the frames' size in pixels, their count and the
     /// file's size in bytes.
-    pub(crate) fn stop(self, out: &Path) -> Result<Assembled, String> {
+    pub(crate) fn stop(self, out: &Path, captions: &[Caption]) -> Result<Assembled, String> {
         self.stop.store(true, Ordering::Relaxed);
         let Self {
             thread,
@@ -266,7 +318,8 @@ impl Recorder {
             .join()
             .map_err(|_error| "the grabber panicked".to_owned())
             .and_then(|done| done);
-        let made = grabbed.and_then(|grabbed| assemble(&grabbed, &dir, scale, encoding, out));
+        let made =
+            grabbed.and_then(|grabbed| assemble(&grabbed, &dir, scale, encoding, out, captions));
         drop(fs::remove_dir_all(&dir));
         made
     }
@@ -279,6 +332,7 @@ fn assemble(
     scale: u32,
     encoding: Encoding,
     out: &Path,
+    captions: &[Caption],
 ) -> Result<Assembled, String> {
     {
         let Grabbed { frames, size } = grabbed;
@@ -323,8 +377,11 @@ fn assemble(
             .map_err(|error| error.to_string())?;
         }
         fs::write(&list, text).map_err(|error| format!("{}: {error}", list.display()))?;
+        let drawn = frames
+            .first()
+            .map_or_else(String::new, |first| caption_filters(first.at, captions));
         let filter = format!(
-            "fps={fps},split[a][b];[a]palettegen=stats_mode=diff[p];\
+            "fps={fps}{drawn},split[a][b];[a]palettegen=stats_mode=diff[p];\
              [b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
         );
         if !video {
@@ -332,7 +389,8 @@ fn assemble(
         }
         if mp4 || video {
             // H.264 in yuv420p needs even sides
-            let filter = format!("fps={fps},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p");
+            let filter =
+                format!("fps={fps}{drawn},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p");
             let args = [
                 "-vf",
                 &filter,
@@ -575,6 +633,27 @@ impl Sprite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_read_as_a_person_names_them() {
+        assert_eq!(caption_text("Super+space"), "Super + Space");
+        assert_eq!(caption_text("Shift+Print"), "Shift + Print");
+        assert_eq!(caption_text("Escape"), "Esc");
+        assert_eq!(caption_text("XF86AudioLowerVolume"), "Volume Down");
+        assert_eq!(caption_text("Alt+Tab"), "Alt + Tab");
+    }
+
+    #[test]
+    fn a_caption_shows_from_the_press_for_600_ms() {
+        let start = Instant::now();
+        let caption = Caption {
+            at: start + Duration::from_millis(1500),
+            text: "Super + Space".to_owned(),
+        };
+        let filters = caption_filters(start, &[caption]);
+        assert!(filters.contains("between(t,1.500,2.100)"), "{filters}");
+        assert!(filters.contains("text='Super + Space'"), "{filters}");
+    }
 
     fn frame(width: u32, height: u32, grey: u8) -> Vec<u8> {
         let mut data = format!("P6\n{width} {height}\n255\n").into_bytes();

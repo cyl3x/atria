@@ -19,13 +19,19 @@
 //!   `NAMESPACE#*`), `margin` and `steps` (listed in `flow.rs`). A gif takes `fps` (15 or 30),
 //!   `budget` (bytes, 1.5 MB by default) and `mp4 = true`, and draws the pointer. `sway output *
 //!   resolution WxH` resizes the output.
+//! - **Pace:** `pace = 1.2` runs the recordings 1.2 times as fast as written: every wait, glide, dwell
+//!   and typing pause divides by it, and stills and the shell's own animations keep their time.
+//! - **Wallpaper:** the session draws the generated picture with swaybg; `background = "#rrggbb"` draws
+//!   that colour instead, for a shell that paints its corners in it. The shell runs with
+//!   `ATRIA_INPUT_METHOD` of the flow's `input-method` (`always`: its on-screen keyboard types into
+//!   the session's windows), unset by default.
 //! - **Video:** `kind = "video"` makes an MP4 alone, no budget.
 //! - **GPU:** with `gpu = true` (the default) or `--gpu`, the session's sway renders on a render
 //!   node and the gifs and videos run the shell with `ATRIA_RENDERER=gpu`; `--software` and
 //!   `gpu = false` turn it off. The stills stay on the software renderer.
 //! - **Pointer steps:** the pointer is a person's. `move PLACE [MS]` glides there (minimum-jerk
-//!   ease on a slight curve, 250 to 700 ms by distance unless given, sampled every 8 ms);
-//!   `click`, `rightclick` glide, rest 140 ms and press for 80 ms; `hover PLACE [MS]` rests (600
+//!   ease on a slight curve, 250 to 650 ms by distance unless given, sampled every 8 ms);
+//!   `click`, `rightclick` glide, rest 120 ms and press for 80 ms; `hover PLACE [MS]` rests (600
 //!   by default); `scroll PLACE NOTCHES` turns the wheel a notch every 90 ms; `drag FROM TO`
 //!   holds the button between two places. A `PLACE` is `NAMESPACE#ID`, `NAMESPACE#label=TEXT` or
 //!   `X,Y` on the layout. `slowtype MS TEXT` types about `MS` apart with a jitter fixed by the
@@ -34,6 +40,8 @@
 //!   starts the listed `examples`, each staged at `~/atria/examples/NAME` with its own
 //!   `[settings]`. A capture with `shell = "none"` reaches whichever shell answers the session's
 //!   socket (steps `slowtype`, `wait-up`, `wait-gone`, `pointer-off`).
+//! - **Key captions:** a `key` or `chord` step shows its keys (`Super + Space`) at the bottom centre
+//!   of gifs and videos, from the press to 600 ms after; typed text and stills have none.
 //! - **Placement:** before every shot and at both ends of a gif, windows must lie inside their
 //!   output, edge windows touch their edge and no named element is clipped.
 //! - **Isolation:** private user, pid, mount and UTS namespaces (host name `demo`; memory,
@@ -50,13 +58,14 @@
     reason = "a command line tool reports on its terminal"
 )]
 
+mod apps;
 mod check;
 mod driver;
 mod flow;
 mod motion;
 mod record;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -70,8 +79,8 @@ use atria_e2e::{Bounds, Button, Locator, Pointer, Session, Shell, fakes};
 use serde_json::json;
 
 use flow::{Flow, Kind, Place, Plan, ShellKind, Step, Target, merge_settings};
-use motion::{Glide, typing_pauses};
-use record::{Encoding, PointerAt, Recorder};
+use motion::{Glide, faster, typing_pauses};
+use record::{Caption, Encoding, PointerAt, Recorder, caption_text};
 
 /// How long no window may have drawn for a picture to count as at rest.
 const REST: Duration = Duration::from_millis(300);
@@ -80,7 +89,7 @@ const SETTLE_WITHIN: Duration = Duration::from_secs(20);
 /// How often a glide moves the pointer: faster than any capture's frame rate.
 const GLIDE_TICK: Duration = Duration::from_millis(8);
 /// The pointer's rest on a target before a press, and how long a click holds the button.
-const DWELL: Duration = Duration::from_millis(140);
+const DWELL: Duration = Duration::from_millis(120);
 const PRESS: Duration = Duration::from_millis(80);
 /// The time between the notches of a scroll.
 const NOTCH: Duration = Duration::from_millis(90);
@@ -214,6 +223,16 @@ struct Run<'a> {
     notified: RefCell<Vec<Sent>>,
     /// The `notify-send` processes that wait for their banner's buttons.
     holding: RefCell<Vec<Held>>,
+    /// The keys pressed since the recording began.
+    captions: RefCell<Vec<Caption>>,
+    /// The flow's pace, and the pace of the capture that runs: recordings take the flow's, stills
+    /// wait as long as their animations need.
+    flow_pace: f64,
+    pace: Cell<f64>,
+    /// What to run when a notification's button is pressed: its key and a command.
+    on_action: Arc<Actions>,
+    /// Whether a capture has replaced the session's demo windows.
+    arranged: RefCell<Option<Vec<String>>>,
 }
 
 /// What a capture made.
@@ -244,6 +263,7 @@ fn run() -> Result<bool, String> {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "the run's sequence")]
 fn capture(arguments: Arguments) -> Result<bool, String> {
     let Arguments {
         example,
@@ -256,6 +276,8 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
     let flow = Flow::load(&text).map_err(|error| format!("{}: {error}", flow_path.display()))?;
     let between = flow.between()?;
     let settings = flow.settings;
+    let input_method = flow.input_method.clone();
+    let flow_pace = flow.pace;
     let plans = flow
         .capture
         .into_iter()
@@ -312,6 +334,7 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
             &example,
             theme.as_deref().map(|_| config_home.as_path()),
             gpu,
+            input_method.as_deref(),
         );
         let run = Run {
             shell: &shell,
@@ -321,6 +344,11 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
             pointer: Arc::clone(&pointer),
             notified: RefCell::new(Vec::new()),
             holding: RefCell::new(Vec::new()),
+            captions: RefCell::new(Vec::new()),
+            flow_pace,
+            pace: Cell::new(1.0),
+            on_action: Arc::new(Mutex::new(Vec::new())),
+            arranged: RefCell::new(None),
         };
         if !compositor_set {
             for command in &flow.sway {
@@ -351,7 +379,13 @@ fn capture(arguments: Arguments) -> Result<bool, String> {
 
 /// Starts the shell of `kind` on `config`, or attaches to whichever one the terminal starts.
 /// `config_home` holds the GTK settings that name the icon theme, when there is one.
-fn launch(kind: ShellKind, config: &Path, config_home: Option<&Path>, gpu: bool) -> Shell {
+fn launch(
+    kind: ShellKind,
+    config: &Path,
+    config_home: Option<&Path>,
+    gpu: bool,
+    input_method: Option<&str>,
+) -> Shell {
     let (name, var, config_first) = match kind {
         ShellKind::Atria => ("atria", "MEDIA_ATRIA", false),
         ShellKind::LockShell => ("lock-shell", "MEDIA_LOCK_SHELL", true),
@@ -361,6 +395,11 @@ fn launch(kind: ShellKind, config: &Path, config_home: Option<&Path>, gpu: bool)
     let mut builder = Shell::builder(&binary, config);
     if gpu {
         builder = builder.env("ATRIA_RENDERER", "gpu");
+    }
+    // the programs the shell starts read the settings in the config home's keyfile
+    builder = builder.env("GSETTINGS_BACKEND", "keyfile");
+    if let Some(policy) = input_method.filter(|_policy| kind == ShellKind::Atria) {
+        builder = builder.env("ATRIA_INPUT_METHOD", policy);
     }
     // the session's fresh home, where the runner put the wallpaper, rather than a directory of the
     // shell's own
@@ -490,6 +529,32 @@ fn sent_id(output: &str) -> Option<u32> {
     output.trim().parse().ok()
 }
 
+/// The commands to run for a notification's buttons: the button's key and a program with its arguments.
+type Actions = Mutex<Vec<(String, Vec<String>)>>;
+
+/// Runs the command registered for each key the notification's sender prints.
+fn run_on_action(mut reader: BufReader<std::process::ChildStdout>, actions: &Actions) {
+    let mut line = String::new();
+    while reader.read_line(&mut line).is_ok_and(|read| read > 0) {
+        let key = line.trim();
+        let command = actions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(wanted, _command)| wanted == key)
+            .map(|(_key, command)| command.clone());
+        if let Some((program, args)) = command.as_ref().and_then(|command| command.split_first()) {
+            drop(
+                Command::new(program)
+                    .args(args)
+                    .stdin(Stdio::null())
+                    .status(),
+            );
+        }
+        line.clear();
+    }
+}
+
 /// A child process that ends with its owner, by its handle.
 struct Held(Child);
 
@@ -572,8 +637,14 @@ impl Run<'_> {
     /// Makes one capture, then brings the shell back to rest whatever happened, and reports it.
     fn one(&self, plan: &Plan, between: &[Step]) -> serde_json::Value {
         let started = Instant::now();
-        let made =
-            guarded(|| self.rest_pointer(plan)).and_then(|()| guarded(|| self.capture(plan)));
+        self.pace.set(if plan.capture.kind.records() {
+            self.flow_pace
+        } else {
+            1.0
+        });
+        let made = guarded(|| self.arrange(plan))
+            .and_then(|()| guarded(|| self.rest_pointer(plan)))
+            .and_then(|()| guarded(|| self.capture(plan)));
         // a banner of this capture is not in the next one's picture
         self.end_notifications();
         let rest = guarded(|| self.steps(between));
@@ -582,12 +653,78 @@ impl Run<'_> {
         result(plan, self.scale, made)
     }
 
+    /// Replaces the session's demo windows with the ones the capture names, when they differ from
+    /// the ones the last capture had. A later capture can't get the demo windows back.
+    fn arrange(&self, plan: &Plan) -> Result<(), String> {
+        let name = &plan.capture.name;
+        let Some(wanted) = &plan.capture.windows else {
+            return if self.arranged.borrow().is_some() {
+                Err(format!(
+                    "capture {name} wants the session's demo windows, which an earlier capture replaced: list it before"
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        if self.arranged.borrow().as_ref() == Some(wanted) {
+            return Ok(());
+        }
+        // `kill` fails when no window is left
+        drop(self.session.try_swaymsg(&["[app_id=\".*\"]", "kill"]));
+        self.wait_for_windows(0, true)?;
+        let work = env::var("MEDIA_WORK").map_err(|_error| "MEDIA_WORK is not set".to_owned())?;
+        let home = env::var("HOME").map_err(|_error| "HOME is not set".to_owned())?;
+        for (at, window) in wanted.iter().enumerate() {
+            let words = apps::window_words(window, Path::new(&work), Path::new(&home))
+                .ok_or_else(|| format!("no window called {window}"))?;
+            let Some((program, args)) = words.split_first() else {
+                continue;
+            };
+            let mut command = Command::new(program);
+            command.args(args);
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|error| format!("starting {window}: {error}"))?;
+            self.wait_for_windows(at + 1, false)?;
+        }
+        if wanted.iter().any(|window| window == "foot") {
+            self.session.try_swaymsg(&["[app_id=foot]", "focus"])?;
+        }
+        *self.arranged.borrow_mut() = Some(wanted.clone());
+        self.settle()
+    }
+
+    /// Waits until the session has `count` windows with an app id (`exactly`), or at least so many.
+    fn wait_for_windows(&self, count: usize, exactly: bool) -> Result<(), String> {
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            // this process runs in the session: its environment names the compositor
+            let now = Command::new("swaymsg")
+                .args(["-t", "get_tree"])
+                .output()
+                .ok()
+                .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+                .map_or(0, |tree| driver::app_windows(&tree));
+            if if exactly { now == count } else { now >= count } {
+                return Ok(());
+            }
+            if Instant::now() > until {
+                return Err(format!("{count} windows did not show within 30 s"));
+            }
+            pause(Duration::from_millis(150));
+        }
+    }
+
     fn locator(&self, namespace: &str, target: &Target) -> Locator {
         let window = self.shell.window(namespace);
         match target {
             Target::Id(id) => window.id(id),
             Target::Label(label) => window.label(label),
             Target::Role(role) => window.role(role),
+            Target::LabelRole(label, role) => window.label(label).with_role(role),
         }
     }
 
@@ -608,7 +745,7 @@ impl Run<'_> {
             )
         };
         let (from, to) = (inside(from), inside(to));
-        let glide = Glide::new(from, to, millis);
+        let glide = Glide::new(from, to, millis).faster(self.pace.get());
         if glide.is_still() {
             if from != to {
                 pointer.move_to(to.0, to.1);
@@ -644,12 +781,17 @@ impl Run<'_> {
         }
     }
 
+    /// Waits `duration` at the capture's pace.
+    fn beat(&self, duration: Duration) {
+        pause(faster(duration, self.pace.get()));
+    }
+
     fn click(&self, place: &Place, button: Button) {
         self.reach(place, None);
-        pause(DWELL);
+        self.beat(DWELL);
         let pointer = self.session.pointer();
         pointer.press(button);
-        pause(PRESS);
+        self.beat(PRESS);
         pointer.release(button);
     }
 
@@ -737,23 +879,23 @@ impl Run<'_> {
             Step::RightClick(place) => self.click(place, Button::Right),
             Step::Hover(place, millis) => {
                 self.reach(place, None);
-                pause(Duration::from_millis(*millis));
+                self.beat(Duration::from_millis(*millis));
             }
             Step::Scroll(place, notches) => {
                 self.reach(place, None);
-                pause(DWELL);
+                self.beat(DWELL);
                 for _ in 0..notches.unsigned_abs() {
                     self.session.pointer().scroll(notches.signum());
-                    pause(NOTCH);
+                    self.beat(NOTCH);
                 }
             }
             Step::Drag(from, to) => {
                 self.reach(from, None);
-                pause(DWELL);
+                self.beat(DWELL);
                 self.session.pointer().press(Button::Left);
-                pause(PRESS);
+                self.beat(PRESS);
                 self.reach(to, None);
-                pause(PRESS);
+                self.beat(PRESS);
                 self.session.pointer().release(Button::Left);
             }
             _ => {}
@@ -781,12 +923,21 @@ impl Run<'_> {
                     self.shell
                         .keyboard()
                         .type_text(character.encode_utf8(&mut buffer));
-                    pause(Duration::from_millis(after));
+                    self.beat(Duration::from_millis(after));
                 }
             }
-            Step::Key(key) => self.shell.keyboard().key(key),
-            Step::Chord(chord) => self.shell.keyboard().chord(chord),
-            Step::Wait(millis) => pause(Duration::from_millis(*millis)),
+            Step::Key(keys) | Step::Chord(keys) => {
+                self.captions.borrow_mut().push(Caption {
+                    at: Instant::now(),
+                    text: caption_text(keys),
+                });
+                if matches!(step, Step::Key(_)) {
+                    self.shell.keyboard().key(keys);
+                } else {
+                    self.shell.keyboard().chord(keys);
+                }
+            }
+            Step::Wait(millis) => self.beat(Duration::from_millis(*millis)),
             Step::Settle => self.settle()?,
             Step::WaitUp => self.wait_up()?,
             Step::WaitGone => self.wait_gone()?,
@@ -841,6 +992,11 @@ impl Run<'_> {
                     .success()
                     .ok_or_else(|| format!("wl-copy: {copied}"))?;
             }
+            Step::WhenAction(key, command) => self
+                .on_action
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((key.clone(), command.clone())),
             Step::Record | Step::Stop => {}
         }
         self.pointer.set(Pointer::position());
@@ -874,8 +1030,9 @@ impl Run<'_> {
             .map(Held)
             .map_err(|error| format!("running notify-send: {error}"))?;
         let mut printed = String::new();
-        if let Some(stdout) = child.0.stdout.take() {
-            BufReader::new(stdout)
+        let mut reader = child.0.stdout.take().map(BufReader::new);
+        if let Some(reader) = reader.as_mut() {
+            reader
                 .read_line(&mut printed)
                 .map_err(|error| format!("reading notify-send: {error}"))?;
         }
@@ -889,6 +1046,11 @@ impl Run<'_> {
             }
         } else {
             self.holding.borrow_mut().push(child);
+            // the pressed button's key is the next line; the pipe closes when the capture ends
+            if let Some(reader) = reader {
+                let actions = Arc::clone(&self.on_action);
+                std::thread::spawn(move || run_on_action(reader, &actions));
+            }
         }
         if let Some(id) = sent_id(&printed) {
             self.notified.borrow_mut().push(Sent {
@@ -995,6 +1157,7 @@ impl Run<'_> {
         let mut made = None;
         let walked = plan.steps.iter().try_for_each(|step| match step {
             Step::Record => {
+                self.captions.borrow_mut().clear();
                 let region = self.aim(plan)?;
                 recorder = Some(Recorder::start(
                     &frames,
@@ -1015,7 +1178,7 @@ impl Run<'_> {
                     check::placement(self.shell)?;
                 }
                 let recorder = recorder.take().ok_or("stop without record")?;
-                made = Some(recorder.stop(&path)?);
+                made = Some(recorder.stop(&path, &self.captions.take())?);
                 Ok(())
             }
             other => self.step(other),

@@ -20,6 +20,22 @@ pub(crate) struct Flow {
     /// sway on a render node; the stills stay on the software renderer.
     #[serde(default = "default_gpu")]
     pub(crate) gpu: bool,
+    /// How many times faster than written the recordings run: every wait, glide, dwell and typing
+    /// pause divides by it. Stills and the shell's own animations keep their time.
+    #[serde(default = "default_pace")]
+    pub(crate) pace: f64,
+    /// A plain colour (`#rrggbb`) the session's wallpaper draws instead of the picture, for a shell
+    /// whose own drawing assumes one.
+    #[serde(default)]
+    pub(crate) background: Option<String>,
+    /// The programs the stories open, which must be on the `PATH`: the run stops when one is not.
+    #[serde(default)]
+    pub(crate) programs: Vec<String>,
+    /// The `ATRIA_INPUT_METHOD` policy the shell starts with (`always`: its on-screen keyboard types
+    /// into the session's windows). A shell whose keyboard rises over every window that enables
+    /// text input leaves it off.
+    #[serde(default, rename = "input-method")]
+    pub(crate) input_method: Option<String>,
     /// Names of examples (`examples/NAME`) a terminal of the recording runs: each is staged at
     /// `~/atria/examples/NAME` with the `[settings]` of its own `media.toml` merged in.
     #[serde(default)]
@@ -95,6 +111,10 @@ pub(crate) struct Capture {
     #[serde(default)]
     pub(crate) shell: ShellKind,
     pub(crate) steps: Vec<String>,
+    /// The windows the capture starts with, in tiling order (`foot`, `editor`, `files`, `music`,
+    /// `viewer`), instead of the session's three demo windows. The captures that follow keep them.
+    #[serde(default)]
+    pub(crate) windows: Option<Vec<String>>,
     /// Frames a second of a gif: 15 or 30.
     #[serde(default = "default_fps")]
     pub(crate) fps: u32,
@@ -104,6 +124,10 @@ pub(crate) struct Capture {
     /// Also writes an H.264 MP4 of the same frames next to the gif; it has no budget.
     #[serde(default)]
     pub(crate) mp4: bool,
+}
+
+fn default_pace() -> f64 {
+    1.0
 }
 
 fn default_gpu() -> bool {
@@ -221,6 +245,8 @@ pub(crate) enum Target {
     Id(String),
     Label(String),
     Role(String),
+    /// A label and a role, where several elements share the label: `label=TEXT&role=button`.
+    LabelRole(String, String),
 }
 
 /// Where a pointer step goes: an element of a window or a point of the layout.
@@ -288,6 +314,9 @@ pub(crate) enum Step {
     },
     /// Puts a text on the clipboard.
     Copy(String),
+    /// Runs a program when the most recent notification's button `key` is pressed, as the script
+    /// that sent the notification would (`notify-send` waits for the button and prints its key).
+    WhenAction(String, Vec<String>),
     Record,
     Stop,
 }
@@ -329,7 +358,10 @@ fn words(line: &str) -> Result<Vec<String>, String> {
 
 fn target(word: &str) -> Target {
     match word.split_once('=') {
-        Some(("label", label)) => Target::Label(label.to_owned()),
+        Some(("label", label)) => match label.split_once("&role=") {
+            Some((label, role)) => Target::LabelRole(label.to_owned(), role.to_owned()),
+            None => Target::Label(label.to_owned()),
+        },
         Some(("role", role)) => Target::Role(role.to_owned()),
         _ => Target::Id(word.strip_prefix("id=").unwrap_or(word).to_owned()),
     }
@@ -362,6 +394,7 @@ fn notification(app: &str, summary: &str, body: &str, rest: &[String]) -> Result
 }
 
 impl Step {
+    #[expect(clippy::too_many_lines, reason = "one arm for each step")]
     pub(crate) fn parse(line: &str) -> Result<Self, String> {
         let line = line.trim();
         let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -443,6 +476,11 @@ impl Step {
             ("notify", [app, summary, body, rest @ ..]) => {
                 notification(app, summary, body, rest).map_err(|usage| wrong(&usage))?
             }
+            ("when-action", [key, program, rest @ ..]) => {
+                let mut command = vec![program.clone()];
+                command.extend(rest.iter().cloned());
+                Self::WhenAction(key.clone(), command)
+            }
             ("record", []) => Self::Record,
             ("stop", []) => Self::Stop,
             ("call", _) => return Err(wrong("call HANDLER [ARGS...]")),
@@ -459,6 +497,7 @@ impl Step {
             ("fakes", _) => return Err(wrong("fakes ARGS...")),
             ("sway" | "sway-quiet", _) => return Err(wrong("sway COMMAND...")),
             ("elements", _) => return Err(wrong("elements NAMESPACE")),
+            ("when-action", _) => return Err(wrong("when-action KEY PROGRAM [ARGS...]")),
             ("notify", _) => return Err(wrong("notify APP SUMMARY BODY [ICON] [KEY=LABEL...]")),
             ("settle" | "record" | "stop" | "wait-up" | "wait-gone" | "pointer-off", _) => {
                 return Err(wrong(verb));
@@ -467,6 +506,9 @@ impl Step {
         })
     }
 }
+
+/// The windows a capture may start with.
+pub(crate) const WINDOWS: [&str; 5] = ["foot", "editor", "files", "music", "viewer"];
 
 /// A capture with its steps and crop parsed.
 #[derive(Debug)]
@@ -478,7 +520,11 @@ pub(crate) struct Plan {
 
 impl Flow {
     pub(crate) fn load(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|error| error.to_string())
+        let flow: Self = toml::from_str(text).map_err(|error| error.to_string())?;
+        if !(flow.pace.is_finite() && flow.pace > 0.0) {
+            return Err(format!("pace is a positive number, not {}", flow.pace));
+        }
+        Ok(flow)
     }
 
     pub(crate) fn between(&self) -> Result<Vec<Step>, String> {
@@ -524,6 +570,17 @@ impl Plan {
         }
         if capture.kind == Kind::Video && (capture.mp4 || capture.budget != default_budget()) {
             return Err(wrap("a video is an MP4 with no budget".to_owned()));
+        }
+        if let Some(unknown) = capture
+            .windows
+            .iter()
+            .flatten()
+            .find(|name| !WINDOWS.contains(&name.as_str()))
+        {
+            return Err(wrap(format!(
+                "no window called {unknown:?}: use {}",
+                WINDOWS.join(", ")
+            )));
         }
         let crop = Crop::parse(&capture.crop).map_err(wrap)?;
         if capture.shell == ShellKind::None && crop != Crop::Full {
@@ -647,6 +704,66 @@ mod tests {
         ] {
             assert!(Step::parse(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_label_may_name_its_role_too() {
+        assert_eq!(
+            Place::parse("switcher#label=~/demo&role=button"),
+            Some(Place::Element(
+                "switcher".into(),
+                Target::LabelRole("~/demo".into(), "button".into())
+            ))
+        );
+    }
+
+    #[test]
+    fn a_flow_may_name_a_plain_wallpaper() {
+        let flow = |keys: &str| Flow::load(&format!("{keys}\ncapture = []\n"));
+        assert_eq!(
+            flow("background = \"#28365a\"")
+                .unwrap()
+                .background
+                .as_deref(),
+            Some("#28365a")
+        );
+        assert_eq!(flow("").unwrap().background, None);
+        assert_eq!(flow("").unwrap().pace, 1.0);
+        assert_eq!(flow("pace = 1.2").unwrap().pace, 1.2);
+        assert!(flow("pace = 0").is_err());
+        assert_eq!(
+            flow("input-method = \"always\"")
+                .unwrap()
+                .input_method
+                .as_deref(),
+            Some("always")
+        );
+    }
+
+    #[test]
+    fn a_button_runs_a_program() {
+        assert_eq!(
+            Step::parse("when-action join atria msg call chooser"),
+            Ok(Step::WhenAction(
+                "join".into(),
+                ["atria", "msg", "call", "chooser"]
+                    .map(str::to_owned)
+                    .to_vec()
+            ))
+        );
+        assert!(Step::parse("when-action join").is_err());
+    }
+
+    #[test]
+    fn a_capture_names_only_windows_the_session_can_start() {
+        let make = |windows: &str| {
+            Flow::load(&format!(
+                "[[capture]]\nname = \"a\"\nkind = \"shot\"\ncrop = \"full\"\nsteps = []\n{windows}"
+            ))
+            .and_then(|flow| Plan::new(flow.capture.into_iter().next().ok_or("none")?))
+        };
+        assert!(make("windows = [\"foot\", \"editor\"]").is_ok());
+        assert!(make("windows = [\"terminal\"]").is_err());
     }
 
     #[test]

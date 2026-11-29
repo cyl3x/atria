@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Text Editor
-Exec=gnome-text-editor
-Icon=accessories-text-editor
-Categories=Utility;TextEditor;
-Terminal=false

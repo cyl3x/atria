@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use atria_headless::{Gpu, Session, StartOptions};
 use serde_json::Value;
 
+use crate::apps::{self, Music};
 use crate::flow::Flow;
 
 /// What the user asked for.
@@ -39,6 +40,10 @@ pub(crate) struct Inner {
     pub(crate) tour: bool,
     /// The recordings use the GPU: the session's sway on a render node, the shell on `gpu`.
     pub(crate) gpu: bool,
+    /// A plain colour the session's wallpaper draws instead of the picture.
+    pub(crate) background: Option<String>,
+    /// The icon theme the programs' settings name.
+    pub(crate) icon_theme: Option<String>,
     pub(crate) work: PathBuf,
     pub(crate) target: PathBuf,
     pub(crate) host_path: String,
@@ -196,6 +201,13 @@ pub(crate) fn drive(drive: &Drive, flow: &Flow) -> Result<bool, String> {
             return Err(format!("no {tool} on the PATH (nix develop has it)"));
         }
     }
+    for program in &flow.programs {
+        if which(program).is_none() {
+            return Err(format!(
+                "no {program} on the PATH: the flow names it as a program the stories open"
+            ));
+        }
+    }
     check_icon_themes(flow, &std::env::var("XDG_DATA_DIRS").unwrap_or_default())?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     // target/<profile>/examples/media: the binaries the run starts are beside the profile's
@@ -238,6 +250,7 @@ pub(crate) fn drive(drive: &Drive, flow: &Flow) -> Result<bool, String> {
         .tempdir_in(&runtime)
         .map_err(|error| wrap(&runtime, error))?;
     let fonts_file = font_config(fonts.path(), &work.path().join("fontcache"))?;
+    own_entries(&flow.programs, &work.path().join("share/applications"))?;
     fs::write(work.path().join("foot.ini"), flow.terminal.foot_ini())
         .map_err(|error| wrap(&work.path().join("foot.ini"), error))?;
     let inner = Inner {
@@ -252,6 +265,10 @@ pub(crate) fn drive(drive: &Drive, flow: &Flow) -> Result<bool, String> {
         tour: drive.tour.is_some(),
         gpu: drive.gpu.unwrap_or(flow.gpu)
             && flow.capture.iter().any(|capture| capture.kind.records()),
+        background: flow.background.clone(),
+        icon_theme: std::env::var("MEDIA_ICON_THEME")
+            .ok()
+            .or_else(|| flow.icon_theme.clone()),
         work: work.path().to_path_buf(),
         target: target.clone(),
         host_path: std::env::var("PATH").unwrap_or_default(),
@@ -289,9 +306,15 @@ fn clean_env(inner: &Inner, fonts_file: &Path, runtime: &Path) -> Vec<(String, O
     let mut env: Vec<(String, OsString)> = vec![
         (
             "PATH".into(),
-            format!("{}:{}", target.display(), inner.host_path).into(),
+            format!(
+                "{}:{}:{}",
+                inner.work.join("bin").display(),
+                target.display(),
+                inner.host_path
+            )
+            .into(),
         ),
-        ("HOME".into(), home.into()),
+        ("HOME".into(), home.clone().into()),
         ("XDG_RUNTIME_DIR".into(), runtime.into()),
         ("LANG".into(), "en_US.UTF-8".into()),
         ("LC_ALL".into(), "en_US.UTF-8".into()),
@@ -305,6 +328,9 @@ fn clean_env(inner: &Inner, fonts_file: &Path, runtime: &Path) -> Vec<(String, O
             "HEADLESS_FAKES_BIN".into(),
             target.join("headless-fakes").into(),
         ),
+        ("MEDIA_WORK".into(), inner.work.clone().into()),
+        ("GNUPGHOME".into(), home.join(".gnupg").into()),
+        ("GSETTINGS_BACKEND".into(), "keyfile".into()),
         ("MEDIA_ATRIA".into(), target.join("atria").into()),
         ("MEDIA_LOCK_SHELL".into(), target.join("lock-shell").into()),
     ];
@@ -354,17 +380,24 @@ impl Inner {
         if self.gpu {
             args.push("--gpu".into());
         }
+        if let Some(colour) = &self.background {
+            args.extend(["--background".into(), colour.into()]);
+        }
+        if let Some(theme) = &self.icon_theme {
+            args.extend(["--icon-theme".into(), theme.into()]);
+        }
         args
     }
 
     /// The inner half's arguments, as `args` makes them.
     pub(crate) fn parse(args: &[String]) -> Result<Self, String> {
-        let usage = "usage: media --inner EXAMPLE OUT --scales 1,2 --work DIR --target DIR --host-path P --host-data-dirs D [--flow FILE] [--tour] [--gpu]";
+        let usage = "usage: media --inner EXAMPLE OUT --scales 1,2 --work DIR --target DIR --host-path P --host-data-dirs D [--flow FILE] [--tour] [--gpu] [--background COLOUR] [--icon-theme NAME]";
         let mut words = args.iter();
         let mut positional = Vec::new();
         let (mut scales, mut work, mut target, mut host_path, mut host_data_dirs) =
             (None, None, None, None, None);
-        let (mut flow, mut tour, mut gpu) = (None, false, false);
+        let (mut flow, mut tour, mut gpu, mut background, mut icon_theme) =
+            (None, false, false, None, None);
         while let Some(word) = words.next() {
             let mut value = || words.next().cloned().ok_or(usage);
             match word.as_str() {
@@ -376,6 +409,8 @@ impl Inner {
                 "--flow" => flow = Some(PathBuf::from(value()?)),
                 "--tour" => tour = true,
                 "--gpu" => gpu = true,
+                "--background" => background = Some(value()?),
+                "--icon-theme" => icon_theme = Some(value()?),
                 _ => positional.push(PathBuf::from(word)),
             }
         }
@@ -392,6 +427,8 @@ impl Inner {
             flow,
             tour,
             gpu,
+            background,
+            icon_theme,
             work: work.ok_or(usage)?,
             target: target.ok_or(usage)?,
             host_path: host_path.ok_or(usage)?,
@@ -497,6 +534,29 @@ fn check_icon_themes(flow: &Flow, host_data_dirs: &str) -> Result<(), String> {
     }
 }
 
+/// The desktop entries the programs ship, so that the launcher lists them as they are.
+fn own_entries(programs: &[String], applications: &Path) -> Result<(), String> {
+    mkdirs(&[applications])?;
+    for program in programs {
+        let Some(binary) = which(program).and_then(|path| fs::canonicalize(path).ok()) else {
+            continue;
+        };
+        let Some(shared) = binary.parent().and_then(Path::parent) else {
+            continue;
+        };
+        let Ok(entries) = fs::read_dir(shared.join("share/applications")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.path().extension().is_some_and(|ext| ext == "desktop") {
+                fs::copy(entry.path(), applications.join(entry.file_name()))
+                    .map_err(|error| wrap(&entry.path(), error))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The curated desktop of the run: twelve ordinary applications and the system's icon themes.
 fn desktop(inner: &Inner, home: &Path, data: &Path) -> Result<(), String> {
     let work = &inner.work;
@@ -513,6 +573,15 @@ fn desktop(inner: &Inner, home: &Path, data: &Path) -> Result<(), String> {
             fs::copy(&path, data.join("applications").join(entry.file_name()))
                 .map_err(|error| wrap(&path, error))?;
         }
+    }
+    // a launcher passes no file, and a viewer opens on a picture
+    let eog = data.join("applications/org.gnome.eog.desktop");
+    if let Ok(text) = fs::read_to_string(&eog) {
+        let picture = home.join("Pictures/wallpaper.png");
+        write(
+            &eog,
+            text.replace("Exec=eog %U", &format!("Exec=eog {}", picture.display())),
+        )?;
     }
     let foot = data.join("applications/foot.desktop");
     let text = fs::read_to_string(&foot).map_err(|error| wrap(&foot, error))?;
@@ -548,6 +617,14 @@ fn desktop(inner: &Inner, home: &Path, data: &Path) -> Result<(), String> {
         &home.join("demo/projects"),
     ])?;
     write(&home.join("demo/photos/README.md"), "# Trip\n")?;
+    mkdirs(&[&home.join("Downloads")])?;
+    write(&home.join("Downloads/ubuntu-24.04.iso"), "")?;
+    for (file, title) in [
+        ("invoice.pdf", "Invoice"),
+        ("talk-slides.pdf", "Talk slides"),
+    ] {
+        write(&home.join("Downloads").join(file), apps::pdf(title))?;
+    }
     write(&home.join("demo/projects/todo.txt"), "TODO\n")?;
     Ok(())
 }
@@ -582,11 +659,99 @@ fn pictures(work: &Path, home: &Path) -> Result<(), String> {
         ))
         .arg(work.join("cover.png")))?;
     let scenario = repo_root().join("tools/media/scenario.toml");
-    let text = fs::read_to_string(&scenario).map_err(|error| wrap(&scenario, error))?;
-    write(
-        &work.join("scenario.toml"),
-        text.replace("@COVER@", &work.join("cover.png").to_string_lossy()),
+    fs::copy(&scenario, work.join("scenario.toml")).map_err(|error| wrap(&scenario, error))?;
+    Ok(())
+}
+
+fn make_executable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(|error| wrap(path, error))
+}
+
+/// A program of `bin/` that stands in for one the session must not run for real.
+fn tool_shim(inner: &Inner, name: &str, body: &str) -> Result<(), String> {
+    let bash = which("bash").unwrap_or_else(|| PathBuf::from("bash"));
+    let path = inner.work.join("bin").join(name);
+    write(&path, format!("#!{}\n{body}\n", bash.display()))?;
+    make_executable(&path)
+}
+
+/// The two commands whose real versions the session must not run: `cargo` prints a build, and
+/// `pkexec` (setuid, it would reach the host's polkitd) asks the fake authority instead.
+fn shims(inner: &Inner) -> Result<(), String> {
+    mkdirs(&[&inner.work.join("bin")])?;
+    tool_shim(
+        inner,
+        "cargo",
+        "printf '   Compiling libc v0.2.155\\n'; sleep 0.15\nfor crate in cfg-if memchr serde tokio slint; do printf '   Compiling %s\\n' \"$crate\"; sleep 0.15; done\nprintf '    Finished `release` profile [optimized] target(s) in 4.31s\\n'",
+    )?;
+    // pkexec is setuid and would reach the host's polkitd: the fake authority gets the question
+    // with the message systemd's units carry, and the outcome reads as pkexec prints it
+    tool_shim(
+        inner,
+        "pkexec",
+        "if [ \"$1 $2\" = 'systemctl restart' ]; then\n  message=\"Authentication is required to restart '${3%.service}.service'.\"\nelse\n  message=\"Authentication is required to run \\`$*' as the super user\"\nfi\nif [ \"$(headless-fakes polkit request --message \"$message\")\" = authorized ]; then exit 0; fi\necho 'Error executing command as another user: Request dismissed'\nexit 126",
     )
+}
+
+/// A git repository with a commit to make, a throwaway key and a gpg-agent that asks for its
+/// passphrase through `pinentry-atria`. The agent starts in `session`, so that the pinentry
+/// finds the shell.
+fn signing(inner: &Inner, session: &Session, home: &Path) -> Result<(), String> {
+    let gnupg = home.join(".gnupg");
+    mkdirs(&[&gnupg, &home.join("Downloads")])?;
+    fs::set_permissions(&gnupg, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .map_err(|error| wrap(&gnupg, error))?;
+    write(
+        &gnupg.join("gpg-agent.conf"),
+        format!(
+            "pinentry-program {}\ndefault-cache-ttl 0\nmax-cache-ttl 0\n",
+            inner.target.join("pinentry-atria").display()
+        ),
+    )?;
+    let gpg = which("gpg").ok_or("no gpg on the PATH")?;
+    write(
+        &home.join(".gitconfig"),
+        format!(
+            "[user]\n\tname = Ada Demo\n\temail = ada@example.org\n\tsigningkey = ada@example.org\n[gpg]\n\tprogram = {}\n[init]\n\tdefaultBranch = main\n",
+            gpg.display()
+        ),
+    )?;
+    let ran = |program: &str, args: &[&str]| -> Result<(), String> {
+        let mut command = session
+            .command(program)
+            .map_err(|error| error.to_string())?;
+        run(command
+            .args(args)
+            .current_dir(home.join("demo"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()))
+    };
+    // an agent of an earlier session has that session's environment
+    drop(ran("gpgconf", &["--kill", "gpg-agent"]));
+    if ran("gpg", &["--list-secret-keys", "ada@example.org"]).is_err() {
+        ran(
+            "gpg",
+            &[
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "correct horse",
+                "--quick-generate-key",
+                "Ada Demo <ada@example.org>",
+                "ed25519",
+                "sign",
+                "never",
+            ],
+        )?;
+        drop(ran("gpgconf", &["--kill", "gpg-agent"]));
+    }
+    if !home.join("demo/.git").is_dir() {
+        ran("git", &["init", "-q"])?;
+        ran("git", &["add", "notes.txt"])?;
+    }
+    Ok(())
 }
 
 /// The shells' rc files: a short prompt, no `^[` at it where a flow's Escape reaches a terminal;
@@ -598,7 +763,9 @@ fn rc_files(inner: &Inner, home: &Path, session: &Path) -> Result<(), String> {
     write(
         &work.join("bashrc"),
         format!(
-            "PS1='$ '\nstty -echoctl\ncd '{}'\n",
+            "PS1='$ '\nstty -echoctl\nexport PATH='{}':'{}':$PATH GPG_TTY=$(tty)\ncd '{}'\n",
+            work.join("bin").display(),
+            inner.target.display(),
             home.join("demo").display()
         ),
     )?;
@@ -730,9 +897,18 @@ impl Desktop<'_> {
         ])
     }
 
-    /// Three tiled windows, as the shell is meant to be used: one on the left, two stacked on the
-    /// right. The tour has a terminal on the left that runs the shells and a calm window on the
-    /// right.
+    /// Starts the window `name` of `apps` and waits until it shows.
+    fn window(&self, name: &str, count: usize) -> Result<(), String> {
+        let words = apps::window_words(name, &self.inner.work, &self.home)
+            .ok_or_else(|| format!("no window called {name}"))?;
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        self.spawn(&words)?;
+        self.wait_for_windows(count)
+    }
+
+    /// Three tiled windows, as the shell is meant to be used: a terminal on the left, the editor
+    /// and the file manager stacked on the right. The tour has a terminal on the left that runs
+    /// the shells and the editor on the right.
     fn windows_up(&self) -> Result<(), String> {
         let work = &self.inner.work;
         if self.inner.tour {
@@ -763,8 +939,7 @@ impl Desktop<'_> {
                 &work.join("tour-bashrc").to_string_lossy(),
             ])?;
             self.wait_for_windows(1)?;
-            self.terminal("org.gnome.TextEditor", "notes.txt", "cat notes.txt")?;
-            self.wait_for_windows(2)?;
+            self.window("editor", 2)?;
             self.swaymsg(&["[app_id=foot]", "focus"])
         } else {
             self.terminal(
@@ -776,11 +951,9 @@ impl Desktop<'_> {
                 ),
             )?;
             self.wait_for_windows(1)?;
-            self.terminal("org.gnome.TextEditor", "notes.txt", "cat notes.txt")?;
-            self.wait_for_windows(2)?;
+            self.window("editor", 2)?;
             self.swaymsg(&["splitv"])?;
-            self.terminal("org.gnome.Nautilus", "Files", "ls -F; ls projects photos")?;
-            self.wait_for_windows(3)
+            self.window("files", 3)
         }
     }
 }
@@ -891,9 +1064,11 @@ pub(crate) fn inner(inner: &Inner) -> Result<bool, String> {
     }
     write(&inner.out.join("fonts.txt"), fonts)?;
     pictures(work, &home)?;
+    apps::make_tracks(work, &work.join("cover.png"))?;
+    shims(inner)?;
     let session = Session::new(&root, &name)
         .map_err(|error| error.to_string())?
-        .with_tool_dirs([inner.target.clone()]);
+        .with_tool_dirs([work.join("bin"), inner.target.clone()]);
     rc_files(inner, &home, session.dir())?;
     let result = scales(inner, &session, &home);
     session.stop().map_err(|error| error.to_string())?;
@@ -927,17 +1102,20 @@ fn scales(inner: &Inner, session: &Session, home: &Path) -> Result<bool, String>
         session
             .fakes(Some(&work.join("scenario.toml")), None)
             .map_err(|error| error.to_string())?;
-        // swaybg draws the picture as a background layer, as `output * bg` would (the session's
-        // sway.conf turns sway's own swaybg off)
-        desktop.spawn(&[
-            "swaybg",
-            "-o",
-            "*",
-            "-i",
-            &work.join("wallpaper.png").to_string_lossy(),
-            "-m",
-            "fill",
-        ])?;
+        // swaybg draws the picture (or the flow's plain colour) as a background layer, as `output * bg`
+        // would (the session's sway.conf turns sway's own swaybg off)
+        let picture = work.join("wallpaper.png").to_string_lossy().into_owned();
+        desktop.spawn(&match &inner.background {
+            Some(colour) => vec!["swaybg", "-o", "*", "-c", colour],
+            None => vec!["swaybg", "-o", "*", "-i", &picture, "-m", "fill"],
+        })?;
+        signing(inner, session, home)?;
+        apps::configure(
+            &[home.join(".config"), session.dir().join("media-config")],
+            work,
+            inner.icon_theme.as_deref(),
+        )?;
+        let music = Music::start(session, work)?;
         desktop.windows_up()?;
         let mut capture = session.command(&exe).map_err(|error| error.to_string())?;
         capture
@@ -955,6 +1133,7 @@ fn scales(inner: &Inner, session: &Session, home: &Path) -> Result<bool, String>
             .status()
             .map_err(|error| format!("{}: {error}", exe.display()))?;
         ok &= status.success();
+        drop(music);
         session.stop().map_err(|error| error.to_string())?;
     }
     Ok(ok)
@@ -1045,6 +1224,8 @@ mod tests {
             flow: Some(PathBuf::from("/f.toml")),
             tour: true,
             gpu: true,
+            background: Some("#28365a".to_owned()),
+            icon_theme: Some("Papirus".to_owned()),
             work: PathBuf::from("/run/media.x"),
             target: PathBuf::from("/t/debug"),
             host_path: "/bin:/usr/bin".to_owned(),
@@ -1061,6 +1242,8 @@ mod tests {
         assert_eq!(back.scales, vec![1, 2]);
         assert_eq!(back.flow, inner.flow);
         assert!(back.tour);
+        assert_eq!(back.background, inner.background);
+        assert_eq!(back.icon_theme, inner.icon_theme);
         assert_eq!(back.work, inner.work);
         assert_eq!(back.host_path, inner.host_path);
         assert_eq!(back.host_data_dirs, inner.host_data_dirs);
@@ -1104,6 +1287,8 @@ mod tests {
             flow: None,
             tour: false,
             gpu: false,
+            background: None,
+            icon_theme: None,
             work: PathBuf::from("/run/media.x"),
             target: PathBuf::from("/t/debug"),
             host_path: "/bin".to_owned(),
@@ -1119,7 +1304,10 @@ mod tests {
                 .find(|(name, _)| name == key)
                 .map(|(_, value)| value.to_string_lossy().into_owned())
         };
-        assert_eq!(get("PATH").as_deref(), Some("/t/debug:/bin"));
+        assert_eq!(
+            get("PATH").as_deref(),
+            Some("/run/media.x/bin:/t/debug:/bin")
+        );
         assert_eq!(get("HOME").as_deref(), Some("/run/media.x/home"));
         assert_eq!(get("XDG_DATA_DIRS").as_deref(), Some("/run/media.x/share"));
         assert_eq!(get("USER").as_deref(), Some("demo"));

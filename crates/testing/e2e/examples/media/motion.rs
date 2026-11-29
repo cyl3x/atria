@@ -1,6 +1,8 @@
 //! What a person's hand does with a pointer and a keyboard: a glide from one point to another and
 //! the uneven pace of typing. Both are deterministic, so a run repeats.
 
+use std::time::Duration;
+
 /// The pointer's route between two points of the layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glide {
@@ -13,12 +15,26 @@ pub(crate) struct Glide {
 
 /// The longest a glide is slower than the shortest: the time across about a 1080p screen.
 const NEAR: u64 = 250;
-const FAR: u64 = 700;
+const FAR: u64 = 650;
 const ACROSS: f64 = 2000.0;
 /// The bulge as a fraction of the distance.
 const CURVE: f64 = 0.06;
 
+/// `duration` at `pace` times the speed: a pace of 1.2 takes a fifth less time.
+pub(crate) fn faster(duration: Duration, pace: f64) -> Duration {
+    duration.div_f64(pace)
+}
+
 impl Glide {
+    /// The same route at `pace` times the speed.
+    pub(crate) fn faster(self, pace: f64) -> Self {
+        Self {
+            millis: u64::try_from(faster(Duration::from_millis(self.millis), pace).as_millis())
+                .unwrap_or(u64::MAX),
+            ..self
+        }
+    }
+
     /// A glide of `millis`, or of a time that grows with the distance.
     pub(crate) fn new(from: (i32, i32), to: (i32, i32), millis: Option<u64>) -> Self {
         let distance = distance(from, to);
@@ -140,8 +156,23 @@ mod tests {
         let near = Glide::new((0, 0), (60, 0), None).millis;
         let far = Glide::new((0, 0), (1919, 1079), None).millis;
         assert!((250..300).contains(&near), "{near}");
-        assert!((650..=700).contains(&far), "{far}");
+        assert!((600..=650).contains(&far), "{far}");
         assert_eq!(Glide::new((0, 0), (500, 0), Some(90)).millis, 90);
+    }
+
+    #[test]
+    fn a_pace_divides_every_duration() {
+        assert_eq!(
+            faster(Duration::from_millis(1200), 1.2),
+            Duration::from_millis(1000)
+        );
+        assert_eq!(
+            faster(Duration::from_millis(90), 1.0),
+            Duration::from_millis(90)
+        );
+        let glide = Glide::new((0, 0), (1000, 0), Some(600));
+        assert_eq!(glide.faster(1.2).millis, 500);
+        assert_eq!(glide.faster(1.2).at(500), (1000, 0));
     }
 
     #[test]

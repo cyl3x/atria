@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Image Viewer
-Exec=loupe
-Icon=image-viewer
-Categories=Graphics;Viewer;
-Terminal=false

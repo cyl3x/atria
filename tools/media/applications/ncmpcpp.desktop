@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Music
-Exec=music
+Exec=ncmpcpp
 Icon=multimedia-audio-player
 Categories=AudioVideo;Audio;Player;
-Terminal=false
+Terminal=true

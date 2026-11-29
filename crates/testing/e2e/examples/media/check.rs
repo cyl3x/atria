@@ -178,6 +178,7 @@ pub(crate) fn crop(
                 Target::Id(id) => window.id(id),
                 Target::Label(label) => window.label(label),
                 Target::Role(role) => window.role(role),
+                Target::LabelRole(label, role) => window.label(label).with_role(role),
             }
             .element();
             if !found.popup {

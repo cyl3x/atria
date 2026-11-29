@@ -1,5 +1,5 @@
 # The fake services of the README media (the media example, crates/testing/e2e/examples/media): a laptop on battery at home, on Wi-Fi
-# with a VPN, a headset connected and a player with a cover. The fields are those of
+# with a VPN, a headset connected. The fields are those of
 # crates/testing/headless-fakes/scenarios/laptop.toml.
 
 [network]
@@ -69,6 +69,12 @@ connected = true
 battery = 70
 
 [[bluetooth.device]]
+address = "50:C2:ED:00:AA:11"
+name = "Headphones"
+icon = "audio-headphones"
+paired = true
+
+[[bluetooth.device]]
 address = "F4:73:35:AB:CD:01"
 name = "Keyboard"
 icon = "input-keyboard"
@@ -96,37 +102,6 @@ rate = 9.5
 [power-profiles]
 active = "balanced"
 profiles = ["power-saver", "balanced", "performance"]
-
-[[media]]
-name = "player"
-identity = "Music"
-desktop-entry = "music"
-status = "playing"
-current = 1
-position = 42.0
-volume = 0.8
-loop = "playlist"
-
-[[media.track]]
-title = "Morning Light"
-artist = ["The Placeholders"]
-album = "Test Patterns"
-length = 214.0
-art-file = "@COVER@"
-
-[[media.track]]
-title = "Headless Highway"
-artist = ["The Placeholders"]
-album = "Test Patterns"
-length = 187.0
-art-file = "@COVER@"
-
-[[media.track]]
-title = "Idle Wakeups"
-artist = ["The Placeholders"]
-album = "Test Patterns"
-length = 243.0
-art-file = "@COVER@"
 
 [[tray]]
 id = "chat"
