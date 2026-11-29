@@ -25,6 +25,8 @@ between = [
     "hide gnome-keyboard",
     "hide gnome-polkit",
     "key Escape",
+    "wait 300",
+    "key Escape",
     "sway-quiet [app_id=notes] kill",
     "settle",
 ]

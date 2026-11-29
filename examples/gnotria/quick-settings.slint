@@ -70,6 +70,19 @@ export component QuickSettings inherits PopoverFrame {
         Exec.shell(Settings.settings-command);
     }
 
+    // Escape closes an open menu before it closes the panel
+    FocusScope {
+        height: 0px;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.menu-open {
+                root.submenu = "";
+                return accept;
+            }
+            reject
+        }
+    }
+
     // battery and the buttons
     GridRow {
         opacity: root.menu-open && root.submenu != "session" ? 0.6 : 1;
