@@ -206,6 +206,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn frame(json: &str) -> Vec<u8> {
         let mut frame = u32::try_from(json.len()).unwrap().to_ne_bytes().to_vec();
@@ -344,7 +345,7 @@ mod tests {
         ] {
             let mut decoder = Decoder::default();
             decoder.push(&frame(json));
-            assert!(matches!(decoder.next(), Err(Error::Malformed(_))), "{json}");
+            assert_matches!(decoder.next(), Err(Error::Malformed(_)), "{json}");
         }
     }
 
@@ -352,10 +353,7 @@ mod tests {
     fn a_length_beyond_any_response_is_an_error_before_its_bytes_arrive() {
         let mut decoder = Decoder::default();
         decoder.push(&u32::MAX.to_ne_bytes());
-        assert!(matches!(
-            decoder.next(),
-            Err(Error::TooLong { length: u32::MAX })
-        ));
+        assert_matches!(decoder.next(), Err(Error::TooLong { length: u32::MAX }));
     }
 
     #[test]
@@ -366,17 +364,18 @@ mod tests {
         let mut decoder = Decoder::default();
         decoder.push(&u32::try_from(json.len()).unwrap().to_ne_bytes());
         decoder.push(json.as_bytes());
-        assert!(matches!(decoder.next(), Ok(Some(_))), "a long response");
+        assert_matches!(decoder.next(), Ok(Some(_)), "a long response");
 
         let mut decoder = Decoder::default();
         decoder.push(&MAX_RESPONSE.to_ne_bytes());
-        assert!(
-            matches!(decoder.next(), Ok(None)),
+        assert_matches!(
+            decoder.next(),
+            Ok(None),
             "the limit itself waits for its bytes"
         );
         let mut decoder = Decoder::default();
         decoder.push(&(MAX_RESPONSE + 1).to_ne_bytes());
-        assert!(matches!(decoder.next(), Err(Error::TooLong { .. })));
+        assert_matches!(decoder.next(), Err(Error::TooLong { .. }));
     }
 }
 

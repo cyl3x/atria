@@ -805,6 +805,7 @@ impl Attempts {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use proptest::prelude::*;
@@ -937,10 +938,7 @@ mod tests {
         );
         attempts.resolve(&first, Ended::Done);
         assert_eq!(status(&attempts, 1), AttemptStatus::Done);
-        assert!(matches!(
-            attempts.begin(&key(1), 7, false, true),
-            Began::Started(_)
-        ));
+        assert_matches!(attempts.begin(&key(1), 7, false, true), Began::Started(_));
     }
 
     #[tokio::test(start_paused = true)]
@@ -1511,11 +1509,9 @@ mod tests {
             );
             assert!(table.unseen.len() <= UNSEEN_CAP);
             for (key, _) in &table.unseen {
-                assert!(
-                    matches!(
-                        table.entries.get(key).map(|e| &e.phase),
-                        Some(Phase::Ended { seen: false, .. })
-                    ),
+                assert_matches!(
+                    table.entries.get(key).map(|e| &e.phase),
+                    Some(Phase::Ended { seen: false, .. }),
                     "unseen means ended and not watched"
                 );
             }

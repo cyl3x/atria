@@ -12,6 +12,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -847,10 +848,10 @@ async fn a_new_network_is_saved_once_it_is_activated() {
         running.reach(&Availability::Available).await;
 
         running.mailbox.act(join_office());
-        assert!(matches!(
+        assert_matches!(
             fake.next_call().await,
             Call::AddAndActivate { persist: Some(persist), .. } if persist == "memory"
-        ));
+        );
         // still being set up: nothing is written
         fake.assert_no_call().await;
         // the fake takes 1.2 s to activate
@@ -927,10 +928,10 @@ async fn a_join_retried_with_another_password_makes_a_new_profile() {
         running
             .mailbox
             .act(connect("wlan0", "office", Security::Personal, "hunter1"));
-        assert!(matches!(
+        assert_matches!(
             fake.next_call().await,
             Call::AddAndActivate { .. }
-        ));
+        );
         let first = fake.path_of(|nm| nm.saved_path("office")).await;
         // the join's profile is listed and its activation goes on: still, it isn't saved
         until(&mut running.snapshot, |state| {
@@ -951,13 +952,9 @@ async fn a_join_retried_with_another_password_makes_a_new_profile() {
         running
             .mailbox
             .act(connect("wlan0", "office", Security::Personal, "hunter2"));
-        assert!(
-            matches!(
+        assert_matches!(
                 fake.next_call().await,
-                Call::AddAndActivate { psk: Some(psk), .. } if psk == "hunter2"
-            ),
-            "the new password reaches NetworkManager"
-        );
+                Call::AddAndActivate { psk: Some(psk), .. } if psk == "hunter2", "the new password reaches NetworkManager");
         // the second join replaces the first activation, whose profile goes; the second comes up
         // and stays
         assert_eq!(fake.next_call().await, Call::Delete(first.clone()));
@@ -1117,7 +1114,7 @@ async fn an_action_networkmanager_never_answers_leaves_the_service_serving() {
             fake.saved_path("work").unwrap(),
         );
         running.mailbox.act(activate("uuid-work"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         // another connection: the hung call holds up no other action, though the bus gives it 5 s
         running.mailbox.act(forget("uuid-home"));
         let next = timeout(Duration::from_secs(2), fake.calls.recv())
@@ -1142,7 +1139,7 @@ async fn an_action_networkmanager_never_answers_leaves_the_service_serving() {
         })
         .await;
         running.mailbox.act(activate("uuid-again"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         timeout(Duration::from_secs(2), running.shutdown())
             .await
             .expect("the stop waited for the hung call");
@@ -1161,7 +1158,7 @@ async fn a_signal_is_served_while_an_action_waits_for_networkmanager() {
         running.reach(&Availability::Available).await;
 
         running.mailbox.act(activate("uuid-work"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         // the call has 5 s: a change of another object is in the state well before
         fake.set_ipv4("wlan0", &["10.0.0.7/8"]).await.unwrap();
         timeout(
@@ -1929,7 +1926,7 @@ async fn the_agent_is_registered_only_while_requests_are_wanted() {
         assert_eq!(fake.agent(), None);
 
         running.mailbox.demand(wanting(false, true, &[]));
-        assert!(matches!(fake.next_call().await, Call::RegisterAgent { .. }));
+        assert_matches!(fake.next_call().await, Call::RegisterAgent { .. });
         let asked = fake.get_secrets("home", WIFI_SECURITY, &["psk"], ALLOW_INTERACTION);
         until(&mut running.snapshot, |state| {
             !state.secret_requests.is_empty()
@@ -1949,7 +1946,7 @@ async fn the_agent_is_registered_only_while_requests_are_wanted() {
         .await;
 
         running.mailbox.demand(wanting(false, true, &[]));
-        assert!(matches!(fake.next_call().await, Call::RegisterAgent { .. }));
+        assert_matches!(fake.next_call().await, Call::RegisterAgent { .. });
         running.shutdown().await;
         assert_eq!(fake.next_call().await, Call::UnregisterAgent);
     })
@@ -1978,7 +1975,7 @@ async fn the_agent_is_registered_again_when_networkmanager_restarts() {
         drop(asked);
         let mut fake = Fake::start(&bus, &laptop("")).await;
         running.reach(&Availability::Available).await;
-        assert!(matches!(fake.next_call().await, Call::RegisterAgent { .. }));
+        assert_matches!(fake.next_call().await, Call::RegisterAgent { .. });
         assert_eq!(state(&running).secret_requests, Vec::new());
         running.shutdown().await;
     })
@@ -2022,10 +2019,7 @@ async fn a_20_s_call_holds_up_no_action_no_signal_and_no_stop() {
         let next = timeout(Duration::from_secs(1), fake.calls.recv())
             .await
             .expect("a join waited for the slow call");
-        assert!(
-            matches!(next, Some(Call::AddAndActivate { .. })),
-            "{next:?}"
-        );
+        assert_matches!(next, Some(Call::AddAndActivate { .. }));
         assert_eq!(availability(&running), Availability::Available);
 
         // a stop during the call ends before the call does
@@ -2072,7 +2066,7 @@ async fn an_activation_is_done_when_the_connection_is_activated() {
         running.reach(&Availability::Available).await;
 
         let key = running.call(activate("uuid-work"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         assert_eq!(running.attempt_ended(&key).await, AttemptValue::DONE);
         running.shutdown().await;
     })
@@ -2152,7 +2146,7 @@ async fn a_failed_activation(reason: Option<u32>) -> AttemptValue {
         .await;
 
         let key = running.call(activate("uuid-home"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         fake.fail("home").await.unwrap();
         *out.borrow_mut() = running.attempt_ended(&key).await;
         running.shutdown().await;
@@ -2195,20 +2189,17 @@ async fn networkmanager_vanishing_mid_activation_fails_unavailable() {
         running.reach(&Availability::Available).await;
 
         let key = running.call(activate("uuid-work"));
-        assert!(matches!(fake.next_call().await, Call::Activate { .. }));
+        assert_matches!(fake.next_call().await, Call::Activate { .. });
         assert_eq!(running.attempts.read(&key), AttemptValue::BUSY);
         fake.nm.stop().await;
         let value = running.attempt_ended(&key).await;
         // the bus answers the call of a daemon that left with `NoReply`, which can come before the
         // service sees the name go
-        assert!(
-            matches!(
-                value
-                    .failure::<NetworkFailureReason>()
-                    .map(|failure| failure.reason),
-                Some(NetworkFailureReason::Unavailable | NetworkFailureReason::TimedOut)
-            ),
-            "{value:?}"
+        assert_matches!(
+            value
+                .failure::<NetworkFailureReason>()
+                .map(|failure| failure.reason),
+            Some(NetworkFailureReason::Unavailable | NetworkFailureReason::TimedOut)
         );
         running.shutdown().await;
     })
@@ -2232,7 +2223,7 @@ async fn set_active_false_is_done_when_the_connection_is_down_and_when_it_was_do
         );
         fake.assert_no_call().await;
         let key = running.call(deactivate("uuid-home"));
-        assert!(matches!(fake.next_call().await, Call::Deactivate(_)));
+        assert_matches!(fake.next_call().await, Call::Deactivate(_));
         assert_eq!(running.attempt_ended(&key).await, AttemptValue::DONE);
         running.shutdown().await;
     })
@@ -2290,10 +2281,7 @@ async fn connect_access_point_ends_with_the_join() {
 
         // a new network
         let key = running.call(join_office());
-        assert!(matches!(
-            fake.next_call().await,
-            Call::AddAndActivate { .. }
-        ));
+        assert_matches!(fake.next_call().await, Call::AddAndActivate { .. });
         assert_eq!(running.attempt_ended(&key).await, AttemptValue::DONE);
         // a network of a device that isn't there
         let missing = running.call(connect("wlan9", "office", Security::Personal, "hunter2"));

@@ -709,6 +709,7 @@ impl Tracking {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::sync::Mutex;
 
     use atria_core::actor::{Actor as _, Demand};
@@ -826,6 +827,6 @@ mod tests {
         let mut hyprland = idle(Arc::new(|_| {}));
         let mut ctx = Ctx::detached();
         let error = hyprland.events(Err(Error::Closed), &mut ctx).await;
-        assert!(matches!(error, Err(Error::Closed)));
+        assert_matches!(error, Err(Error::Closed));
     }
 }

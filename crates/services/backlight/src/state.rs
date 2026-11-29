@@ -177,6 +177,7 @@ fn number(dir: &Path, name: &str) -> io::Result<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use tempfile::TempDir;
 
     use super::*;
@@ -243,7 +244,7 @@ mod tests {
         let root = TempDir::new().unwrap();
         let file = root.path().join("backlight");
         fs::write(&file, "").unwrap();
-        assert!(matches!(read_devices(&file), Err(Error::List { .. })));
+        assert_matches!(read_devices(&file), Err(Error::List { .. }));
     }
 
     #[test]

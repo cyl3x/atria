@@ -11,6 +11,7 @@
               probe's handler may not need the actor"
 )]
 
+use std::assert_matches;
 use std::cell::Cell;
 use std::future::pending;
 use std::pin::pin;
@@ -778,7 +779,7 @@ async fn params_at_60_hz_update_in_place_without_a_restart() {
             seen.ticks_a
         );
         // each tick saw the latest params
-        assert!(seen.params.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(seen.params.is_sorted());
         assert!(*seen.params.last().unwrap() > 40);
         probe.running.shutdown().await;
     })
@@ -1459,7 +1460,7 @@ impl Actor for Chain {
     }
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
-        self.work_for_calls.set(self.work_for_calls.get() + 1);
+        self.work_for_calls.update(|n| n + 1);
         let mut work = Work::new();
         match demand.wants {
             1 => {
@@ -2554,8 +2555,8 @@ impl Script {
     fn gaps(&self) -> Vec<Duration> {
         let starts = self.starts.lock().unwrap();
         starts
-            .windows(2)
-            .map(|pair| pair[1].duration_since(pair[0]))
+            .array_windows()
+            .map(|[before, after]| after.duration_since(*before))
             .collect()
     }
 }
@@ -2796,8 +2797,8 @@ async fn a_backend_that_isnt_watched_is_tried_again_after_a_backoff() {
         let gaps: Vec<Duration> = starts
             .lock()
             .unwrap()
-            .windows(2)
-            .map(|pair| pair[1].duration_since(pair[0]))
+            .array_windows()
+            .map(|[before, after]| after.duration_since(*before))
             .collect();
         assert_eq!(
             gaps[..4],
@@ -3050,10 +3051,7 @@ fn actors_run_on_the_services_thread_until_it_stops() {
     assert_eq!(shown.as_deref(), Some("services"));
     thread.stop();
     assert!(spawned.handle.is_stopped());
-    assert!(matches!(
-        services.spawn::<Echo>(()),
-        Err(crate::Error::ServicesGone)
-    ));
+    assert_matches!(services.spawn::<Echo>(()), Err(crate::Error::ServicesGone));
 }
 
 #[tokio::test]

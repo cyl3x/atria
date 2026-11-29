@@ -340,6 +340,7 @@ fn environment(session: &Session) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     /// No request.
     const NOTHING: &str = "nothing";
@@ -592,7 +593,7 @@ mod tests {
             error_type: ErrorType::Error,
             description: "a session is already being configured".into(),
         });
-        assert!(matches!(
+        assert_matches!(
             c.login(),
             Stage::Failed {
                 failure: Failure {
@@ -601,7 +602,7 @@ mod tests {
                 },
                 ..
             }
-        ));
+        );
     }
 
     #[test]
@@ -615,7 +616,7 @@ mod tests {
             description: "session is not ready".into(),
         };
         assert_eq!(json(c.receive(refused)), cancel());
-        assert!(matches!(c.login(), Stage::Failed { .. }));
+        assert_matches!(c.login(), Stage::Failed { .. });
     }
 
     #[test]

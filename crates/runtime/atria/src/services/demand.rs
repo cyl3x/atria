@@ -425,7 +425,7 @@ impl Use {
             .into_iter()
             .map(|probe| {
                 #[cfg(test)]
-                tests::ARGUMENT_WORK.with(|work| work.set(work.get() + 1));
+                tests::ARGUMENT_WORK.with(|work| work.update(|n| n + 1));
                 (probe.callback, probe.arguments.clone(), probe.scale)
             })
             .collect();
@@ -442,7 +442,7 @@ impl Use {
             self.handover.set(false);
         }
         if counting {
-            self.stale.set(self.stale.get() || changed);
+            self.stale.update(|stale| stale || changed);
             return false;
         }
         self.empty_unless_held()
@@ -467,11 +467,11 @@ impl Use {
     /// Keeps the use counting while its window doesn't, until [`release`](Self::release):
     /// [`Held::All`] counts every read now. Returns whether what it counts changed.
     pub(crate) fn hold(&self, held: Held) -> bool {
-        self.holds.set(self.holds.get().saturating_add(1));
+        self.holds.update(|n| n.saturating_add(1));
         if held == Held::Keep {
             return false;
         }
-        self.holds_all.set(self.holds_all.get().saturating_add(1));
+        self.holds_all.update(|n| n.saturating_add(1));
         let counted = self.count();
         let changed = *self.counted.borrow() != counted;
         if changed {
@@ -486,9 +486,9 @@ impl Use {
     /// a window a handler just showed hasn't evaluated its bindings yet, and counts again by
     /// then without a gap.
     pub(crate) fn release(&self, held: Held) -> bool {
-        self.holds.set(self.holds.get().saturating_sub(1));
+        self.holds.update(|n| n.saturating_sub(1));
         if held == Held::All {
-            self.holds_all.set(self.holds_all.get().saturating_sub(1));
+            self.holds_all.update(|n| n.saturating_sub(1));
         }
         if self.holds.get() > 0 {
             return false;
@@ -562,7 +562,7 @@ impl Use {
 /// Whether `probe` is the one of `callback` with `arguments`.
 fn is_call(probe: &Probe, callback: &str, arguments: &[Value], scale: f32) -> bool {
     #[cfg(test)]
-    tests::ARGUMENT_WORK.with(|work| work.set(work.get() + 1));
+    tests::ARGUMENT_WORK.with(|work| work.update(|n| n + 1));
     probe.callback == callback
         && probe.scale.to_bits() == scale.to_bits()
         && probe.arguments == arguments

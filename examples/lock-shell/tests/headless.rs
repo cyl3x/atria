@@ -8,6 +8,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
@@ -1420,8 +1421,9 @@ fn a_scale_change_while_locked_keeps_the_lock_taking_the_password() {
     let output = session.outputs().remove(0);
     // the session's scale is whatever it was started with: change to the other one
     let started = lock_scale(&shell, &output);
-    assert!(
-        matches!(started, 1000 | 2000),
+    assert_matches!(
+        started,
+        1000 | 2000,
         "the output starts at scale 1 or 2, not {started}"
     );
     let (changed, scale) = if started == 2000 {

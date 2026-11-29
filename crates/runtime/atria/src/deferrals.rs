@@ -181,6 +181,7 @@ impl Drop for Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn ok(value: &str) -> Response {
         Response::value(Some(value.into()))
@@ -243,10 +244,10 @@ mod tests {
         let (pending, mut their_client) = Pending::detached();
         deferrals.attach(theirs, pending);
         drop(going);
-        assert!(matches!(
+        assert_matches!(
             mine_client.try_recv().unwrap(),
             Response::Error { message, .. } if message.contains("went away")
-        ));
+        );
         // the other window's call still waits, and a late answer for the first does nothing
         assert!(their_client.try_recv().is_err());
         deferrals.answer(mine, ok("late"));

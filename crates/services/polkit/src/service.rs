@@ -679,6 +679,7 @@ fn replace_owner(polkitd: &Mutex<Option<String>>, owner: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::future::poll_fn;
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
@@ -919,13 +920,13 @@ mod tests {
         );
         let (generation, heard) = poll_fn(|cx| polkit.heard.poll_recv(cx)).await.unwrap();
         polkit.helper_said((generation, heard), &mut ctx).await;
-        assert!(matches!(
+        assert_matches!(
             ctx.published()
                 .request
                 .as_ref()
                 .map(|request| &request.phase),
             Some(Phase::Prompt(_))
-        ));
+        );
     }
 
     #[tokio::test]
@@ -962,7 +963,7 @@ mod tests {
         let error = Polkit::start(&config, &mut Ctx::detached())
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::NoHelper { .. }), "{error}");
+        assert_matches!(error, Error::NoHelper { .. });
     }
 
     #[tokio::test]
@@ -1002,18 +1003,18 @@ mod tests {
         let cookie = Cookie("cookie-1".into());
 
         polkit.start_helper(1, &user, &cookie).await.unwrap();
-        assert!(matches!(
+        assert_matches!(
             heard(&mut polkit).await,
             Some((1, Heard::Line(Line::Prompt(_))))
-        ));
+        );
         let Some(session) = &mut polkit.helper else {
             panic!("the helper runs");
         };
         session.writer.secret(&Secret::from("pw")).await.unwrap();
-        assert!(matches!(
+        assert_matches!(
             heard(&mut polkit).await,
             Some((1, Heard::Line(Line::Success)))
-        ));
+        );
         let Some(session) = polkit.helper.take() else {
             panic!("the helper runs");
         };

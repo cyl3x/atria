@@ -122,8 +122,8 @@ mod tests {
 
     fn at(seconds: u64) -> Instant {
         // a fixed origin that every test shares
-        static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-        *ORIGIN.get_or_init(Instant::now) + Duration::from_secs(seconds)
+        static ORIGIN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+        *ORIGIN + Duration::from_secs(seconds)
     }
 
     #[test]

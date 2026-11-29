@@ -511,6 +511,7 @@ enum Wait {
 #[cfg(test)]
 mod tests {
     use crate::state::{Prompt, PromptKind};
+    use std::assert_matches;
 
     use super::*;
 
@@ -590,7 +591,7 @@ mod tests {
         let mut machine = Machine::new(Some(user("alice")), false);
         machine.begin(entry("c1", &["root", "bob"]));
         let effects = presented(&mut machine);
-        assert!(matches!(&effects[..], [Effect::Start { user: u, .. }] if *u == user("root")));
+        assert_matches!(&effects[..], [Effect::Start { user: u, .. }] if *u == user("root"));
         assert_eq!(phase(&machine), Phase::Starting);
     }
 
@@ -639,7 +640,7 @@ mod tests {
         assert_eq!(machine.heard(1, password_prompt()), []);
         assert_eq!(phase(&machine), Phase::Starting);
         machine.heard(2, password_prompt());
-        assert!(matches!(phase(&machine), Phase::Prompt(_)));
+        assert_matches!(phase(&machine), Phase::Prompt(_));
         machine.answer(1, Secret::from("nope again"));
         machine.heard(2, Heard::Line(Line::Failure));
         assert_eq!(machine.state().request.unwrap().failures, 2);
@@ -684,7 +685,7 @@ mod tests {
         assert_eq!(request.error, "account locked");
         assert_eq!(request.failures, 0);
         // the user can still end it
-        assert!(matches!(
+        assert_matches!(
             &machine.cancel_active(1)[..],
             [
                 Effect::Stop,
@@ -693,7 +694,7 @@ mod tests {
                     ..
                 }
             ]
-        ));
+        );
     }
 
     #[test]
@@ -785,7 +786,7 @@ mod tests {
             machine.answer(1, Secret::from("é".repeat(MAX_ANSWER / 2 + 1))),
             []
         );
-        assert!(matches!(phase(&machine), Phase::Prompt(_)));
+        assert_matches!(phase(&machine), Phase::Prompt(_));
         assert_eq!(
             machine
                 .answer(1, Secret::from("x".repeat(MAX_ANSWER)))
@@ -871,13 +872,13 @@ mod tests {
         let mut machine = asking();
         let effects = machine.cancel(&cookie("c1"));
         assert_eq!(effects[0], Effect::Stop);
-        assert!(matches!(
+        assert_matches!(
             effects[1],
             Effect::Done {
                 outcome: Outcome::Cancelled,
                 ..
             }
-        ));
+        );
         assert_eq!(machine.state(), PolkitState::default());
     }
 
@@ -992,10 +993,10 @@ mod tests {
         );
         assert_eq!(machine.state(), PolkitState::default());
         assert_eq!(machine.locked(false), []);
-        assert!(matches!(
+        assert_matches!(
             &presented(&mut machine)[..],
             [Effect::Start { cookie: c, .. }] if *c == cookie("c2")
-        ));
+        );
     }
 
     #[test]
@@ -1021,7 +1022,7 @@ mod tests {
         assert_eq!(machine.answer(1, Secret::from("pw")), [], "the old request");
         assert_eq!(machine.select(1, &user("root")), [], "the old request");
         assert_eq!(machine.cancel_active(1), [], "the old request");
-        assert!(matches!(phase(&machine), Phase::Prompt(_)), "untouched");
+        assert_matches!(phase(&machine), Phase::Prompt(_), "untouched");
         assert_eq!(
             machine.answer(current, Secret::from("pw")),
             [Effect::Send(Secret::from("pw"))]
@@ -1082,10 +1083,10 @@ mod tests {
         let mut machine = asking();
         machine.answer(1, Secret::from("nope"));
         let again = machine.heard(1, Heard::Line(Line::Failure));
-        assert!(matches!(&again[..], [Effect::Stop, Effect::Start { .. }]));
+        assert_matches!(&again[..], [Effect::Stop, Effect::Start { .. }]);
         assert_eq!(machine.awaiting_presentation(), None);
         let other = machine.select(1, &user("root"));
-        assert!(matches!(&other[..], [Effect::Stop, Effect::Start { .. }]));
+        assert_matches!(&other[..], [Effect::Stop, Effect::Start { .. }]);
     }
 
     #[test]
@@ -1137,13 +1138,13 @@ mod tests {
             "the earliest isn't remembered"
         );
         let last = format!("c{MAX_EARLY_CANCELS}");
-        assert!(matches!(
+        assert_matches!(
             &machine.begin(entry(&last, &["alice"]))[..],
             [Effect::Done {
                 outcome: Outcome::Cancelled,
                 ..
             }]
-        ));
+        );
     }
 
     #[test]
@@ -1152,19 +1153,19 @@ mod tests {
         for n in 0..MAX_EARLY_CANCELS {
             machine.cancel(&cookie(&format!("c{n}")));
         }
-        assert!(matches!(
+        assert_matches!(
             &machine.begin(entry("c0", &["alice"]))[..],
             [Effect::Done {
                 outcome: Outcome::Cancelled,
                 ..
             }]
-        ));
+        );
     }
 
     #[test]
     fn an_unlock_while_a_request_is_asking_starts_nothing_more() {
         let mut machine = asking();
         assert_eq!(machine.locked(false), []);
-        assert!(matches!(phase(&machine), Phase::Prompt(_)));
+        assert_matches!(phase(&machine), Phase::Prompt(_));
     }
 }

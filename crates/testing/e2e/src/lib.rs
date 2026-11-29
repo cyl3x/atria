@@ -79,14 +79,14 @@ pub fn repo(path: impl AsRef<Path>) -> PathBuf {
 /// `ATRIA_TEST_TIMEOUT_MS` overrides).
 pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
     let timeout = timeout();
-    let held = retry(timeout, || check().then_some(()).ok_or_else(String::new));
+    let held = retry(timeout, || check().ok_or_else(String::new));
     assert!(held.is_ok(), "expected {what}, not within {timeout:?}");
 }
 
 /// Polls `check` until it is true, failing the test after `within`, for what takes longer than an
 /// expectation waits.
 pub fn eventually_within(within: Duration, what: &str, mut check: impl FnMut() -> bool) {
-    let held = retry(within, || check().then_some(()).ok_or_else(String::new));
+    let held = retry(within, || check().ok_or_else(String::new));
     assert!(held.is_ok(), "expected {what}, not within {within:?}");
 }
 

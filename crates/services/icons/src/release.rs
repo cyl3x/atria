@@ -50,11 +50,11 @@ mod tests {
     #[test]
     fn only_a_large_decode_is_followed_by_a_trim() {
         let trims = Cell::new(0);
-        after_with(TRIM_FROM - 1, || trims.set(trims.get() + 1));
+        after_with(TRIM_FROM - 1, || trims.update(|n| n + 1));
         assert_eq!(trims.get(), 0, "below the threshold");
-        after_with(TRIM_FROM, || trims.set(trims.get() + 1));
+        after_with(TRIM_FROM, || trims.update(|n| n + 1));
         assert_eq!(trims.get(), 1, "at it");
-        after_with(0, || trims.set(trims.get() + 1));
+        after_with(0, || trims.update(|n| n + 1));
         assert_eq!(trims.get(), 1, "nothing decoded");
     }
 }

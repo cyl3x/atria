@@ -170,7 +170,7 @@ impl Objects {
     /// The objects of `owner` the mirror has read. One without what identifies it is left out.
     pub(crate) fn read(mirror: &Mirror, owner: &UniqueName<'_>) -> Self {
         #[cfg(test)]
-        READS.with(|reads| reads.set(reads.get() + 1));
+        READS.with(|reads| reads.update(|n| n + 1));
         let of = |interface: Interface| {
             mirror
                 .objects(owner, interface.name())

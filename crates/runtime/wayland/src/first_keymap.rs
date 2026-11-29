@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io::Write as _;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Once, OnceLock};
+use std::sync::{Arc, LazyLock, Once};
 
 use rustix::fs::{MemfdFlags, memfd_create};
 use wayland_client::backend::protocol::{Argument, Message};
@@ -102,13 +102,12 @@ fn default_keymap(keyboard: ObjectId) -> Option<Message<ObjectId, OwnedFd>> {
 
 /// The default keymap's text, compiled once.
 fn default_keymap_text() -> Option<&'static str> {
-    static TEXT: OnceLock<Option<String>> = OnceLock::new();
-    TEXT.get_or_init(|| {
+    static TEXT: LazyLock<Option<String>> = LazyLock::new(|| {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         xkb::Keymap::new_from_names(&context, "", "", "", "", None, xkb::COMPILE_NO_FLAGS)
             .map(|keymap| keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
-    })
-    .as_deref()
+    });
+    TEXT.as_deref()
 }
 
 /// Compiles the default keymap on a thread that ends with it, so the first `enter` that needs it

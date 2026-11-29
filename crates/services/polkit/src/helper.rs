@@ -117,7 +117,6 @@ impl Helper {
             }
             Self::Program(path) => path
                 .is_file()
-                .then_some(())
                 .ok_or_else(|| format!("no program {}", path.display())),
         }
     }

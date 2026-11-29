@@ -1495,6 +1495,7 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_shell_doesnt_watch_the_config_unless_asked() {
@@ -1633,7 +1634,7 @@ mod tests {
             .service::<atria_hyprland::Hyprland>(atria_hyprland::HyprlandConfig::new(None, |_| {}))
             .service::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
             .build();
-        assert!(matches!(both, Err(Error::Duplicate(_))));
+        assert_matches!(both, Err(Error::Duplicate(_)));
     }
 
     #[test]
@@ -1659,7 +1660,7 @@ mod tests {
     #[test]
     fn a_service_registered_twice_fails_the_build() {
         let shell = Shell::builder().service::<atria_clock::Clock>(()).build();
-        assert!(matches!(shell, Err(Error::Duplicate(_))), "{shell:?}");
+        assert_matches!(shell, Err(Error::Duplicate(_)));
     }
 
     #[test]

@@ -312,6 +312,7 @@ pub(crate) fn parse<T: DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     const BINDING: &[u8] = include_bytes!("../tests/fixtures/binding-event.json");
     const FOCUS: &[u8] = include_bytes!("../tests/fixtures/window-focus-event.json");
@@ -411,13 +412,13 @@ mod tests {
 
     #[test]
     fn a_malformed_event_is_an_error() {
-        assert!(matches!(
+        assert_matches!(
             event(3, br#"{"change": "focus"}"#),
             Err(Error::Parse {
                 message: "window event",
                 ..
             })
-        ));
+        );
     }
 
     #[test]

@@ -206,6 +206,7 @@ pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use jiff::tz::{self, TimeZone};
+    use std::assert_matches;
 
     use super::*;
 
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn a_pattern_nothing_rewrites_is_not_copied() {
         let zone = |directive, _flags: &str| (directive == 'Z').then(|| "CET".to_owned());
-        assert!(matches!(rewrite("%H:%M %% %-d", zone), Cow::Borrowed(_)));
+        assert_matches!(rewrite("%H:%M %% %-d", zone), Cow::Borrowed(_));
         assert_eq!(rewrite("a%Zb%5Zc%%Z", zone), "aCETbCETc%%Z");
     }
 

@@ -1664,6 +1664,7 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::collections::HashMap;
 
     use super::*;
@@ -2784,12 +2785,12 @@ mod tests {
         model.core_error(SINK, -2, "no such node");
         assert!(model.take_fatal().is_none());
         model.core_error(CORE, -32, "connection error");
-        assert!(matches!(model.take_fatal(), Some(Error::Disconnected)));
+        assert_matches!(model.take_fatal(), Some(Error::Disconnected));
         model.core_error(SINK, -22, "invalid argument");
-        assert!(matches!(
+        assert_matches!(
             model.take_fatal(),
             Some(Error::Pipewire { object: SINK, .. })
-        ));
+        );
     }
 
     #[test]
@@ -3311,13 +3312,13 @@ mod tests {
             node: DeviceId::Node(NodeId(SINK)),
             volume: 0.51,
         }));
-        assert!(matches!(
+        assert_matches!(
             model.plan_writes().as_slice(),
             [Write::Node {
                 change: Change::Volumes(_),
                 ..
             }]
-        ));
+        );
     }
 
     #[test]
@@ -3633,10 +3634,7 @@ mod tests {
         model.sync_done(read);
 
         let writes = bluez::command(&mut model, bluez::volume(0.4));
-        assert!(
-            matches!(writes.as_slice(), [Write::Node { .. }]),
-            "{writes:?}"
-        );
+        assert_matches!(writes.as_slice(), [Write::Node { .. }]);
     }
 
     #[test]

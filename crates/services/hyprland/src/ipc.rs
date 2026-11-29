@@ -204,6 +204,7 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use atria_core::{Recover, Recovery};
+    use std::assert_matches;
     use tempfile::TempDir;
     use tokio::net::UnixListener;
 
@@ -288,9 +289,7 @@ mod tests {
         let error = request(&dir.path().join(".socket.sock"), "j/version")
             .await
             .unwrap_err();
-        assert!(
-            matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::NotFound)
-        );
+        assert_matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::NotFound);
         assert_eq!(error.recovery(), Recovery::Unavailable);
     }
 
@@ -300,9 +299,7 @@ mod tests {
         let path = dir.path().join(".socket.sock");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         let error = request(&path, "j/version").await.unwrap_err();
-        assert!(
-            matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::ConnectionRefused)
-        );
+        assert_matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::ConnectionRefused);
         assert_eq!(error.recovery(), Recovery::Retry);
     }
 
@@ -334,7 +331,7 @@ mod tests {
             std::future::pending::<()>().await;
         });
         let error = request(&path, "j/clients").await.unwrap_err();
-        assert!(matches!(error, Error::Timeout { .. }), "{error:?}");
+        assert_matches!(error, Error::Timeout { .. });
         assert_eq!(error.recovery(), Recovery::Retry);
     }
 
@@ -391,7 +388,7 @@ mod tests {
         // whichever read sees the close, the line still comes first
         assert_eq!(next_batch(&mut events).await.unwrap(), ["fullscreen>>1"]);
         let error = next_batch(&mut events).await.unwrap_err();
-        assert!(matches!(error, Error::Closed), "{error:?}");
+        assert_matches!(error, Error::Closed);
         assert_eq!(error.recovery(), Recovery::Retry);
     }
 }

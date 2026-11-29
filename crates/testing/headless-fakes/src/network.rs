@@ -3126,6 +3126,7 @@ async fn autoconnect(served: &Arc<Served<Model>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn laptop() -> Model {
         let scenario: Scenario = toml::from_str(
@@ -3235,11 +3236,11 @@ mod tests {
             .unwrap()
             .number;
         let (active, signals) = model.begin(tunnel, None, None).unwrap();
-        assert!(matches!(signals.as_slice(), [Signal::DeviceAdded(_)]));
+        assert_matches!(signals.as_slice(), [Signal::DeviceAdded(_)]);
         assert!(model.finish(active));
         assert_eq!(device_state(&model, "wg0"), ACTIVATED);
         let signals = model.drop_active(active);
-        assert!(matches!(signals.as_slice(), [Signal::DeviceRemoved(_)]));
+        assert_matches!(signals.as_slice(), [Signal::DeviceRemoved(_)]);
         assert!(model.device("wg0").is_none());
     }
 
@@ -3457,10 +3458,7 @@ mod tests {
         let mut model = laptop();
         assert_eq!(model.visible_access_points("wlan0").count(), 1);
         let signals = model.scanned("wlan0");
-        assert!(matches!(
-            signals.as_slice(),
-            [Signal::AccessPointAdded { .. }]
-        ));
+        assert_matches!(signals.as_slice(), [Signal::AccessPointAdded { .. }]);
         assert_eq!(model.visible_access_points("wlan0").count(), 2);
     }
 

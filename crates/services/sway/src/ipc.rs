@@ -251,6 +251,7 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::time::Duration;
 
     use atria_core::{Recover, Recovery};
@@ -315,7 +316,7 @@ mod tests {
     fn a_message_without_the_magic_is_an_error() {
         let mut buffer = encode(4, b"{}").unwrap();
         buffer[0] = b'x';
-        assert!(matches!(decode(&mut buffer), Err(Error::Magic)));
+        assert_matches!(decode(&mut buffer), Err(Error::Magic));
     }
 
     #[test]
@@ -354,9 +355,7 @@ mod tests {
         let error = Connection::connect(&dir.path().join("sway.sock"))
             .await
             .unwrap_err();
-        assert!(
-            matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::NotFound)
-        );
+        assert_matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::NotFound);
         assert_eq!(error.recovery(), Recovery::Unavailable);
     }
 
@@ -366,9 +365,7 @@ mod tests {
         let path = dir.path().join("sway.sock");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         let error = Connection::connect(&path).await.unwrap_err();
-        assert!(
-            matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::ConnectionRefused)
-        );
+        assert_matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::ConnectionRefused);
         assert_eq!(error.recovery(), Recovery::Retry);
     }
 
@@ -378,9 +375,7 @@ mod tests {
         let path = dir.path().join("sway.sock");
         let _busy = full_backlog(&path);
         let error = Connection::connect(&path).await.unwrap_err();
-        assert!(
-            matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::WouldBlock)
-        );
+        assert_matches!(&error, Error::Connect { source, .. } if source.kind() == io::ErrorKind::WouldBlock);
         assert_eq!(error.recovery(), Recovery::Retry);
     }
 

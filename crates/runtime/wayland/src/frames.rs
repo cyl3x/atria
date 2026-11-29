@@ -57,9 +57,9 @@ impl FrameCounter {
 
     /// Counts a frame whose render call started at `at` and took `took`.
     pub(crate) fn record(&self, at: Instant, took: Duration) {
-        self.drawn.set(self.drawn.get().saturating_add(1));
-        self.total.set(self.total.get().saturating_add(took));
-        self.longest.set(self.longest.get().max(took));
+        self.drawn.update(|n| n.saturating_add(1));
+        self.total.update(|n| n.saturating_add(took));
+        self.longest.update(|n| n.max(took));
         let latest = self.latest.get();
         let second = self.second(at).max(latest);
         let mut ring = self.per_second.get();

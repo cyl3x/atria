@@ -382,6 +382,7 @@ pub(crate) fn cap_unpaired(devices: &mut Vec<Device>, busy: &HashSet<DeviceId>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_passkey_or_pin_code_is_not_in_the_debug_output() {
@@ -475,10 +476,7 @@ mod tests {
             "00:1A:7D:DA:71:G1",
             "00:1A:7D:DA:71:13:",
         ] {
-            assert!(
-                matches!(text.parse::<Address>(), Err(Error::InvalidAddress(_))),
-                "{text:?}"
-            );
+            assert_matches!(text.parse::<Address>(), Err(Error::InvalidAddress(_)));
         }
     }
 

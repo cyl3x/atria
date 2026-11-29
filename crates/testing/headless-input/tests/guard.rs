@@ -3,6 +3,7 @@
 
 #![cfg(test)]
 
+use std::assert_matches;
 use std::path::Path;
 use std::{env, fs};
 
@@ -41,23 +42,20 @@ fn connect_refuses_outside_a_headless_session() {
     set("WAYLAND_DISPLAY", Path::new("wayland-1"));
 
     unset("ATRIA_TEST_HEADLESS");
-    assert!(matches!(Devices::connect(), Err(Error::NotInSession)));
-    assert!(matches!(session_dir(), Err(Error::NotInSession)));
+    assert_matches!(Devices::connect(), Err(Error::NotInSession));
+    assert_matches!(session_dir(), Err(Error::NotInSession));
 
     set("ATRIA_TEST_HEADLESS", Path::new(""));
-    assert!(matches!(Devices::connect(), Err(Error::NotInSession)));
+    assert_matches!(Devices::connect(), Err(Error::NotInSession));
 
     // the marker is set, and the display is another directory's
     set("ATRIA_TEST_HEADLESS", &session);
     set("XDG_RUNTIME_DIR", &elsewhere);
-    assert!(matches!(
-        Devices::connect(),
-        Err(Error::OutsideSession { .. })
-    ));
-    assert!(matches!(session_dir(), Err(Error::OutsideSession { .. })));
+    assert_matches!(Devices::connect(), Err(Error::OutsideSession { .. }));
+    assert_matches!(session_dir(), Err(Error::OutsideSession { .. }));
 
     // inside the session the guard passes, and the stand-in is no socket
     set("XDG_RUNTIME_DIR", &session);
-    assert!(matches!(Devices::connect(), Err(Error::Connect { .. })));
+    assert_matches!(Devices::connect(), Err(Error::Connect { .. }));
     assert_eq!(session_dir().unwrap(), session);
 }

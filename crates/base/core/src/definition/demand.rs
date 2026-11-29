@@ -441,7 +441,7 @@ impl Demanded {
 /// Whether `known` is `call`.
 fn same(known: Option<&Call>, call: &Call) -> bool {
     #[cfg(test)]
-    COMPARED.with(|compared| compared.set(compared.get() + 1));
+    COMPARED.with(|compared| compared.update(|n| n + 1));
     known == Some(call)
 }
 

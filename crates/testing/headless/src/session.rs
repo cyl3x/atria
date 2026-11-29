@@ -184,6 +184,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_name_is_letters_digits_dash_and_underscore() {
@@ -223,10 +224,7 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         let session = Session::new(root.path(), "t").expect("session");
         assert!(!session.running());
-        assert!(matches!(
-            session.command("true"),
-            Err(Error::NotRunning { .. })
-        ));
+        assert_matches!(session.command("true"), Err(Error::NotRunning { .. }));
         assert_eq!(session.compositor(), None);
     }
 

@@ -254,6 +254,7 @@ impl Audio {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::cell::RefCell;
     use std::path::Path;
     use std::rc::Rc;
@@ -572,7 +573,7 @@ mod tests {
         let failed = audio
             .report(Report::Failed(Error::Disconnected), &mut ctx)
             .await;
-        assert!(matches!(failed, Err(Error::Disconnected)));
+        assert_matches!(failed, Err(Error::Disconnected));
     }
 
     #[tokio::test]
@@ -582,6 +583,6 @@ mod tests {
             .send(Report::State(Box::new(state(0.5, false))))
             .unwrap();
         let polled = std::future::poll_fn(|cx| audio.reports.poll_recv(cx)).await;
-        assert!(matches!(polled, Some(Report::State(_))));
+        assert_matches!(polled, Some(Report::State(_)));
     }
 }

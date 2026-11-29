@@ -558,7 +558,7 @@ struct Settle {
 
 impl Settle {
     fn one_drawn(&self) {
-        self.left.set(self.left.get().saturating_sub(1));
+        self.left.update(|n| n.saturating_sub(1));
         if self.left.get() == 0 {
             self.finish();
         }
@@ -1219,10 +1219,8 @@ impl Surfaces {
         let Some((visible, holds)) = state else {
             return false;
         };
-        match following(visible, holds) {
-            Some(request) => self.set_visible(namespace, output, request, ""),
-            None => true,
-        }
+        following(visible, holds)
+            .is_none_or(|request| self.set_visible(namespace, output, request, ""))
     }
 
     /// Calls the IPC handler `name` with `args` once in every kind of window that declares it,
@@ -2206,6 +2204,7 @@ fn micros(time: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).into()).collect()
@@ -2227,14 +2226,8 @@ mod tests {
 
     #[test]
     fn a_change_of_shown_while_that_came_back_asks_for_nothing() {
-        assert!(matches!(
-            following(false, Some(true)),
-            Some(Visibility::Show)
-        ));
-        assert!(matches!(
-            following(true, Some(false)),
-            Some(Visibility::Hide)
-        ));
+        assert_matches!(following(false, Some(true)), Some(Visibility::Show));
+        assert_matches!(following(true, Some(false)), Some(Visibility::Hide));
         // false and true again before the command ran: the shown window stays
         assert!(following(true, Some(true)).is_none());
         assert!(following(false, Some(false)).is_none());
@@ -2791,7 +2784,7 @@ mod tests {
         fn wake() -> Woken {
             let woken = Rc::new(Cell::new(0));
             let count = Rc::clone(&woken);
-            let wake: Rc<dyn Fn()> = Rc::new(move || count.set(count.get() + 1));
+            let wake: Rc<dyn Fn()> = Rc::new(move || count.update(|n| n + 1));
             (Some(wake), woken)
         }
 

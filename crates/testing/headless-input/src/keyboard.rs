@@ -142,6 +142,7 @@ pub(crate) fn evdev(key: xkb::Keycode) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_second_layout_is_in_the_keymap_and_the_keys_stay_the_first_ones() {
@@ -169,12 +170,9 @@ mod tests {
         assert_eq!(evdev_of("Tab"), 15);
         assert_eq!(evdev_of("Alt_L"), 56);
         assert_eq!(evdev_of("Shift_L"), 42);
-        assert!(matches!(
-            keyboard.keycode("Alt_X"),
-            Err(Error::UnknownKeysym { .. })
-        ));
+        assert_matches!(keyboard.keycode("Alt_X"), Err(Error::UnknownKeysym { .. }));
         // on the us layout, A needs Shift
-        assert!(matches!(keyboard.keycode("A"), Err(Error::NoKey { .. })));
+        assert_matches!(keyboard.keycode("A"), Err(Error::NoKey { .. }));
     }
 
     #[test]
@@ -193,10 +191,10 @@ mod tests {
         assert_eq!(typed('+'), (13, true));
         assert_eq!(typed(' '), (57, false));
         assert_eq!(typed('('), (10, true));
-        assert!(matches!(
+        assert_matches!(
             keyboard.key_for_character('é'),
             Err(Error::NoKeyForCharacter { character: 'é' })
-        ));
+        );
     }
 
     #[test]

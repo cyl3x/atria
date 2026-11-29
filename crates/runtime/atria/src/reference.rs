@@ -571,12 +571,11 @@ fn doc_of(node: &SyntaxNode) -> String {
         match token.kind() {
             SyntaxKind::Whitespace if text.matches('\n').count() <= 1 => {}
             SyntaxKind::Comment => {
-                let own_line = match token.prev_sibling_or_token() {
-                    Some(before) => before.as_token().is_some_and(|before| {
+                let own_line = token.prev_sibling_or_token().is_none_or(|before| {
+                    before.as_token().is_some_and(|before| {
                         before.kind() == SyntaxKind::Whitespace && before.text().contains('\n')
-                    }),
-                    None => true,
-                };
+                    })
+                });
                 if !own_line {
                     break;
                 }

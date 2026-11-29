@@ -643,6 +643,7 @@ fn answer<T>(read: zbus::Result<T>, what: &str) -> Result<Option<T>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::io;
     use std::sync::Arc;
 
@@ -833,19 +834,19 @@ mod tests {
     #[test]
     fn a_daemon_that_is_slow_or_refuses_is_left_out_and_a_broken_connection_is_not() {
         let io_error = |kind| zbus::Error::InputOutput(Arc::new(io::Error::from(kind)));
-        assert!(matches!(
+        assert_matches!(
             answer::<()>(Err(io_error(io::ErrorKind::TimedOut)), "x"),
             Ok(None)
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             answer::<()>(Err(zbus::Error::Failure("busy".into())), "x"),
             Ok(None)
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             answer::<()>(Err(io_error(io::ErrorKind::BrokenPipe)), "x"),
             Err(Error::Bus(_))
-        ));
-        assert!(matches!(answer(Ok(1), "x"), Ok(Some(1))));
+        );
+        assert_matches!(answer(Ok(1), "x"), Ok(Some(1)));
     }
 
     #[test]

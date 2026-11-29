@@ -776,6 +776,7 @@ fn closed_if_open(entry: &Entry, reason: Reason) -> Option<Outgoing> {
 #[cfg(test)]
 mod tests {
     use crate::state::{Action, Icon, InlineReply, Pixels};
+    use std::assert_matches;
 
     use super::*;
 
@@ -938,10 +939,7 @@ mod tests {
         store.notify(incoming("d"), now + NORMAL_TIMEOUT, SystemTime::UNIX_EPOCH);
         let signals = store.dismiss_group(a, now);
         assert_eq!(signals.len(), 1);
-        assert!(matches!(
-            signals[0].signal,
-            Signal::Closed(_, Reason::Dismissed)
-        ));
+        assert_matches!(signals[0].signal, Signal::Closed(_, Reason::Dismissed));
         assert_eq!(summaries(&store), ["other"]);
         assert_eq!(store.dismiss_group(a, now), Vec::<Outgoing>::new());
     }

@@ -47,7 +47,7 @@ fn asks_with_many_argument_sets_cost_one_comparison_each_and_a_quiet_settle_copi
                     &arguments,
                     1.0,
                     || {
-                        parsed.set(parsed.get() + 1);
+                        parsed.update(|n| n + 1);
                         Some(AnyQuery::new(Lookup { text }))
                     },
                     Some(&answers),

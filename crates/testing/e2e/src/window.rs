@@ -503,6 +503,7 @@ pub(crate) fn list(elements: &[Element]) -> String {
 mod tests {
     use super::*;
     use crate::shell::Log;
+    use std::assert_matches;
 
     fn window() -> Window {
         Window {
@@ -531,8 +532,8 @@ mod tests {
 
     #[test]
     fn an_answer_without_the_window_says_it_is_not_there() {
-        assert!(matches!(window().listed_in(Ok(listed("dock"))), Ok(None)));
-        assert!(matches!(window().listed_in(Ok(listed("bar"))), Ok(Some(_))));
+        assert_matches!(window().listed_in(Ok(listed("dock"))), Ok(None));
+        assert_matches!(window().listed_in(Ok(listed("bar"))), Ok(Some(_)));
     }
 
     #[test]

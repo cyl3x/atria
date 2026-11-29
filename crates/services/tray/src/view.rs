@@ -411,6 +411,7 @@ fn entry_row(entry: &MenuEntry) -> TrayMenuEntryRow {
 mod tests {
     use atria_core::definition::{Service as _, Value, check_generated};
     use atria_test_support::Properties;
+    use std::assert_matches;
 
     use super::*;
     use crate::Tray;
@@ -514,7 +515,7 @@ mod tests {
         let Some(icon) = entry.field("icon") else {
             panic!("no icon: {entry:?}");
         };
-        assert!(matches!(icon.field("pixels"), Some(Value::Image(Some(_)))));
+        assert_matches!(icon.field("pixels"), Some(Value::Image(Some(_))));
     }
 
     fn global() -> atria_core::definition::GlobalDef {

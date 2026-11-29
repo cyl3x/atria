@@ -797,6 +797,7 @@ const OUTDATED: &str = "the outputs changed meanwhile: try again";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn book() -> Book<u32> {
         let mut book = Book::default();
@@ -829,10 +830,10 @@ mod tests {
 
         assert_eq!(plan.heads.len(), 2);
         assert_eq!(plan.heads[0].1, book().current_plan().heads[0].1);
-        assert!(matches!(
+        assert_matches!(
             plan.heads[1].1,
             Target::Enabled { scale, .. } if (scale - 2.0).abs() < f64::EPSILON
-        ));
+        );
     }
 
     #[test]
@@ -871,10 +872,7 @@ mod tests {
             ))
             .unwrap();
 
-        assert!(matches!(
-            plan.heads[0].1,
-            Target::Enabled { mode: Some(11), .. }
-        ));
+        assert_matches!(plan.heads[0].1, Target::Enabled { mode: Some(11), .. });
     }
 
     #[test]
@@ -931,9 +929,9 @@ mod tests {
         let now = Instant::now();
         let mut transaction = Transaction::default();
         let first = transaction.apply(Ok(plan()), book().current_plan(), confirm);
-        assert!(matches!(first, Some(Step::Test(_))));
+        assert_matches!(first, Some(Step::Test(_)));
         let second = transaction.verdict(Verdict::Succeeded, now);
-        assert!(matches!(second, Some(Step::Apply(_))));
+        assert_matches!(second, Some(Step::Apply(_)));
         (transaction, now)
     }
 
@@ -988,7 +986,7 @@ mod tests {
 
         let restore = transaction.expire(now + Duration::from_secs(10));
 
-        assert!(matches!(restore, Some(Step::Restore(_))));
+        assert_matches!(restore, Some(Step::Restore(_)));
         assert!(transaction.busy());
         transaction.verdict(Verdict::Succeeded, now);
         assert_eq!(transaction.status, OutputStatus::Reverted);
@@ -1003,10 +1001,10 @@ mod tests {
         transaction.revert();
 
         for _ in 0..2 {
-            assert!(matches!(
+            assert_matches!(
                 transaction.verdict(Verdict::Cancelled, now),
                 Some(Step::Restore(_))
-            ));
+            );
         }
         assert!(transaction.verdict(Verdict::Cancelled, now).is_none());
 

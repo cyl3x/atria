@@ -339,6 +339,7 @@ async fn read_line(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::path::Path;
 
     use atria_core::spawn_blocking;
@@ -644,7 +645,7 @@ mod tests {
         fs::write(socket.with_file_name("ipc.lock"), "4194304999\n").unwrap();
         drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
         assert!(socket.exists());
-        assert!(matches!(
+        assert_matches!(
             spawn_blocking({
                 let endpoint = endpoint.clone();
                 move || exchange(&endpoint, &Request::Reload, WITHIN, Some(WITHIN))
@@ -652,7 +653,7 @@ mod tests {
             .await
             .unwrap(),
             Err(atria_ipc::Error::NotRunning { .. })
-        ));
+        );
 
         let (requests, mut incoming) = mpsc::channel(1);
         let token = CancellationToken::new();
@@ -703,7 +704,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap_err();
-        assert!(matches!(error, atria_ipc::Error::NotRunning { .. }));
+        assert_matches!(error, atria_ipc::Error::NotRunning { .. });
         assert_eq!(error.to_string(), "no atria runs on wayland-test");
     }
 
@@ -723,10 +724,7 @@ mod tests {
         .await
         .unwrap()
         .unwrap_err();
-        assert!(
-            matches!(error, atria_ipc::Error::TimedOut { after } if after == Duration::from_millis(200)),
-            "{error:?}"
-        );
+        assert_matches!(error, atria_ipc::Error::TimedOut { after } if after == Duration::from_millis(200));
         drop(held_receiver);
         running.stop().await;
     }
@@ -851,10 +849,7 @@ mod tests {
         });
         let held = timeout(WITHIN, deferred.recv()).await.unwrap().unwrap();
         let error = client.await.unwrap().unwrap_err();
-        assert!(
-            matches!(error, atria_ipc::Error::TimedOut { after } if after == Duration::from_millis(200)),
-            "{error:?}"
-        );
+        assert_matches!(error, atria_ipc::Error::TimedOut { after } if after == Duration::from_millis(200));
         drop(held);
         running.stop().await;
     }

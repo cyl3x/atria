@@ -11,6 +11,7 @@
     reason = "a test fails by panicking on what it did not expect, and polls what no event announces"
 )]
 
+use std::assert_matches;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -139,18 +140,15 @@ fn a_session_starts_runs_its_commands_and_stops() {
     let session = session("t");
     let root = session.root();
     assert!(!session.running());
-    assert!(matches!(
-        session.command("true"),
-        Err(Error::NotRunning { .. })
-    ));
+    assert_matches!(session.command("true"), Err(Error::NotRunning { .. }));
 
     session.start(&StartOptions::default()).expect("start");
     assert!(session.running());
     assert_eq!(session.compositor(), Some(Compositor::Sway));
-    assert!(matches!(
+    assert_matches!(
         session.start(&StartOptions::default()),
         Err(Error::AlreadyRunning { .. })
-    ));
+    );
 
     // status: the display, the outputs and the processes
     let status = session.status().expect("status");
@@ -346,7 +344,7 @@ fn a_start_that_fails_part_way_leaves_nothing() {
     let error = session
         .start(&StartOptions::default())
         .expect_err("sway exits");
-    assert!(matches!(error, Error::Exited { .. }), "{error}");
+    assert_matches!(error, Error::Exited { .. });
     assert!(error.to_string().starts_with("sway exited, see "));
     assert!(session.pids().is_empty(), "{:?}", session.pids());
     // the log stays for the diagnosis
@@ -378,7 +376,7 @@ fn a_start_that_never_comes_up_is_cancelled_by_its_flag() {
     let started = Instant::now();
     let error = session.start(&options).expect_err("cancelled");
     canceller.join().expect("join");
-    assert!(matches!(error, Error::Interrupted), "{error}");
+    assert_matches!(error, Error::Interrupted);
     assert!(started.elapsed() < Duration::from_secs(9));
     assert!(session.pids().is_empty(), "{:?}", session.pids());
 }

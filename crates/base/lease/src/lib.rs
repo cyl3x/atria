@@ -266,6 +266,7 @@ fn write<T: Serialize>(path: &Path, lease: Option<&Lease<T>>) -> Result<(), Erro
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use tempfile::TempDir;
 
     use super::*;
@@ -408,11 +409,8 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read_is_an_error_and_a_missing_one_is_not() {
         let dir = TempDir::new().unwrap();
-        assert!(matches!(
-            read::<u32>(&dir.path().join("none.json")),
-            Ok(None)
-        ));
-        assert!(matches!(read::<u32>(dir.path()), Err(Error::Read { .. })));
+        assert_matches!(read::<u32>(&dir.path().join("none.json")), Ok(None));
+        assert_matches!(read::<u32>(dir.path()), Err(Error::Read { .. }));
     }
 
     #[test]
@@ -421,9 +419,9 @@ mod tests {
         assert!(write::<u32>(&dir.path().join("none.json"), None).is_ok());
         fs::create_dir(dir.path().join("held")).unwrap();
         fs::write(dir.path().join("held").join("inside"), "").unwrap();
-        assert!(matches!(
+        assert_matches!(
             write::<u32>(&dir.path().join("held"), None),
             Err(Error::Write { .. })
-        ));
+        );
     }
 }

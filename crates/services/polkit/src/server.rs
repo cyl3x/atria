@@ -186,6 +186,7 @@ fn restarting() -> PolkitError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_unix_user_and_a_unix_group_are_identities_and_others_are_not() {
@@ -194,14 +195,8 @@ mod tests {
             ("uid".to_owned(), number(1000)),
             ("gid".to_owned(), number(100)),
         ]);
-        assert!(matches!(
-            raw("unix-user", &properties),
-            Some(Raw::User(1000))
-        ));
-        assert!(matches!(
-            raw("unix-group", &properties),
-            Some(Raw::Group(100))
-        ));
+        assert_matches!(raw("unix-user", &properties), Some(Raw::User(1000)));
+        assert_matches!(raw("unix-group", &properties), Some(Raw::Group(100)));
         assert!(raw("unix-netgroup", &properties).is_none());
         assert!(raw("unix-group", &HashMap::new()).is_none());
     }

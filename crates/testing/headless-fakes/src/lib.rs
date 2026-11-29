@@ -357,6 +357,7 @@ mod behaviour;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn the_default_scenario_parses() {
@@ -420,20 +421,17 @@ mod tests {
 
     #[test]
     fn refuses_without_the_marker() {
-        assert!(matches!(session(None), Err(Error::NotInSession)));
-        assert!(matches!(
-            session(Some(OsString::new())),
-            Err(Error::NotInSession)
-        ));
+        assert_matches!(session(None), Err(Error::NotInSession));
+        assert_matches!(session(Some(OsString::new())), Err(Error::NotInSession));
     }
 
     #[test]
     fn refuses_a_session_without_buses() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(matches!(
+        assert_matches!(
             session(Some(dir.path().as_os_str().to_owned())),
             Err(Error::NoBus { .. })
-        ));
+        );
     }
 
     #[test]

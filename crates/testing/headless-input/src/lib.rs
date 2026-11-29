@@ -103,6 +103,7 @@ fn canonical(path: &Path) -> Result<PathBuf, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -147,28 +148,28 @@ mod tests {
     fn refuses_without_the_marker() {
         let f = fixture();
         let runtime = f.session.join("runtime");
-        assert!(matches!(
+        assert_matches!(
             check(None, Some(&runtime), Some("wayland-1")),
             Err(Error::NotInSession)
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             check(Some(Path::new("")), Some(&runtime), Some("wayland-1")),
             Err(Error::NotInSession)
-        ));
+        );
     }
 
     #[test]
     fn refuses_a_missing_runtime_directory_or_display() {
         let f = fixture();
         let runtime = f.session.join("runtime");
-        assert!(matches!(
+        assert_matches!(
             check(Some(&f.session), None, Some("wayland-1")),
             Err(Error::MissingVariable { .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             check(Some(&f.session), Some(&runtime), None),
             Err(Error::MissingVariable { .. })
-        ));
+        );
     }
 
     #[test]
@@ -203,10 +204,7 @@ mod tests {
             Some(&f.other.join("runtime")),
             Some("wayland-0"),
         );
-        assert!(
-            matches!(result, Err(Error::OutsideSession { .. })),
-            "{result:?}"
-        );
+        assert_matches!(result, Err(Error::OutsideSession { .. }));
     }
 
     #[test]
@@ -228,11 +226,9 @@ mod tests {
         ];
         for (runtime, display) in outside {
             let result = check(Some(&f.session), Some(&runtime), Some(&display));
-            assert!(
-                matches!(
-                    result,
-                    Err(Error::OutsideSession { .. } | Error::Resolve { .. })
-                ),
+            assert_matches!(
+                result,
+                Err(Error::OutsideSession { .. } | Error::Resolve { .. }),
                 "{display}: {result:?}"
             );
         }

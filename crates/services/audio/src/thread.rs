@@ -671,7 +671,7 @@ mod tests {
         use std::cell::Cell;
 
         let applied = Cell::new(0);
-        let apply = |_: &Pod| applied.set(applied.get() + 1);
+        let apply = |_: &Pod| applied.update(|n| n + 1);
         set_param(pod::profile_write(3).as_deref(), "device profile", apply);
         assert_eq!(applied.get(), 1);
         set_param(None, "device profile", apply);

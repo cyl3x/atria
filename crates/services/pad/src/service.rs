@@ -452,6 +452,7 @@ impl Drop for Pad {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::collections::HashMap;
     use std::path::Path;
 
@@ -569,7 +570,7 @@ mod tests {
         let mut ctx = Ctx::detached();
         let config = PadConfig::with(None, Ui::new(drop));
         let error = Pad::start(&config, &mut ctx).await.unwrap_err();
-        assert!(matches!(error, Error::NotConfigured));
+        assert_matches!(error, Error::NotConfigured);
         assert_eq!(error.recovery(), Recovery::Unavailable);
         assert_eq!(
             error.unavailable_reason(),

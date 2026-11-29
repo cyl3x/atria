@@ -8,6 +8,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::fs;
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::PermissionsExt as _;
@@ -448,13 +449,10 @@ local! {
         fs::remove_file(setup.methods.path("pam.d").join("password")).unwrap();
         let mut running = setup.start();
         let unavailable = running.until_unavailable().await;
-        assert!(
-            matches!(
+        assert_matches!(
                 unavailable,
                 Availability::Unavailable { reason: UnavailableReason::NotConfigured, .. }
-            ),
-            "{unavailable:?}"
-        );
+            );
         running.mailbox.act(LockAction);
         assert_eq!(*running.snapshot.borrow().value, LockState::default());
         assert_eq!(running.platform.count("lock"), 0);
@@ -500,10 +498,7 @@ local! {
         .with_service_dirs(methods.service_dirs());
         let mut running = atria_test_support::Running::<Lock>::start(config);
         let availability = running.until_unavailable().await;
-        assert!(
-            matches!(availability, Availability::Unavailable { reason: UnavailableReason::Restarting | UnavailableReason::Starting, .. }),
-            "{availability:?}"
-        );
+        assert_matches!(availability, Availability::Unavailable { reason: UnavailableReason::Restarting | UnavailableReason::Starting, .. });
         running.shutdown().await;
     }
 }

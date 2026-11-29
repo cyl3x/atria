@@ -909,7 +909,7 @@ mod tests {
             if name != "hwmon0" {
                 return Duration::from_micros(40);
             }
-            calls.set(calls.get() + 1);
+            calls.update(|n| n + 1);
             if calls.get() % 4 == 1 {
                 Duration::from_millis(47)
             } else {

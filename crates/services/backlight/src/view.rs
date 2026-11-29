@@ -145,6 +145,7 @@ fn device(device: &Device) -> BacklightDevice {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::num::NonZeroU32;
 
     use atria_core::definition::{Callback as _, Service as _, Value};
@@ -234,9 +235,7 @@ mod tests {
         assert_eq!(changes(&before, &after).len(), 2);
         after[0].brightness = 3;
         let changed = changes(&before, &after);
-        assert!(
-            matches!(changed.as_slice(), [ScreenChanged { id, .. }] if id == "intel_backlight")
-        );
+        assert_matches!(changed.as_slice(), [ScreenChanged { id, .. }] if id == "intel_backlight");
     }
 
     #[test]

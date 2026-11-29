@@ -631,6 +631,7 @@ mod tests {
     }
 
     mod shell {
+        use std::assert_matches;
         use std::os::unix::net::UnixListener;
         use std::thread::{self, JoinHandle};
 
@@ -714,7 +715,7 @@ mod tests {
                 stream.write_all(b"nonsense\n").unwrap();
             });
             let (outcome, _) = ask_with_timeout(&socket, 0);
-            assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+            assert_matches!(outcome, Outcome::Refused(_));
             handle.join().unwrap();
         }
 
@@ -724,7 +725,7 @@ mod tests {
                 stream.write_all(&vec![b'x'; MAX_SHELL_LINE + 10]).unwrap();
             });
             let (outcome, _) = ask_with_timeout(&socket, 0);
-            assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+            assert_matches!(outcome, Outcome::Refused(_));
             handle.join().unwrap();
         }
 

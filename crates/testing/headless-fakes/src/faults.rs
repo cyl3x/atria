@@ -221,7 +221,7 @@ mod tests {
         let calls = tape.calls();
         assert_eq!(calls.len(), BOUND);
         assert_eq!(calls[0].args, json!([5]));
-        assert!(calls.windows(2).all(|pair| pair[0].seq < pair[1].seq));
+        assert!(calls.is_sorted_by(|a, b| a.seq < b.seq));
         tape.clear_calls();
         assert_eq!(tape.calls().len(), 0);
     }

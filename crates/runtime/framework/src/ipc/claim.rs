@@ -120,6 +120,7 @@ fn read_pid(path: &Path) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use tempfile::TempDir;
 
     use super::*;
@@ -167,7 +168,7 @@ mod tests {
         let target = root.path().join("keep");
         fs::write(&target, "keep").unwrap();
         std::os::unix::fs::symlink(&target, endpoint.lock()).unwrap();
-        assert!(matches!(Claim::take(&endpoint), Err(Error::Lock { .. })));
+        assert_matches!(Claim::take(&endpoint), Err(Error::Lock { .. }));
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
     }
 
@@ -192,10 +193,7 @@ mod tests {
         fs::create_dir_all(&elsewhere).unwrap();
         fs::create_dir_all(endpoint.dir().parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&elsewhere, endpoint.dir()).unwrap();
-        assert!(matches!(
-            Claim::take(&endpoint),
-            Err(Error::CreateDir { .. })
-        ));
+        assert_matches!(Claim::take(&endpoint), Err(Error::CreateDir { .. }));
         assert!(!elsewhere.join("ipc.lock").exists());
     }
 

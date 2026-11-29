@@ -488,6 +488,7 @@ async fn decoded(job: impl FnOnce() -> Option<Pixels> + Send + 'static) -> Optio
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::path::Path;
 
     use atria_core::ImageAnswer;
@@ -648,7 +649,7 @@ mod tests {
         assert_eq!(demand.queries::<Icon>().count(), 1);
         assert_eq!(demand.queries::<Cover>().count(), 1);
         let global = &definition.globals[0];
-        assert!(matches!(global.callable("icon"), Some(Callable::Query(_))));
+        assert_matches!(global.callable("icon"), Some(Callable::Query(_)));
         assert_eq!(
             definition.demand(&Demanded::default(), &mut |_| {}),
             Demand::default(),

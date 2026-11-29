@@ -881,10 +881,7 @@ impl<'a> Pointer<'a> {
     /// least one), as fast as the devices take them: a flood of motion events.
     pub fn sweep(&self, points: &[(i32, i32)], step: i32) {
         let step = i64::from(step.max(1));
-        for pair in points.windows(2) {
-            let [(from_x, from_y), (to_x, to_y)] = *pair else {
-                continue;
-            };
+        for &[(from_x, from_y), (to_x, to_y)] in points.array_windows() {
             let (dx, dy) = (i64::from(to_x - from_x), i64::from(to_y - from_y));
             let steps = (dx.abs().max(dy.abs()) + step - 1) / step;
             for index in 1..=steps.max(1) {

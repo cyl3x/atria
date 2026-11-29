@@ -1,6 +1,7 @@
 //! The sample service (`sample/service.rs`), which uses every part of a definition, tested
 //! through its definition and as an actor. Its generated files are committed in `tests/ui/`.
 
+use std::assert_matches;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -49,10 +50,7 @@ fn a_member_name_a_global_declares_twice_is_refused() {
 fn a_missing_generated_file_is_out_of_date() {
     let dir = tempfile::tempdir().unwrap();
     let error = check_generated(&Sample::definition(), dir.path()).unwrap_err();
-    assert!(
-        matches!(error, GeneratedError::OutOfDate { .. }),
-        "{error:?}"
-    );
+    assert_matches!(error, GeneratedError::OutOfDate { .. });
     assert!(error.to_string().contains("out of date"), "{error}");
 }
 
@@ -136,27 +134,18 @@ fn the_definition_has_every_member_in_order() {
             "SampleServer"
         ]
     );
-    assert!(matches!(global.callable("open"), Some(Callable::Action(_))));
-    assert!(matches!(
-        global.callable("load-every"),
-        Some(Callable::Rate(_))
-    ));
-    assert!(matches!(
-        global.callable("lookup"),
-        Some(Callable::Query(_))
-    ));
-    assert!(matches!(
-        global.callable("level-name"),
-        Some(Callable::Function(_))
-    ));
-    assert!(matches!(
+    assert_matches!(global.callable("open"), Some(Callable::Action(_)));
+    assert_matches!(global.callable("load-every"), Some(Callable::Rate(_)));
+    assert_matches!(global.callable("lookup"), Some(Callable::Query(_)));
+    assert_matches!(global.callable("level-name"), Some(Callable::Function(_)));
+    assert_matches!(
         global.callable("lookup-attempt"),
         Some(Callable::QueryAttempt(_))
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         global.callable("activity-sample-server"),
         Some(Callable::Activity(_))
-    ));
+    );
     assert!(
         global.callable("items").is_none(),
         "a property isn't called"
@@ -857,7 +846,7 @@ fn a_view_makes_its_pictures_in_the_globals_context_once_per_pixels() {
     let picture = first
         .iter()
         .find_map(|(index, value)| (*index == badge_index).then_some(value.clone()));
-    assert!(matches!(picture, Some(Value::Image(Some(_)))), "{first:?}");
+    assert_matches!(picture, Some(Value::Image(Some(_))), "{first:?}");
     assert_eq!(
         shown_with(
             &global,
@@ -1143,10 +1132,10 @@ fn an_attempt_callback_is_declared_and_found_by_name() {
     assert_eq!(action.name, "set-level");
     let decl = action.attempt.unwrap();
     assert_eq!(decl.target, [0], "the id names the target, not the level");
-    assert!(matches!(
+    assert_matches!(
         global.callable("lookup-attempt"),
         Some(Callable::QueryAttempt(query)) if query.name == "lookup"
-    ));
+    );
     assert!(global.callable("rescan-attempt").is_none(), "opt-in");
     let types = global.attempts.as_ref().unwrap();
     assert_eq!(types.attempt_type, "SampleAttempt");

@@ -3,15 +3,16 @@
 //! once and both off by default (docs/testing.md, "End-to-end tests").
 
 use std::io::{BufRead as _, Write as _};
-use std::sync::{Once, OnceLock};
+use std::sync::{LazyLock, Once};
 use std::time::Duration;
 use std::{env, io, panic};
 
 /// How long the kit waits after each action; zero when `ATRIA_TEST_SLOW_MS` is unset or not a
 /// number of milliseconds.
 pub(crate) fn slow() -> Duration {
-    static SLOW: OnceLock<Duration> = OnceLock::new();
-    *SLOW.get_or_init(|| parse_slow(env::var("ATRIA_TEST_SLOW_MS").ok().as_deref()))
+    static SLOW: LazyLock<Duration> =
+        LazyLock::new(|| parse_slow(env::var("ATRIA_TEST_SLOW_MS").ok().as_deref()));
+    *SLOW
 }
 
 fn parse_slow(text: Option<&str>) -> Duration {

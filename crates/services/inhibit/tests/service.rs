@@ -7,6 +7,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
@@ -335,7 +336,7 @@ async fn two_clients_are_listed_newest_first_and_each_ends_its_own() {
 
         // another client's cookie isn't theirs to end
         let refused = un_inhibit(&second, old).await.unwrap_err();
-        assert!(matches!(refused, zbus::Error::FDO(_)), "{refused:?}");
+        assert_matches!(refused, zbus::Error::FDO(_));
         assert_eq!(published(&running).inhibitors.len(), 2);
 
         un_inhibit(&first, old).await.unwrap();
@@ -358,7 +359,7 @@ async fn a_cookie_that_doesnt_exist_is_an_error_and_changes_nothing() {
         let refused = un_inhibit(&client, cookie.wrapping_add(1000))
             .await
             .unwrap_err();
-        assert!(matches!(refused, zbus::Error::FDO(_)), "{refused:?}");
+        assert_matches!(refused, zbus::Error::FDO(_));
         assert_eq!(published(&running).inhibitors.len(), 1);
 
         un_inhibit(&client, cookie).await.unwrap();

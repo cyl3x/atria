@@ -1,6 +1,7 @@
 //! The example's config against the runtime, without a display: it compiles only where the
 //! counter is registered, and its windows can be created.
 
+use std::assert_matches;
 use std::path::Path;
 
 use atria::Shell;
@@ -46,5 +47,5 @@ fn the_config_passes_with_the_counter_and_checks_again() {
 fn the_same_global_twice_is_refused() {
     let twice = custom_service::builder().service::<custom_service::Counter>(());
     let error = twice.build().expect_err("a second Counter");
-    assert!(matches!(error, atria::Error::Duplicate(_)), "{error}");
+    assert_matches!(error, atria::Error::Duplicate(_));
 }

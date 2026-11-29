@@ -126,11 +126,11 @@ mod tests {
         let themes = Themes::new(Theme::Named("x".into()));
         let counted = Cell::new(0);
         let first = themes.name.get_or_init(|| {
-            counted.set(counted.get() + 1);
+            counted.update(|n| n + 1);
             "first".to_owned()
         });
         let again = themes.name.get_or_init(|| {
-            counted.set(counted.get() + 1);
+            counted.update(|n| n + 1);
             "second".to_owned()
         });
         assert_eq!(

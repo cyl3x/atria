@@ -6,6 +6,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -1849,15 +1850,12 @@ fn an_osd_shows_on_a_brightness_or_volume_change_and_hides_itself_after_its_coun
         args: vec!["intel_backlight".into(), "0.5".into()],
         wait: false,
     });
-    assert!(
-        matches!(
-            refused,
-            Ok(atria_ipc::Response::Error {
-                code: atria_ipc::ErrorCode::UnknownHandler,
-                ..
-            })
-        ),
-        "{refused:?}"
+    assert_matches!(
+        refused,
+        Ok(atria_ipc::Response::Error {
+            code: atria_ipc::ErrorCode::UnknownHandler,
+            ..
+        })
     );
     wait(Duration::from_millis(300));
     expect(&osd).to_be_hidden();
@@ -6370,7 +6368,7 @@ fn the_events_of_a_drag_out_arrive_in_order() {
     .iter()
     .map(|name| mark.wait_for(name).seq)
     .collect();
-    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert!(order.is_sorted_by(|a, b| a < b), "{order:?}");
     assert_eq!(mark.count("drag_out_refused"), 0);
 }
 
@@ -6392,15 +6390,12 @@ fn a_shell_without_test_mode_records_no_events() {
             .any(|window| window.namespace == "test-drag-out-hides" && window.shown)
     });
     let answer = atria_ipc::send(&atria_ipc::Request::TestEvents { after: 0 }).unwrap();
-    assert!(
-        matches!(
-            answer,
-            atria_ipc::Response::Error {
-                code: atria_ipc::ErrorCode::TestingOnly,
-                ..
-            }
-        ),
-        "{answer:?}"
+    assert_matches!(
+        answer,
+        atria_ipc::Response::Error {
+            code: atria_ipc::ErrorCode::TestingOnly,
+            ..
+        }
     );
     assert!(!shell.log_text().contains("atria_test"));
 }

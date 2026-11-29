@@ -48,11 +48,7 @@ mod tests {
     use super::*;
 
     fn needs(file: PathBuf) -> impl Fn() -> Result<(), String> {
-        move || {
-            file.is_file()
-                .then_some(())
-                .ok_or_else(|| "no file".to_owned())
-        }
+        move || file.is_file().ok_or_else(|| "no file".to_owned())
     }
 
     #[tokio::test]

@@ -10,6 +10,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::collections::HashMap;
 use std::fs;
 use std::ops::{ControlFlow, Deref, DerefMut};
@@ -772,11 +773,9 @@ async fn an_answer_typed_for_a_replaced_request_does_not_reach_the_next_one() {
         });
         sleep(QUIET).await;
         assert!(!second.is_finished(), "the answer reached the next request");
-        assert!(
-            matches!(
-                shown(&running).request.map(|request| request.phase),
-                Some(Phase::Prompt(_))
-            ),
+        assert_matches!(
+            shown(&running).request.map(|request| request.phase),
+            Some(Phase::Prompt(_)),
             "the next request still asks"
         );
 
@@ -1205,7 +1204,7 @@ async fn an_answer_for_another_request_or_without_a_question_or_over_long_fails_
             Some(PolkitFailureReason::Invalid)
         );
         // nothing reached the helper: the request still waits at its question
-        assert!(matches!(
+        assert_matches!(
             running
                 .snapshot
                 .borrow()
@@ -1213,7 +1212,7 @@ async fn an_answer_for_another_request_or_without_a_question_or_over_long_fails_
                 .as_ref()
                 .map(|request| &request.phase),
             Some(Phase::Prompt(_))
-        ));
+        );
         assert!(!call.is_finished());
         drop(call);
         running.shutdown().await;

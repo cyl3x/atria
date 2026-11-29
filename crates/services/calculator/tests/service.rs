@@ -7,6 +7,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -175,8 +176,9 @@ async fn expressions_that_never_end_are_answered_and_the_next_works() {
             live(&running, &[expression]);
             let solved = answer(&mut running, expression).await;
             // the time limit or the helper's memory limit, whichever came first
-            assert!(
-                matches!(kind(&solved), Some("timed-out" | "unavailable")),
+            assert_matches!(
+                kind(&solved),
+                Some("timed-out" | "unavailable"),
                 "{expression}: {solved:?}"
             );
             live(&running, &["1 + 1"]);
@@ -379,12 +381,12 @@ async fn a_helper_that_isnt_there_makes_it_unavailable() {
             time_limit: Duration::from_millis(500),
         });
         let availability = running.until_unavailable().await;
-        assert!(matches!(
+        assert_matches!(
             availability,
             Availability::Unavailable {
                 reason: UnavailableReason::NotRunning,
                 ..
             }
-        ));
+        );
     });
 }

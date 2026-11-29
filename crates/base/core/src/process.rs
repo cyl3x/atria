@@ -773,6 +773,7 @@ impl Recover for ProcessError {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::time::Instant;
 
     use super::*;
@@ -882,7 +883,7 @@ mod tests {
 
         drop(stdin);
         let ended = line(&mut followed).await.unwrap_err();
-        assert!(matches!(ended, ProcessError::Exited { .. }), "{ended}");
+        assert_matches!(ended, ProcessError::Exited { .. });
     }
 
     /// A command whose spawn takes `delay`: the child sleeps between `fork` and `exec`, which the
@@ -959,7 +960,7 @@ mod tests {
             .run(SECOND * 10)
             .await
             .unwrap_err();
-        assert!(matches!(error, ProcessError::NotRunnable { .. }), "{error}");
+        assert_matches!(error, ProcessError::NotRunnable { .. });
         assert_eq!(error.recovery(), Recovery::Unavailable);
         assert!(error.to_string().contains("atria-no-such-command"));
 
@@ -967,7 +968,7 @@ mod tests {
             .run(SECOND)
             .await
             .unwrap_err();
-        assert!(matches!(error, ProcessError::Start { .. }));
+        assert_matches!(error, ProcessError::Start { .. });
         assert_eq!(error.recovery(), Recovery::Unavailable);
         assert!(
             Process::program("/nonexistent/program", ["x"])
@@ -987,7 +988,7 @@ mod tests {
             .run(Duration::from_millis(300))
             .await
             .unwrap_err();
-        assert!(matches!(error, ProcessError::TimedOut { .. }), "{error}");
+        assert_matches!(error, ProcessError::TimedOut { .. });
         assert_eq!(error.recovery(), Recovery::Retry);
         assert!(started.elapsed() < SECOND * 5);
         let pid = std::fs::read_to_string(pidfile).unwrap();
@@ -998,10 +999,7 @@ mod tests {
     async fn a_run_that_prints_too_much_is_killed() {
         let started = Instant::now();
         let error = Process::shell("yes").run(SECOND * 30).await.unwrap_err();
-        assert!(
-            matches!(error, ProcessError::TooMuchOutput { .. }),
-            "{error}"
-        );
+        assert_matches!(error, ProcessError::TooMuchOutput { .. });
         assert!(started.elapsed() < SECOND * 10);
     }
 
@@ -1019,11 +1017,8 @@ mod tests {
         assert!(long.starts_with("partialxxx"));
         assert_eq!(followed.next_line().await.unwrap(), "after");
         let ended = followed.next_line().await.unwrap_err();
-        assert!(
-            matches!(&ended, ProcessError::Exited { status, stderr, .. }
-                if status.code() == Some(3) && stderr == "bad"),
-            "{ended}"
-        );
+        assert_matches!(&ended, ProcessError::Exited { status, stderr, .. }
+                if status.code() == Some(3) && stderr == "bad");
         assert_eq!(ended.recovery(), Recovery::Retry);
     }
 
@@ -1104,7 +1099,7 @@ mod tests {
         assert_eq!(line(&mut followed).await.unwrap(), "one");
         assert_eq!(line(&mut followed).await.unwrap(), "two");
         let ended = line(&mut followed).await.unwrap_err();
-        assert!(matches!(ended, ProcessError::Exited { .. }), "{ended}");
+        assert_matches!(ended, ProcessError::Exited { .. });
     }
 
     #[test]

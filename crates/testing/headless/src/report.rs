@@ -49,11 +49,8 @@ pub(crate) fn kb(bytes: f64) -> f64 {
 /// The growth from each reading to the next.
 pub(crate) fn steps(readings: &[f64]) -> Vec<f64> {
     readings
-        .windows(2)
-        .filter_map(|pair| match pair {
-            [before, after] => Some(after - before),
-            _ => None,
-        })
+        .array_windows()
+        .map(|[before, after]| after - before)
         .collect()
 }
 

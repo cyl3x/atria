@@ -145,6 +145,7 @@ fn raster(path: &Path, size: u32) -> Option<Pixels> {
 mod tests {
     use super::*;
     use files::fifo;
+    use std::assert_matches;
 
     #[test]
     fn file_urls_and_paths_are_files() {
@@ -419,7 +420,7 @@ mod tests {
         let (sent, received) = std::sync::mpsc::channel();
         std::thread::spawn(move || drop(sent.send(decoded(&bomb, 32))));
         let answer = received.recv_timeout(std::time::Duration::from_secs(1));
-        assert!(matches!(answer, Ok(None)), "{answer:?}");
+        assert_matches!(answer, Ok(None));
     }
 
     #[test]

@@ -644,6 +644,7 @@ delegate_noop!(Outputs: ignore ZwlrVirtualPointerV1);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect {
@@ -671,11 +672,8 @@ mod tests {
                 height: 1080
             }
         );
-        assert!(matches!(Layout::of(&[]), Err(Error::NoOutputs)));
-        assert!(matches!(
-            Layout::of(&[rect(0, 0, 0, 0)]),
-            Err(Error::NoOutputs)
-        ));
+        assert_matches!(Layout::of(&[]), Err(Error::NoOutputs));
+        assert_matches!(Layout::of(&[rect(0, 0, 0, 0)]), Err(Error::NoOutputs));
     }
 
     #[test]
@@ -697,8 +695,9 @@ mod tests {
         assert_eq!(layout.locate(-10, 20).unwrap(), (0, 0));
         assert_eq!(layout.locate(89, 69).unwrap(), (99, 49));
         for (x, y) in [(-11, 20), (90, 20), (0, 19), (0, 70), (i32::MIN, i32::MAX)] {
-            assert!(
-                matches!(layout.locate(x, y), Err(Error::OutsideLayout { .. })),
+            assert_matches!(
+                layout.locate(x, y),
+                Err(Error::OutsideLayout { .. }),
                 "{x},{y}"
             );
         }

@@ -9,6 +9,7 @@
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]
 
+use std::assert_matches;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::future::{Future, poll_fn};
@@ -1758,13 +1759,10 @@ async fn a_device_that_goes_ends_the_question_about_it() {
         bluez.remove(PHONE).await;
         until(&mut running.snapshot, |state| state.request.is_none()).await;
         let reply = timeout(PATIENCE, asked).await.unwrap().unwrap();
-        assert!(
-            matches!(
-                reply,
-                Err(zbus::Error::MethodError(ref name, _, _))
-                    if name.as_str() == "org.bluez.Error.Canceled"
-            ),
-            "{reply:?}"
+        assert_matches!(
+            reply,
+            Err(zbus::Error::MethodError(ref name, _, _))
+                if name.as_str() == "org.bluez.Error.Canceled"
         );
         running.shutdown().await;
     })

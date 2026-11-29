@@ -13,6 +13,7 @@
 
 mod compositor;
 
+use std::assert_matches;
 use std::ffi::c_long;
 use std::fs;
 use std::future::Future;
@@ -997,15 +998,12 @@ async fn desktop_mode_fails_without_a_compositor_and_placing_the_pointer_anew_tr
 
         pad.mailbox.demand(wanting(true, false));
         let state = until(&mut pad.snapshot, |state| state.desktop != Desktop::Off).await;
-        assert!(
-            matches!(
-                state.desktop,
-                Desktop::Failed {
-                    reason: DesktopFailure::Other,
-                    ..
-                }
-            ),
-            "{state:?}"
+        assert_matches!(
+            state.desktop,
+            Desktop::Failed {
+                reason: DesktopFailure::Other,
+                ..
+            }
         );
 
         let compositor = fakes.compositor(Offers::ALL);
@@ -1135,7 +1133,7 @@ async fn a_compositor_that_goes_away_fails_desktop_mode_and_placing_the_pointer_
 
         drop(compositor);
         let state = until(&mut pad.snapshot, |state| state.desktop != Desktop::On).await;
-        assert!(matches!(state.desktop, Desktop::Failed { .. }), "{state:?}");
+        assert_matches!(state.desktop, Desktop::Failed { .. });
 
         let _compositor = fakes.compositor(Offers::ALL);
         pad.mailbox.demand(wanting(false, false));

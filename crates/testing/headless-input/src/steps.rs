@@ -140,6 +140,7 @@ fn button(arguments: &mut Arguments<'_>) -> Button {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
@@ -185,42 +186,39 @@ mod tests {
 
     #[test]
     fn rejects_bad_scripts() {
-        assert!(matches!(parse_line(""), Err(Error::NoSteps)));
-        assert!(matches!(parse_line("tap a"), Err(Error::UnknownStep { word }) if word == "tap"));
-        assert!(matches!(
+        assert_matches!(parse_line(""), Err(Error::NoSteps));
+        assert_matches!(parse_line("tap a"), Err(Error::UnknownStep { word }) if word == "tap");
+        assert_matches!(
             parse_line("key"),
             Err(Error::MissingOperand { step: "key", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("move 10"),
             Err(Error::MissingOperand { step: "move", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("move 10 y"),
             Err(Error::InvalidNumber { step: "move", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("scroll 1.5"),
             Err(Error::InvalidNumber { step: "scroll", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("sleep -1"),
             Err(Error::InvalidNumber { step: "sleep", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("sleep NaN"),
             Err(Error::InvalidNumber { step: "sleep", .. })
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             parse_line("key b"),
             Err(Error::Input(
                 atria_headless_input::Error::UnknownKeysym { .. }
             ))
-        ));
+        );
         // a button name is only an operand right after a button step
-        assert!(matches!(
-            parse_line("key a left"),
-            Err(Error::UnknownStep { .. })
-        ));
+        assert_matches!(parse_line("key a left"), Err(Error::UnknownStep { .. }));
     }
 }

@@ -402,6 +402,7 @@ fn spawn_log_name(argv: &[OsString]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn words(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
@@ -442,18 +443,12 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         let session = Session::new(root.path(), "t").expect("session");
         assert_eq!(session.status().expect("status"), "t: not running");
-        assert!(matches!(
-            session.keyboard_hold(),
-            Err(Error::NotRunning { .. })
-        ));
-        assert!(matches!(
-            session.fakes(None, None),
-            Err(Error::NotRunning { .. })
-        ));
-        assert!(matches!(
+        assert_matches!(session.keyboard_hold(), Err(Error::NotRunning { .. }));
+        assert_matches!(session.fakes(None, None), Err(Error::NotRunning { .. }));
+        assert_matches!(
             session.spawn(&words(&["foot"])),
             Err(Error::NotRunning { .. })
-        ));
-        assert!(matches!(session.spawn(&[]), Err(Error::Invalid(_))));
+        );
+        assert_matches!(session.spawn(&[]), Err(Error::Invalid(_)));
     }
 }

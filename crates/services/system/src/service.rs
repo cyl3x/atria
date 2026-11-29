@@ -508,6 +508,7 @@ fn push_history(history: &mut VecDeque<f64>, total: f64) {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
     use std::io;
     use std::path::Path;
@@ -702,10 +703,10 @@ mod tests {
         system.sample_sensors(&cpu, &mut ctx);
         Ctx::settle(&mut system, &mut ctx).await.unwrap();
         let mut inotify = inotify;
-        assert!(matches!(
+        assert_matches!(
             inotify.read_events(&mut [0; 1024]),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock
-        ));
+        );
     }
 
     #[tokio::test]
@@ -798,10 +799,10 @@ mod tests {
             },
             &mut ctx,
         );
-        assert!(matches!(
+        assert_matches!(
             refused,
             Err(failure) if failure.reason == SystemFailureReason::Invalid
-        ));
+        );
     }
 
     #[test]

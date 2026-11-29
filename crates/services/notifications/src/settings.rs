@@ -116,6 +116,7 @@ fn write(path: &Path, file: &SettingsFile) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use tempfile::TempDir;
 
     use super::*;
@@ -179,6 +180,6 @@ mod tests {
         assert_eq!(load(&path).await.next_id, 0);
         fs::write(&path, "{\"next_id\": 5, \"notifications\": [").unwrap();
         assert_eq!(load(&path).await.next_id, 0);
-        assert!(matches!(read(&path), Err(Error::ParseSettings { .. })));
+        assert_matches!(read(&path), Err(Error::ParseSettings { .. }));
     }
 }

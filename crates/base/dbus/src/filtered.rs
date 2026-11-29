@@ -531,7 +531,7 @@ mod counting {
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             // the thread is shutting down when the cell is gone, and nothing is counted then
-            match ALLOCATED.try_with(|bytes| bytes.set(bytes.get().saturating_add(layout.size()))) {
+            match ALLOCATED.try_with(|bytes| bytes.update(|n| n.saturating_add(layout.size()))) {
                 Ok(()) | Err(_) => {}
             }
             // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract, which is passed on

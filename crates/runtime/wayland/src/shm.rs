@@ -88,12 +88,13 @@ impl ShmTarget {
 
     /// Whether the buffer for the next frame is free. The first frame's buffers don't exist yet.
     pub(crate) fn is_free(&self) -> bool {
-        match &mut *self.buffers.borrow_mut() {
-            Some(Buffers { pool, pair }) => pair
-                .get(self.next.get())
-                .is_some_and(|buffer| buffer.canvas(pool).is_some()),
-            None => true,
-        }
+        self.buffers
+            .borrow_mut()
+            .as_mut()
+            .is_none_or(|Buffers { pool, pair }| {
+                pair.get(self.next.get())
+                    .is_some_and(|buffer| buffer.canvas(pool).is_some())
+            })
     }
 
     /// Drops the buffers when `size` is new: the next frame makes ones of that size.

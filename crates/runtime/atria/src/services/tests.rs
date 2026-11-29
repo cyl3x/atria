@@ -2,6 +2,7 @@
 //! thread, and windows on Slint's testing backend: lifetime by reference, demand from reads, asks
 //! and activities, the reload freeze, publishing, actions and events.
 
+use std::assert_matches;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -74,7 +75,7 @@ impl Frames {
         let (hooks, asked) = (Rc::clone(&frames), Rc::clone(&frames));
         window.connect_frames(
             move |_, hook| hooks.hooks.borrow_mut().push(hook),
-            move |_| asked.asked.set(asked.asked.get() + 1),
+            move |_| asked.asked.update(|n| n + 1),
         );
         frames
     }
@@ -913,9 +914,7 @@ fn the_clocks_rate_ask_and_function_reach_it_as_any_service() {
     window.set_shown(true);
     let first = number(&window, "now");
     assert!(first > 0.0, "the state before the first tick is the time");
-    assert!(
-        matches!(window.instance().get_property("year"), Ok(Value::String(year)) if year == "1970")
-    );
+    assert_matches!(window.instance().get_property("year"), Ok(Value::String(year)) if year == "1970");
     frame(&window);
     let now = atria_clock::Clock::definition().globals[0]
         .properties

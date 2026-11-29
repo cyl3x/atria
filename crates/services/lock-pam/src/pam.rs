@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn messages_past_the_limit_are_counted_and_not_reported() {
         let heard = Cell::new(0);
-        let report = |_: MessageKind, _: &str| heard.set(heard.get() + 1);
+        let report = |_: MessageKind, _: &str| heard.update(|n| n + 1);
         let ask = |_: bool, _: &str| None;
         let prompted = Cell::new(false);
         let messages = Cell::new(0);

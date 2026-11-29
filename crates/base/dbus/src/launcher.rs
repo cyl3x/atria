@@ -475,6 +475,7 @@ fn scope_name(label: &str, pid: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_scope_is_named_after_its_label_in_systemd_escaping() {
@@ -858,7 +859,7 @@ mod tests {
             panic!("the test's launcher has no user manager");
         };
         let error = move_to_scope(bus, *timeouts, "true", 1).await.unwrap_err();
-        assert!(matches!(error, ScopeError::JobTimeout), "{error:?}");
+        assert_matches!(error, ScopeError::JobTimeout);
     }
 
     #[tokio::test]
@@ -869,10 +870,7 @@ mod tests {
                 panic!("the test's launcher has no user manager");
             };
             let error = move_to_scope(bus, *timeouts, "true", 1).await.unwrap_err();
-            assert!(
-                matches!(&error, ScopeError::JobResult(got) if got == result),
-                "{result}: {error:?}"
-            );
+            assert_matches!(&error, ScopeError::JobResult(got) if got == result, "{result}: {error:?}");
         }
     }
 

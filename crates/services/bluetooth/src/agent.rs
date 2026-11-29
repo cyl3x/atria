@@ -197,6 +197,7 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn device() -> OwnedObjectPath {
         OwnedObjectPath::try_from("/org/bluez/hci0/dev_AA_00_00_00_00_01").unwrap()
@@ -232,14 +233,14 @@ mod tests {
             passkey(Some(Answer::Passkey(999_999))).await.ok(),
             Some(999_999)
         );
-        assert!(matches!(
+        assert_matches!(
             passkey(Some(Answer::Passkey(1_000_000))).await,
             Err(Refusal::Rejected(_))
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             passkey(Some(Answer::Accept)).await,
             Err(Refusal::Rejected(_))
-        ));
+        );
     }
 
     #[tokio::test]
@@ -256,10 +257,7 @@ mod tests {
             Some(16)
         );
         for invalid in ["", "12345678901234567", "häj"] {
-            assert!(
-                matches!(pin(invalid).await, Err(Refusal::Rejected(_))),
-                "{invalid:?}"
-            );
+            assert_matches!(pin(invalid).await, Err(Refusal::Rejected(_)));
         }
     }
 
@@ -270,7 +268,7 @@ mod tests {
             None,
         )
         .await;
-        assert!(matches!(confirmed, Err(Refusal::Canceled(_))));
+        assert_matches!(confirmed, Err(Refusal::Canceled(_)));
         let accepted = asked(
             async |agent| agent.request_authorization(device()).await,
             Some(Answer::Accept),

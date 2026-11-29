@@ -37,7 +37,7 @@ use std::io::{self, Read, Write as _};
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use atria_core::Secret;
 use atria_core::{error_chain, lock_pages, protect_memory};
@@ -184,12 +184,15 @@ fn descendants() -> Vec<Pid> {
 /// quick on a loaded machine with many processes, where the scan can take longer than the
 /// helper's patience and finds a late child too late.
 fn below(root: u32) -> Vec<u32> {
-    static LISTS_CHILDREN: OnceLock<bool> = OnceLock::new();
     // the main thread's `children` file exists when the kernel has `CONFIG_PROC_CHILDREN`
-    let lists = *LISTS_CHILDREN.get_or_init(|| {
+    static LISTS_CHILDREN: LazyLock<bool> = LazyLock::new(|| {
         Path::new(&format!("/proc/self/task/{}/children", std::process::id())).exists()
     });
-    if lists { walk(root) } else { scan(root) }
+    if *LISTS_CHILDREN {
+        walk(root)
+    } else {
+        scan(root)
+    }
 }
 
 /// The children of `pid`, from the `children` file of each of its threads: a child is listed
@@ -344,6 +347,7 @@ fn read_password(mut input: impl Read) -> Result<Secret, ReadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn read(bytes: &[u8]) -> Result<Secret, ReadError> {
         read_password(bytes)
@@ -371,7 +375,7 @@ mod tests {
 
     #[test]
     fn nothing_on_standard_input_is_no_password() {
-        assert!(matches!(read(b""), Err(ReadError::Empty)));
+        assert_matches!(read(b""), Err(ReadError::Empty));
     }
 
     #[test]
@@ -384,16 +388,16 @@ mod tests {
 
         let mut too_long = line;
         too_long.insert(0, b'a');
-        assert!(matches!(read(&too_long), Err(ReadError::TooLong)));
-        assert!(matches!(
+        assert_matches!(read(&too_long), Err(ReadError::TooLong));
+        assert_matches!(
             read(&vec![b'a'; 10 * MAX_PASSWORD]),
             Err(ReadError::TooLong)
-        ));
+        );
     }
 
     #[test]
     fn a_password_that_isnt_text_is_refused() {
-        assert!(matches!(read(b"\xff\xfe\n"), Err(ReadError::NotText)));
+        assert_matches!(read(b"\xff\xfe\n"), Err(ReadError::NotText));
     }
 
     #[test]
@@ -421,7 +425,7 @@ mod tests {
                 Err(io::Error::other("broken"))
             }
         }
-        assert!(matches!(read_password(Broken), Err(ReadError::Io(_))));
+        assert_matches!(read_password(Broken), Err(ReadError::Io(_)));
     }
 
     #[test]

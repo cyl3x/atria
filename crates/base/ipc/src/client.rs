@@ -127,6 +127,7 @@ pub fn runtime_dir() -> Result<std::path::PathBuf, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::io::Read as _;
     use std::os::unix::net::UnixListener;
     use std::thread;
@@ -161,10 +162,7 @@ mod tests {
             None,
         )
         .unwrap_err();
-        assert!(
-            matches!(error, Error::TimedOut { after } if after == Duration::from_millis(100)),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::TimedOut { after } if after == Duration::from_millis(100));
         assert_eq!(error.to_string(), "no answer within 0.1 s");
         server.join().unwrap();
 
@@ -176,10 +174,7 @@ mod tests {
             Some(Duration::from_millis(150)),
         )
         .unwrap_err();
-        assert!(
-            matches!(error, Error::TimedOut { after } if after == Duration::from_millis(150)),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::TimedOut { after } if after == Duration::from_millis(150));
         server.join().unwrap();
     }
 
@@ -190,22 +185,16 @@ mod tests {
         let ask = |endpoint: &Endpoint| {
             exchange(endpoint, &Request::Version, Duration::from_secs(1), None)
         };
-        assert!(
-            matches!(ask(&endpoint), Err(Error::NotRunning { .. })),
-            "no socket"
-        );
+        assert_matches!(ask(&endpoint), Err(Error::NotRunning { .. }), "no socket");
 
         // a socket file a crashed instance left
         std::fs::create_dir_all(endpoint.dir()).unwrap();
         drop(UnixListener::bind(endpoint.socket()).unwrap());
-        assert!(
-            matches!(ask(&endpoint), Err(Error::NotRunning { .. })),
-            "no listener"
-        );
+        assert_matches!(ask(&endpoint), Err(Error::NotRunning { .. }), "no listener");
 
         // a path longer than a socket address holds
         let long = Endpoint::new(Some(dir.path().into()), Some("d".repeat(200).into())).unwrap();
-        assert!(matches!(ask(&long), Err(Error::Connect { .. })));
+        assert_matches!(ask(&long), Err(Error::Connect { .. }));
     }
 
     #[test]

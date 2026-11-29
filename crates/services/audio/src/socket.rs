@@ -47,6 +47,7 @@ pub(crate) async fn wait_for_socket(path: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::collections::HashMap;
     use std::time::Duration;
 
@@ -135,9 +136,6 @@ mod tests {
     async fn a_directory_that_is_missing_cant_be_watched() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("gone").join("pipewire-0");
-        assert!(matches!(
-            wait_for_socket(&path).await,
-            Err(Error::Watch { .. })
-        ));
+        assert_matches!(wait_for_socket(&path).await, Err(Error::Watch { .. }));
     }
 }

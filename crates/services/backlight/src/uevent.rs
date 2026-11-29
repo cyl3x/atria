@@ -171,6 +171,7 @@ fn backlight_header(uevent: &[u8]) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::time::Duration;
 
     use tempfile::TempDir;
@@ -272,10 +273,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("uevents.sock");
         fs::write(&path, "precious").unwrap();
-        assert!(matches!(
+        assert_matches!(
             Monitor::open(&Uevents::Socket(path.clone())),
             Err(Error::OpenMonitor(_))
-        ));
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), "precious");
     }
 

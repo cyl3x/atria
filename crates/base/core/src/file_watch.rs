@@ -453,6 +453,7 @@ fn translate(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::fs;
     use std::time::Duration;
 
@@ -634,7 +635,7 @@ mod tests {
                 .unwrap_err(),
             watch.add_entries(&missing, Detail::Names).unwrap_err(),
         ] {
-            assert!(matches!(&error, FileWatchError::Missing { path } if path == &missing));
+            assert_matches!(&error, FileWatchError::Missing { path } if path == &missing);
             assert_eq!(error.recovery(), Recovery::Unavailable);
         }
         // the caller waits in the nearest directory that exists, as the lock and polkit do
@@ -667,7 +668,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap_err();
-        assert!(matches!(error, FileWatchError::Ended { path } if path == directory));
+        assert_matches!(error, FileWatchError::Ended { path } if path == directory);
     }
 
     #[tokio::test]

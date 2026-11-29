@@ -705,7 +705,6 @@ impl Run<'_> {
                     .map_err(|error| format!("running wl-copy: {error}"))?;
                 copied
                     .success()
-                    .then_some(())
                     .ok_or_else(|| format!("wl-copy: {copied}"))?;
             }
             Step::Record | Step::Stop => {}

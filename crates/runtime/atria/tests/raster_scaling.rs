@@ -85,10 +85,7 @@ fn an_enlarged_checker_blends_its_neighbours() {
     let top_row = &pixels[..8];
     assert_eq!(top_row[0], 255, "{top_row:?}");
     assert_eq!(top_row[7], 0, "{top_row:?}");
-    assert!(
-        top_row.windows(2).all(|pair| pair[0] >= pair[1]),
-        "{top_row:?}"
-    );
+    assert!(top_row.is_sorted_by(|a, b| a >= b), "{top_row:?}");
     let blended = top_row.iter().filter(|v| **v != 0 && **v != 255).count();
     assert!(blended >= 3, "{top_row:?}");
 }

@@ -42,7 +42,7 @@ pub(crate) fn hold() -> Hold {
     let nested = HELD.get() > 0;
     // a failed test must not fail the ones after it
     let guard = (!nested).then(|| ONE.lock().unwrap_or_else(PoisonError::into_inner));
-    HELD.set(HELD.get() + 1);
+    HELD.update(|n| n + 1);
     let log =
         LOG.with_borrow_mut(|slot| Arc::clone(slot.get_or_insert_with(|| Arc::new(Log::new()))));
     Hold {
@@ -64,7 +64,7 @@ impl Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        HELD.set(HELD.get() - 1);
+        HELD.update(|n| n - 1);
         if HELD.get() == 0 {
             drop(LOG.take());
         }

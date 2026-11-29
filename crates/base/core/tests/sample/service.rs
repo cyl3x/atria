@@ -246,7 +246,7 @@ impl Context for Names {}
 
 impl Function<Names> for LevelName {
     fn answer(&self, names: &Names) -> String {
-        names.asked.set(names.asked.get() + 1);
+        names.asked.update(|n| n + 1);
         match self.level {
             Level::Quiet => "quiet",
             Level::Loud => "loud",

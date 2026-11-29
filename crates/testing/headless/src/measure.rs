@@ -572,6 +572,7 @@ fn write_log(err: &mut dyn Write, text: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn the_window_waits_for_the_minutes_tick_and_out_of_the_dim() {
@@ -716,10 +717,7 @@ INFO config compiled elapsed_ms=90
         let pace = Pace::new(Some(Arc::clone(&flag)));
         assert!(pace.sleep(Duration::from_millis(10)).is_ok());
         flag.store(true, Ordering::Relaxed);
-        assert!(matches!(
-            pace.sleep(Duration::from_secs(30)),
-            Err(Error::Interrupted)
-        ));
+        assert_matches!(pace.sleep(Duration::from_secs(30)), Err(Error::Interrupted));
     }
 
     #[test]

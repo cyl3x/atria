@@ -354,6 +354,7 @@ impl Shape for ImageAnswer {
 mod tests {
     use super::*;
     use crate::{Picture, Pixels};
+    use std::assert_matches;
 
     #[test]
     fn scalars_round_trip_and_refuse_other_values() {
@@ -438,7 +439,7 @@ mod tests {
         let pixels = Pixels::new(1, 1, &[1; 4]).unwrap();
         let answer = ImageAnswer(Some(pixels));
         assert_eq!(ImageAnswer::slint_type(), "image");
-        assert!(matches!(answer.to_value(), Value::Image(Some(_))));
+        assert_matches!(answer.to_value(), Value::Image(Some(_)));
         assert_eq!(ImageAnswer::default().to_value(), Value::Image(None));
         assert_eq!(ImageAnswer::from_value(&answer.to_value()), None);
     }

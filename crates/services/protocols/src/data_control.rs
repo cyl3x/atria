@@ -280,6 +280,7 @@ pub(crate) async fn write_pipe(fd: OwnedFd, bytes: std::sync::Arc<[u8]>) {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::io::Write as _;
     use std::sync::Arc;
 
@@ -313,27 +314,24 @@ mod tests {
     async fn an_owner_that_holds_the_pipe_open_without_writing_fails_at_the_patience() {
         let (reader, _held) = pipe_pair().unwrap();
         let started = tokio::time::Instant::now();
-        assert!(matches!(
-            read_pipe(reader, Reading::Text).await,
-            Read::Failed
-        ));
+        assert_matches!(read_pipe(reader, Reading::Text).await, Read::Failed);
         assert_eq!(started.elapsed(), PIPE_PATIENCE);
     }
 
     #[tokio::test]
     async fn text_is_kept_up_to_the_cap_and_one_byte_more_is_too_large() {
         let kept = read_written(Reading::Text, MAX_TEXT as u64).await;
-        assert!(matches!(kept, Read::Text(text) if text.len() == MAX_TEXT));
+        assert_matches!(kept, Read::Text(text) if text.len() == MAX_TEXT);
         let over = read_written(Reading::Text, MAX_TEXT as u64 + 1).await;
-        assert!(matches!(over, Read::TooLarge));
+        assert_matches!(over, Read::TooLarge);
     }
 
     #[tokio::test]
     async fn an_image_is_counted_up_to_the_cap_and_one_byte_more_is_too_large() {
         let counted = read_written(Reading::Count, MAX_IMAGE).await;
-        assert!(matches!(counted, Read::Counted(MAX_IMAGE)));
+        assert_matches!(counted, Read::Counted(MAX_IMAGE));
         let over = read_written(Reading::Count, MAX_IMAGE + 1).await;
-        assert!(matches!(over, Read::TooLarge));
+        assert_matches!(over, Read::TooLarge);
     }
 
     #[tokio::test]

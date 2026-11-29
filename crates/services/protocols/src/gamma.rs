@@ -217,7 +217,7 @@ mod tests {
         for channel in table.chunks(256) {
             let top = channel.last().copied().unwrap();
             assert!((i32::from(top) - 32768).abs() <= 1, "{top}");
-            assert!(channel.windows(2).all(|pair| pair[0] <= pair[1]));
+            assert!(channel.is_sorted());
         }
     }
 

@@ -1,6 +1,7 @@
 //! The fakes as a test sees them: on a private bus with the default scenario, asked through the
 //! control protocol and called by a client of the bus.
 
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -160,10 +161,7 @@ async fn the_calls_are_logged_in_order_with_their_arguments_as_json() {
         .iter()
         .filter_map(|call| call["seq"].as_u64())
         .collect();
-    assert!(
-        numbers.windows(2).all(|pair| pair[0] < pair[1]),
-        "{numbers:?}"
-    );
+    assert!(numbers.is_sorted_by(|a, b| a < b), "{numbers:?}");
 
     // another fake's calls are its own
     assert_eq!(rig.calls("logind").await.len(), 0);
@@ -211,10 +209,7 @@ async fn a_fail_on_a_property_names_it_and_leaves_the_others() {
                   "error": BROKEN, "times": "always"}),
     )
     .await;
-    assert!(matches!(
-        rig.percentage().await,
-        Err(zbus::Error::MethodError(..))
-    ));
+    assert_matches!(rig.percentage().await, Err(zbus::Error::MethodError(..)));
     rig.call(UPOWER, UPOWER_PATH, UPOWER, "GetCriticalAction")
         .await
         .unwrap();
@@ -292,10 +287,7 @@ async fn a_daemon_vanishes_and_comes_back_with_its_state() {
     let held = rig
         .call(unique.as_str(), UPOWER_PATH, UPOWER, "GetCriticalAction")
         .await;
-    assert!(
-        matches!(&held, Err(zbus::Error::FDO(error)) if matches!(**error, zbus::fdo::Error::ServiceUnknown(_))),
-        "{held:?}"
-    );
+    assert_matches!(&held, Err(zbus::Error::FDO(error)) if matches!(**error, zbus::fdo::Error::ServiceUnknown(_)));
     assert!(rig.percentage().await.is_err(), "nobody answers");
     // the other daemons stay
     assert!(rig.has_owner("org.freedesktop.login1").await);

@@ -438,6 +438,7 @@ fn started(login: &Stage) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::collections::HashMap;
     use std::future::poll_fn;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -590,10 +591,10 @@ mod tests {
         );
         let response = poll_fn(|cx| greetd.connection.poll_response(cx)).await;
         greetd.answered(response, &mut ctx).await.unwrap();
-        assert!(matches!(
+        assert_matches!(
             &ctx.published().login,
             Stage::Prompt { prompt, .. } if prompt.kind == PromptKind::Secret
-        ));
+        );
 
         greetd
             .answer_prompt(
@@ -630,6 +631,6 @@ mod tests {
         let error = Greetd::start(&config, &mut Ctx::detached())
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::NotUnderGreetd));
+        assert_matches!(error, Error::NotUnderGreetd);
     }
 }

@@ -650,6 +650,7 @@ mod settings {
 
 mod handlers {
     use super::*;
+    use std::assert_matches;
 
     fn handler(name: &str, parameters: &[(Option<&str>, &str)]) -> Handler {
         Handler {
@@ -811,9 +812,7 @@ mod handlers {
             .hint(usage)))
         );
         assert_eq!(window.call("toggle-panel", &[]), Some(Ok(String::new())));
-        assert!(
-            matches!(queue.try_recv(), Ok(Command::Toggle(namespace, None)) if namespace == "panel")
-        );
+        assert_matches!(queue.try_recv(), Ok(Command::Toggle(namespace, None)) if namespace == "panel");
         let placement = window.placement();
         assert!(placement.starts_hidden);
         assert_eq!(placement.layer.namespace, "panel");

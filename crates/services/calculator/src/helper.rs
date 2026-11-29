@@ -265,6 +265,7 @@ pub fn calculate() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::io::Cursor;
 
     use super::*;
@@ -373,7 +374,7 @@ mod tests {
             .stack_size(8 * 1024 * 1024)
             .spawn(move || Evaluator::new().evaluate(&expression))
             .map(std::thread::JoinHandle::join);
-        assert!(matches!(answered, Ok(Ok(Ok(Some(_))))), "{answered:?}");
+        assert_matches!(answered, Ok(Ok(Ok(Some(_)))));
     }
 
     #[test]
