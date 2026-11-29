@@ -232,6 +232,22 @@ fn hyprlands_event_dispatcher_reaches_a_call_of_the_shell() {
 
 #[test]
 #[ignore = "end-to-end: runs in a Hyprland session (docs/testing.md)"]
+fn a_window_title_with_a_newline_injects_no_event() {
+    let Some(session) = hyprland() else { return };
+    let (_shell, strip) = started();
+    let hostile = "x\ncustom>>atria call count";
+    let _hostile = session.open_window(hostile);
+    expect(strip.id("count")).to_have_text("1 windows");
+    // the title reached Hyprland as it is, newline included
+    client(&session, hostile);
+    // a window opened later is listed once the events before it were read
+    let _after = session.open_window("after");
+    expect(strip.id("count")).to_have_text("2 windows");
+    expect(strip.id("calls")).to_have_text("calls: 0");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a Hyprland session (docs/testing.md)"]
 fn a_shown_special_workspaces_windows_are_listed_on_the_workspace_its_monitor_shows() {
     let Some(session) = hyprland() else { return };
     let (_shell, strip) = started();

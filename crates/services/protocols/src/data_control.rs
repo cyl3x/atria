@@ -280,9 +280,61 @@ pub(crate) async fn write_pipe(fd: OwnedFd, bytes: std::sync::Arc<[u8]>) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::sync::Arc;
 
     use super::*;
+
+    /// Reads what `bytes` bytes written into a pipe come to, as an owner that closes it after.
+    async fn read_written(reading: Reading, bytes: u64) -> Read {
+        let (reader, writer) = pipe_pair().unwrap();
+        let writing = std::thread::spawn(move || {
+            let mut writer = std::fs::File::from(writer);
+            let chunk = vec![b'a'; 64 << 10];
+            let mut left = bytes;
+            while left > 0 {
+                let take = usize::try_from(left.min(chunk.len() as u64)).unwrap_or_default();
+                // the reader goes away once it has refused
+                if writer
+                    .write_all(chunk.get(..take).unwrap_or_default())
+                    .is_err()
+                {
+                    return;
+                }
+                left -= take as u64;
+            }
+        });
+        let read = read_pipe(reader, reading).await;
+        writing.join().unwrap();
+        read
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_owner_that_holds_the_pipe_open_without_writing_fails_at_the_patience() {
+        let (reader, _held) = pipe_pair().unwrap();
+        let started = tokio::time::Instant::now();
+        assert!(matches!(
+            read_pipe(reader, Reading::Text).await,
+            Read::Failed
+        ));
+        assert_eq!(started.elapsed(), PIPE_PATIENCE);
+    }
+
+    #[tokio::test]
+    async fn text_is_kept_up_to_the_cap_and_one_byte_more_is_too_large() {
+        let kept = read_written(Reading::Text, MAX_TEXT as u64).await;
+        assert!(matches!(kept, Read::Text(text) if text.len() == MAX_TEXT));
+        let over = read_written(Reading::Text, MAX_TEXT as u64 + 1).await;
+        assert!(matches!(over, Read::TooLarge));
+    }
+
+    #[tokio::test]
+    async fn an_image_is_counted_up_to_the_cap_and_one_byte_more_is_too_large() {
+        let counted = read_written(Reading::Count, MAX_IMAGE).await;
+        assert!(matches!(counted, Read::Counted(MAX_IMAGE)));
+        let over = read_written(Reading::Count, MAX_IMAGE + 1).await;
+        assert!(matches!(over, Read::TooLarge));
+    }
 
     #[tokio::test]
     async fn a_client_that_asks_for_the_selection_in_a_loop_holds_at_most_the_cap_of_pipes() {

@@ -285,9 +285,21 @@ impl FakeBluez {
         path: &'static str,
         passkey: u32,
     ) -> tokio::task::JoinHandle<zbus::Result<Message>> {
+        let device = ObjectPath::try_from(path).unwrap();
+        self.ask_agent_with(method, (device, passkey))
+    }
+
+    /// As [`Self::ask_agent`], with the arguments the method takes.
+    fn ask_agent_with<B>(
+        &self,
+        method: &'static str,
+        body: B,
+    ) -> tokio::task::JoinHandle<zbus::Result<Message>>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType + Send + Sync + 'static,
+    {
         let (owner, agent) = self.shared.agent.lock().unwrap().clone().unwrap();
         let connection = self.connection.clone();
-        let device = ObjectPath::try_from(path).unwrap();
         tokio::spawn(async move {
             connection
                 .call_method(
@@ -295,7 +307,7 @@ impl FakeBluez {
                     agent.as_str(),
                     Some("org.bluez.Agent1"),
                     method,
-                    &(device, passkey),
+                    &body,
                 )
                 .await
         })
@@ -1754,6 +1766,82 @@ async fn a_device_that_goes_ends_the_question_about_it() {
             ),
             "{reply:?}"
         );
+        running.shutdown().await;
+    })
+    .await;
+}
+
+fn rejected_by(reply: &zbus::Result<Message>, error: &str) -> bool {
+    matches!(reply, Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == error)
+}
+
+/// What a device that starts the pairing or the service gets from the agent: Ok only for an accept.
+#[tokio::test]
+async fn a_device_that_asks_for_authorization_is_never_let_through_without_an_accept() {
+    local(async {
+        let bus = PrivateBus::start();
+        let bluez = FakeBluez::start(&bus, a_laptop()).await;
+        let mut running = no_rfkill(&bus);
+        running.mailbox.demand(wants(PAIRING));
+        running.reach(&Availability::Available).await;
+        until(&mut running.snapshot, |state| state.devices.len() == 4).await;
+        timeout(PATIENCE, async {
+            while bluez.shared.agent.lock().unwrap().is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let uuid = "0000110b-0000-1000-8000-00805f9b34fb".to_owned();
+        // one question at a time: a second replaces the first
+        let ask = |method: &'static str| match method {
+            "AuthorizeService" => {
+                bluez.ask_agent_with(method, (ObjectPath::try_from(PHONE).unwrap(), uuid.clone()))
+            }
+            _ => bluez.ask_agent_with(method, (ObjectPath::try_from(PHONE).unwrap(),)),
+        };
+        let methods = ["RequestAuthorization", "AuthorizeService"];
+
+        // rejected
+        for method in methods {
+            let asked = ask(method);
+            let request = request_until(&mut running).await;
+            running.mailbox.act(Reject {
+                request_id: answer_id(&request),
+            });
+            let reply = timeout(PATIENCE, asked).await.unwrap().unwrap();
+            assert!(
+                rejected_by(&reply, "org.bluez.Error.Rejected"),
+                "{method}: {reply:?}"
+            );
+            until(&mut running.snapshot, |state| state.request.is_none()).await;
+        }
+
+        // unanswered, as BlueZ cancels the question
+        for method in methods {
+            let asked = ask(method);
+            request_until(&mut running).await;
+            let cancel = bluez.ask_agent_with("Cancel", ());
+            timeout(PATIENCE, cancel).await.unwrap().unwrap().unwrap();
+            let reply = timeout(PATIENCE, asked).await.unwrap().unwrap();
+            assert!(
+                rejected_by(&reply, "org.bluez.Error.Canceled"),
+                "{method}: {reply:?}"
+            );
+            until(&mut running.snapshot, |state| state.request.is_none()).await;
+        }
+
+        // only an accept lets it through
+        for method in methods {
+            let asked = ask(method);
+            let request = request_until(&mut running).await;
+            running.mailbox.act(Accept {
+                request_id: answer_id(&request),
+            });
+            let reply = timeout(PATIENCE, asked).await.unwrap().unwrap();
+            assert!(reply.is_ok(), "{method}: {reply:?}");
+            until(&mut running.snapshot, |state| state.request.is_none()).await;
+        }
         running.shutdown().await;
     })
     .await;

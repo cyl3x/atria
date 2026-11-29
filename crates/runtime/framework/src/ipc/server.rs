@@ -561,6 +561,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_line_of_deep_nesting_gets_malformed_and_the_connection_stays() {
+        let running = Running::start();
+        let mut client = running.connect().await;
+        let mut deep = vec![b'['; usize::try_from(MAX_LINE).unwrap()];
+        deep.push(b'\n');
+        client.write(&deep).await;
+        assert_eq!(client.failure().await.0, ErrorCode::Malformed);
+        client.write(b"{\"command\":\"reload\"}\n").await;
+        assert_eq!(client.response().await, OK);
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn a_last_line_without_newline_counts() {
         let running = Running::start();
         let mut client = running.connect().await;
