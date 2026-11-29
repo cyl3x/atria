@@ -77,6 +77,10 @@ See [install and start atria](docs/guide/how-to/install.md), or [Arch Linux and 
 
 atria is 0.1. Until 1.0, the config-facing interface (the `@atria` library, IPC and the CLI, `settings.toml`, lint names, the Nix modules) breaks without a deprecation period; the Rust crates stay unstable ([ADR 0006](docs/decisions/0006-public-interface-promise.md)).
 
+## AI use
+
+atria is developed with the support of [Claude](https://claude.com). Every change passes clippy and the full test base: unit and property tests, end-to-end tests that run real configs in a headless sway session, NixOS VM tests for the lock, the greeter and polkit, and the benchmark's gates on idle cost and memory.
+
 ## Acknowledgements
 
 atria learned from these projects. Thank you to their authors and contributors:
