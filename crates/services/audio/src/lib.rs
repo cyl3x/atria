@@ -105,7 +105,7 @@
 //!   and a card with a node per port (a UCM card's HDMI 1 to 3, Headphones, Speaker) has such nodes
 //!   beside the active one. `streams` holds the playing streams (`Stream/Output/Audio`) while bound
 //!   and their volume is known, and the recording ones always, oldest first by `object.serial`
-//!   (PipeWire hands a freed global id out again); a stream's `id` is its node as a string, and its
+//!   (PipeWire hands a freed global id out again); a stream's `id` is that serial as a string, and its
 //!   volume and mute are on the node's `Props`. `set-volume`, `set-muted` and `set-default` take a
 //!   row's `id`, find its node in the latest state, and send the node's request; `set-default`
 //!   ignores streams and monitors. A volume is a fraction: 1 is 100 %, and a boosted device shows

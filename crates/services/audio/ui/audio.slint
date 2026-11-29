@@ -108,7 +108,8 @@ export struct AudioDevice {
 
 /// An application playing or recording.
 export struct AudioStream {
-    /// Its node, as a string, which `Audio.set-volume` and `set-muted` take.
+    /// Its `object.serial` as a string, which `Audio.set-volume` and `set-muted` take; its node's
+    /// id for a node without one.
     id: string,
     /// Whether it plays or records.
     direction: AudioDirection,

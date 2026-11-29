@@ -54,7 +54,8 @@ pub struct AudioDevice {
 /// An application playing or recording.
 #[derive(Debug, Clone, PartialEq, Shape)]
 pub struct AudioStream {
-    /// Its node, as a string, which `Audio.set-volume` and `set-muted` take.
+    /// Its `object.serial` as a string, which `Audio.set-volume` and `set-muted` take; its node's
+    /// id for a node without one.
     pub id: String,
     /// Whether it plays or records.
     pub direction: Direction,
@@ -229,7 +230,7 @@ pub(crate) fn node_of(state: &AudioState, id: &str) -> Option<DeviceId> {
             state
                 .streams
                 .iter()
-                .find(|stream| stream.id.0.to_string() == id)
+                .find(|stream| row_id(stream) == id)
                 .map(|stream| DeviceId::Node(stream.id))
         })
 }
@@ -251,9 +252,15 @@ fn device(device: &Device) -> AudioDevice {
     }
 }
 
+/// PipeWire hands a freed global id out again, so a row made for one stream can't name the next
+/// owner of its id.
+fn row_id(stream: &Stream) -> String {
+    stream.serial.unwrap_or(u64::from(stream.id.0)).to_string()
+}
+
 fn stream(stream: &Stream) -> AudioStream {
     AudioStream {
-        id: stream.id.0.to_string(),
+        id: row_id(stream),
         direction: stream.direction,
         app: stream.app.clone(),
         media: stream.media.clone(),
@@ -317,6 +324,7 @@ mod tests {
             streams: vec![
                 Stream {
                     id: NodeId(50),
+                    serial: Some(900),
                     direction: Direction::Output,
                     app: "Firefox".into(),
                     media: "A video".into(),
@@ -326,6 +334,7 @@ mod tests {
                 },
                 Stream {
                     id: NodeId(51),
+                    serial: None,
                     direction: Direction::Input,
                     app: "Meeting".into(),
                     media: String::new(),
@@ -357,7 +366,7 @@ mod tests {
             .iter()
             .map(|stream| stream.id.as_str())
             .collect();
-        assert_eq!(ids, ["50", "51"]);
+        assert_eq!(ids, ["900", "51"]);
         assert_eq!(view.streams[0].app, "Firefox");
         assert!(view.streams[0].muted);
         assert_eq!(view.sink.map(|sink| sink.id), Some("sink".into()));
@@ -382,8 +391,18 @@ mod tests {
             node_of(&state, "sink.monitor"),
             Some(DeviceId::Monitor(NodeId(40)))
         );
-        assert_eq!(node_of(&state, "50"), Some(DeviceId::Node(NodeId(50))));
+        assert_eq!(node_of(&state, "900"), Some(DeviceId::Node(NodeId(50))));
+        assert_eq!(node_of(&state, "51"), Some(DeviceId::Node(NodeId(51))));
         assert_eq!(node_of(&state, "gone"), None);
+    }
+
+    #[test]
+    fn a_row_id_of_a_stream_that_is_gone_names_nothing_once_its_global_id_is_reused() {
+        let mut state = state();
+        let old = stream(&state.streams[0]).id;
+        state.streams[0].serial = Some(901);
+        assert_eq!(node_of(&state, &old), None);
+        assert_eq!(node_of(&state, "901"), Some(DeviceId::Node(NodeId(50))));
     }
 
     #[test]
@@ -392,7 +411,7 @@ mod tests {
         let choose = |id: &str| default_choice(&state, id);
         assert_eq!(choose("source"), Some((Direction::Input, "source")));
         assert_eq!(choose("sink.monitor"), None, "a monitor");
-        assert_eq!(choose("50"), None, "a stream");
+        assert_eq!(choose("900"), None, "a stream");
         assert_eq!(choose("gone"), None);
     }
 

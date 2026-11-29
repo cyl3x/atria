@@ -192,6 +192,9 @@ pub struct Use {
 pub struct Stream {
     /// Its node, which [`DeviceId::Node`] names for volume and mute.
     pub id: NodeId,
+    /// `object.serial`, which a freed global id's next owner doesn't share; `None` for a node
+    /// without one.
+    pub serial: Option<u64>,
     /// Whether it plays or records.
     pub direction: Direction,
     /// `application.name`, else the node's description, else its name.

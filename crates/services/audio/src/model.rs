@@ -1363,6 +1363,7 @@ impl Model {
                     node.serial,
                     Stream {
                         id: NodeId(id),
+                        serial: node.serial,
                         direction,
                         app: info
                             .and_then(|info| info.app.clone())
