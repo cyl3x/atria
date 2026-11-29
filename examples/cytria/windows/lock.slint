@@ -151,6 +151,11 @@ export component LockScreen inherits LockWindow {
                 placeholder: Lock.prompt != "" ? Strings.replace("\\s*:\\s*$", Lock.prompt, "") : @tr("Password");
                 editable: root.editable;
                 opacity: Lock.keyboard-elsewhere || Lock.retry-in > 0ms ? 0.4 : 1;
+                // a held Return repeats empty answers, each a wrong password to the lock
+                key(event) => {
+                    if event.text == Key.Return && event.repeat { return accept; }
+                    reject
+                }
                 accepted => {
                     Lock.answer(self.text);
                     self.text = "";

@@ -2559,6 +2559,38 @@ fn the_cross_button_at_cytrias_lock_answers_nothing() {
     assert!(shell.quit(), "the shell left with a failure");
 }
 
+/// A Return held after a typed password answers once: its repeats would each send an empty answer
+/// that the lock counts as a wrong one, until it makes the user wait.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_held_return_at_cytrias_lock_sends_one_answer() {
+    let session = session_that_unlocks_on_failure();
+    assert_eq!(session.outputs().len(), 1, "the kit finds one lock window");
+    drop(std::fs::remove_file(marker()));
+    session.fakes().logind().clear_log();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Lock");
+    session.fakes().logind().lock();
+    eventually("the lock window", || lock_windows(&shell) == 1);
+    let window = shell.window(LOCKER);
+    expect(&window).to_have_keyboard();
+
+    session.keyboard().type_text("bad");
+    session.keyboard().press("Return");
+    eventually("the wrong password to show", || {
+        window.label("Wrong password").count() > 0
+    });
+    // long enough for the repeats to have sent the free answers, if they send any
+    pause(Duration::from_secs(4));
+    session.keyboard().release("Return");
+
+    // after five empty answers the lock makes the user wait, and the password wouldn't be taken
+    session.keyboard().type_text(PASSWORD);
+    session.keyboard().key("Return");
+    eventually("the lock windows gone", || lock_windows(&shell) == 0);
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
 /// Cytria's polkit dialog: a reader's touches add a pair of lines each, and the dialog shows the
 /// latest failure once and the reader's cue in the card (the hint line, whose label is
 /// `fingerprint`).
