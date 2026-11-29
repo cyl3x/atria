@@ -299,11 +299,14 @@ pub(crate) fn shell_binding(command: &str) -> Option<&str> {
     (!rest.is_empty()).then_some(rest)
 }
 
+/// Parses a payload. An Xwayland title is Latin-1 and sway passes it on as it is, so bytes that
+/// aren't UTF-8 are replaced rather than failing the whole read.
 pub(crate) fn parse<T: DeserializeOwned>(
     message: &'static str,
     payload: &[u8],
 ) -> Result<T, Error> {
-    serde_json::from_slice(payload).map_err(|source| Error::Parse { message, source })
+    serde_json::from_str(&String::from_utf8_lossy(payload))
+        .map_err(|source| Error::Parse { message, source })
 }
 
 #[cfg(test)]

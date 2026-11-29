@@ -865,6 +865,50 @@ async fn a_malformed_reply_is_retried_after_the_backoff() {
     });
 }
 
+/// An Xwayland window's title is Latin-1, which sway passes on as it is.
+#[tokio::test(start_paused = true)]
+async fn a_title_that_is_not_utf8_keeps_the_service_available() {
+    local!(async {
+        let fake = FakeSway::listening();
+        let mut running = start(&fake);
+        running.until_available().await;
+
+        let tree = String::from_utf8(TREE.to_vec())
+            .unwrap()
+            .replace("\"name\": \"left\"", "\"name\": \"caf\u{1}\"")
+            .into_bytes()
+            .into_iter()
+            .flat_map(|byte| if byte == 1 { vec![0xe9] } else { vec![byte] })
+            .collect();
+        fake.change(|replies| replies.tree = tree);
+        fake.event(WINDOW, FOCUS_LEFT);
+        running
+            .until(|state| {
+                state
+                    .compositor
+                    .windows
+                    .iter()
+                    .any(|window| window.title == "caf\u{fffd}")
+            })
+            .await;
+
+        let mut title = br#"{"change": "title", "container": {"id": 6, "name": "caf"#.to_vec();
+        title.extend_from_slice(b"\xe9\"}}");
+        fake.event(WINDOW, &title);
+        running
+            .until(|state| {
+                state
+                    .compositor
+                    .windows
+                    .iter()
+                    .any(|window| window.app_id == "right" && window.title == "caf\u{fffd}")
+            })
+            .await;
+        assert_no_restart(&mut running).await;
+        running.shutdown().await;
+    });
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_command_sent_while_the_service_restarts_runs_once_it_is_back() {
     local!(async {
