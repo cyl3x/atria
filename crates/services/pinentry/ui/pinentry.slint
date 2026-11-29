@@ -170,6 +170,11 @@ export global Pinentry {
     ///
     /// A command.
     callback check-quality(request-id: string, secret: string);
+    /// Stops the request's timeout, as when the user has started to answer; `has-timeout-end` turns
+    /// false. Does nothing for a request without a timeout or one that ended.
+    ///
+    /// A command.
+    callback stop-timeout(request-id: string);
     /// Cancels the request: gpg learns that the user did.
     ///
     /// A command.
@@ -185,8 +190,8 @@ export global Pinentry {
 }
 
 /// Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in
-/// `Pinentry.request`, answered by `answer`, `confirm`, `check-quality` and `cancel`. Place it in a
-/// `Logic` window, with the dialog that shows them.
+/// `Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and
+/// `cancel`. Place it in a `Logic` window, with the dialog that shows them.
 ///
 /// It acts while it exists in a counting window.
 ///

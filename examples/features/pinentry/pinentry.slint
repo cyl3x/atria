@@ -77,6 +77,8 @@ component Passphrase inherits VerticalLayout {
             typed => {
                 // gpg-agent scores what is typed for the strength bar
                 if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, self.text); }
+                // an answer under way ends the timeout
+                if Pinentry.request.has-timeout-end { Pinentry.stop-timeout(Pinentry.request.id); }
             }
             // `accepted` instead of `submitted`, which clears the text before the repeat is typed
             // atria: allow(secret-field-handler-replaced)

@@ -248,7 +248,7 @@ impl Connection {
 
 impl Asker for Shell {
     fn ask(&mut self, ask: Ask, inquire: &mut dyn FnMut(&Secret) -> Inquiry) -> Outcome {
-        let timeout = (ask.timeout > 0).then(|| Duration::from_secs(u64::from(ask.timeout)));
+        let mut timeout = (ask.timeout > 0).then(|| Duration::from_secs(u64::from(ask.timeout)));
         let started = Instant::now();
         let mut connection = match self.connection.take() {
             Some(connection) => connection,
@@ -287,6 +287,7 @@ impl Asker for Shell {
                         Inquiry::Closed => return Outcome::Refused("gpg-agent is gone".to_owned()),
                     }
                 }
+                Ok(Some(ToProgram::StopTimeout)) => timeout = None,
                 Ok(Some(ToProgram::Welcome)) => {}
                 Ok(None) => return Outcome::Refused("the shell is gone".to_owned()),
                 Err(Error::Io { source, .. })
@@ -706,6 +707,20 @@ mod tests {
             let (outcome, took) = ask_with_timeout(&socket, 1);
             assert_eq!(outcome, Outcome::TimedOut);
             assert!(took >= Duration::from_millis(900), "{took:?}");
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn a_stopped_timeout_lets_the_shell_answer_late() {
+            let (_dir, socket, handle) = fake(|stream| {
+                stream.write_all(b"\"StopTimeout\"\n").unwrap();
+                let (_held, never) = std::sync::mpsc::channel::<()>();
+                assert!(never.recv_timeout(Duration::from_millis(1500)).is_err());
+                stream.write_all(b"{\"Answer\":\"Confirmed\"}\n").unwrap();
+            });
+            let (outcome, took) = ask_with_timeout(&socket, 1);
+            assert_eq!(outcome, Outcome::Confirmed);
+            assert!(took >= Duration::from_millis(1400), "{took:?}");
             handle.join().unwrap();
         }
 

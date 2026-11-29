@@ -3,8 +3,8 @@
 A component of the `@atria` library, declared in `pinentry.slint`.
 
 Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in
-`Pinentry.request`, answered by `answer`, `confirm`, `check-quality` and `cancel`. Place it in a
-`Logic` window, with the dialog that shows them.
+`Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and
+`cancel`. Place it in a `Logic` window, with the dialog that shows them.
 
 It acts while it exists in a counting window.
 

@@ -40,5 +40,5 @@ pub use service::{Backends, Pinentry, PinentryConfig, QUALITY_PAUSE};
 pub use state::{PinentryState, Request};
 pub use view::{
     Answer, Cancel, CheckQuality, Confirm, PinentryAgent, PinentryFailureReason, PinentryMode,
-    PinentryRequest, PinentryView,
+    PinentryRequest, PinentryView, StopTimeout,
 };

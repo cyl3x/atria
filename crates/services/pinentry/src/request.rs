@@ -110,4 +110,6 @@ pub enum ToProgram {
     Answer(Reply),
     /// Asks gpg-agent how good this passphrase is, which only it can say.
     CheckQuality(Secret),
+    /// The user started to answer: the request no longer gives up when its timeout is up.
+    StopTimeout,
 }

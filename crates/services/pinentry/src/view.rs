@@ -127,8 +127,8 @@ pub struct PinentryView {
 }
 
 /// Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in
-/// `Pinentry.request`, answered by `answer`, `confirm`, `check-quality` and `cancel`. Place it in
-/// a `Logic` window, with the dialog that shows them.
+/// `Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and
+/// `cancel`. Place it in a `Logic` window, with the dialog that shows them.
 #[derive(Debug, Clone, Default, PartialEq, Activity)]
 #[activity(logic)]
 pub struct PinentryAgent;
@@ -179,6 +179,15 @@ pub struct CheckQuality {
     pub request_id: String,
     /// The passphrase typed so far.
     pub secret: Secret,
+}
+
+/// Stops the request's timeout, as when the user has started to answer; `has-timeout-end` turns
+/// false. Does nothing for a request without a timeout or one that ended.
+#[derive(Debug, Action)]
+#[action(command, no_wait)]
+pub struct StopTimeout {
+    /// The `request.id` whose timeout stops.
+    pub request_id: String,
 }
 
 /// Cancels the request: gpg learns that the user did.

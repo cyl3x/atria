@@ -37,7 +37,7 @@ use crate::secret_service::{self, Rest};
 use crate::state::{PinentryState, Request};
 use crate::view::{
     Answer, Cancel, CheckQuality, Confirm, PinentryAgent, PinentryFailureReason, PinentryView,
-    mismatch, refused, request_number,
+    StopTimeout, mismatch, refused, request_number,
 };
 
 /// Deleting and saving in the Secret Service take turns.
@@ -548,6 +548,16 @@ impl Queue {
         }
     }
 
+    /// Ends the timeout of the request being asked, and tells its program.
+    fn stop_timeout(&mut self, id: u64) {
+        let Some(front) = self.asked(id) else {
+            return;
+        };
+        if front.ends_at.take().is_some() && front.down.try_send(ToProgram::StopTimeout).is_err() {
+            debug!("a stopped timeout the program couldn't take");
+        }
+    }
+
     /// Asks for a quality check of `secret`, sent once typing pauses.
     fn check_quality(&mut self, id: u64, secret: Secret) {
         let Some(front) = self.asked(id) else {
@@ -757,6 +767,13 @@ impl Pinentry {
     fn check_quality(&mut self, check: CheckQuality, ctx: &mut Ctx<Self>) {
         self.queue
             .check_quality(request_number(&check.request_id), check.secret);
+        self.settle(ctx);
+    }
+
+    #[action]
+    fn stop_timeout(&mut self, stop: StopTimeout, ctx: &mut Ctx<Self>) {
+        let StopTimeout { request_id } = stop;
+        self.queue.stop_timeout(request_number(&request_id));
         self.settle(ctx);
     }
 

@@ -258,7 +258,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PinentryFailure`](PinentryFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PinentryAttempt`](PinentryAttempt.md): How the latest call of an action on a target went.
 - [`Pinentry`](Pinentry.md): GnuPG's pinentry: gpg-agent asks for a passphrase or PIN, or a confirmation, and the user answers here instead of in a window of another program.
-- [`PinentryAgent`](PinentryAgent.md): Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in `Pinentry.request`, answered by `answer`, `confirm`, `check-quality` and `cancel`.
+- [`PinentryAgent`](PinentryAgent.md): Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in `Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and `cancel`.
 
 ## polkit.slint
 

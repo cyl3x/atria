@@ -80,7 +80,11 @@ export component PinentryDialog inherits ThemedWindow {
     }
 
     // the strength bar follows what is typed (gpg-agent scores it)
-    changed secret => { if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, root.secret); } }
+    changed secret => {
+        if Pinentry.request.has-quality-bar { Pinentry.check-quality(Pinentry.request.id, root.secret); }
+        // an answer under way ends the timeout
+        if Pinentry.request.has-timeout-end && root.secret != "" { Pinentry.stop-timeout(Pinentry.request.id); }
+    }
 
     keys := FocusScope {
         key-pressed(event) => {

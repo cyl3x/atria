@@ -20,7 +20,7 @@ use atria_core::definition::{AttemptKey, AttemptStatus, AttemptValue};
 use atria_core::ui::{LockScreen, LockState, Platform, Presented, Ui};
 use atria_pinentry::{
     Answer, Ask, Backends, Cancel, CheckQuality, Confirm, Mode, Pinentry, PinentryAgent,
-    PinentryConfig, PinentryFailureReason, Reply, Secret, ToProgram, ToShell,
+    PinentryConfig, PinentryFailureReason, Reply, Secret, StopTimeout, ToProgram, ToShell,
 };
 use atria_test_support::{PrivateBus, until};
 use tempfile::TempDir;
@@ -456,6 +456,55 @@ async fn the_quality_is_asked_of_the_program_and_shown() {
         })
         .await;
         assert_eq!(state.request.clone().unwrap().quality, Some(-30));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_stopped_timeout_is_told_to_the_program_and_the_request_is_answered_after_it() {
+    local(async {
+        let mut running = start().await;
+        let mut program = connect(&running).await;
+        let ask = Ask {
+            timeout: 1,
+            ..pin_ask()
+        };
+        program.send(&ToShell::Ask(Box::new(ask))).await;
+        let state = until(&mut running.snapshot, |state| state.request.is_some()).await;
+        assert!(state.request.clone().unwrap().ends_at.is_some());
+        let id = current(&running);
+
+        sleep(Duration::from_millis(300)).await;
+        let stop = |running: &Running| {
+            running.mailbox.act(StopTimeout {
+                request_id: id.to_string(),
+            });
+        };
+        stop(&running);
+        assert_eq!(program.receive().await, ToProgram::StopTimeout);
+        let state = until(&mut running.snapshot, |state| {
+            state
+                .request
+                .as_ref()
+                .is_some_and(|request| request.ends_at.is_none())
+        })
+        .await;
+        assert!(state.request.is_some());
+
+        // stopping again, or for another request, tells the program nothing
+        stop(&running);
+        running.mailbox.act(StopTimeout {
+            request_id: (id + 1).to_string(),
+        });
+        sleep(Duration::from_millis(1200)).await;
+        respond(&running, id, "late", "", false);
+        assert_eq!(
+            program.receive().await,
+            ToProgram::Answer(Reply::Pin {
+                pin: secret("late"),
+                repeated: false
+            })
+        );
     })
     .await;
 }
