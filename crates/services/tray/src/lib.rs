@@ -93,18 +93,21 @@
 //!   finds it read and a popup has its real size. A menu's signals come from the items' owners,
 //!   which the mirror follows already. The cost is one layout read per item, and one per update.
 //!   Opening sends `AboutToShow(0)` (errors ignored: not every application implements it), and
-//!   reads `GetLayout(0, -1, [])`. `LayoutUpdated` and `ItemsPropertiesUpdated` read the whole
-//!   layout again, once at a time and once more if more came meanwhile, never patching it from the
-//!   signal's values; `AboutToShow` for a submenu reads it again when the application answers that
-//!   it changed. A click is `Event(id, "clicked", int32 0, 0)`. A menu whose first read fails is
-//!   closed, and asked for again at the next change of an item; the item leaving ends it: the
-//!   menu's signals are ignored from then on, and its attempt is `busy` again.
+//!   reads `GetLayout(0, -1, [])`; a node's children may be variants or structs. `LayoutUpdated`
+//!   and `ItemsPropertiesUpdated` read the whole layout again, once at a time and once more if
+//!   more came meanwhile, never patching it from the signal's values; `AboutToShow` for a submenu reads it again when the application answers that
+//!   it changed. A layout reply over 8 MiB is refused unread, and a reply is deserialized and its
+//!   icons decoded on the blocking pool. A click is `Event(id, "clicked", int32 0, 0)`. A menu
+//!   whose first read fails is closed, and asked for again at the next change of an item; the
+//!   item leaving ends it: the menu's signals are ignored from then on, and its attempt is `busy`
+//!   again.
 //! - **The menus in the answers** are each a flat list, depth first, each entry with its `parent`
 //!   and `depth`: a Slint struct can't contain itself, and a list of structs is one model, which a
 //!   cascading popup filters by parent and an inline menu indents by depth. Hidden entries are left
 //!   out with their submenus; labels lose their mnemonic underscores (`__` is one underscore);
-//!   `icon-data` PNGs are decoded to RGBA, premultiplied (up to 256 KiB decoded each, 8 MiB for a
-//!   menu, 300 entries); a `toggle-state` other than 0 or 1 is indeterminate;
+//!   `icon-data` PNGs are decoded to RGBA, premultiplied (up to 512 KiB encoded and 256 KiB
+//!   decoded each, 8 MiB decoded for a menu, 300 entries); a PNG that doesn't decode loses its
+//!   entry's icon only; a `toggle-state` other than 0 or 1 is indeterminate;
 //!   `children-display` `submenu` or any child makes a submenu, whose entries may arrive only after
 //!   `AboutToShow`.
 //! - **Recovery:** every error is `Retry`: a bus that can't be reached or closes the connection,

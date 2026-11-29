@@ -218,6 +218,13 @@ const AYATANA_PATH: &str = "/org/ayatana/NotificationItem/fake";
 
 type Layout = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
 
+/// A menu whose root has its children as structs.
+type StructLayout = (
+    i32,
+    HashMap<String, OwnedVariant>,
+    Vec<(i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>)>,
+);
+
 fn entry(id: i32, properties: &[(&str, Variant<'static>)], children: Vec<Layout>) -> Layout {
     (
         id,
@@ -280,7 +287,7 @@ mod fakes {
 
     use zbus::{OwnedObjectPath, OwnedVariant};
 
-    use super::{AYATANA_PATH, Calls, Layout, Pixmap, Properties, path};
+    use super::{AYATANA_PATH, Calls, Layout, Pixmap, Properties, StructLayout, path};
 
     /// An item as `KStatusNotifierItem` and Qt export it: every property, every method.
     pub(super) struct KdeItem {
@@ -477,6 +484,35 @@ mod fakes {
         }
     }
 
+    /// A dbusmenu that sends the children of the root as structs `(ia{sv}av)`, not as variants,
+    /// as some VPN clients do.
+    pub(super) struct StructMenu {
+        pub(super) layout: StructLayout,
+        pub(super) calls: Calls,
+    }
+
+    #[zbus::interface(name = "com.canonical.dbusmenu")]
+    impl StructMenu {
+        fn get_layout(
+            &self,
+            parent: i32,
+            depth: i32,
+            _properties: Vec<String>,
+        ) -> (u32, StructLayout) {
+            self.calls.record(format!("GetLayout {parent} {depth}"));
+            (1, self.layout.clone())
+        }
+
+        fn about_to_show(&self, id: i32) -> bool {
+            self.calls.record(format!("AboutToShow {id}"));
+            false
+        }
+
+        fn event(&self, id: i32, event: String, _data: OwnedVariant, _timestamp: u32) {
+            self.calls.record(format!("Event {id} {event}"));
+        }
+    }
+
     /// Another watcher, which lists items and records the hosts that register.
     pub(super) struct OtherWatcher {
         pub(super) items: Arc<Mutex<Vec<String>>>,
@@ -500,7 +536,7 @@ mod fakes {
     }
 }
 
-use fakes::{AyatanaItem, FakeMenu, KdeItem, OtherWatcher};
+use fakes::{AyatanaItem, FakeMenu, KdeItem, OtherWatcher, StructMenu};
 
 /// A fake application with its own connection to the bus.
 struct App {
@@ -573,6 +609,19 @@ impl App {
 
     /// A libappindicator-style item, registered by its path on the unique name.
     async fn ayatana(bus: &PrivateBus, layout: Arc<Mutex<Layout>>) -> Self {
+        Self::ayatana_with_menu(bus, |calls| FakeMenu {
+            layout,
+            calls,
+            hangs: false,
+        })
+        .await
+    }
+
+    /// [`ayatana`](Self::ayatana) with the dbusmenu `menu` makes.
+    async fn ayatana_with_menu<M: zbus::object_server::Interface>(
+        bus: &PrivateBus,
+        menu: impl FnOnce(Calls) -> M,
+    ) -> Self {
         let (sender, calls) = calls();
         let connection = zbus::connection::Builder::address(bus.address.as_str())
             .serve_at(
@@ -581,14 +630,7 @@ impl App {
                     calls: sender.clone(),
                 },
             )
-            .serve_at(
-                format!("{AYATANA_PATH}/Menu"),
-                FakeMenu {
-                    layout,
-                    calls: sender,
-                    hangs: false,
-                },
-            )
+            .serve_at(format!("{AYATANA_PATH}/Menu"), menu(sender))
             .build()
             .await
             .unwrap();
@@ -888,6 +930,86 @@ async fn menu_read(running: &mut Running, key: &ItemKey) -> TrayMenuRow {
     })
     .await;
     menu_in(&state, key)
+}
+
+#[tokio::test]
+async fn a_menu_that_sends_its_children_as_structs_shows_its_entries() {
+    local(async {
+        let bus = PrivateBus::start();
+        let mut running = start(&bus);
+        hosted(&mut running, &bus).await;
+        let label = |text: &'static str| {
+            HashMap::from([(
+                "label".to_owned(),
+                OwnedVariant::try_from(Variant::from(text)).unwrap(),
+            )])
+        };
+        let layout = (
+            0,
+            HashMap::new(),
+            vec![(1, label("Open"), vec![]), (2, label("Quit"), vec![])],
+        );
+        let app = App::ayatana_with_menu(&bus, |calls| StructMenu { layout, calls }).await;
+        app.register().await;
+        let key = app.key();
+        item(&mut running, &key).await;
+        running.mailbox.demand(reading());
+
+        let menu = menu_read(&mut running, &key).await;
+        let labels: Vec<_> = menu
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Open", "Quit"]);
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_menu_over_the_byte_cap_closes_and_other_menus_keep_working() {
+    local(async {
+        let bus = PrivateBus::start();
+        let mut running = start(&bus);
+        hosted(&mut running, &bus).await;
+        // a label of 9 MiB: the layout is over the cap of 8 MiB
+        let label = Variant::from("x".repeat(9 << 20));
+        let heavy = Arc::new(Mutex::new(entry(
+            0,
+            &[],
+            vec![entry(1, &[("label", label)], vec![])],
+        )));
+        let mut big = App::kde_with_menu(&bus, 1, Properties::default(), Some(heavy)).await;
+        let layout = Arc::new(Mutex::new(menu_layout("Open")));
+        let small = App::kde_with_menu(&bus, 2, Properties::default(), Some(layout)).await;
+        big.register().await;
+        small.register().await;
+        let (big_key, small_key) = (big.key(), small.key());
+        item(&mut running, &big_key).await;
+        item(&mut running, &small_key).await;
+        running.mailbox.demand(reading());
+
+        assert_eq!(
+            menu_read(&mut running, &small_key).await.entries[0].label,
+            "Open"
+        );
+        while big.calls.next().await != "GetLayout 0 -1" {}
+        let read = timeout(
+            Duration::from_secs(2),
+            until(&mut running.snapshot, |state| {
+                !menu_in(state, &big_key).entries.is_empty()
+            }),
+        )
+        .await;
+        assert!(read.is_err(), "a menu over the cap was read");
+        assert_eq!(
+            menu_in(&state_of(&running), &big_key),
+            TrayMenuRow::default()
+        );
+        running.shutdown().await;
+    })
+    .await;
 }
 
 #[tokio::test]
