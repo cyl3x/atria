@@ -151,4 +151,9 @@ mod tests {
         fs::write(&path, "{ not json").unwrap();
         assert_eq!(History::load(&path), History::default());
     }
+
+    #[test]
+    fn the_clock_is_the_current_time() {
+        assert!(now() > 1_700_000_000);
+    }
 }

@@ -55,3 +55,33 @@ impl Recover for Error {
         matches!(self, Self::AgentExists).then_some(UnavailableReason::InUse)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bus_without_the_service_is_unavailable_and_other_bus_errors_are_retried() {
+        let absent = zbus::Error::FDO(Box::new(zbus::fdo::Error::ServiceUnknown("x".into())));
+        assert_eq!(
+            Error::Session {
+                source: Box::new(absent)
+            }
+            .recovery(),
+            Recovery::Unavailable
+        );
+        let other = zbus::Error::Failure("x".into());
+        assert_eq!(
+            Error::Session {
+                source: Box::new(other)
+            }
+            .recovery(),
+            Recovery::Retry
+        );
+        assert_eq!(Error::AgentExists.recovery(), Recovery::Unavailable);
+        assert_eq!(
+            Error::AgentExists.unavailable_reason(),
+            Some(UnavailableReason::InUse)
+        );
+    }
+}

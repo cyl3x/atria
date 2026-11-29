@@ -34,3 +34,30 @@ impl Recover for Error {
         Some(UnavailableReason::NotRunning)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(kind: io::ErrorKind) -> Error {
+        Error::Start(ProcessError::Start {
+            command: "atria".into(),
+            source: io::Error::from(kind),
+        })
+    }
+
+    #[test]
+    fn a_helper_that_is_not_there_stays_so_and_one_the_system_refused_is_retried() {
+        for kind in [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied] {
+            assert_eq!(start(kind).recovery(), Recovery::Unavailable, "{kind}");
+        }
+        assert_eq!(
+            start(io::ErrorKind::OutOfMemory).recovery(),
+            Recovery::Retry
+        );
+        assert_eq!(
+            start(io::ErrorKind::NotFound).unavailable_reason(),
+            Some(UnavailableReason::NotRunning)
+        );
+    }
+}

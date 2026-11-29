@@ -337,6 +337,18 @@ Exec=niri --debug
             ]
         );
     }
+
+    #[test]
+    fn a_flag_that_is_false_hides_nothing() {
+        let text = "[Desktop Entry]\nName=Shown\nExec=shown\nHidden=false\nNoDisplay=false\n";
+        assert_eq!(parse(text, "x"), Some(session("x", "Shown", "shown", &[])));
+    }
+
+    #[test]
+    fn a_backslash_escapes_only_inside_quotes() {
+        assert_eq!(command(r#"say "a \" %f \" b" %f"#), r#"say "a \" %f \" b""#);
+        assert_eq!(command(r"a\%f"), r"a\");
+    }
 }
 
 #[cfg(test)]

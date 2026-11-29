@@ -1145,4 +1145,26 @@ mod tests {
             }]
         ));
     }
+
+    #[test]
+    fn the_earliest_early_cancel_is_kept_until_the_limit_is_passed() {
+        let mut machine = Machine::new(None, false);
+        for n in 0..MAX_EARLY_CANCELS {
+            machine.cancel(&cookie(&format!("c{n}")));
+        }
+        assert!(matches!(
+            &machine.begin(entry("c0", &["alice"]))[..],
+            [Effect::Done {
+                outcome: Outcome::Cancelled,
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn an_unlock_while_a_request_is_asking_starts_nothing_more() {
+        let mut machine = asking();
+        assert_eq!(machine.locked(false), []);
+        assert!(matches!(phase(&machine), Phase::Prompt(_)));
+    }
 }

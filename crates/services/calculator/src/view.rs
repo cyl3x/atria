@@ -86,7 +86,7 @@ mod tests {
         let asked = Result {
             expression: "my secret sum".to_owned(),
         };
-        assert!(!format!("{asked:?}").contains("secret"));
+        assert_eq!(format!("{asked:?}"), "Result { expression: 13 }");
     }
 
     #[test]

@@ -629,6 +629,129 @@ mod tests {
         let mut script = script(vec![]);
         assert_eq!(run("NOP", &mut script), "OK Pleased to meet you\nOK\n");
     }
+
+    mod shell {
+        use std::os::unix::net::UnixListener;
+        use std::thread::{self, JoinHandle};
+
+        use super::*;
+
+        /// A shell that welcomes, reads one ask, and then runs `then` on the connection.
+        fn fake(
+            then: impl FnOnce(&mut UnixStream) + Send + 'static,
+        ) -> (TempDir, PathBuf, JoinHandle<()>) {
+            let dir = TempDir::new().unwrap();
+            let socket = socket_in(dir.path());
+            let listener = UnixListener::bind(&socket).unwrap();
+            let handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = LineReader::new(stream.try_clone().unwrap());
+                let hello = reader.with_line(<[u8]>::to_vec).unwrap().unwrap();
+                assert_eq!(hello, br#""Hello""#);
+                stream.write_all(b"\"Welcome\"\n").unwrap();
+                let ask = reader.with_line(<[u8]>::to_vec).unwrap().unwrap();
+                assert!(
+                    ask.starts_with(br#"{"Ask":"#),
+                    "{}",
+                    String::from_utf8_lossy(&ask)
+                );
+                then(&mut stream);
+            });
+            (dir, socket, handle)
+        }
+
+        fn ask_with_timeout(socket: &Path, timeout: u32) -> (Outcome, Duration) {
+            let missing = socket.with_file_name("none.sock");
+            let mut shell = Shell::find(&[missing, socket.to_owned()]).expect("a shell is found");
+            let started = Instant::now();
+            let outcome = shell.ask(
+                Ask {
+                    timeout,
+                    ..Ask::default()
+                },
+                &mut |_| Inquiry::NoScore,
+            );
+            (outcome, started.elapsed())
+        }
+
+        #[test]
+        fn a_shell_that_welcomes_is_found_and_its_answer_is_the_outcome() {
+            let (_dir, socket, handle) = fake(|stream| {
+                stream.write_all(b"{\"Answer\":\"Cancelled\"}\n").unwrap();
+            });
+            let (outcome, _) = ask_with_timeout(&socket, 0);
+            assert_eq!(outcome, Outcome::Cancelled);
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn no_timeout_waits_for_a_late_answer() {
+            let (_dir, socket, handle) = fake(|stream| {
+                let (_held, never) = std::sync::mpsc::channel::<()>();
+                assert!(never.recv_timeout(Duration::from_millis(300)).is_err());
+                stream.write_all(b"{\"Answer\":\"Confirmed\"}\n").unwrap();
+            });
+            let (outcome, _) = ask_with_timeout(&socket, 0);
+            assert_eq!(outcome, Outcome::Confirmed);
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn a_silent_shell_times_the_request_out_after_its_timeout() {
+            let (_dir, socket, handle) = fake(|stream| {
+                let mut rest = Vec::new();
+                drop(stream.read_to_end(&mut rest));
+            });
+            let (outcome, took) = ask_with_timeout(&socket, 1);
+            assert_eq!(outcome, Outcome::TimedOut);
+            assert!(took >= Duration::from_millis(900), "{took:?}");
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn an_answer_that_is_not_understood_is_a_refusal() {
+            let (_dir, socket, handle) = fake(|stream| {
+                stream.write_all(b"nonsense\n").unwrap();
+            });
+            let (outcome, _) = ask_with_timeout(&socket, 0);
+            assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn a_line_too_long_is_a_refusal_not_a_timeout() {
+            let (_dir, socket, handle) = fake(|stream| {
+                stream.write_all(&vec![b'x'; MAX_SHELL_LINE + 10]).unwrap();
+            });
+            let (outcome, _) = ask_with_timeout(&socket, 0);
+            assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+            handle.join().unwrap();
+        }
+
+        #[test]
+        fn lines_longer_than_the_buffer_arrive_whole_across_reads() {
+            let (mut shell, mut client) = UnixStream::pair().unwrap();
+            let first = "a".repeat(10_000);
+            let second = "b".repeat(10_000);
+            shell
+                .write_all(format!("{first}\n{second}\n").as_bytes())
+                .unwrap();
+            let mut reader = LineReader::new(client.try_clone().unwrap());
+            let line = |reader: &mut LineReader| {
+                reader
+                    .with_line(|line| String::from_utf8(line.to_vec()).unwrap())
+                    .unwrap()
+                    .unwrap()
+            };
+            assert_eq!(line(&mut reader), first);
+            assert_eq!(line(&mut reader), second);
+
+            shell.write_all(&vec![b'c'; MAX_SHELL_LINE]).unwrap();
+            let error = reader.with_line(<[u8]>::to_vec).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            drop(client.flush());
+        }
+    }
 }
 
 #[cfg(test)]

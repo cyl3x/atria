@@ -619,6 +619,22 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_start_gives_way_to_the_login_that_waits() {
+        let mut c = Conversation::default();
+        c.begin(user("alice"), None);
+        c.receive(Response::Success);
+        c.start(sway());
+        assert_eq!(json(c.begin(user("bob"), None)), NOTHING);
+        let refused = Response::Error {
+            error_type: ErrorType::Error,
+            description: "session is not ready".into(),
+        };
+        assert_eq!(json(c.receive(refused)), cancel());
+        assert_eq!(c.login(), &busy("bob"));
+        assert_eq!(json(c.receive(Response::Success)), create("bob"));
+    }
+
+    #[test]
     fn cancel_ends_the_login_with_greetd() {
         let mut c = Conversation::default();
         c.begin(user("alice"), None);

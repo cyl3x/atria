@@ -546,4 +546,36 @@ mod tests {
         let shown = format!("{:?}", Cookie("c0ffee".into()));
         assert!(!shown.contains("c0ffee"), "{shown}");
     }
+
+    #[test]
+    fn an_octal_escape_is_one_byte() {
+        assert_eq!(unescape(br"\101\0"), b"A\0");
+        assert_eq!(unescape(br"a\\b\n"), b"a\\b\n");
+    }
+
+    #[test]
+    fn only_a_setuid_file_of_root_is_a_setuid_root_helper() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("helper");
+        std::fs::write(&file, "").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4755)).unwrap();
+        assert!(!is_setuid_root(&file), "owned by the test's user, not root");
+        assert!(!is_setuid_root(dir.path()), "a directory");
+        assert!(!is_setuid_root(&dir.path().join("none")));
+    }
+
+    #[test]
+    fn a_helper_is_usable_through_its_socket_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("helper.sock");
+        let helper = |socket: &Path| Helper::Polkit {
+            socket: socket.to_owned(),
+            setuid: vec![],
+        };
+        assert!(helper(&socket).usable().is_err());
+        std::fs::write(&socket, "").unwrap();
+        assert_eq!(helper(&socket).usable(), Ok(()));
+    }
 }

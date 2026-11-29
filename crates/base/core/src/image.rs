@@ -427,4 +427,53 @@ mod tests {
         assert_eq!(cache.stats().entries, 0);
         assert_eq!(cache.stats().bytes, Some(0));
     }
+
+    #[test]
+    fn shrinking_averages_the_pixels_each_new_one_covers() {
+        let row =
+            |shades: &[u8]| -> Vec<u8> { shades.iter().flat_map(|shade| [*shade; 4]).collect() };
+        let wide = Pixels::new(
+            4,
+            2,
+            &[row(&[0, 40, 100, 200]), row(&[0, 40, 100, 200])].concat(),
+        )
+        .unwrap();
+        let shrunk = wide.shrunk(2).unwrap();
+        assert_eq!((shrunk.width(), shrunk.height()), (2, 1));
+        assert_eq!(shrunk.rgba(), row(&[20, 150]));
+
+        let uneven = Pixels::new(6, 1, &row(&[0, 30, 60, 90, 120, 150])).unwrap();
+        assert_eq!(uneven.shrunk(2).unwrap().rgba(), row(&[30, 120]));
+
+        let tall = Pixels::new(
+            2,
+            4,
+            &[
+                row(&[0, 0]),
+                row(&[40, 40]),
+                row(&[100, 100]),
+                row(&[200, 200]),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        assert_eq!((tall.width(), tall.height()), (2, 4));
+        let shrunk = tall.shrunk(2).unwrap();
+        assert_eq!((shrunk.width(), shrunk.height()), (1, 2));
+        assert_eq!(shrunk.rgba(), row(&[20, 150]));
+    }
+
+    #[test]
+    fn a_picture_reports_its_own_size_and_a_debug_form() {
+        let picture = Picture::new(Pixels::new(2, 3, &[0; 24]).unwrap());
+        assert_eq!(picture.size(), (2, 3));
+        assert_eq!(picture.bytes(), 24);
+        let shown = format!("{picture:?}");
+        assert!(
+            shown.contains("width: 2") && shown.contains("height: 3"),
+            "{shown}"
+        );
+        assert_eq!(ImageAnswer::default(), ImageAnswer::default());
+        assert_ne!(ImageAnswer::default(), ImageAnswer(Some(pixels(1))));
+    }
 }

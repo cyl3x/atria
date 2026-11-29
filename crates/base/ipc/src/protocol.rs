@@ -667,6 +667,46 @@ mod tests {
         PointerAt, Process, Service, Task, ThreadCpu, WhyWindow, WindowStats, WorkItem,
     };
 
+    #[test]
+    fn a_request_of_sixty_kilobytes_fits_a_line() {
+        let line = Request::Call {
+            name: "paste".into(),
+            args: vec!["x".repeat(60 * 1024)],
+            wait: false,
+        }
+        .to_line();
+        assert!(u64::try_from(line.len()).unwrap() <= MAX_LINE);
+    }
+
+    #[test]
+    fn a_selector_is_empty_until_any_field_is_set() {
+        assert!(Selector::default().is_empty());
+        for selector in [
+            Selector {
+                id: Some("a".into()),
+                ..Selector::default()
+            },
+            Selector {
+                label: Some("a".into()),
+                ..Selector::default()
+            },
+            Selector {
+                role: Some("a".into()),
+                ..Selector::default()
+            },
+        ] {
+            assert!(!selector.is_empty(), "{selector:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_unknown_error_code_is_unknown() {
+        assert!(ErrorCode::Unknown.is_unknown());
+        assert!(ErrorCode::default().is_unknown());
+        assert!(!ErrorCode::Failed.is_unknown());
+        assert!(!ErrorCode::NotFound.is_unknown());
+    }
+
     fn top_bar() -> Placement {
         Placement {
             anchors: Anchors {

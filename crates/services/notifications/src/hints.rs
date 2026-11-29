@@ -971,4 +971,55 @@ mod tests {
         assert!(tagged.needs_sandbox_check());
         assert!(!incoming(Hints::default(), &[], -1).needs_sandbox_check());
     }
+
+    #[test]
+    fn a_replacement_or_a_tag_alone_needs_the_sandbox_check() {
+        let plain = || incoming(hints(&HashMap::new()), &[], -1);
+        assert!(!plain().needs_sandbox_check());
+        let mut replacing = plain();
+        replacing.replaces = Some(NotificationId(3));
+        assert!(replacing.needs_sandbox_check());
+        let mut tagged = plain();
+        tagged.tag = Some("volume".into());
+        assert!(tagged.needs_sandbox_check());
+        let by_file = incoming(
+            hints(&HashMap::from([(
+                "image-path",
+                Variant::from("file:///tmp/a.png"),
+            )])),
+            &[],
+            -1,
+        );
+        assert!(by_file.needs_sandbox_check());
+        let mut by_name = plain();
+        by_name.app_icon = Some(Icon::Name("mail".into()));
+        assert!(!by_name.needs_sandbox_check());
+        let mut by_path = plain();
+        by_path.app_icon = Some(Icon::Path("/tmp/a.png".into()));
+        assert!(by_path.needs_sandbox_check());
+    }
+
+    #[test]
+    fn raw_pixels_in_any_of_the_three_hints_are_pixels() {
+        assert!(!hints(&HashMap::new()).has_pixels());
+        for name in ["image-data", "image_data", "icon_data"] {
+            let found = hints(&HashMap::from([(
+                name,
+                image((1, 1, 4), true, 4, vec![0; 4]),
+            )]));
+            assert!(found.has_pixels(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_inline_reply_is_kept_after_the_most_actions_and_no_more_are() {
+        let mut flat: Vec<String> = (0..MAX_ACTIONS)
+            .flat_map(|index| [format!("key{index}"), format!("label{index}")])
+            .collect();
+        flat.extend([INLINE_REPLY.to_owned(), "Reply".to_owned()]);
+        flat.extend(["extra".to_owned(), "Extra".to_owned()]);
+        let (actions, reply) = split_actions(flat, "Type…");
+        assert_eq!(actions.len(), MAX_ACTIONS);
+        assert_eq!(reply.map(|reply| reply.label), Some("Reply".to_owned()));
+    }
 }

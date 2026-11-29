@@ -182,4 +182,36 @@ mod tests {
         );
         server.join().unwrap();
     }
+
+    #[test]
+    fn no_listener_is_not_running_and_any_other_connect_failure_is_a_connect_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::new(Some(dir.path().into()), Some("test-0".into())).unwrap();
+        let ask = |endpoint: &Endpoint| {
+            exchange(endpoint, &Request::Version, Duration::from_secs(1), None)
+        };
+        assert!(
+            matches!(ask(&endpoint), Err(Error::NotRunning { .. })),
+            "no socket"
+        );
+
+        // a socket file a crashed instance left
+        std::fs::create_dir_all(endpoint.dir()).unwrap();
+        drop(UnixListener::bind(endpoint.socket()).unwrap());
+        assert!(
+            matches!(ask(&endpoint), Err(Error::NotRunning { .. })),
+            "no listener"
+        );
+
+        // a path longer than a socket address holds
+        let long = Endpoint::new(Some(dir.path().into()), Some("d".repeat(200).into())).unwrap();
+        assert!(matches!(ask(&long), Err(Error::Connect { .. })));
+    }
+
+    #[test]
+    fn the_lock_file_is_next_to_the_socket() {
+        let endpoint = Endpoint::new(Some("/run/user/1".into()), Some("test-0".into())).unwrap();
+        assert_eq!(endpoint.lock(), endpoint.dir().join("ipc.lock"));
+        assert_ne!(endpoint.lock(), endpoint.socket());
+    }
 }

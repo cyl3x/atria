@@ -357,6 +357,27 @@ mod tests {
             Err(Error::TooLong { length: u32::MAX })
         ));
     }
+
+    #[test]
+    fn a_response_may_be_as_long_as_the_limit_and_no_longer() {
+        let description = "x".repeat(5000);
+        let json =
+            format!(r#"{{"type":"error","error_type":"error","description":"{description}"}}"#);
+        let mut decoder = Decoder::default();
+        decoder.push(&u32::try_from(json.len()).unwrap().to_ne_bytes());
+        decoder.push(json.as_bytes());
+        assert!(matches!(decoder.next(), Ok(Some(_))), "a long response");
+
+        let mut decoder = Decoder::default();
+        decoder.push(&MAX_RESPONSE.to_ne_bytes());
+        assert!(
+            matches!(decoder.next(), Ok(None)),
+            "the limit itself waits for its bytes"
+        );
+        let mut decoder = Decoder::default();
+        decoder.push(&(MAX_RESPONSE + 1).to_ne_bytes());
+        assert!(matches!(decoder.next(), Err(Error::TooLong { .. })));
+    }
 }
 
 #[cfg(test)]

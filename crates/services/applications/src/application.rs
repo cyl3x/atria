@@ -325,4 +325,19 @@ mod tests {
     fn a_line_without_a_program_runs_nothing() {
         assert_eq!(application("%f", false).invocation("", None, &[]), None);
     }
+
+    #[test]
+    fn only_an_executable_file_on_the_path_is_the_terminal_launcher() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = vec![directory.path().to_owned()];
+        let launcher = directory.path().join("xdg-terminal-exec");
+        std::fs::write(&launcher, "").unwrap();
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let other = directory.path().join("foot");
+        std::fs::write(&other, "").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(terminal_command(None, &path), ["foot"]);
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(terminal_command(None, &path), ["xdg-terminal-exec"]);
+    }
 }

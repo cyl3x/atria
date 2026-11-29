@@ -73,4 +73,10 @@ mod tests {
         assert_eq!(tier("Mid-word", "word"), Tier::WordPrefix);
         assert_eq!(tier("Subword", "word"), Tier::Fuzzy);
     }
+
+    #[test]
+    fn a_text_with_words_has_atoms() {
+        assert_eq!(pattern("fire fox").atoms.len(), 2);
+        assert_eq!(pattern("  ").atoms.len(), 0);
+    }
 }

@@ -60,3 +60,31 @@ impl Recover for Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::path::PathBuf;
+
+    fn connect(kind: io::ErrorKind) -> Error {
+        Error::Connect {
+            path: PathBuf::from("/run/greetd.sock"),
+            source: io::Error::from(kind),
+        }
+    }
+
+    #[test]
+    fn a_missing_socket_is_unavailable_and_any_other_failure_is_retried() {
+        assert_eq!(
+            connect(io::ErrorKind::NotFound).recovery(),
+            Recovery::Unavailable
+        );
+        assert_eq!(
+            connect(io::ErrorKind::ConnectionRefused).recovery(),
+            Recovery::Retry
+        );
+        assert_eq!(Error::Closed.recovery(), Recovery::Retry);
+        assert_eq!(Error::NotUnderGreetd.recovery(), Recovery::Unavailable);
+    }
+}

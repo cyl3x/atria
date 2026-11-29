@@ -260,4 +260,30 @@ mod tests {
         assert_eq!(history.rank(WindowId(3)), Some(1));
         assert_eq!(history.rank(WindowId(2)), None);
     }
+
+    #[test]
+    fn every_workspace_hands_over_within_itself() {
+        let tree: Node = reply::parse("get_tree", TREE).unwrap();
+        let history = History::seed(&tree);
+        let mut crowded = 0;
+        for (_, workspace) in tree::workspaces(&tree) {
+            let mut windows: Vec<WindowId> = tree::windows(workspace)
+                .iter()
+                .map(|(window, _)| WindowId(window.id))
+                .collect();
+            if windows.len() < 2 {
+                continue;
+            }
+            crowded += 1;
+            windows.sort_by_key(|window| history.rank(*window).unwrap_or(usize::MAX));
+            assert_eq!(
+                history.successor_after_close(&tree, windows[0]),
+                Some((windows[1], workspace.name.clone().unwrap_or_default()))
+            );
+        }
+        assert!(
+            crowded > 1,
+            "the fixture has several workspaces with windows"
+        );
+    }
 }

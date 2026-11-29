@@ -253,4 +253,32 @@ pam-service = "howdy-lock"
         let many = tables.concat();
         assert!(parse(&many).unwrap_err().contains("at most"));
     }
+
+    #[test]
+    fn the_limits_are_inclusive() {
+        let tables: Vec<String> = (0..MAX_METHODS)
+            .map(|index| format!("[atria.lock.methods.m{index}]\npassive = {}\n", index > 0))
+            .collect();
+        assert_eq!(
+            parse(&tables.concat()).map(|specs| specs.len()),
+            Ok(MAX_METHODS)
+        );
+
+        let label = "l".repeat(MAX_NAME);
+        let ok = format!("[atria.lock.methods.password]\nlabel = \"{label}\"\n");
+        assert!(parse(&ok).is_ok());
+        let long = format!("[atria.lock.methods.password]\nlabel = \"{label}l\"\n");
+        assert!(parse(&long).is_err());
+    }
+
+    #[test]
+    fn ids_may_hold_digits_and_dashes() {
+        assert!(
+            parse("[atria.lock.methods.password]\n[atria.lock.methods.fp-2]\npassive = true\n")
+                .is_ok()
+        );
+        assert!(!is_name("a_b"));
+        assert!(is_service("howdy_lock.2-x"));
+        assert!(!is_service("a/b"));
+    }
 }

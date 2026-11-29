@@ -118,7 +118,8 @@ mod tests {
 
     #[test]
     fn something_that_is_no_string_is_refused() {
-        assert!(serde_json::from_str::<Secret>("5").is_err());
+        let error = serde_json::from_str::<Secret>("5").unwrap_err();
+        assert!(error.to_string().contains("expected a string"), "{error}");
     }
 
     #[test]

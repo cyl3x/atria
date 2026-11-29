@@ -384,4 +384,46 @@ mod tests {
         );
         assert_eq!(leases_dir(env(&[])), None);
     }
+
+    #[test]
+    fn a_lease_end_is_published_as_seconds_since_the_epoch() {
+        assert_eq!(
+            Held {
+                ends_at: Some(at(5000))
+            }
+            .ends_at_seconds(),
+            Some(5000.0)
+        );
+        assert_eq!(Held { ends_at: None }.ends_at_seconds(), None);
+        let before = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(
+            Held {
+                ends_at: Some(before)
+            }
+            .ends_at_seconds(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_an_error_and_a_missing_one_is_not() {
+        let dir = TempDir::new().unwrap();
+        assert!(matches!(
+            read::<u32>(&dir.path().join("none.json")),
+            Ok(None)
+        ));
+        assert!(matches!(read::<u32>(dir.path()), Err(Error::Read { .. })));
+    }
+
+    #[test]
+    fn removing_a_lease_that_is_not_there_succeeds_and_one_that_cannot_go_fails() {
+        let dir = TempDir::new().unwrap();
+        assert!(write::<u32>(&dir.path().join("none.json"), None).is_ok());
+        fs::create_dir(dir.path().join("held")).unwrap();
+        fs::write(dir.path().join("held").join("inside"), "").unwrap();
+        assert!(matches!(
+            write::<u32>(&dir.path().join("held"), None),
+            Err(Error::Write { .. })
+        ));
+    }
 }

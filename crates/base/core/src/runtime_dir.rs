@@ -185,4 +185,13 @@ mod tests {
             assert_eq!(display_dir(runtime_dir.map(OsString::from), None), None);
         }
     }
+
+    #[test]
+    fn a_file_in_place_of_the_directory_is_refused() {
+        let runtime = tempfile::tempdir().unwrap();
+        let dir = display_dir(Some(runtime.path().into()), Some("wayland-1".into())).unwrap();
+        std::fs::create_dir(dir.parent().unwrap()).unwrap();
+        std::fs::write(&dir, "").unwrap();
+        assert!(make_private(&dir).is_err());
+    }
 }

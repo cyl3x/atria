@@ -227,4 +227,11 @@ mod tests {
         assert_eq!(program("env FOO=1 app"), "env");
         assert_eq!(program(""), "");
     }
+
+    #[test]
+    fn a_backslash_escapes_only_inside_quotes_and_only_what_the_specification_names() {
+        assert_eq!(expanded(r"editor a\b"), ["editor", r"a\b"]);
+        assert_eq!(expanded(r#"editor "a\b""#), ["editor", r"a\b"]);
+        assert_eq!(expanded(r#"editor a\"b c"#), ["editor", r"a\b c"]);
+    }
 }

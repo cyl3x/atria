@@ -10,8 +10,8 @@ use std::time::Duration;
 use atria_core::actor::{ActionType, Actor, Ctx, Demand, Failure, Snapshot};
 use atria_core::definition::{
     Activity, Answer, AnyQuery, ArgumentError, AttemptKey, Callable, Callback, Contexts,
-    Definition, Demanded, GlobalDef, ListDef, Query, Service, Shape, Shown, TargetValue, Value,
-    Wants, check_generated,
+    Definition, Demanded, GeneratedError, GlobalDef, ListDef, Query, Service, Shape, Shown,
+    TargetValue, Value, Wants, check_generated,
 };
 use atria_core::runtime::{Attempts, Began, Local, Tables};
 use tokio::task::LocalSet;
@@ -29,6 +29,49 @@ fn global() -> Option<GlobalDef> {
 fn the_generated_file_is_the_committed_one() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ui");
     check_generated(&Sample::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn a_member_name_a_global_declares_twice_is_refused() {
+    let twice = Definition::new("twice").global(
+        GlobalDef::new::<LevelsView, SampleState>()
+            .action::<RetryAttempt>()
+            .action::<RetryAttempt>(),
+    );
+    let error = Tables::new([&twice]).err().map(|error| error.to_string());
+    assert_eq!(
+        error.as_deref(),
+        Some("`Levels` declares `retry-attempt` twice")
+    );
+}
+
+#[test]
+fn a_missing_generated_file_is_out_of_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = check_generated(&Sample::definition(), dir.path()).unwrap_err();
+    assert!(
+        matches!(error, GeneratedError::OutOfDate { .. }),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("out of date"), "{error}");
+}
+
+#[test]
+fn only_a_view_that_says_so_has_a_focused_output() {
+    let definition = Sample::definition();
+    let mut state = SampleState::default();
+    assert_eq!(definition.globals[0].focused_output(&state), None);
+    assert_eq!(definition.globals[1].focused_output(&state), None);
+    state.items.push(Item {
+        name: "DP-1".into(),
+        level: Level::Loud,
+        ..Item::default()
+    });
+    assert_eq!(
+        definition.globals[0].focused_output(&state),
+        Some("DP-1".to_owned())
+    );
+    assert_eq!(definition.globals[1].focused_output(&state), None);
 }
 
 #[test]
@@ -472,6 +515,15 @@ fn tables_map_elements_events_and_globals_and_refuse_duplicates() {
     assert_eq!((hold.global, hold.logic_only), ("Sample", false));
     assert!(tables.element("SampleServer").unwrap().logic_only);
     assert_eq!(tables.event("sample-level-changed"), Some("Sample"));
+    assert_eq!(tables.event("no-such-event"), None);
+    assert_eq!(
+        tables.globals().collect::<Vec<_>>(),
+        [
+            ("Sample", "sample"),
+            ("Levels", "sample"),
+            ("Tally", "sample")
+        ]
+    );
     assert_eq!(tables.service("Sample"), Some("sample"));
     assert_eq!(
         tables.service("Levels"),

@@ -442,4 +442,55 @@ mod tests {
         assert_eq!(ImageAnswer::default().to_value(), Value::Image(None));
         assert_eq!(ImageAnswer::from_value(&answer.to_value()), None);
     }
+
+    #[test]
+    fn each_type_has_its_slint_type_and_a_number_its_value() {
+        assert_eq!(bool::slint_type(), "bool");
+        assert_eq!(String::slint_type(), "string");
+        assert_eq!(u64::slint_type(), "int");
+        assert_eq!(f32::slint_type(), "float");
+        assert_eq!(f64::slint_type(), "float");
+        assert_eq!(Duration::slint_type(), "duration");
+        assert_eq!(Secret::slint_type(), "string");
+        assert_eq!(Length::slint_type(), "length");
+        assert_eq!(i64::from_value(&(-5_i64).to_value()), Some(-5));
+        assert_eq!((-5_i64).to_value(), Value::Number(-5.0));
+        assert_eq!(7_u64.to_value(), Value::Number(7.0));
+        assert_eq!(f32::from_value(&Value::Number(1.5)), Some(1.5));
+        assert_eq!(Length::from_value(&Value::Number(3.0)), Some(Length(3.0)));
+        assert_eq!(u32::slint_field("any"), None);
+    }
+
+    #[test]
+    fn different_values_hash_differently() {
+        fn hashed<T: Shape>(value: &T) -> u64 {
+            let mut state = std::hash::DefaultHasher::new();
+            value.hash_value(&mut state);
+            state.finish()
+        }
+        assert_ne!(hashed(&true), hashed(&false));
+        assert_ne!(hashed(&"a".to_owned()), hashed(&"b".to_owned()));
+        assert_ne!(hashed(&1.0_f32), hashed(&2.0_f32));
+        assert_ne!(hashed(&1.0_f64), hashed(&2.0_f64));
+        assert_ne!(
+            hashed(&Duration::from_secs(1)),
+            hashed(&Duration::from_secs(2))
+        );
+        assert_ne!(hashed(&Length(1.0)), hashed(&Length(2.0)));
+    }
+
+    #[test]
+    fn a_type_declared_elsewhere_is_imported_once_and_the_others_stay() {
+        let mut declarations = Declarations::default();
+        declarations.push("A", "struct A {}".into());
+        declarations.push("B", "struct B {}".into());
+        declarations.import_from("A", "a.slint");
+        declarations.import_from("A", "a.slint");
+        assert_eq!(declarations.names(), ["B"]);
+        assert_eq!(declarations.texts(), ["struct B {}"]);
+        assert_eq!(
+            declarations.imports(),
+            [("A".to_owned(), "a.slint".to_owned())]
+        );
+    }
 }

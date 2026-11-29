@@ -197,6 +197,21 @@ mod tests {
     }
 
     #[test]
+    fn the_pattern_cache_keeps_what_it_compiled_and_stays_bounded() {
+        let patterns = Patterns::default();
+        for n in 0..10 {
+            patterns.get(&format!("a{n}"));
+        }
+        patterns.get("a0");
+        assert_eq!(patterns.0.borrow().len(), 10);
+        for n in 0..PATTERNS * 2 {
+            patterns.get(&format!("b{n}"));
+        }
+        let kept = patterns.0.borrow().len();
+        assert!((1..=PATTERNS).contains(&kept), "{kept}");
+    }
+
+    #[test]
     fn split_keeps_empty_parts_and_an_empty_separator_splits_nothing() {
         assert_eq!(split("a,,b", ","), ["a", "", "b"]);
         assert_eq!(split("a,b", ""), ["a,b"]);
@@ -208,6 +223,12 @@ mod tests {
         assert_eq!(number(2.5, -1), "2");
         assert_eq!(bytes(512.0), "512 B");
         assert_eq!(bytes(1_468.0), "1.4 KiB");
+        assert_eq!(bytes(50.0), "50 B");
+        assert_eq!(bytes(1023.0), "1023 B");
+        assert_eq!(bytes(1024.0), "1.0 KiB");
+        assert_eq!(bytes(1024.0 * 1024.0), "1.0 MiB");
+        assert_eq!(bytes(100.0 * 1024.0), "100 KiB");
+        assert_eq!(bytes(99.0 * 1024.0), "99.0 KiB");
         assert_eq!(bytes(3.2 * 1024.0 * 1024.0 * 1024.0), "3.2 GiB");
         assert_eq!(bytes(312.0 * 1024.0 * 1024.0), "312 MiB");
         let secs = Duration::from_secs;

@@ -304,6 +304,31 @@ mod tests {
             }
             .answer(&patterns)
         );
+        assert!(
+            !Matches {
+                pattern: text("^b"),
+                text: text("abc")
+            }
+            .answer(&patterns)
+        );
+        assert_eq!(
+            Capture {
+                pattern: text(r"(\d+)%"),
+                text: text("volume 42%")
+            }
+            .answer(&patterns),
+            "42"
+        );
+        assert_eq!(
+            Filter {
+                items: list(&["Firefox", "GParted"]),
+                query: text("fire")
+            }
+            .answer(&Matching::default()),
+            list(&["Firefox"])
+        );
+        assert_eq!(Lower { text: text("AbÇ") }.answer(&()), "abç");
+        assert_eq!(Upper { text: text("AbÇ") }.answer(&()), "ABÇ");
         assert_eq!(
             Replace {
                 pattern: text(r"(\d)"),

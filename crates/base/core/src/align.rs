@@ -310,4 +310,24 @@ mod tests {
         );
         assert!(until_next(secs(60)) <= secs(60) + PAST);
     }
+
+    #[test]
+    fn a_deadline_exactly_a_period_ahead_is_waited_for() {
+        let timer = Aligned {
+            period: secs(3),
+            next: Some(secs(12)),
+        };
+        assert_eq!(timer.until_due(secs(9)), secs(3) + PAST);
+        assert_eq!(
+            timer.until_due(Duration::from_millis(8_999)),
+            Duration::ZERO,
+            "further ahead than a period is a clock that went back"
+        );
+    }
+
+    #[test]
+    fn the_wait_until_the_next_multiple_is_within_one_period() {
+        let wait = until_next(secs(60));
+        assert!(wait > Duration::ZERO && wait <= secs(60) + PAST, "{wait:?}");
+    }
 }

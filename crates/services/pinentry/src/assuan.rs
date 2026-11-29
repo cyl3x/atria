@@ -506,6 +506,25 @@ mod tests {
         assert_eq!(joined, "a%25b%0Dc%0Ad é");
     }
 
+    #[test]
+    fn data_lines_split_at_the_data_limit_and_keep_every_escape_whole() {
+        let lines = |text: &str| -> Vec<usize> {
+            data_lines(text).iter().map(|line| line.len() - 2).collect()
+        };
+        assert_eq!(lines(&"a".repeat(DATA_PER_LINE)), [DATA_PER_LINE]);
+        assert_eq!(lines(&"a".repeat(DATA_PER_LINE + 1)), [DATA_PER_LINE, 1]);
+        // an escape of three bytes that would pass the limit starts the next line
+        let text = format!("{}%", "a".repeat(DATA_PER_LINE - 2));
+        assert_eq!(lines(&text), [DATA_PER_LINE - 2, 3]);
+        let long = "a".repeat(5 * DATA_PER_LINE);
+        let joined: String = data_lines(&long)
+            .iter()
+            .map(|line| line.trim_start_matches("D ").to_owned())
+            .collect();
+        assert_eq!(joined, long);
+        assert!(data_lines(&long).iter().all(|line| line.len() <= MAX_LINE));
+    }
+
     fn session() -> Session {
         Session::new(4242, (1000, 100))
     }
@@ -522,6 +541,13 @@ mod tests {
             Step::Ask(ask) => *ask,
             other => panic!("not an ask: {other:?}"),
         }
+    }
+
+    #[test]
+    fn help_lists_the_commands_and_ends_in_ok() {
+        let lines = reply(&mut session(), "HELP");
+        assert!(lines.first().is_some_and(|line| line.starts_with("# ")));
+        assert_eq!(lines.last().map(String::as_str), Some("OK"));
     }
 
     #[test]

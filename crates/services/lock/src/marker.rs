@@ -199,4 +199,12 @@ mod tests {
         assert!(!marker.set(true).await);
         assert!(!elsewhere.join("locked").exists());
     }
+
+    #[test]
+    fn removing_a_marker_that_is_not_there_succeeds_and_one_that_cannot_go_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(remove(&dir.path().join("none")).is_ok());
+        std::fs::create_dir(dir.path().join("held")).unwrap();
+        assert!(remove(&dir.path().join("held")).is_err());
+    }
 }

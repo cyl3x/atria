@@ -269,4 +269,24 @@ broken line
         let accounts: Vec<Account> = primary_members(passwd, 10).collect();
         assert_eq!(accounts, [acc("ok", "Ok")]);
     }
+
+    #[test]
+    fn the_name_service_finds_root_and_nobody_made_up() {
+        let system = System;
+        assert_eq!(
+            system.user_by_uid(0).map(|account| account.name),
+            Some("root".to_owned())
+        );
+        assert_eq!(
+            system.user_by_name("root").map(|account| account.name),
+            Some("root".to_owned())
+        );
+        assert!(system.user_by_name("no-such-user-for-atria").is_none());
+        let members = system.group_members(0).expect("root's group exists");
+        assert!(
+            members
+                .iter()
+                .all(|member| !member.is_empty() && member != "xyzzy")
+        );
+    }
 }

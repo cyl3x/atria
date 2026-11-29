@@ -363,6 +363,11 @@ mod tests {
         let request = shown(&good);
         assert_eq!(request.quality, Some(1.0));
         assert!(!request.quality_poor);
+
+        if let Some(request) = &mut good.request {
+            request.quality = Some(0);
+        }
+        assert!(!shown(&good).quality_poor, "a score of 0 isn't poor");
     }
 
     #[test]

@@ -363,4 +363,25 @@ mod tests {
         eprintln!("search over 500 applications: {each:?} per search");
         assert!(each.as_millis() < 5, "{each:?}");
     }
+
+    #[test]
+    fn a_negated_word_excludes_what_it_matches() {
+        let applications = [
+            application("fox", "Firefox"),
+            application("term", "Terminal"),
+        ];
+        assert_eq!(found(&applications, "!fire", 0), ["term"]);
+        assert_eq!(found(&applications, "term !fire", 0), ["term"]);
+        assert_eq!(found(&applications, "fire !term", 0), ["fox"]);
+    }
+
+    #[test]
+    fn frecency_follows_the_launch_count_and_halves_every_two_weeks() {
+        let fresh = frecency_of(3, NOW, NOW);
+        assert!((fresh - 8.0 * 3.0_f64.ln_1p()).abs() < 1e-9, "{fresh}");
+        let aged = frecency_of(3, NOW - 14 * DAY, NOW);
+        assert!((aged - 8.0 * 1.5_f64.ln_1p()).abs() < 1e-9, "{aged}");
+        assert_eq!(frecency_of(0, NOW, NOW), 0.0);
+        assert!(frecency_of(u32::MAX, NOW, NOW) <= 30.0);
+    }
 }

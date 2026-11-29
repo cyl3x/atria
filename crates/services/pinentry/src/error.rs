@@ -54,3 +54,23 @@ impl Recover for Error {
         matches!(self, Self::NoRuntimeDir).then_some(UnavailableReason::NotConfigured)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_runtime_directory_is_unavailable_and_not_configured() {
+        assert_eq!(Error::NoRuntimeDir.recovery(), Recovery::Unavailable);
+        assert_eq!(
+            Error::NoRuntimeDir.unavailable_reason(),
+            Some(UnavailableReason::NotConfigured)
+        );
+        let io = Error::Io {
+            peer: "the shell",
+            source: io::Error::other("gone"),
+        };
+        assert_eq!(io.recovery(), Recovery::Retry);
+        assert_eq!(io.unavailable_reason(), None);
+    }
+}
