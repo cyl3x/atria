@@ -32,11 +32,13 @@
 //!   about them and the bus can't replace or close them, and only they have
 //!   [`Notification::own`].
 //! - **Sandboxed senders:** a sender is sandboxed when the bus names its process
-//!   (`GetConnectionCredentials`) and `/proc/<pid>/root/.flatpak-info` exists, as
-//!   xdg-desktop-portal decides it; a process that can't be looked at counts as sandboxed. Its
-//!   `app_icon` and `image-path` are kept only as icon names: the shell isn't sandboxed and would
-//!   show a file the sandbox can't read to an app that may record the screen. The check runs only
-//!   for a call that names a file, replaces a notification, or carries a `synchronous` tag.
+//!   (`GetConnectionCredentials`) and `/proc/<pid>/root/.flatpak-info` exists or its cgroup names
+//!   a `snap.*` unit, as xdg-desktop-portal decides it; a process that can't be looked at counts
+//!   as sandboxed. Its `app_icon` and `image-path` are kept only as icon names: the shell isn't
+//!   sandboxed and would show a file the sandbox can't read to an app that may record the screen.
+//!   Its application is its sandbox's (the Flatpak id, or `<snap>_<app>`), whatever `desktop-entry`
+//!   says. The check runs only for a call that names a file or a `desktop-entry`, replaces a
+//!   notification, or carries a `synchronous` tag.
 //! - **Caps:** at most 64 notifications are open, 16 per sender. Over a cap, the oldest
 //!   non-critical one closes as expired (reason 1) and stays in the history without its actions;
 //!   when all are critical, the oldest of the sender over its share. `image-data` above 8 MiB is

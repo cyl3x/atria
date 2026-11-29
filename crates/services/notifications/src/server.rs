@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use atria_core::error_chain;
-use atria_dbus::Bus;
+use atria_dbus::{Bus, Sandbox};
 use tokio::sync::{OnceCell, mpsc, oneshot};
 use tracing::debug;
 use zbus::fdo;
@@ -68,20 +68,20 @@ impl Server {
         }
     }
 
-    /// Whether `sender` is in a sandbox; also the answer when the lookup connection can't be made.
-    async fn is_sandboxed(&self, sender: &str) -> bool {
+    /// The sandbox `sender` is in; also a sandbox when the lookup connection can't be made.
+    async fn sandbox_of(&self, sender: &str) -> Option<Sandbox> {
         let lookups = self
             .lookups
             .get_or_try_init(|| Bus::connect(&self.bus_address))
             .await;
         match lookups {
-            Ok(bus) => atria_dbus::is_sandboxed(bus.connection(), sender, &self.proc).await,
+            Ok(bus) => atria_dbus::sandbox_of(bus.connection(), sender, &self.proc).await,
             Err(error) => {
                 debug!(
                     error = error_chain(&error),
                     "no connection for credentials lookups"
                 );
-                true
+                Some(Sandbox::default())
             }
         }
     }
@@ -133,11 +133,11 @@ impl Server {
         };
         incoming.sender = sender_of(&header);
         if incoming.needs_sandbox_check() {
-            let sandboxed = match &incoming.sender {
-                Some(sender) => self.is_sandboxed(sender).await,
-                None => true,
+            let sandbox = match &incoming.sender {
+                Some(sender) => self.sandbox_of(sender).await,
+                None => Some(Sandbox::default()),
             };
-            incoming.restrict_for_sandbox(sandboxed);
+            incoming.restrict_for_sandbox(sandbox);
         }
         let (sender, id) = oneshot::channel();
         self.send(Request::Notify {

@@ -37,6 +37,6 @@ pub use error::{Error, absent, broken, error_name, failure, timed_out};
 pub use launcher::{Launched, Launcher, clear_unit_environment};
 pub use mirror::{Changes, Key, Mirror, Props};
 pub use owners::{Name, Owners, activate, wait_any};
-pub use sandbox::{flatpak_app_id, is_sandboxed};
+pub use sandbox::{Sandbox, flatpak_app_id, is_sandboxed, sandbox_of};
 pub use session::own_session;
 pub use variant::{Lenient, VARIANT, VARIANT_FIELDS, lenient};

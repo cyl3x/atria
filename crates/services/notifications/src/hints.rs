@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use atria_core::{MAX_ACTIONS, MAX_NAME_CHARS, MAX_TEXT_CHARS, bounded, bounded_line};
-use atria_dbus::{VARIANT, VARIANT_FIELDS, lenient};
+use atria_dbus::{Sandbox, VARIANT, VARIANT_FIELDS, lenient};
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, IgnoredAny, SeqAccess, Visitor};
@@ -103,25 +103,28 @@ impl Incoming {
 }
 
 impl Incoming {
-    /// Whether it matters if the caller is sandboxed: it names a file, replaces a notification, or
-    /// carries a synchronous tag, which replaces one.
+    /// Whether it matters if the caller is sandboxed: it names a file or an application, replaces a
+    /// notification, or carries a synchronous tag, which replaces one.
     pub(crate) fn needs_sandbox_check(&self) -> bool {
         self.replaces.is_some()
             || self.tag.is_some()
+            || self.desktop_entry.is_some()
             || matches!(self.app_icon, Some(Icon::Path(_)))
             || matches!(self.image, Some(Image::Icon(Icon::Path(_))))
     }
 
     /// Applies what is known of the caller. A sandboxed one may not name a file: the shell isn't
     /// sandboxed and would show a file the sandbox can't read, to an app that may record the
-    /// screen. Icon names and pixels stay. Its `replaces_id` is honoured only from its own
+    /// screen. Icon names and pixels stay. It is the application its sandbox belongs to, whatever
+    /// its `desktop-entry` hint says, and its `replaces_id` is honoured only from its own
     /// connection (the store looks at [`origin`](Self::origin)).
-    pub(crate) fn restrict_for_sandbox(&mut self, sandboxed: bool) {
-        if !sandboxed {
+    pub(crate) fn restrict_for_sandbox(&mut self, sandbox: Option<Sandbox>) {
+        let Some(sandbox) = sandbox else {
             self.origin = Origin::App;
             return;
-        }
+        };
         self.origin = Origin::SandboxedApp;
+        self.desktop_entry = sandbox.app_id;
         if matches!(self.app_icon, Some(Icon::Path(_))) {
             self.app_icon = None;
         }
@@ -834,10 +837,10 @@ mod tests {
         assert!(named.needs_sandbox_check());
         let mut allowed = incoming(Hints::default(), &[], -1);
         allowed.app_icon = icon("/usr/share/icons/a.png");
-        allowed.restrict_for_sandbox(false);
+        allowed.restrict_for_sandbox(None);
         assert!(allowed.app_icon.is_some() && allowed.origin == Origin::App);
 
-        named.restrict_for_sandbox(true);
+        named.restrict_for_sandbox(Some(Sandbox::default()));
         assert_eq!((named.app_icon, named.image), (None, None));
         assert_eq!(named.origin, Origin::SandboxedApp);
 
@@ -845,7 +848,7 @@ mod tests {
         kept.app_icon = icon("dialog-information");
         kept.image = Some(Image::Pixels(Pixels::new(1, 1, &[0; 4]).unwrap()));
         assert!(!kept.needs_sandbox_check());
-        kept.restrict_for_sandbox(true);
+        kept.restrict_for_sandbox(Some(Sandbox::default()));
         assert!(kept.app_icon.is_some() && kept.image.is_some());
     }
 

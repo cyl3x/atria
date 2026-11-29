@@ -1,5 +1,5 @@
-//! Whether a bus connection belongs to a Flatpak sandbox: the one rule every service shares for
-//! what a sandboxed sender may name (a file path it can't read itself).
+//! Whether a bus connection belongs to a Flatpak or Snap sandbox: the one rule every service shares
+//! for what a sandboxed sender may name (a file path it can't read itself).
 
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
@@ -10,17 +10,31 @@ use zbus::Connection;
 use zbus::fdo;
 use zbus::names::BusName;
 
-/// Whether the connection `sender` (a unique name) runs in a Flatpak sandbox, which is also the
-/// answer when it can't be told: the bus gives no process id, or the process is gone or can't be
-/// looked at. `proc` is where `/proc` is; the `/proc` read runs off the services thread.
-pub async fn is_sandboxed(connection: &Connection, sender: &str, proc: &Path) -> bool {
+/// What is known of a sandboxed process.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sandbox {
+    /// The application the sandbox belongs to, as its desktop entry names it: the Flatpak
+    /// application id, or `<snap>_<app>` for a Snap. `None` when the sandbox gives none.
+    pub app_id: Option<String>,
+}
+
+/// The sandbox the connection `sender` (a unique name) runs in, `None` outside one. Also a sandbox
+/// without an id when it can't be told: the bus gives no process id, or the process is gone or
+/// can't be looked at. `proc` is where `/proc` is; the `/proc` read runs off the services thread.
+pub async fn sandbox_of(connection: &Connection, sender: &str, proc: &Path) -> Option<Sandbox> {
     let Some(pid) = process_of(connection, sender).await else {
-        return true;
+        return Some(Sandbox::default());
     };
     let proc = proc.to_owned();
-    atria_core::spawn_blocking(move || in_flatpak(&proc, pid))
+    atria_core::spawn_blocking(move || sandbox_in(&proc, pid))
         .await
-        .unwrap_or(true)
+        .unwrap_or_else(|_failed| Some(Sandbox::default()))
+}
+
+/// Whether the connection `sender` runs in a Flatpak or Snap sandbox, which is also the answer
+/// when it can't be told (see [`sandbox_of`]).
+pub async fn is_sandboxed(connection: &Connection, sender: &str, proc: &Path) -> bool {
+    sandbox_of(connection, sender, proc).await.is_some()
 }
 
 /// The process id the bus knows for the connection `sender`.
@@ -45,6 +59,44 @@ fn in_flatpak(proc: &Path, pid: u32) -> bool {
         Ok(_) => true,
         Err(error) => error.kind() != io::ErrorKind::NotFound,
     }
+}
+
+/// The sandbox of process `pid`: Flatpak, or a `snap.*` unit in its cgroup, which is how
+/// xdg-desktop-portal tells Snap apps (their root is the host's).
+fn sandbox_in(proc: &Path, pid: u32) -> Option<Sandbox> {
+    if in_flatpak(proc, pid) {
+        return Some(Sandbox {
+            app_id: flatpak_app_id(proc, pid),
+        });
+    }
+    snap_unit(proc, pid).map(|unit| Sandbox {
+        app_id: snap_app_id(&unit),
+    })
+}
+
+/// The `snap.*` unit in the cgroup of process `pid`, such as `snap.firefox.firefox-<uuid>.scope`.
+fn snap_unit(proc: &Path, pid: u32) -> Option<String> {
+    let file = std::fs::File::open(proc.join(pid.to_string()).join("cgroup")).ok()?;
+    let mut cgroups = String::new();
+    file.take(INFO_CAP).read_to_string(&mut cgroups).ok()?;
+    cgroups
+        .lines()
+        .flat_map(|line| line.rsplit('/'))
+        .find(|unit| unit.starts_with("snap.") && unit.strip_suffix(".scope").is_some())
+        .map(str::to_owned)
+}
+
+/// `<snap>_<app>` of a unit like `snap.firefox.firefox-<uuid>.scope`, the name of the snap's
+/// desktop entry. `None` for a unit that isn't an app's, such as a hook.
+fn snap_app_id(unit: &str) -> Option<String> {
+    let tag = unit.strip_prefix("snap.")?.strip_suffix(".scope")?;
+    // the uuid snap-confine appends: `-` and 36 characters
+    let tag = match tag.len().checked_sub(37) {
+        Some(at) if tag.get(at..=at) == Some("-") => tag.get(..at)?,
+        _ => tag,
+    };
+    let (snap, app) = tag.split_once('.')?;
+    (!snap.is_empty() && !app.is_empty() && !app.contains('.')).then(|| format!("{snap}_{app}"))
 }
 
 fn root_of(proc: &Path, pid: u32) -> PathBuf {
@@ -108,9 +160,49 @@ mod tests {
         fs::write(root("10").join(".flatpak-info"), "").unwrap();
         fs::create_dir_all(root("11")).unwrap();
 
-        assert!(in_flatpak(proc.path(), 10));
-        assert!(!in_flatpak(proc.path(), 11));
-        assert!(in_flatpak(proc.path(), 12), "a process that is gone");
+        assert!(sandbox_in(proc.path(), 10).is_some());
+        assert!(sandbox_in(proc.path(), 11).is_none());
+        assert!(
+            sandbox_in(proc.path(), 12).is_some(),
+            "a process that is gone"
+        );
+    }
+
+    #[test]
+    fn a_process_in_a_snap_unit_is_a_sandbox_and_other_units_are_not() {
+        let proc = tempfile::tempdir().unwrap();
+        let process = |pid: &str, cgroup: &str| {
+            let dir = proc.path().join(pid);
+            fs::create_dir_all(dir.join("root")).unwrap();
+            fs::write(dir.join("cgroup"), cgroup).unwrap();
+        };
+        process(
+            "10",
+            "0::/user.slice/app.slice/snap.chromium.chromium-1f.scope\n",
+        );
+        process("11", "0::/user.slice/app.slice/app-firefox-1f.scope\n");
+        process("12", "0::/user.slice/snapd.service\n");
+
+        assert!(sandbox_in(proc.path(), 10).is_some());
+        assert!(sandbox_in(proc.path(), 11).is_none());
+        assert!(sandbox_in(proc.path(), 12).is_none());
+    }
+
+    #[test]
+    fn a_snap_unit_names_the_snaps_desktop_entry() {
+        let uuid = "0a1b2c3d-0000-4000-8000-0123456789ab";
+        let id = |unit: &str| snap_app_id(unit);
+        assert_eq!(
+            id(&format!("snap.firefox.firefox-{uuid}.scope")).as_deref(),
+            Some("firefox_firefox")
+        );
+        assert_eq!(
+            id(&format!("snap.my-snap.my-app-{uuid}.scope")).as_deref(),
+            Some("my-snap_my-app")
+        );
+        assert_eq!(id("snap.snap.app.scope").as_deref(), Some("snap_app"));
+        assert_eq!(id(&format!("snap.a.hook.install-{uuid}.scope")), None);
+        assert_eq!(id("snap.a.scope"), None);
     }
 
     #[test]

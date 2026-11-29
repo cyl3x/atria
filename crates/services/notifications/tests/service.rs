@@ -878,6 +878,108 @@ async fn a_sandboxed_sender_names_no_file_and_replaces_nothing_of_another_connec
     .await;
 }
 
+/// A fake `/proc` where this process has the given `.flatpak-info` and cgroup file.
+fn proc_with(dir: &TempDir, flatpak_info: Option<&str>, cgroup: Option<&str>) -> PathBuf {
+    let proc = dir.path().join("proc");
+    let pid = proc.join(std::process::id().to_string());
+    fs::create_dir_all(pid.join("root")).unwrap();
+    if let Some(info) = flatpak_info {
+        fs::write(pid.join("root").join(".flatpak-info"), info).unwrap();
+    }
+    if let Some(cgroup) = cgroup {
+        fs::write(pid.join("cgroup"), cgroup).unwrap();
+    }
+    proc
+}
+
+const SNAP_CGROUP: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/snap.firefox.firefox-0a1b2c3d-0000-4000-8000-0123456789ab.scope\n";
+
+#[tokio::test]
+async fn a_snap_sender_names_no_file() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let mut running = started(
+            NotificationsConfig::new(bus.address.clone(), Some(settings(&dir)))
+                .with_proc(proc_with(&dir, None, Some(SNAP_CGROUP))),
+        );
+        serving(&mut running).await;
+        let client = Client::connect(&bus).await;
+
+        let id = client
+            .notify(Notify {
+                app_icon: "/home/user/Documents/scan.png",
+                ..notify("with a file")
+            })
+            .await;
+        let state = until(&mut running.snapshot, |state| find(state, id).is_some()).await;
+        assert_eq!(find(&state, id).unwrap().app_icon, None);
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_sandboxed_sender_is_its_own_app_not_the_one_its_hint_names() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let hint = HashMap::from([("desktop-entry", Variant::from("org.example.Bank"))]);
+        let cases = [
+            (
+                "[Application]\nname=org.example.Chat\n",
+                Some("org.example.Chat"),
+            ),
+            ("[Application]\n", None),
+        ];
+        for (info, expected) in cases {
+            let proc = proc_with(&dir, Some(info), None);
+            let mut running = started(
+                NotificationsConfig::new(bus.address.clone(), Some(settings(&dir))).with_proc(proc),
+            );
+            serving(&mut running).await;
+            let client = Client::connect(&bus).await;
+            let id = client
+                .notify(Notify {
+                    hints: hint.clone(),
+                    ..notify("hello")
+                })
+                .await;
+            let state = until(&mut running.snapshot, |state| find(state, id).is_some()).await;
+            assert_eq!(find(&state, id).unwrap().desktop_entry.as_deref(), expected);
+            running.shutdown().await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_snap_sender_is_its_snap_app_not_the_one_its_hint_names() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let mut running = started(
+            NotificationsConfig::new(bus.address.clone(), Some(settings(&dir)))
+                .with_proc(proc_with(&dir, None, Some(SNAP_CGROUP))),
+        );
+        serving(&mut running).await;
+        let client = Client::connect(&bus).await;
+        let id = client
+            .notify(Notify {
+                hints: HashMap::from([("desktop-entry", Variant::from("org.example.Bank"))]),
+                ..notify("hello")
+            })
+            .await;
+        let state = until(&mut running.snapshot, |state| find(state, id).is_some()).await;
+        assert_eq!(
+            find(&state, id).unwrap().desktop_entry.as_deref(),
+            Some("firefox_firefox")
+        );
+        running.shutdown().await;
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn an_unsandboxed_sender_names_files() {
     local(async {

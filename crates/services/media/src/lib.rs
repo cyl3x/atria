@@ -84,7 +84,7 @@
 //!   on the blocking pool (`atria-pictures`, which reads only regular files under its size caps)
 //!   at most 512 pixels on the longer side, once per file a player names; the view shows it as
 //!   `art`, made into one image per player while the pixels stay the same. Fetching remote images
-//!   isn't done. A player whose connection is sandboxed (Flatpak, as atria-dbus's `is_sandboxed`
+//!   isn't done. A player whose connection is sandboxed (Flatpak or Snap, as atria-dbus's `is_sandboxed`
 //!   tells, once when the connection appears) or can't be checked gets no picture, and a
 //!   `file://` URL or a path is empty in `art-url`, so it can't make the shell show a file it
 //!   can't read itself. Other schemes pass in `art-url`.
