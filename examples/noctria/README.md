@@ -10,7 +10,9 @@ Its look follows the Noctalia shell (MIT, Copyright (c) 2026 noctalia-dev); its 
 
 ## Showcase
 
-![The launcher, a second workspace, the control center, then three palettes cross-fading in the settings window](media/showcase.gif)
+The dock from the screen's edge, the launcher, the control center, then three palettes cross-fading in the settings window. [The full tour (MP4)](media/tour.mp4).
+
+![The dock, the launcher, the control center and three palettes cross-fading in the settings window](media/showcase.gif)
 
 ## Gallery
 

@@ -4,8 +4,24 @@
 # the icons of the applications, in the GTK setting the shell reads
 icon-theme = "Papirus"
 
+# the real programs the stories open
+# the recordings run at 1.2 times the written pace
+pace = 1.2
+programs = ["micro", "yazi", "eog", "mpd", "ncmpcpp", "mpd-mpris"]
+
 # sway as the shell is meant to run: tiled windows with a gap and a border, the wallpaper showing between them
 sway = [
+    "for_window [app_id=\"org.gnome.eog\"] floating enable",
+    "for_window [app_id=\"org.gnome.eog\"] resize set 1100 720",
+    "for_window [app_id=\"org.gnome.eog\"] move position center",
+    "bindsym Mod4+space nop atria call toggle-launcher",
+    "bindsym Mod4+comma nop atria call toggle-settings",
+    "bindsym Mod4+c nop atria call toggle-control-center home",
+    "bindsym Mod4+v nop atria call toggle-clipboard",
+    "bindsym Mod4+w nop atria call toggle-wallpaper",
+    "bindsym Mod4+Shift+e nop atria call toggle-session",
+    "bindsym Mod4+Tab nop atria call switcher-show",
+    "bindsym Mod1+Tab nop atria call switcher-next",
     "gaps inner all set 10",
     "gaps outer all set 10",
     "default_border pixel 2",
@@ -37,7 +53,7 @@ launcher-view = "all"
 launcher-grid = true
 dock = true
 dock-auto-hide = true
-dock-pinned = ["firefox", "org.gnome.Geary", "org.gnome.Calendar", "music"]
+dock-pinned = ["firefox", "org.gnome.Geary", "org.gnome.Calendar", "ncmpcpp"]
 
 # the terminals' colours: Noctalia's dark palette
 [terminal]
@@ -47,6 +63,75 @@ regular = ["#20213d", "#ed8296", "#a0ddc0", "#f7e9a8", "#b3b8ed", "#a5a7c6", "#a
 bright = ["#3e4166", "#ed8296", "#a0ddc0", "#f7e9a8", "#b3b8ed", "#c3c5e0", "#a0ddc0", "#ffffff"]
 
 # every still is the whole output with the three demo windows behind its panel
+
+# the tour, making the desktop yours: each step follows from the one before. Pointer and keys
+# throughout; what no input reaches is a notification (an application sends it) or a fake. The
+# wallpapers are made first; Music starts paused: ncmpcpp plays it, mpd-mpris makes it the
+# session's player.
+[[capture]]
+name = "tour"
+kind = "video"
+fps = 30
+crop = "full"
+windows = ["foot", "editor"]
+steps = [
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x6a5acd:c1=0xffb199:c2=0x1f3b73:nb_colors=3:type=linear:speed=0:seed=3:d=1 -frames:v 1 ~/Pictures/dunes.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x0f2a2a:c1=0x2e8b73:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=7:d=1 -frames:v 1 ~/Pictures/forest.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0xff6a88:c1=0x3a2d63:c2=0x234e6b:nb_colors=3:type=linear:speed=0:seed=9:d=1 -frames:v 1 ~/Pictures/dusk.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x1b2a49:c1=0x8fa8d8:c2=0xe6e9f5:nb_colors=3:type=linear:speed=0:seed=5:d=1 -frames:v 1 ~/Pictures/tide.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2b3a4a:c1=0xb9c6d8:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=11:d=1 -frames:v 1 ~/Pictures/mist.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2a0f1a:c1=0xff8c42:c2=0x1f3b73:nb_colors=3:type=linear:speed=0:seed=13:d=1 -frames:v 1 ~/Pictures/embers.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x0b2a4a:c1=0x9fe3ff:c2=0xe6e9f5:nb_colors=3:type=linear:speed=0:seed=15:d=1 -frames:v 1 ~/Pictures/glacier.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x16261a:c1=0x7fae5a:c2=0x0f1a2e:nb_colors=3:type=linear:speed=0:seed=17:d=1 -frames:v 1 ~/Pictures/moss.png",
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0x2d1b4a:c1=0xd18bf0:c2=0xffb199:nb_colors=3:type=linear:speed=0:seed=19:d=1 -frames:v 1 ~/Pictures/orchid.png",
+    "sway exec \"busctl --user call org.mpris.MediaPlayer2.mpd /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause\"",
+    "wait 2500",
+    "copy git rebase -i HEAD~3", "wait 400", "copy Meeting notes", "wait 400",
+    "settle", "record", "wait 700",
+    # a toast with a button, read: Open starts the file manager on Downloads
+    "when-action open sh -c \"cd ~/Downloads && exec foot --app-id yazi -e yazi\"",
+    "notify Firefox \"Download finished\" \"ubuntu-24.04.iso (5.8 GiB) was saved to Downloads\" firefox open=Open dismiss=Dismiss", "wait 2000",
+    "click noctria-notifications#toast/1/open", "wait 2200",
+    # the clipboard pastes one of the copies made before the take
+    "click 300,500", "wait 300",
+    "click noctria-bar#bar/clipboard", "wait 1300", "click noctria-clipboard#clipboard/entry/1", "wait 700",
+    "chord Ctrl+Shift+v", "wait 1500",
+    # the dock from the bottom edge: Music; Enter plays, the bar's media module follows
+    "move 960,1079", "wait 900", "click noctria-dock#dock/ncmpcpp", "wait 2000", "key Return", "wait 1500",
+    "click noctria-bar#bar/media", "wait 1400", "key Escape", "wait 400",
+    # the launcher from the bar: categories, the grid, the image viewer on a picture
+    "click noctria-bar#bar/launcher", "wait 1200", "slowtype 90 eye", "wait 900",
+    "click noctria-launcher#launcher/view/categories", "wait 1000",
+    "click noctria-launcher#launcher/grid", "wait 1000", "key Return", "wait 2500",
+    "chord Ctrl+w", "wait 700",
+    # the network module, the control center's Bluetooth and audio tabs, the bar's volume
+    "click noctria-bar#bar/network", "wait 1500",
+    "click noctria-control-center#cc/tab/bluetooth", "wait 1300",
+    "click noctria-control-center#bluetooth/device/50:C2:ED:00:AA:11", "wait 2400",
+    "click noctria-control-center#cc/tab/audio", "wait 1500",
+    "drag noctria-control-center#audio/output/volume 1000,150", "wait 1500",
+    "key Escape", "wait 400",
+    "scroll noctria-bar#bar/volume -3", "wait 1500",
+    # the wallpaper picker, then the settings: a palette and a section
+    "click noctria-bar#bar/wallpaper", "wait 1400",
+    "click noctria-wallpaper#wallpaper/forest.png", "wait 1500",
+    "click noctria-wallpaper#wallpaper/dusk.png", "wait 1500", "key Escape", "wait 400",
+    "click noctria-bar#bar/control-center", "wait 1200", "click noctria-control-center#cc/settings", "wait 1300",
+    "click noctria-settings#settings/palette/Nord", "wait 1500",
+    "click noctria-settings#settings/section/1", "wait 1200", "click noctria-settings#settings/section/2", "wait 1200",
+    "key Escape", "wait 400",
+    # the power tab, then a toast, read and dismissed, and the calendar
+    "click noctria-bar#bar/control-center", "wait 1200", "click noctria-control-center#cc/tab/power", "wait 1500",
+    "click noctria-control-center#power/profile/power-saver", "wait 1500",
+    "notify Calendar \"Standup in 5 minutes\" \"Room 4, the daily\" office-calendar", "wait 2000",
+    "click noctria-notifications#label=Dismiss&role=button", "wait 600",
+    "click noctria-control-center#cc/tab/calendar", "wait 1800", "key Escape", "wait 400",
+    # the tray's menu, the switcher, the session menu
+    "rightclick noctria-bar#\"label=Chat\"", "wait 1300", "key Escape", "wait 400",
+    "chord Alt+Tab", "wait 1000", "chord Super+Shift+e", "wait 1300", "key Escape", "wait 500",
+    "move 1919,1079", "wait 400", "pointer-off", "wait 600",
+    "stop",
+]
 
 [[capture]]
 name = "hero"
@@ -176,33 +261,37 @@ steps = [
     "call toggle-control-center notifications", "wait 1500", "settle",
 ]
 
-# the showcase: the control center opens, then the palette changes with its 400 ms cross-fade. It comes last,
-# after the notifications are cleared, and runs on a 1280x720 output, which keeps the frames of 17 s in the
-# session's tmpfs. The pointer rests on the bar at both ends, so the loop's first and last frames match.
+# the showcase: the dock from the bottom edge, the launcher from its key, the control center from the bar and the
+# palettes in the settings window with their 400 ms cross-fade. It comes last, after the notifications are cleared,
+# and runs on a 1280x720 output, which keeps the frames in the session's tmpfs. The pointer parks in the corner at
+# both ends, so the loop's first and last frames match.
 [[capture]]
 name = "showcase"
 kind = "gif"
 fps = 30
 budget = 8000000
-mp4 = true
 crop = "full"
+windows = ["foot", "editor", "files"]
 steps = [
-    "call toggle-control-center notifications", "wait 1200",
+    "call toggle-control-center notifications", "wait 720",
     "click noctria-control-center#notifications/clear", "wait 600",
     "hide noctria-control-center", "wait 600",
-    "sway output * resolution 1280x720", "wait 800", "settle",
-    "hover noctria-bar#bar/workspaces", "wait 1500",
-    "record", "wait 1000",
-    "call toggle-launcher", "wait 700", "type f", "wait 250", "type i", "wait 250", "type r", "wait 900",
-    "call toggle-launcher", "wait 1000",
-    "sway workspace 2", "wait 1000", "sway workspace 1", "wait 1000",
-    "call toggle-control-center home", "wait 2200",
-    "click noctria-control-center#cc/settings", "wait 1500",
-    "click noctria-settings#settings/palette/Dracula", "wait 1200",
-    "click noctria-settings#settings/palette/Nord", "wait 1200",
-    "click noctria-settings#settings/palette/Noctalia", "wait 1200",
-    "call toggle-settings", "wait 1000",
-    "hover noctria-bar#bar/workspaces", "wait 1200",
+    "sway output * resolution 1280x720", "wait 600", "settle",
+    "move 1100,600 10", "move 1279,719 10", "pointer-off", "wait 500",
+    "record", "wait 900",
+    "move 640,719", "wait 1000",
+    "hover noctria-dock#dock/org.gnome.Geary 900", "hover noctria-dock#dock/ncmpcpp 900",
+    "move 640,400", "wait 900",
+    "chord Super+space", "wait 1200", "slowtype 90 fir", "wait 1100",
+    "key Escape", "wait 800",
+    "click noctria-bar#bar/control-center", "wait 1500",
+    "click noctria-control-center#cc/settings", "wait 1400",
+    "click noctria-settings#settings/section/0", "wait 700",
+    "click noctria-settings#settings/palette/Dracula", "wait 1100",
+    "click noctria-settings#settings/palette/Nord", "wait 1100",
+    "click noctria-settings#settings/palette/Noctalia", "wait 1100",
+    "key Escape", "wait 700",
+    "move 1100,600", "move 1279,719", "wait 500", "pointer-off", "wait 500",
     "stop",
     "sway output * resolution 1920x1080", "wait 800", "settle",
 ]
