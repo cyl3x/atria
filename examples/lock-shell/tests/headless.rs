@@ -2591,6 +2591,34 @@ fn a_held_return_at_cytrias_lock_sends_one_answer() {
     assert!(shell.quit(), "the shell left with a failure");
 }
 
+/// Cytria's lock warns while Caps Lock is on, and only then.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn cytrias_lock_warns_while_caps_lock_is_on() {
+    let session = session_that_unlocks_on_failure();
+    assert_eq!(session.outputs().len(), 1, "the kit finds one lock window");
+    drop(std::fs::remove_file(marker()));
+    session.fakes().logind().clear_log();
+    let shell = start(&repo("examples/cytria"));
+    shell.wait_until_available("Lock");
+    session.fakes().logind().lock();
+    eventually("the lock window", || lock_windows(&shell) == 1);
+    let window = shell.window(LOCKER);
+    expect(&window).to_have_keyboard();
+    let warning = window.label("Caps Lock is on");
+    assert_eq!(warning.count(), 0, "a warning with Caps Lock off");
+
+    session.keyboard().key("Caps_Lock");
+    eventually("the warning to show", || warning.count() > 0);
+    session.keyboard().key("Caps_Lock");
+    eventually("the warning to go", || warning.count() == 0);
+
+    session.keyboard().type_text(PASSWORD);
+    session.keyboard().key("Return");
+    eventually("the lock windows gone", || lock_windows(&shell) == 0);
+    assert!(shell.quit(), "the shell left with a failure");
+}
+
 /// Cytria's polkit dialog: a reader's touches add a pair of lines each, and the dialog shows the
 /// latest failure once and the reader's cue in the card (the hint line, whose label is
 /// `fingerprint`).
