@@ -21,6 +21,11 @@
 //! only once it is locked: the dialog takes no keys until Escape, typed into the lock window,
 //! unlocks. An example for the headless session only: it takes the session lock.
 
+#![allow(
+    missing_docs,
+    reason = "an example binary; the items belong to its `slint!` window"
+)]
+
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,

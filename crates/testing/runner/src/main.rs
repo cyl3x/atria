@@ -5,6 +5,10 @@
 //! Its sessions are `e2e<pid>-<i>`. Each runs the tray suite before its fakes start and the lock
 //! suite last, with `ATRIA_INPUT_METHOD` unset and the target's `debug` first on the `PATH`.
 
+#![allow(
+    missing_docs,
+    reason = "a test tool for this repository, not a published interface"
+)]
 #![expect(
     unreachable_pub,
     reason = "the modules of a binary share their items with `pub`"

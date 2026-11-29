@@ -14,6 +14,11 @@
 //! on their own private bus or socket, so a test and the session play the same daemon. A
 //! dev-dependency of the service crates only; the modules are for tests.
 
+#![allow(
+    missing_docs,
+    reason = "fakes for this repository's tests, not a published interface"
+)]
+
 pub mod backlight;
 mod bluetooth;
 mod bus;

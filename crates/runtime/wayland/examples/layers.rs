@@ -23,6 +23,11 @@
 //!
 //! `--quit` ends the event loop from the other thread after the update.
 
+#![allow(
+    missing_docs,
+    reason = "an example binary; the items belong to its `slint!` window"
+)]
+
 use std::{
     cell::RefCell, collections::BTreeMap, error::Error, process::ExitCode, rc::Rc, time::Duration,
 };

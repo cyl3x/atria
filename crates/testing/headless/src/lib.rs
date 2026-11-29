@@ -33,6 +33,10 @@
 //! [`Session::command`] is a command that runs inside a started session; convert it with
 //! `tokio::process::Command::from` for an async caller.
 
+#![allow(
+    missing_docs,
+    reason = "a test kit for this repository's tests, not a published interface"
+)]
 #![expect(
     clippy::missing_errors_doc,
     reason = "every error is a variant of `Error`, whose messages say what failed"

@@ -291,8 +291,10 @@ impl RequestKind {
 /// Something the shell does to an adapter or a device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Operation {
+    /// Powering the adapter on.
     #[default]
     PowerOn,
+    /// Powering the adapter off.
     PowerOff,
     /// Making the adapter visible to other devices, or hiding it.
     SetDiscoverable,
@@ -306,7 +308,9 @@ pub enum Operation {
     Block,
     /// Accepting a device's connections again.
     Unblock,
+    /// Connecting a paired device.
     Connect,
+    /// Disconnecting a device.
     Disconnect,
     /// Removing the device and its pairing.
     Forget,

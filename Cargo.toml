@@ -164,6 +164,7 @@ png = "0.18"
 unsafe_code = "deny" # atria-wayland overrides it at its crate root, for EGL
 unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "warn"
+missing_docs = "warn"
 unreachable_pub = "warn"
 let_underscore_drop = "warn"
 unused_qualifications = "warn"

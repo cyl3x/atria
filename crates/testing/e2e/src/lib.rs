@@ -18,6 +18,10 @@
 //! A test fails by panicking, which is what this crate is for, so it allows `panic` and printing
 //! to stderr.
 
+#![allow(
+    missing_docs,
+    reason = "a test kit for this repository's tests, not a published interface"
+)]
 #![expect(
     clippy::expect_used,
     clippy::panic,
