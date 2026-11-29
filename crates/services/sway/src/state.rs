@@ -9,7 +9,7 @@ use atria_core::{MAX_NAME_CHARS, bounded_line};
 use serde::Deserialize;
 
 use crate::history::History;
-use crate::reply::{Node, WorkspaceReply};
+use crate::reply::{Node, NodeKind, WorkspaceReply};
 use crate::tree::{self, Scope};
 
 /// The windows and workspaces, as one snapshot of the latest replies.
@@ -43,6 +43,9 @@ pub(crate) struct Workspace {
     pub(crate) urgent: bool,
     /// Its area in logical pixels, without the space bars take.
     pub(crate) rect: Rect,
+    /// The area's top left relative to its output's.
+    pub(crate) x: i32,
+    pub(crate) y: i32,
     /// Its windows in tree order, the tiled ones first.
     pub(crate) windows: Vec<WindowId>,
     /// The window that gets the focus when the workspace is shown, found by following the focus
@@ -176,32 +179,47 @@ pub(crate) fn snapshot(tree: &Node, workspaces: &[WorkspaceReply], history: &His
         .collect();
     windows.sort_by_key(|window| history.rank(window.id).unwrap_or(usize::MAX));
 
+    let outputs: HashMap<&str, Rect> = tree
+        .nodes
+        .iter()
+        .filter(|output| output.kind == NodeKind::Output)
+        .filter_map(|output| Some((output.name.as_deref()?, output.rect)))
+        .collect();
     Snapshot {
         workspaces: workspaces
             .iter()
-            .map(|workspace| Workspace {
-                name: workspace.name.clone(),
-                number: (workspace.num >= 0).then_some(workspace.num),
-                output: workspace.output.clone(),
-                focused: workspace.focused,
-                visible: workspace.visible,
-                urgent: workspace.urgent,
-                // the tree's rectangle, which the windows' origins are made from
-                rect: in_tree
+            .map(|workspace| {
+                let rect = in_tree
                     .get(&workspace.id)
-                    .map_or(workspace.rect, |node| node.rect),
-                windows: in_tree
-                    .get(&workspace.id)
-                    .map(|node| {
-                        tree::windows(node)
-                            .into_iter()
-                            .map(|(window, _)| WindowId(window.id))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                front: in_tree
-                    .get(&workspace.id)
-                    .and_then(|node| tree::front(node)),
+                    .map_or(workspace.rect, |node| node.rect);
+                let output = outputs
+                    .get(workspace.output.as_str())
+                    .copied()
+                    .unwrap_or_default();
+                Workspace {
+                    name: workspace.name.clone(),
+                    number: (workspace.num >= 0).then_some(workspace.num),
+                    output: workspace.output.clone(),
+                    focused: workspace.focused,
+                    visible: workspace.visible,
+                    urgent: workspace.urgent,
+                    // the tree's rectangle, which the windows' origins are made from
+                    rect,
+                    x: rect.x.saturating_sub(output.x),
+                    y: rect.y.saturating_sub(output.y),
+                    windows: in_tree
+                        .get(&workspace.id)
+                        .map(|node| {
+                            tree::windows(node)
+                                .into_iter()
+                                .map(|(window, _)| WindowId(window.id))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    front: in_tree
+                        .get(&workspace.id)
+                        .and_then(|node| tree::front(node)),
+                }
             })
             .collect(),
         windows,
@@ -320,6 +338,26 @@ mod tests {
         set(&mut tree, id, tree_rect);
         let state = snapshot(&tree, &workspaces, &History::seed(&tree));
         assert_eq!(state.workspaces[0].rect, tree_rect);
+    }
+
+    #[test]
+    fn a_workspaces_origin_and_a_windows_place_add_up_to_its_place_on_its_output() {
+        let mut tree: Node = reply::parse("get_tree", TREE).unwrap();
+        let workspaces: Vec<WorkspaceReply> = reply::parse("get_workspaces", WORKSPACES).unwrap();
+        // HEADLESS-2 starts at x 1920: a bar of 30 px and gaps of 14 px
+        let area = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        set(&mut tree, 24, area(1934, 30, 1892, 1036));
+        set(&mut tree, 25, area(1941, 44, 800, 600));
+        let state = snapshot(&tree, &workspaces, &History::seed(&tree));
+        let workspace = state.workspaces.iter().find(|ws| ws.name == "5").unwrap();
+        let window = state.windows.iter().find(|w| w.id == WindowId(25)).unwrap();
+        assert_eq!((workspace.x, workspace.y), (14, 30));
+        assert_eq!((workspace.x + window.x, workspace.y + window.y), (21, 44));
     }
 
     fn app_ids(state: &Snapshot) -> Vec<&str> {

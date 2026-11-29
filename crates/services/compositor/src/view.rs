@@ -85,6 +85,11 @@ pub struct CompositorWorkspace {
     pub visible: bool,
     /// Whether one of its windows is urgent.
     pub urgent: bool,
+    /// The left edge of its area in logical pixels, relative to its output's top left: a window's
+    /// `x` adds to it to give the window's place on the output.
+    pub x: i32,
+    /// The top edge of its area, as `x`.
+    pub y: i32,
     /// The width of its area in logical pixels, without the space bars take: the scale of its
     /// windows' boxes.
     pub width: i32,
@@ -98,7 +103,8 @@ pub struct CompositorWorkspace {
 /// `windows-of` or `front-of`; the workspaces are followed whenever one reads them.
 ///
 /// A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
-/// relative to the workspace's origin, `visible` and `z`. A miniature of a workspace is
+/// relative to the workspace's origin, `visible` and `z`; the origin is the workspace's `x` and `y`
+/// on its output. A miniature of a workspace is
 /// `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 /// `x: window.x / ws.width * parent.width` and `z: window.z`.
 #[derive(Debug, Clone, Default, PartialEq, View)]
@@ -356,6 +362,8 @@ fn workspace_row(workspace: &Workspace) -> CompositorWorkspace {
         focused: workspace.focused,
         visible: workspace.visible,
         urgent: workspace.urgent,
+        x: workspace.x,
+        y: workspace.y,
         width: workspace.width,
         height: workspace.height,
     }
@@ -442,6 +450,8 @@ mod tests {
             visible: focused,
             urgent: false,
             front: windows.first().map(|id| WindowId((*id).into())),
+            x: 0,
+            y: 0,
             width: 1920,
             height: 1080,
             windows: windows.iter().map(|id| WindowId((*id).into())).collect(),

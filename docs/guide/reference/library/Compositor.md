@@ -8,7 +8,8 @@ is none. The backend follows the windows only while a window reads them or calls
 `front-of`; the workspaces are followed whenever one reads them.
 
 A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
-relative to the workspace's origin, `visible` and `z`. A miniature of a workspace is
+relative to the workspace's origin, `visible` and `z`; the origin is the workspace's `x` and `y`
+on its output. A miniature of a workspace is
 `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 `x: window.x / ws.width * parent.width` and `z: window.z`.
 

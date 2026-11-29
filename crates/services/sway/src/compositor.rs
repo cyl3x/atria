@@ -76,6 +76,8 @@ pub(crate) fn project(
                 visible: workspace.visible,
                 urgent: workspace.urgent,
                 front: workspace.front.and_then(|front| ids.get(&front.0)).cloned(),
+                x: workspace.x,
+                y: workspace.y,
                 width: workspace.rect.width,
                 height: workspace.rect.height,
                 windows: workspace

@@ -335,11 +335,17 @@ fn workspace(
     all: &[Entry<'_>],
     urgent: &HashSet<Address>,
 ) -> Workspace {
-    let area = monitors
+    let view = monitors
         .iter()
-        .find(|view| view.monitor.name == workspace.reply.monitor)
-        .map(|view| view.area)
-        .unwrap_or_default();
+        .find(|view| view.monitor.name == workspace.reply.monitor);
+    let area = view.map(|view| view.area).unwrap_or_default();
+    // the reserved left and top edges: a window's `at` is relative to the monitor's layout origin
+    let origin = view.map_or((0, 0), |view| {
+        (
+            area.x.saturating_sub(view.monitor.x),
+            area.y.saturating_sub(view.monitor.y),
+        )
+    });
     let shown_by = || {
         monitors
             .iter()
@@ -361,6 +367,8 @@ fn workspace(
                 .find(|entry| entry.address == last)
                 .map(|entry| entry.id.clone())
         }),
+        x: origin.0,
+        y: origin.1,
         width: area.width,
         height: area.height,
         windows: members.iter().map(|entry| entry.id.clone()).collect(),
@@ -815,6 +823,24 @@ mod tests {
         let (width, height, x, y) = area_of(&|m| m["reserved"] = json!([10, 20, 30, 40]));
         assert_eq!((width, height), (1400, 840));
         assert_eq!((x, y), (-10, -20));
+    }
+
+    #[test]
+    fn a_workspaces_origin_is_the_reserved_edge_and_a_windows_place_adds_to_it() {
+        let state = Scene::v057().state();
+        // DP-1 has a bar of 30 px, eDP-1 nothing
+        let first = (workspace(&state, "1"), window(&state, "1a4"));
+        assert_eq!((first.0.x, first.0.y), (0, 30));
+        assert_eq!((first.0.x + first.1.x, first.0.y + first.1.y), (400, 300));
+        let third = workspace(&state, "3");
+        assert_eq!((third.x, third.y), (0, 0));
+        let mut scene = Scene::v057();
+        scene.monitor("eDP-1")["reserved"] = json!([10, 20, 30, 40]);
+        let state = scene.state();
+        let third = workspace(&state, "3");
+        let window = window(&state, "1a6");
+        assert_eq!((third.x, third.y), (10, 20));
+        assert_eq!((third.x + window.x, third.y + window.y), (0, 0));
     }
 
     #[test]

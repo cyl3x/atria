@@ -116,6 +116,11 @@ pub struct Workspace {
     pub urgent: bool,
     /// The window that gets the focus when the workspace is shown; `None` when it has no window.
     pub front: Option<WindowId>,
+    /// The left edge of its area in logical pixels, relative to its output's top left. A window's
+    /// `x` adds to it.
+    pub x: i32,
+    /// The top edge of its area, as `x`.
+    pub y: i32,
     /// Its area in logical pixels, without the space bars take.
     pub width: i32,
     /// The height of its area in logical pixels.
