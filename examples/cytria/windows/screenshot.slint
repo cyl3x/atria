@@ -6,7 +6,7 @@
 import { Appear, AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Shell } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureRegion } from "@atria/capture.slint";
 import { Clock } from "@atria/clock.slint";
-import { Compositor } from "@atria/compositor.slint";
+import { Compositor, CompositorWorkspace } from "@atria/compositor.slint";
 import { Exec } from "@atria/exec.slint";
 import { Sources } from "@atria/sources.slint";
 import { Button, Segment, SegmentTrack } from "../lib/controls.slint";
@@ -256,13 +256,13 @@ export component Screenshot inherits ThemedWindow {
                 }
             }
 
-            // window: the compositor's boxes by stacking order, origin under the bar; a click holds one
+            // window: the compositor's boxes by stacking order; a click holds one
             if root.pick == Pick.window: Rectangle {
                 for window in Compositor.windows: Rectangle {
                     visible: window.visible && window.has-workspace-index && window.output == Screen.name;
-                    property <length> origin-y: root.height - Compositor.workspaces[window.workspace-index].height * 1px;
-                    x: window.x * 1px;
-                    y: self.origin-y + window.y * 1px;
+                    property <CompositorWorkspace> workspace: Compositor.workspaces[window.workspace-index];
+                    x: (self.workspace.x + window.x) * 1px;
+                    y: (self.workspace.y + window.y) * 1px;
                     width: window.width * 1px;
                     height: window.height * 1px;
                     z: window.z;
