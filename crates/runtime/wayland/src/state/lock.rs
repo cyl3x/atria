@@ -38,6 +38,19 @@ pub(super) struct LockRetry {
     pub(super) failures: u32,
 }
 
+/// Hyprland refuses a lock after the locking client died, unless this option is set.
+const HYPRLAND_RESTORE_OPTION: &str = "misc:allow_session_lock_restore";
+
+fn refusal_message(on_hyprland: bool) -> String {
+    if on_hyprland {
+        format!(
+            "the compositor refused to lock the session; after a crashed lock Hyprland needs {HYPRLAND_RESTORE_OPTION} = true"
+        )
+    } else {
+        "the compositor refused to lock the session".to_owned()
+    }
+}
+
 /// A window's lock surface. Dropping it destroys the protocol object and its `wl_surface`.
 pub(super) struct LockRole {
     pub(super) surface: SessionLockSurface,
@@ -68,7 +81,10 @@ impl SessionLockHandler for State {
             lock.unlock();
             tracing::warn!("the compositor ended the session lock");
         } else {
-            tracing::warn!("the compositor refused to lock the session");
+            tracing::warn!(
+                "{}",
+                refusal_message(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some())
+            );
         }
         self.end_lock(if held {
             LockState::Unlocked
@@ -366,6 +382,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_on_hyprland_names_the_option_that_allows_a_relock() {
+        assert!(refusal_message(true).contains("misc:allow_session_lock_restore"));
+        assert!(!refusal_message(false).contains("misc:"));
+    }
 
     #[test]
     fn a_failed_lock_surface_is_retried_quickly_at_first_and_every_two_seconds_at_most() {
