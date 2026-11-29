@@ -331,6 +331,8 @@ fn clean_env(inner: &Inner, fonts_file: &Path, runtime: &Path) -> Vec<(String, O
         ("MEDIA_WORK".into(), inner.work.clone().into()),
         ("GNUPGHOME".into(), home.join(".gnupg").into()),
         ("GSETTINGS_BACKEND".into(), "keyfile".into()),
+        // NixOS's system bashrc would load the host's profile over this environment
+        ("NOSYSBASHRC".into(), "1".into()),
         ("MEDIA_ATRIA".into(), target.join("atria").into()),
         ("MEDIA_LOCK_SHELL".into(), target.join("lock-shell").into()),
     ];
@@ -755,26 +757,23 @@ fn signing(inner: &Inner, session: &Session, home: &Path) -> Result<(), String> 
 }
 
 /// The shells' rc files: a short prompt, no `^[` at it where a flow's Escape reaches a terminal;
-/// the tour's terminal has the atria binary on its PATH, a TERM with a terminfo entry, a quiet
-/// log, the language of the other runs and the settings the runner reads, set here because the
-/// system's bashrc resets the PATH and LANG.
+/// the tour's terminal has a TERM with a terminfo entry, a quiet log, the settings the runner
+/// reads and the renderer of the recordings, as the shells the runner starts have them.
 fn rc_files(inner: &Inner, home: &Path, session: &Path) -> Result<(), String> {
     let work = &inner.work;
     write(
         &work.join("bashrc"),
         format!(
-            "PS1='$ '\nstty -echoctl\nexport PATH='{}':'{}':$PATH GPG_TTY=$(tty)\ncd '{}'\n",
-            work.join("bin").display(),
-            inner.target.display(),
+            "PS1='$ '\nstty -echoctl\nexport GPG_TTY=$(tty)\ncd '{}'\n",
             home.join("demo").display()
         ),
     )?;
     mkdirs(&[&home.join("atria")])?;
+    let renderer = if inner.gpu { " ATRIA_RENDERER=gpu" } else { "" };
     write(
         &work.join("tour-bashrc"),
         format!(
-            "PS1='~/atria $ '\nstty -echoctl\nexport TERM=xterm-256color PATH='{}':$PATH LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 RUST_LOG=off ATRIA_TEST_MODE=1\nexport XDG_CONFIG_HOME='{}'\ncd '{}'\n",
-            inner.target.display(),
+            "PS1='~/atria $ '\nstty -echoctl\nexport TERM=xterm-256color RUST_LOG=off ATRIA_TEST_MODE=1{renderer}\nexport XDG_CONFIG_HOME='{}'\ncd '{}'\n",
             session.join("media-config").display(),
             home.join("atria").display()
         ),
@@ -940,6 +939,7 @@ impl Desktop<'_> {
             ])?;
             self.wait_for_windows(1)?;
             self.window("editor", 2)?;
+            self.window("music", 3)?;
             self.swaymsg(&["[app_id=foot]", "focus"])
         } else {
             self.terminal(
@@ -1310,6 +1310,7 @@ mod tests {
         );
         assert_eq!(get("HOME").as_deref(), Some("/run/media.x/home"));
         assert_eq!(get("XDG_DATA_DIRS").as_deref(), Some("/run/media.x/share"));
+        assert_eq!(get("NOSYSBASHRC").as_deref(), Some("1"));
         assert_eq!(get("USER").as_deref(), Some("demo"));
         assert_eq!(
             get("HEADLESS_FAKES_BIN").as_deref(),

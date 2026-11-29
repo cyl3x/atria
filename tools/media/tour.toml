@@ -1,13 +1,23 @@
-# The tour (cargo run -p atria-e2e --example media -- tools/media/tour.toml OUT): one terminal starts and stops three examples in
-# turn, and each shows its signature. The terminal and a calm window are set up by the script; the
-# shell is the terminal's, so the capture has none of its own.
+# The combined tour (cargo run -p atria-e2e --example media -- tools/media/tour.toml OUT): one session, three
+# shells. The windows, the music and the devices stay; a terminal starts and stops the examples in
+# turn, and each shows the same state in its own style. Every surface follows a click, a key (with
+# its caption) or typed text. The terminal, micro and ncmpcpp are set up by the script; the shell is
+# the terminal's, so the capture has none of its own.
 
 icon-theme = "Papirus"
+pace = 1.2
+
+# the programs the windows run
+programs = ["micro", "yazi", "eog", "mpd", "ncmpcpp", "mpd-mpris"]
+
+# cytria paints its corners in this colour, so the session's background is a plain one
+background = "#28365a"
 
 # the examples the terminal runs, staged at ~/atria/examples/NAME with their media settings
 examples = ["cytria", "gnotria", "noctria"]
 
 sway = [
+    "bindsym --release Super_L nop atria call toggle-overview",
     "gaps inner all set 8",
     "gaps outer all set 8",
     "default_border pixel 2",
@@ -24,7 +34,6 @@ regular = ["#252C34", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#bd8df7", "#7
 bright = ["#383D46", "#f27296", "#92e38a", "#fada96", "#70a5fa", "#f5a9e1", "#71d8eb", "#ffffff"]
 
 # a key before the first frame plugs in the keyboard, so the terminal shows its focused cursor;
-# a key before the first frame plugs the keyboard in, so the terminal's cursor is the focused one;
 # a clear screen at the end is the first frame again, so the loop has no seam
 [[capture]]
 name = "tour"
@@ -35,27 +44,37 @@ mp4 = true
 budget = 200_000_000
 crop = "full"
 steps = [
-    "key Shift_L", "wait 500", "record", "wait 800",
+    # the wallpaper noctria's picker offers
+    "sway -- exec ffmpeg -v error -y -f lavfi -i gradients=s=640x400:c0=0xff6a88:c1=0x3a2d63:c2=0x234e6b:nb_colors=3:type=linear:speed=0:seed=9:d=1 -frames:v 1 ~/Pictures/dusk.png",
+    "wait 2500",
+    "key Shift_L", "wait 500", "record", "wait 1500",
 
-    "slowtype 50 atria --config examples/cytria", "wait 300", "key Return", "wait-up", "wait 600",
-    "call panel-toggle system", "wait 2000", "call panel-close", "wait 500",
-    "call toolbar-toggle", "wait 2000", "key Escape", "wait 500",
-    "call menu-toggle launcher", "wait 500", "slowtype 150 ter", "wait 900", "key Escape", "wait 500",
-    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+    # cytria: the track and its cover, next (ncmpcpp follows), the system module, the tool disc
+    "slowtype 90 atria --config examples/cytria", "wait 400", "key Return", "wait-up", "wait 1500",
+    "click atria-bar#media", "wait 1300",
+    "click \"atria-panel#label=Next track&role=button\"", "wait 1800",
+    "key Escape", "wait 400",
+    "click atria-bar#system", "wait 1800", "click atria-panel#by-cpu", "wait 1300", "key Escape", "wait 400",
+    "click atria-bar#tools", "wait 1500", "key Escape", "wait 800",
+    "click 300,500", "wait 300", "chord Ctrl+c", "wait-gone", "wait 1200",
 
-    "slowtype 50 atria --config examples/gnotria", "wait 300", "key Return", "wait-up", "wait 600",
-    "call toggle-overview", "wait 2500", "call toggle-overview", "wait 500",
-    "click gnome-topbar#status", "wait 2000", "key Escape", "wait 500",
-    "click gnome-topbar#clock", "wait 1500", "key Escape", "wait 500",
-    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+    # gnotria: the overview with the windows' pictures, a search that leaves it as it was, Night Light, the date menu
+    "slowtype 90 atria --config examples/gnotria", "wait 400", "key Return", "wait-up", "wait 1500",
+    "key Super_L", "wait 1800", "slowtype 90 mic", "wait 1300", "key Escape", "wait 1000", "key Escape", "wait 900",
+    "click gnome-topbar#status", "wait 1300", "click gnome-topbar#tile/night-light", "wait 1800", "key Escape", "wait 500",
+    "click gnome-topbar#clock", "wait 1800", "key Escape", "wait 600",
+    "click 300,500", "wait 300", "chord Ctrl+c", "wait-gone", "wait 1200",
 
-    "slowtype 50 atria --config examples/noctria", "wait 300", "key Return", "wait-up", "wait 600",
-    "call toggle-control-center home", "wait 2000", "hide noctria-control-center", "wait 500",
-    "call toggle-launcher", "wait 500", "slowtype 150 =2*21", "wait 1000", "call toggle-launcher", "wait 500",
-    "call toggle-settings", "wait 800", "click noctria-settings#settings/palette/Dracula", "wait 1500",
-    "call toggle-settings", "wait 500",
-    "pointer-off", "sway-quiet [app_id=foot] focus", "wait 300", "chord Ctrl+c", "wait-gone", "wait 400",
+    # noctria: the wallpaper, the control center's home, a palette that recolours the shell
+    "slowtype 90 atria --config examples/noctria", "wait 400", "key Return", "wait-up", "wait 1500",
+    "click noctria-bar#bar/wallpaper", "wait 1400", "click noctria-wallpaper#wallpaper/dusk.png", "wait 1800", "key Escape", "wait 500",
+    "click noctria-bar#bar/control-center", "wait 1800",
+    "click noctria-control-center#cc/settings", "wait 1300",
+    "click noctria-settings#settings/palette/Dracula", "wait 2000", "key Escape", "wait 600",
+    "click 300,500", "wait 300", "chord Ctrl+c", "wait-gone", "wait 1200",
 
+    # the end: a clear screen is the first frame again
     "chord Ctrl+l", "wait 800",
+    "move 1919,1079", "wait 300", "pointer-off", "wait 300",
     "stop",
 ]
