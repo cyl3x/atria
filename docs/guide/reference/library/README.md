@@ -133,13 +133,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## idle.slint
 
-- [`Idle`](Idle.md): Whether the user has been idle, on any compositor with `ext-idle-notify-v1`, from the protocols service.
-
-## idleinhibitors.slint
-
 - [`IdleInhibitorSource`](IdleInhibitorSource.md): Where an inhibitor comes from.
 - [`IdleInhibitor`](IdleInhibitor.md): Something that keeps the session from idling.
-- [`IdleInhibitors`](IdleInhibitors.md): The programs that keep the session from going idle, and whether the shell serves `org.freedesktop.ScreenSaver` for them.
+- [`Idle`](Idle.md): Whether the user has been idle, and what keeps the session from going idle: the compositor's idle notifications and the programs that inhibit through `org.freedesktop.ScreenSaver` or a logind lock.
+- [`IdleInhibitorServer`](IdleInhibitorServer.md): Serves `org.freedesktop.ScreenSaver` while it exists, so that browsers and players that call `Inhibit` keep the session from idling.
 
 ## images.slint
 
@@ -390,6 +387,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 These elements must work while no layer window is shown, so a config places them in a `Logic` window.
 
 - [`BluetoothPairingAgent`](BluetoothPairingAgent.md)
+- [`IdleInhibitorServer`](IdleInhibitorServer.md)
 - [`NetworkSecretAgent`](NetworkSecretAgent.md)
 - [`NotificationServer`](NotificationServer.md)
 - [`PadPointer`](PadPointer.md)
