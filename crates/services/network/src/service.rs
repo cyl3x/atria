@@ -203,13 +203,14 @@ impl Service for Network {
                 |network| &mut network.secrets,
                 Self::secrets_incoming,
             )
-            .at("scan", self.scans.next(), Self::scan)
-            .keep_if(
-                needs.access_points().is_wanted(),
+            .at("scan", self.scans.next(), Self::scan);
+        if needs.access_points().is_wanted() {
+            subscriptions.keep(
                 "access-points",
                 Self::follow_access_points,
                 Self::drop_access_points,
             );
+        }
         let devices: BTreeSet<InterfaceName> = needs
             .asked::<Traffic>()
             .map(|traffic| InterfaceName(traffic.device_id.clone()))

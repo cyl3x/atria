@@ -177,14 +177,10 @@ Needs decide what runs, never what you send. Publish when state changes, answer 
 ```rust
 fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
     let mut subscriptions = Subscriptions::new();
-    subscriptions
-        .watch("uevents", |b, cx| b.monitor.poll_changed(cx), Self::changed)
-        .watch_if(
-            needs.keyboards().is_wanted() || needs.keyboard().is_wanted(),
-            "keyboard-hw",
-            |b, cx| hw::poll_changed(&mut b.hw, cx),
-            Self::changed,
-        );
+    subscriptions.watch("uevents", |b, cx| b.monitor.poll_changed(cx), Self::changed);
+    if needs.keyboards().is_wanted() || needs.keyboard().is_wanted() {
+        subscriptions.watch("keyboard-hw", |b, cx| hw::poll_changed(&mut b.hw, cx), Self::changed);
+    }
     subscriptions
 }
 ```

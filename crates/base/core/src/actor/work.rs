@@ -413,44 +413,6 @@ impl<S: Actor> Subscriptions<S> {
 }
 
 impl<S: Actor> Subscriptions<S> {
-    /// [`watch`](Self::watch) when `wanted`: a conditional item as one expression.
-    pub fn watch_if<T: 'static, H, M>(
-        &mut self,
-        wanted: bool,
-        name: &'static str,
-        poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
-        handler: H,
-    ) -> &mut Self
-    where
-        H: Handler<S, T, M>,
-        M: 'static,
-    {
-        if wanted {
-            self.watch(name, poll, handler);
-        }
-        self
-    }
-
-    /// [`keep`](Self::keep) when `wanted`.
-    pub fn keep_if<St, Sp, M1, M2>(
-        &mut self,
-        wanted: bool,
-        name: &'static str,
-        start: St,
-        stop: Sp,
-    ) -> &mut Self
-    where
-        St: Hook<S, M1>,
-        Sp: Hook<S, M2>,
-        M1: 'static,
-        M2: 'static,
-    {
-        if wanted {
-            self.keep(name, start, stop);
-        }
-        self
-    }
-
     /// The name [`watch`](Self::watch) had.
     #[doc(hidden)]
     pub fn source<T: 'static, H, M>(
