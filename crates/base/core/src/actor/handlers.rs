@@ -4,10 +4,11 @@
 //! an `async fn`.
 
 use std::any::{Any, TypeId, type_name};
+use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
-use super::Reports;
 use super::{Actor, Ctx, LocalBoxFuture, ProcessEvent, short_name};
 use crate::definition::Call;
 
@@ -315,6 +316,13 @@ handler! {
             names its parameters' types"
 )]
 pub trait OnceHandler<S: Actor, T, M>: 'static {
+    /// Whether it reports its action's attempt ([`Outcome::REPORTS`]): a call whose result it
+    /// handles then carries the attempt of the action that made the call.
+    const REPORTS: bool = false;
+
+    /// The reason its attempts fail with ([`Outcome::Reason`]).
+    type Reason: 'static;
+
     /// Calls the handler.
     fn call<'a>(
         self,
@@ -329,6 +337,9 @@ where
     F: FnOnce(&mut S, T, &mut Ctx<S>) -> R + 'static,
     R: Outcome<S::Error>,
 {
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
     fn call<'a>(
         self,
         actor: &'a mut S,
@@ -345,6 +356,9 @@ where
     F: AsyncFnOnce(&mut S, T, &mut Ctx<S>) -> R + 'static,
     R: Outcome<S::Error>,
 {
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
     fn call<'a>(
         self,
         actor: &'a mut S,
@@ -452,11 +466,14 @@ impl<S: Actor> Entry<S> {
     }
 }
 
-/// The action handlers of an actor, by action type: what [`Actor::handlers`] fills. The
-/// `#[service]` macro writes the calls; a service without it calls the methods itself. A second
-/// handler for one action type replaces the first.
+/// The action handlers of an actor, by action type: what [`Actor::handlers`] fills. A service
+/// fills it through its [`Surface`](super::Surface); an actor without a surface calls the
+/// methods itself. A second handler for one action type replaces the first.
 pub struct Handlers<S: Actor> {
     actions: Vec<Entry<S>>,
+    /// The events a surface declares: what [`Ctx::emit`] checks against. `None` for a table
+    /// without a surface.
+    events: Option<Arc<HashSet<TypeId>>>,
 }
 
 impl<S: Actor> fmt::Debug for Handlers<S> {
@@ -470,11 +487,26 @@ impl<S: Actor> fmt::Debug for Handlers<S> {
 impl<S: Actor> Handlers<S> {
     /// The table of `S`.
     pub(crate) fn of() -> Self {
-        let mut handlers = Self {
-            actions: Vec::new(),
-        };
+        let mut handlers = Self::empty();
         S::handlers(&mut handlers);
         handlers
+    }
+
+    pub(super) const fn empty() -> Self {
+        Self {
+            actions: Vec::new(),
+            events: None,
+        }
+    }
+
+    /// Takes the events the surface declares.
+    pub(super) fn declare_events(&mut self, events: HashSet<TypeId>) {
+        self.events = Some(Arc::new(events));
+    }
+
+    /// The events the surface declares, when there is one.
+    pub(super) fn events(&self) -> Option<Arc<HashSet<TypeId>>> {
+        self.events.clone()
     }
 
     /// Handles actions of type `A` with `handler`, a method `fn(&mut self, A, &mut Ctx<Self>)`
@@ -485,19 +517,6 @@ impl<S: Actor> Handlers<S> {
         handler: H,
     ) -> &mut Self {
         self.insert::<A>(Box::new(Typed::<A, H, M>(handler, PhantomData)))
-    }
-
-    /// As [`action`](Self::action), for an action of a global whose attempts fail with `F`: what
-    /// `#[service]` registers. A handler that reports an attempt fails with `F`, or the service
-    /// doesn't compile.
-    pub fn reporting<A: ActionType, F, H: Handler<S, A, M>, M: 'static>(
-        &mut self,
-        handler: H,
-    ) -> &mut Self
-    where
-        <H as Handler<S, A, M>>::Reason: Reports<F>,
-    {
-        self.action::<A, H, M>(handler)
     }
 
     fn insert<A: ActionType>(&mut self, handler: Box<dyn Erased<S>>) -> &mut Self {

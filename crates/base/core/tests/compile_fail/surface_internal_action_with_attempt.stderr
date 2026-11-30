@@ -1,0 +1,26 @@
+error[E0277]: an action or a query with an attempt needs its global to name a failure
+  --> tests/compile_fail/surface_internal_action_with_attempt.rs:84:17
+   |
+84 |         surface.internal(Self::start_it);
+   |                 ^^^^^^^^ this global has no failure
+   |
+   = help: the trait `Failing` is not implemented for `Unreported`
+   = note: name the reason of the global's attempts with `.failure::<…>()`; an internal action has no callback, so no attempt
+help: the following other types implement trait `Failing`
+  --> tests/compile_fail/surface_internal_action_with_attempt.rs:24:57
+   |
+24 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
+   |                                                         ^^^^^^^^^^^^^ `ProbeFailureReason`
+...
+42 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
+   |                                                         ^^^^^^^^^^^^^ `OtherFailureReason`
+   = note: required for `HasAttempt` to implement `Allowed<Unreported>`
+note: required by a bound in `Surface::<S>::internal`
+  --> src/actor/service.rs
+   |
+   |     pub fn internal<A, H, M>(&mut self, handler: H) -> &mut Self
+   |            -------- required by a bound in this associated function
+...
+   |         A::Attempt: Allowed<Unreported>,
+   |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Surface::<S>::internal`
+   = note: this error originates in the derive macro `FailureReason` (in Nightly builds, run with -Z macro-backtrace for more info)

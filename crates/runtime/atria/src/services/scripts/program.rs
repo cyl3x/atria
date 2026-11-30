@@ -411,7 +411,6 @@ impl Actor for Program {
     type Wants = ScriptReads;
     type Query = ScriptQuery;
     type Answer = ();
-    type Lane = ();
     type Error = ScriptError;
 
     fn handlers(handlers: &mut Handlers<Self>) {

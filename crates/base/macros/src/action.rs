@@ -454,6 +454,11 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let (passed, token_init) = fields_of(input, activates)?;
     check(ident, &options, &passed)?;
     let (declaration, target_checks) = attempt_tokens(ident, &options, &passed)?;
+    let attempt = if options.attempt || options.feeds.is_some() {
+        quote! { ::atria_core::actor::HasAttempt }
+    } else {
+        quote! { ::atria_core::actor::NoAttempt }
+    };
     let action_type = action_type(&options, &options.target);
     let token_parameter = if activates {
         quote! { token }
@@ -474,6 +479,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
 
         #[automatically_derived]
         impl ::atria_core::definition::Callback for #ident {
+            type Attempt = #attempt;
             const NAME: &'static str = #name;
             const DOC: &'static str = #doc;
             const ACTIVATES: bool = #activates;

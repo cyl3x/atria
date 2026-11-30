@@ -373,7 +373,6 @@ impl Actor for Probe {
     type Wants = Wants;
     type Query = String;
     type Answer = u32;
-    type Lane = ();
     type Error = ProbeError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -984,7 +983,6 @@ impl Actor for Letting {
     type Wants = LettingWants;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(log: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -1242,7 +1240,6 @@ impl Actor for Order {
     type Wants = u32;
     type Query = u32;
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -1449,7 +1446,6 @@ impl Actor for Chain {
     type Wants = u8;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -1565,7 +1561,6 @@ impl Actor for Fair {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &FairEnds, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -1766,7 +1761,6 @@ impl Actor for Kinds {
     type Wants = KindsWants;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = HelperEnded;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2126,7 +2120,6 @@ impl Actor for Many {
     type Wants = ();
     type Query = Counting;
     type Answer = u32;
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -2200,7 +2193,6 @@ impl Actor for Channeled {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -2348,7 +2340,6 @@ impl Actor for Copies {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2424,7 +2415,6 @@ impl Actor for Metered {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2568,7 +2558,6 @@ impl Actor for Flaky {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2775,7 +2764,6 @@ impl Actor for Unwatched {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     async fn start(starts: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, FlakyError> {
@@ -2824,7 +2812,6 @@ impl Actor for Unhandled {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(_handlers: &mut Handlers<Self>) {
@@ -2862,7 +2849,6 @@ impl Actor for Brittle {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2928,7 +2914,6 @@ impl Actor for Turns {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -3014,7 +2999,6 @@ impl Actor for Echo {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {

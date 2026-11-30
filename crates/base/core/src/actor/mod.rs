@@ -24,11 +24,15 @@ mod calls;
 mod ctx;
 pub(crate) mod events;
 pub(crate) mod handlers;
+mod lane;
 pub(crate) mod lifecycle;
 pub(crate) mod mailbox;
+mod requests;
 mod running;
+pub(crate) mod service;
 pub(crate) mod services;
 pub(crate) mod supervise;
+mod tasks;
 mod work;
 
 use std::collections::HashMap;
@@ -41,13 +45,19 @@ use std::time::Duration;
 
 pub use crate::definition::attempt_types::Failure;
 pub(crate) use attempt::failed_of;
-pub use attempt::{Attempt, Done, DoneOf, Fail, Never, Reports, Unreported};
+pub use attempt::{
+    Allowed, Attempt, Done, DoneOf, Fail, Failing, HasAttempt, Never, NoAttempt, Reported,
+    Reporting, Reports, Unreported,
+};
 pub use ctx::Ctx;
 pub(crate) use handlers::BoxedAction;
 pub use handlers::{
     ActionKind, ActionType, Handler, Handlers, Hook, HookWith, KeyedHook, OnceHandler, Outcome,
     ProcessHandler,
 };
+pub use requests::{Asked, Asker, Incoming, NoAnswer, RequestIds, Requests};
+pub use service::{Global, Reason, Service, Surface};
+pub use tasks::ActorRef;
 pub use work::{AddedEvery, AddedEveryWith, AddedHeldWith, PollNext, ProcessEvent, Work};
 
 use crate::Recover;
@@ -94,9 +104,6 @@ pub trait Actor: Sized + 'static {
 
     /// The answer to a [`Query`](Self::Query).
     type Answer: Clone + PartialEq + Send + Sync + 'static;
-
-    /// What spawned calls are ordered by ([`Ctx::spawn_in`]); `()` for none.
-    type Lane: Clone + Eq + Hash + Send + 'static;
 
     /// The service's error, whose [`Recover`] classification decides what follows a failure.
     type Error: StdError + Recover + 'static;

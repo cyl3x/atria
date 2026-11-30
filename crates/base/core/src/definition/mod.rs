@@ -61,11 +61,16 @@ use crate::actor::{ActionKind, Actor, Demand, Unreported};
 use crate::{CacheStats, Cached, UnavailableReason};
 
 /// An actor with a Slint surface: its demand types are this module's, and its definition says
-/// what its globals declare. `#[service]` implements it, with one global or several over the
-/// one actor.
+/// what its globals declare. Every [`Service`](crate::actor::Service) is one.
 pub trait Service: Actor<Wants = Wants, Query = AnyQuery, Answer = Answer> {
     /// What the service declares.
     fn definition() -> Definition;
+}
+
+impl<S: crate::actor::Service> Service for S {
+    fn definition() -> Definition {
+        crate::actor::service::definition_of::<S>()
+    }
 }
 
 /// What one service declares: its globals, as plain data. Built once per start of the service.
