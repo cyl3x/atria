@@ -115,6 +115,10 @@ struct JobThatPanics;
 struct Check;
 struct Join(u32);
 struct Tap;
+/// A task that calls out for 20 s, then reports.
+struct TaskCall(u32);
+/// A task that waits for an `until` that never holds.
+struct TaskParked;
 /// A blocking job that waits for the test to send on its gate, started outside the ctx's calls.
 struct HeldJob(Arc<Mutex<std::sync::mpsc::Receiver<()>>>);
 struct Secret(&'static str);
@@ -154,6 +158,12 @@ impl ActionType for Join {
     const WAITS: bool = true;
 }
 impl ActionType for Tap {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskCall {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskParked {
     const WAITS: bool = true;
 }
 impl ActionType for HeldJob {
@@ -201,6 +211,25 @@ impl Probe {
         drop(crate::spawn_blocking(move || {
             gate.lock().unwrap().recv().unwrap_or_default();
         }));
+    }
+
+    fn task_call(&mut self, TaskCall(value): TaskCall, ctx: &mut Ctx<Self>) {
+        ctx.task(async move |actor: ActorRef<Self>| {
+            sleep(Duration::from_secs(20)).await;
+            actor
+                .with(move |probe: &mut Self, ctx| {
+                    probe.seen.slow.push(value);
+                    probe.publish(ctx);
+                    Ok(())
+                })
+                .await;
+        });
+    }
+
+    fn task_parked(&mut self, _: TaskParked, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            actor.until(|_: &Self| None::<()>).await;
+        });
     }
 
     fn tap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
@@ -380,6 +409,8 @@ impl Actor for Probe {
             .action(Self::bump)
             .action(Self::set_gamma)
             .action(Self::slow)
+            .action(Self::task_call)
+            .action(Self::task_parked)
             .action(Self::forever)
             .action(Self::fail_b)
             .action(Self::panic)
@@ -3198,6 +3229,32 @@ async fn quiet_waits_for_a_call_in_flight_and_settled_does_not() {
             .await
             .expect("the call ended, so the actor is quiet");
         assert_eq!(probe.seen().slow, [1], "its result was handled first");
+        probe.running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_waits_for_a_tasks_call_and_not_for_its_until() {
+    local(async {
+        let mut probe = probe();
+        probe.until_available(available).await;
+        probe.mailbox().act(TaskCall(1));
+        probe.mailbox().settled().await;
+        assert!(
+            timeout(Duration::from_secs(10), probe.mailbox().quiet())
+                .await
+                .is_err(),
+            "quiet while the task's 20 s call is out"
+        );
+        timeout(Duration::from_secs(30), probe.mailbox().quiet())
+            .await
+            .expect("the call ended");
+        assert_eq!(probe.seen().slow, [1]);
+        probe.mailbox().act(TaskParked);
+        timeout(PATIENCE, probe.mailbox().quiet())
+            .await
+            .expect("a task that waits for the state holds nothing");
         probe.running.shutdown().await;
     })
     .await;

@@ -580,6 +580,7 @@ async fn next_event<S: Actor>(
     let mut demanded = pin!(inbox.demand.changed());
     let out = ctx.calls.out();
     let ctx_tasks = &ctx.tasks;
+    let tasks_out = ctx_tasks.out();
     let mut done = pin!(ctx.calls.next());
     let queue = &inbox.queue;
     // a finished future isn't polled again: a closed demand channel, or no call out
@@ -614,7 +615,9 @@ async fn next_event<S: Actor>(
         if after_action && let Poll::Ready(action) = queue.poll_next(cx) {
             return Poll::Ready(Event::Action(action));
         }
-        queue.idle(look, |mark| out.after(mark) || counters.jobs_out(mark));
+        queue.idle(look, |mark| {
+            out.after(mark) || tasks_out.after(mark) || counters.jobs_out(mark)
+        });
         Poll::Pending
     })
     .await

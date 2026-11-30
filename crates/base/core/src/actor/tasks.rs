@@ -7,7 +7,7 @@
 //! answered in the turn, one handler's worth at a time, so a task never holds up an action: the
 //! runtime serves the queue between turns.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::poll_fn;
@@ -20,7 +20,7 @@ use tracing::warn;
 
 use super::lane::Lane;
 use super::{Actor, Ctx, LocalBoxFuture};
-use crate::metrics::{Counters, WorkState};
+use crate::metrics::{Counters, Out, WorkState};
 
 /// How many times one turn polls the tasks again because a poll, a `with` or an `until` moved
 /// another, before it leaves the rest to the next turn.
@@ -74,12 +74,35 @@ impl<S: Actor> Shared<S> {
 /// a task is given one.
 pub struct ActorRef<S: Actor> {
     shared: Rc<Shared<S>>,
+    hold: Rc<Hold>,
+}
+
+/// What a task holds a wait for quiet with: out from its submit until it first waits for the
+/// actor's state, or ends.
+struct Hold {
+    out: Arc<Out>,
+    start: Cell<Option<u64>>,
+}
+
+impl Hold {
+    fn release(&self) {
+        if let Some(start) = self.start.take() {
+            self.out.end(start);
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl<S: Actor> Clone for ActorRef<S> {
     fn clone(&self) -> Self {
         Self {
             shared: Rc::clone(&self.shared),
+            hold: Rc::clone(&self.hold),
         }
     }
 }
@@ -145,6 +168,8 @@ impl<S: Actor> ActorRef<S> {
     /// function of the state, as [`Service::work_for`](super::Service::work_for) is: it runs at
     /// every turn while the task waits.
     pub async fn until<T: 'static>(&self, mut check: impl FnMut(&S) -> Option<T> + 'static) -> T {
+        // what the task waits for from here is the actor's state, not a call that is out
+        self.hold.release();
         let reply = Reply::new();
         let sent = Rc::clone(&reply);
         self.shared
@@ -208,6 +233,7 @@ struct Slot<S: Actor> {
     lane: Option<Lane>,
     once: Option<Lane>,
     waker: Arc<TaskWaker>,
+    hold: Rc<Hold>,
     state: State<S>,
 }
 
@@ -216,6 +242,8 @@ pub(super) struct Tasks<S: Actor> {
     slots: Vec<Slot<S>>,
     shared: Rc<Shared<S>>,
     hub: Arc<Hub>,
+    /// The tasks that hold a wait for quiet.
+    out: Arc<Out>,
     /// Whether a task came or went since the counters last heard of the tasks.
     changed: bool,
 }
@@ -229,16 +257,23 @@ impl<S: Actor> Default for Tasks<S> {
                 checks: RefCell::new(Vec::new()),
             }),
             hub: Arc::default(),
+            out: Arc::default(),
             changed: false,
         }
     }
 }
 
 impl<S: Actor> Tasks<S> {
-    fn actor_ref(&self) -> ActorRef<S> {
+    fn actor_ref(&self, hold: &Rc<Hold>) -> ActorRef<S> {
         ActorRef {
             shared: Rc::clone(&self.shared),
+            hold: Rc::clone(hold),
         }
+    }
+
+    /// The tasks that haven't yet waited for the actor's state or ended.
+    pub(super) fn out(&self) -> Arc<Out> {
+        Arc::clone(&self.out)
     }
 
     /// Whether a task started with `once` is out.
@@ -267,26 +302,31 @@ impl<S: Actor> Tasks<S> {
                 .iter()
                 .any(|slot| slot.lane.as_ref() == Some(lane))
         });
+        let hold = Rc::new(Hold {
+            out: Arc::clone(&self.out),
+            start: Cell::new(Some(self.out.start())),
+        });
         let state = if busy {
             self.slots
                 .retain(|slot| !(slot.lane == lane && matches!(slot.state, State::Queued(_))));
             State::Queued(maker)
         } else {
-            self.start(&waker, maker)
+            self.start(&waker, &hold, maker)
         };
         self.slots.push(Slot {
             name,
             lane,
             once,
             waker,
+            hold,
             state,
         });
     }
 
-    fn start(&self, waker: &Arc<TaskWaker>, maker: Maker<S>) -> State<S> {
+    fn start(&self, waker: &Arc<TaskWaker>, hold: &Rc<Hold>, maker: Maker<S>) -> State<S> {
         waker.awake.store(true, Ordering::SeqCst);
         self.hub.any.store(true, Ordering::SeqCst);
-        State::Running(maker(self.actor_ref()))
+        State::Running(maker(self.actor_ref(hold)))
     }
 
     /// The queued task of `lane` starts, in its place.
@@ -301,12 +341,13 @@ impl<S: Actor> Tasks<S> {
             lane,
             once,
             waker,
+            hold,
             state,
         } = self.slots.remove(position);
         let State::Queued(maker) = state else {
             return;
         };
-        let state = self.start(&waker, maker);
+        let state = self.start(&waker, &hold, maker);
         self.slots.insert(
             position,
             Slot {
@@ -314,6 +355,7 @@ impl<S: Actor> Tasks<S> {
                 lane,
                 once,
                 waker,
+                hold,
                 state,
             },
         );
