@@ -4,6 +4,10 @@ use std::path::PathBuf;
 use atria_core::{Recover, Recovery, UnavailableReason};
 
 /// Errors of atria-audio.
+///
+/// [`NotConfigured`](Self::NotConfigured), [`Connect`](Self::Connect) and
+/// [`Disconnected`](Self::Disconnected) leave the service unavailable until PipeWire's socket
+/// takes connections again; any other error restarts the run with a backoff.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// There's no runtime directory to find PipeWire's socket in.

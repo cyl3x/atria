@@ -133,7 +133,6 @@ pub(crate) fn bluetooth_address<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Op
 struct Link {
     output: u32,
     input: u32,
-    /// When it was seen.
     at: SystemTime,
 }
 
@@ -510,7 +509,6 @@ pub(crate) struct Plan {
     /// The devices whose profiles are read again.
     pub(crate) profile_enumerations: Vec<u32>,
     pub(crate) writes: Vec<Write>,
-    /// Whether to send a sync.
     pub(crate) sync: bool,
 }
 
