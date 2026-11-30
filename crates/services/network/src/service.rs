@@ -2,7 +2,7 @@
 //! the property mirror, which applies the values a signal carries as they come, reads the saved
 //! connections again on the settings signals, and publishes the state made of what it holds. What
 //! costs work (the access points and their scans, the traffic samples, the secret agent) is
-//! declared by [`subscriptions`](atria_core::actor::Service::subscriptions) from what the windows read, ask
+//! declared by [`work`](atria_core::actor::Service::work) from what the windows read, ask
 //! and place.
 //!
 //! **What holds the actor up:** the user's actions go to NetworkManager in tasks of their own,
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 
 use atria_core::actor::{
     ActorRef, Attempt, Ctx, Done, Failure, Incoming, Needs, RequestIds, Requests, RetryWhen,
-    Service, Subscriptions, Surface,
+    Service, Surface, Work,
 };
 use atria_core::{Secret, error_chain};
 use atria_dbus::{
@@ -133,7 +133,6 @@ impl Service for Network {
     type Config = NetworkConfig;
     type State = NetworkState;
     type Error = Error;
-    type View = NetworkView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface
@@ -189,48 +188,46 @@ impl Service for Network {
     /// when one is due; the access points while a window reads them; one sampling of the
     /// counters for every device asked; and the agent while one is placed, keyed by
     /// NetworkManager's owner, since a new one doesn't know it.
-    fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
-        let mut subscriptions = Subscriptions::new();
-        subscriptions
-            .listen("owners", |network| &mut network.owners, Self::owner_moved)
-            .listen(
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
+        let mut work = Work::new();
+        work.events("owners", |network| &mut network.owners, Self::owner_moved)
+            .events(
                 "mirror",
                 |network| &mut network.mirror,
                 Self::mirror_changed,
             )
-            .listen(
+            .events(
                 "agent",
                 |network| &mut network.secrets,
                 Self::secrets_incoming,
             )
             .at("scan", self.scans.next(), Self::scan);
-        if needs.access_points().is_wanted() {
-            subscriptions.keep(
+        if needs.reads(NetworkView::ACCESS_POINTS) {
+            work.hold(
                 "access-points",
                 Self::follow_access_points,
                 Self::drop_access_points,
             );
         }
         let devices: BTreeSet<InterfaceName> = needs
-            .asked::<Traffic>()
+            .queries::<Traffic>()
             .map(|traffic| InterfaceName(traffic.device_id.clone()))
             .collect();
         if !devices.is_empty() {
             // one item for every device: one read of the counters serves them all
-            subscriptions
-                .every_with("traffic", (), traffic::PERIOD, devices, Self::sample)
+            work.every_with("traffic", traffic::PERIOD, devices, Self::sample)
                 .on_stop(Self::stop_sampling);
         }
         if needs.placed::<NetworkSecretAgent>().is_some() {
-            subscriptions.keep_with(
+            // a new owner of NetworkManager's name doesn't know the registration
+            work.hold_for(
                 "agent",
                 self.owner.clone(),
-                (),
                 Self::register,
                 Self::unregister,
             );
         }
-        subscriptions
+        work
     }
 
     fn retry_when(config: &NetworkConfig, _cause: &Error) -> RetryWhen {
@@ -596,7 +593,7 @@ impl Network {
 
     /// Whether a counting window reads the access points, which are then followed and scanned for.
     fn reads_access_points(ctx: &Ctx<Self>) -> bool {
-        ctx.demand().reads(NetworkView::ACCESS_POINTS)
+        ctx.needs().reads(NetworkView::ACCESS_POINTS)
     }
 
     /// Reads what the state is made of, the access points too when `access_points`, and fails
@@ -862,7 +859,7 @@ impl Network {
     ) {
         if let Incoming::Asked(asked) = incoming {
             // registered while placed: once it isn't, the agent's stop takes it back
-            if ctx.demand().placed::<NetworkSecretAgent>().is_none() {
+            if ctx.needs().placed::<NetworkSecretAgent>().is_none() {
                 // the registration is on its way out
                 asked.refuse(Refusal::NoSecrets);
             } else {
@@ -1148,7 +1145,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscriptions_are_a_table_of_needs_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let bus = PrivateBus::start();
         let (_nm, _calls) = NetworkManager::start(&bus.address, ONE_WIFI).await.unwrap();
         let (mut network, _ctx) = started(&bus).await;
@@ -1156,13 +1153,13 @@ mod tests {
         let needs = |access_points: bool, agent: bool, traffic: &[&str]| {
             let mut needs = Needs::<Network>::default();
             if access_points {
-                needs = needs.showing(NetworkView::ACCESS_POINTS);
+                needs = needs.read(NetworkView::ACCESS_POINTS);
             }
             if agent {
-                needs = needs.placing(NetworkSecretAgent);
+                needs = needs.place(NetworkSecretAgent);
             }
             traffic.iter().fold(needs, |needs, device| {
-                needs.asking(Traffic {
+                needs.query(Traffic {
                     device_id: (*device).into(),
                 })
             })
@@ -1186,13 +1183,13 @@ mod tests {
         for (needs, extra) in cases {
             let mut expected: Vec<String> = always.map(str::to_owned).to_vec();
             expected.extend(extra);
-            assert_eq!(network.subscriptions(&needs).described(), expected);
+            assert_eq!(network.work(&needs).described(), expected);
         }
         // a rescan is state: the scan timer follows it
         network.rescan(Rescan);
         assert!(
             network
-                .subscriptions(&needs(false, false, &[]))
+                .work(&needs(false, false, &[]))
                 .described()
                 .contains(&"scan(at)".to_owned())
         );
