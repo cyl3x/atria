@@ -19,6 +19,7 @@ import { Icons } from "@atria/icons.slint";
 import { Images } from "@atria/images.slint";
 import { LaunchSearch, LaunchSearchItem } from "@atria/launchsearch.slint";
 import { Strings } from "@atria/strings.slint";
+import { User } from "@atria/user.slint";
 import { ListView } from "std-widgets.slint";
 import { Actions } from "../actions.slint";
 import { Panel } from "../panel.slint";
@@ -366,7 +367,7 @@ export component Launcher inherits Panel {
                 spacing: Theme.space-md;
                 if !root.simple: Avatar {
                     diameter: 44px * Settings.scale;
-                    picture: Images.cover(Settings.avatar-path != "" ? Settings.avatar-path : "~/.face", 44px * Settings.scale, 44px * Settings.scale);
+                    picture: Images.cover(Settings.avatar-path != "" ? Settings.avatar-path : User.has-avatar ? User.avatar : "", 44px * Settings.scale, 44px * Settings.scale);
                     initial: Settings.display-name != "" ? Strings.upper(Strings.capture("^(.)", Settings.display-name)) : "?";
                     circular: Settings.circular-avatar;
                     y: (parent.height - self.height) / 2;

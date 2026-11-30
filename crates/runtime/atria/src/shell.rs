@@ -286,6 +286,7 @@ impl Shell {
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
             .service::<atria_sources::Sources>(())
             .service::<atria_strings::Strings>(())
+            .service::<atria_sources::User>(atria_sources::UserConfig::system())
             .service::<atria_system::System>(atria_system::Backends::system())
             .service::<atria_tray::Tray>(atria_tray::TrayConfig::system())
             .compositor(
