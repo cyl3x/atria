@@ -20,6 +20,7 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`measure-while-hidden`](../lints.md#measure-while-hidden) | Cost | An invisible element kept only to measure it holds its parent at least as large as itself. |
 | [`rate-overridden`](../lints.md#rate-overridden) | Cost | A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval. |
 | [`transform-not-drawn`](../lints.md#transform-not-drawn) | Cost | `transform-rotation` or `transform-scale` is bound, and the software renderer, the default, does not draw it. |
+| [`backdrop-blur-not-drawn`](../lints.md#backdrop-blur-not-drawn) | Cost | `backdrop-blur` is bound, and the software renderer, the default, does not draw it. |
 | [`bound-assigned`](../lints.md#bound-assigned) | Bindings and lists | An assignment removes the binding of a property that depends on others. |
 | [`list-field-unknown`](../lints.md#list-field-unknown) | Bindings and lists | A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing. |
 | [`secret-field-handler-replaced`](../lints.md#secret-field-handler-replaced) | Library elements | An `accepted` or `edited` handler on a `SecretField` replaces its clearing, and the secret stays in the field. |
