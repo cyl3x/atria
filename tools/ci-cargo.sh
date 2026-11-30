@@ -48,7 +48,7 @@ docs() {
 # the Nix `e2e` check: the test binaries and the runner built once, the runner running them in a pool of headless sessions
 e2e() {
     local work evidence sessions runner
-    # the sessions' sockets live under it, and a socket's path has at most 107 bytes; `nix develop`'s TMPDIR is too deep
+    # the sessions' sockets live under it, and a socket's path has at most 107 bytes
     work=$(mktemp -d /tmp/e2e.XXXXXX)
     evidence=${E2E_EVIDENCE:-$work/e2e-evidence}
     cargo test --locked --workspace --no-run --profile "$profile" --message-format=json \
