@@ -6,7 +6,8 @@ pub(crate) type Source = Box<dyn std::error::Error + Send + Sync>;
 /// Errors of atria-inhibit.
 ///
 /// logind being absent or failing isn't one: the service keeps serving
-/// `org.freedesktop.ScreenSaver` without it.
+/// `org.freedesktop.ScreenSaver` without it, and a compositor that can't be reached at the start
+/// leaves `Idle` unavailable.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// The session bus can't be reached at the address, or refused the connection.
@@ -30,6 +31,9 @@ pub enum Error {
     /// The bus closed the connection.
     #[error("the session bus closed the connection")]
     Disconnected,
+    /// The connection to the compositor broke, or the compositor broke the protocol.
+    #[error("the connection to the compositor")]
+    Compositor(#[source] Source),
 }
 
 impl Recover for Error {

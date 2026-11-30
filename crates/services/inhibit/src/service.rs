@@ -1,18 +1,25 @@
-//! The [`Inhibit`] service, an actor: who keeps the session from idling. It serves
-//! `org.freedesktop.ScreenSaver` while it runs, follows the session's `LockedHint` for the
-//! clients that ask for it, and reads logind's idle blocks only while a counting window reads
-//! what they feed.
+//! The [`Inhibit`] service, an actor behind the `Idle` global: the compositor's idle
+//! notifications, and who keeps the session from idling.
 //!
-//! **What holds the actor up:** the start, and the reads of logind that follow a window's first
-//! read of the inhibitors; each call is bounded by the 5 s timeout. Calls of clients are answered
-//! one at a time, in the order they come, and the actor's own waits are on a second connection,
-//! so a client that sends many calls at once never keeps the actor from reading replies.
+//! **What runs when:** the connection to the compositor reads its registry from the start; a
+//! notification exists per timeout a binding asks about. While a `Logic` window places
+//! [`IdleInhibitorServer`] the actor serves `org.freedesktop.ScreenSaver` and follows the
+//! session's `LockedHint` for the clients that ask for it. logind's idle blocks are read only
+//! while a counting window reads what they feed.
+//!
+//! **What holds the actor up:** the start's round trip to the compositor (on the blocking pool),
+//! the placement of the server, and the reads of logind that follow a window's first read of the
+//! inhibitors; each call is bounded by the 5 s timeout. Calls of clients are answered one at a
+//! time, in the order they come, and the actor's own waits are on a second connection, so a
+//! client that sends many calls at once never keeps the actor from reading replies.
 
 use std::collections::BTreeSet;
 use std::mem;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use atria_core::actor::{Ctx, DemandOf, Work};
 use atria_core::definition::service;
@@ -27,14 +34,15 @@ use crate::Error;
 use crate::error::Source;
 use crate::held::HeldSet;
 use crate::logind::{LockedHint, Logind};
+use crate::notify::Notifier;
 use crate::server::{NAME, PATHS, Request, Server};
-use crate::state::{InhibitState, InhibitView, Inhibitor};
+use crate::state::{IdleFor, IdleInhibitorServer, IdleView, InhibitState, Inhibitor};
 
 /// How many calls wait for the actor; the handlers wait when it's full.
 const REQUEST_QUEUE: usize = 16;
 
-/// Where the service finds its buses and who it is. Explicit, so that a test can't reach the real
-/// ones.
+/// Where the service finds its buses and the compositor, and who it is. Explicit, so that a test
+/// can't reach the real ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backends {
     /// The D-Bus address of the session bus, where `org.freedesktop.ScreenSaver` is served.
@@ -44,17 +52,22 @@ pub struct Backends {
     /// The user id of the account the shell runs as: logind's idle blocks of this account, of
     /// root and of the system's services count, those of other accounts don't.
     pub uid: u32,
+    /// The compositor's socket, where the idle notifications come from; `None` for none, which
+    /// leaves `Idle` unavailable.
+    pub compositor: Option<PathBuf>,
 }
 
 impl Backends {
     /// The machine's own: the buses at `$DBUS_SESSION_BUS_ADDRESS` and `$DBUS_SYSTEM_BUS_ADDRESS`,
-    /// or their standard addresses, and this process's user.
+    /// or their standard addresses, the compositor at `$WAYLAND_DISPLAY`, and this process's
+    /// user.
     #[must_use]
     pub fn system() -> Self {
         Self {
             session_bus: atria_dbus::session_bus_address(),
             system_bus: atria_dbus::system_bus_address(),
             uid: rustix::process::getuid().as_raw(),
+            compositor: atria_protocols::compositor_socket(),
         }
     }
 }
@@ -87,40 +100,58 @@ struct Kept {
     bus_id: Option<String>,
 }
 
-/// The idle inhibition service. A run owns `org.freedesktop.ScreenSaver` on the session bus
-/// without replacing anyone (while another program owns it the run goes on without serving, and
-/// takes the name when that program leaves), keeps one inhibitor per `Inhibit` call until its
-/// `UnInhibit` or until its sender leaves the bus, and, while a window reads the inhibitors,
-/// follows logind's `BlockInhibited` for `idle`. Fails with:
+/// The idle service. A run reads the compositor's registry, binds the idle notifier while a
+/// timeout is asked about, and, while an [`IdleInhibitorServer`] is placed, owns
+/// `org.freedesktop.ScreenSaver` on the session bus without replacing anyone (while another
+/// program owns it the run goes on without serving, and takes the name when that program leaves),
+/// keeps one inhibitor per `Inhibit` call until its `UnInhibit` or until its sender leaves the
+/// bus, and, while a window reads the inhibitors, follows logind's `BlockInhibited` for `idle`.
+/// Fails with:
 ///
 /// - [`Error::Connect`], [`Error::RequestName`], [`Error::Names`], [`Error::BusId`],
-///   [`Error::Disconnected`]: [`Recovery::Retry`](atria_core::Recovery).
+///   [`Error::Disconnected`], [`Error::Compositor`]: [`Recovery::Retry`](atria_core::Recovery).
 ///
-/// A logind that can't be reached isn't an error: the service goes on without its locks.
+/// A compositor that can't be reached at the start, or a logind that can't be reached, isn't an
+/// error: `Idle` is unavailable, or the service goes on without logind's locks.
 #[derive(Debug)]
 pub struct Inhibit {
-    connection: zbus::Connection,
-    requests: mpsc::Receiver<Request>,
-    /// Who owns the unique name of each client that holds an inhibitor.
-    owners: Owners,
-    /// Given back to `kept` when the run ends, however it ends.
-    held: HeldSet,
-    bus_id: String,
+    backends: Backends,
     kept: Arc<Mutex<Kept>>,
-    uid: u32,
-    /// The system bus, `None` when it can't be reached.
+    /// The connection to the compositor; `None` when it couldn't be made.
+    notifier: Option<Notifier>,
+    /// The system bus, `None` before it is needed and when it can't be reached.
     system: Option<Bus>,
     /// Follows logind's idle blocks while a window reads them.
     logind: Option<Logind>,
     logind_rows: Vec<Inhibitor>,
+    /// The connection that serves the name, while an [`IdleInhibitorServer`] is placed.
+    served: Option<Served>,
+    /// Numbers the served connections, so that the end of an old one isn't taken for the end of
+    /// the current one.
+    serial: u64,
+}
+
+/// A served connection and what follows it.
+#[derive(Debug)]
+struct Served {
+    connection: zbus::Connection,
+    requests: mpsc::Receiver<Request>,
+    /// Who owns the unique name of each client that holds an inhibitor.
+    owners: Owners,
+    /// Given back to `kept` when the connection ends, however it ends.
+    held: HeldSet,
+    bus_id: String,
+    kept: Arc<Mutex<Kept>>,
     hint: Option<LockedHint>,
-    /// Whether this run owns `org.freedesktop.ScreenSaver`, so the programs' calls reach it.
+    /// Whether this connection owns `org.freedesktop.ScreenSaver`, so the programs' calls reach
+    /// it.
     serving: bool,
     /// What `GetActive` answers; `ActiveChanged` is sent when it changes.
     locked: Arc<AtomicBool>,
+    serial: u64,
 }
 
-impl Drop for Inhibit {
+impl Drop for Served {
     fn drop(&mut self) {
         *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Kept {
             held: mem::take(&mut self.held),
@@ -129,10 +160,146 @@ impl Drop for Inhibit {
     }
 }
 
-#[service(state = InhibitState, view = InhibitView)]
+#[service(
+    state = InhibitState,
+    view = IdleView,
+    queries(IdleFor),
+    activities(IdleInhibitorServer)
+)]
 impl Inhibit {
     async fn start(config: &InhibitConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
-        let backends = &config.backends;
+        let notifier = match &config.backends.compositor {
+            Some(socket) => match Notifier::connect(socket).await {
+                Ok(notifier) => Some(notifier),
+                Err(error) => {
+                    warn!(
+                        error = error_chain(&error),
+                        "the compositor can't be reached; Idle is not supported"
+                    );
+                    None
+                }
+            },
+            None => None,
+        };
+        let inhibit = Self {
+            backends: config.backends.clone(),
+            kept: Arc::clone(&config.kept),
+            notifier,
+            system: None,
+            logind: None,
+            logind_rows: Vec::new(),
+            served: None,
+            serial: 0,
+        };
+        inhibit.publish(ctx);
+        Ok(inhibit)
+    }
+
+    /// The compositor's events, always; the notifications of the timeouts asked about; while a
+    /// server is placed, the applications' calls and, once it is served, the owners of the names
+    /// and the session's lock; logind's idle blocks while a window reads the inhibitors or asks
+    /// for `idle-for`.
+    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+        let mut work = Work::new();
+        if self.notifier.is_some() {
+            work.source("compositor", Self::poll_compositor, Self::compositor_moved);
+        }
+        let timeouts = timeouts_asked(demand);
+        if self.notifier.is_some() && !timeouts.is_empty() {
+            work.held_with(
+                "notifications",
+                (),
+                timeouts.clone(),
+                Self::watch_timeouts,
+                Self::unwatch_timeouts,
+            )
+            .on_update(Self::watch_timeouts);
+        }
+        if demand.placed::<IdleInhibitorServer>().is_some() {
+            work.held("server", Self::serve, Self::unserve);
+            if let Some(served) = &self.served {
+                work.source("requests", Self::poll_requests, Self::request)
+                    .source("owners", Self::poll_owners, Self::owner_moved);
+                if served.hint.is_some() {
+                    work.source("hint", Self::poll_hint, Self::hint_moved);
+                }
+            }
+        }
+        if demand.reads(IdleView::INHIBITED)
+            || demand.reads(IdleView::INHIBITORS)
+            || !timeouts.is_empty()
+        {
+            work.held("logind", Self::follow_logind, Self::drop_logind);
+            if self.logind.is_some() {
+                work.source(
+                    "logind-changes",
+                    Self::poll_logind,
+                    Self::logind_moved,
+                );
+            }
+        }
+        work
+    }
+}
+
+/// Whether `idle-for(timeout)` is true: the compositor called the user idle after `timeout`, and
+/// nothing inhibits.
+fn is_idle(inhibited: bool, timeout: Duration, idle: &BTreeSet<Duration>) -> bool {
+    !inhibited && !timeout.is_zero() && idle.contains(&timeout)
+}
+
+/// The timeouts the bindings ask about, each once; a timeout of 0 is none.
+fn timeouts_asked(demand: &DemandOf<Inhibit>) -> BTreeSet<Duration> {
+    demand
+        .queries::<IdleFor>()
+        .map(|ask| ask.timeout)
+        .filter(|timeout| !timeout.is_zero())
+        .collect()
+}
+
+impl Inhibit {
+    fn poll_compositor(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+        match self.notifier.as_mut() {
+            Some(notifier) => notifier.poll(cx),
+            None => Poll::Pending,
+        }
+    }
+
+    /// The compositor sent something, or the connection broke.
+    fn compositor_moved(
+        &mut self,
+        read: Result<(), Error>,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        read?;
+        self.publish(ctx);
+        Ok(())
+    }
+
+    /// The timeouts asked about changed: one notification for each.
+    fn watch_timeouts(
+        &mut self,
+        timeouts: &BTreeSet<Duration>,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        if let Some(notifier) = &mut self.notifier {
+            notifier.watch(timeouts)?;
+        }
+        self.publish(ctx);
+        Ok(())
+    }
+
+    /// No timeout is asked about any more, or the run ends.
+    fn unwatch_timeouts(&mut self, ctx: &mut Ctx<Self>) {
+        if let Some(notifier) = &mut self.notifier {
+            notifier.release();
+        }
+        self.publish(ctx);
+    }
+
+    /// Serves `org.freedesktop.ScreenSaver`, or waits for its owner to leave.
+    async fn serve(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        let backends = self.backends.clone();
         let (requests_sender, requests) = mpsc::channel(REQUEST_QUEUE);
         let [path, other_path] = PATHS;
         let connect_failed = |source: zbus::Error| Error::Connect {
@@ -176,19 +343,20 @@ impl Inhibit {
             .map_err(Error::Names)?;
         let bus_id = bus_id(&watch).await?;
         let held = {
-            let mut kept = config.kept.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
             let mut held = mem::take(&mut kept.held);
             if kept.bus_id.as_ref().is_some_and(|before| *before != bus_id) {
                 held.forget_all();
             }
             held
         };
-        let system = connect_system(&backends.system_bus).await;
-        let hint = match &system {
-            Some(bus) => follow_hint(bus).await,
+        let hint = match self.system_bus().await {
+            Some(bus) => follow_hint(&bus).await,
             None => None,
         };
-        let mut inhibit = Self {
+        self.serial += 1;
+        let serial = self.serial;
+        let mut served = Served {
             owners: Owners::follow(&watch, &[Name::Exact(NAME)])
                 .await
                 .map_err(Error::Names)?,
@@ -197,71 +365,100 @@ impl Inhibit {
             requests,
             held,
             bus_id,
-            kept: Arc::clone(&config.kept),
-            uid: backends.uid,
-            system,
-            logind: None,
-            logind_rows: Vec::new(),
+            kept: Arc::clone(&self.kept),
             hint,
             locked,
+            serial,
         };
-        inhibit.follow_holders().await?;
-        inhibit.read_hint().await;
+        served.follow_holders().await?;
+        served.read_hint().await;
         // the owner may have left between the request and the subscription
-        inhibit.take_name_if_free().await?;
-        inhibit.publish(ctx);
-        ctx.spawn(async move { connection.closed().await }, Self::disconnected);
-        if inhibit.serving {
+        served.take_name_if_free().await?;
+        if served.serving {
             info!("serving org.freedesktop.ScreenSaver");
         }
-        Ok(inhibit)
+        self.served = Some(served);
+        ctx.spawn(
+            async move {
+                connection.closed().await;
+                serial
+            },
+            Self::disconnected,
+        );
+        self.publish(ctx);
+        Ok(())
     }
 
-    /// The clients' calls and the owners of their names, always; the session's `LockedHint`
-    /// while logind has one, for the clients that ask `GetActive` or listen to `ActiveChanged`
-    /// (no window reads it); logind's idle blocks while a window reads the inhibitors.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
-        let mut work = Work::new();
-        work.stream("requests", |inhibit| &mut inhibit.requests, Self::request)
-            .stream("owners", |inhibit| &mut inhibit.owners, Self::owner_moved);
-        if self.hint.is_some() {
-            work.source(
-                "hint",
-                |inhibit: &mut Self, cx: &mut Context<'_>| {
-                    inhibit
-                        .hint
-                        .as_mut()
-                        .map_or(Poll::Pending, |hint| hint.poll_changed(cx))
-                },
-                Self::hint_moved,
-            );
+    /// No server is placed, or the run ends: the connection closes at once, so a placement later
+    /// doesn't queue behind it for the name. What clients held is forgotten when no server is
+    /// placed: they can't end it any more. A run that ends while one is placed gives it to the
+    /// next run.
+    async fn unserve(&mut self, ctx: &mut Ctx<Self>) {
+        let Some(mut served) = self.served.take() else {
+            return;
+        };
+        if ctx.demand().placed::<IdleInhibitorServer>().is_none() {
+            served.held.forget_all();
         }
-        if demand.reads(InhibitView::INHIBITED) || demand.reads(InhibitView::INHIBITORS) {
-            work.held("logind", Self::follow_logind, Self::drop_logind);
-            if self.logind.is_some() {
-                work.source(
-                    "logind-changes",
-                    |inhibit: &mut Self, cx: &mut Context<'_>| {
-                        inhibit
-                            .logind
-                            .as_mut()
-                            .map_or(Poll::Pending, |logind| logind.poll_changed(cx))
-                    },
-                    Self::logind_moved,
-                );
-            }
+        let connection = served.connection.clone();
+        drop(served);
+        if let Err(error) = connection.close().await {
+            debug!(error = error_chain(&error), "closing the bus connection");
         }
-        work
-    }
-}
-
-impl Inhibit {
-    /// The serving connection closed: the run ends and a new one serves a new connection.
-    fn disconnected(&mut self, (): (), _ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        Err(Error::Disconnected)
+        self.publish(ctx);
     }
 
-    async fn request(&mut self, request: Request, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+    /// A served connection closed: the run ends, unless it was closed on purpose.
+    fn disconnected(&mut self, serial: u64, _ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        if self
+            .served
+            .as_ref()
+            .is_some_and(|served| served.serial == serial)
+        {
+            return Err(Error::Disconnected);
+        }
+        Ok(())
+    }
+
+    fn poll_requests(&mut self, cx: &mut Context<'_>) -> Poll<Option<Request>> {
+        match self.served.as_mut() {
+            Some(served) => served.requests.poll_recv(cx),
+            None => Poll::Pending,
+        }
+    }
+
+    fn poll_owners(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<BTreeSet<String>, atria_dbus::Error>> {
+        match self.served.as_mut() {
+            Some(served) => served.owners.poll_changed(cx),
+            None => Poll::Pending,
+        }
+    }
+
+    fn poll_hint(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Source>> {
+        match self.served.as_mut().and_then(|served| served.hint.as_mut()) {
+            Some(hint) => hint.poll_changed(cx),
+            None => Poll::Pending,
+        }
+    }
+
+    fn poll_logind(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Source>> {
+        match self.logind.as_mut() {
+            Some(logind) => logind.poll_changed(cx),
+            None => Poll::Pending,
+        }
+    }
+
+    async fn request(
+        &mut self,
+        request: Option<Request>,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        let (Some(request), Some(served)) = (request, self.served.as_mut()) else {
+            return Err(Error::Disconnected);
+        };
         match request {
             Request::Inhibit {
                 sender,
@@ -269,7 +466,7 @@ impl Inhibit {
                 reason,
                 cookie,
             } => {
-                let cookie_for = self.inhibit(&sender, &application, &reason).await?;
+                let cookie_for = served.inhibit(&sender, &application, &reason).await?;
                 debug!(sender, application, ?cookie_for, "Inhibit");
                 if cookie.send(cookie_for).is_err() {
                     debug!("the caller left before its cookie came");
@@ -280,9 +477,9 @@ impl Inhibit {
                 cookie,
                 known,
             } => {
-                let found = self.held.release(&sender, cookie);
+                let found = served.held.release(&sender, cookie);
                 debug!(sender, cookie, found, "UnInhibit");
-                self.unfollow_unless_held(&sender);
+                served.unfollow_unless_held(&sender);
                 if known.send(found).is_err() {
                     debug!("the caller left before the answer");
                 }
@@ -298,14 +495,150 @@ impl Inhibit {
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
         let names = moved.map_err(|_gone| Error::Disconnected)?;
+        let Some(served) = self.served.as_mut() else {
+            return Ok(());
+        };
         for name in names {
             if name == NAME {
-                self.take_name_if_free().await?;
-            } else if self.owners.owner(&name).is_none() {
-                self.left(&name);
+                served.take_name_if_free().await?;
+            } else if served.owners.owner(&name).is_none() {
+                served.left(&name);
             }
         }
         self.publish(ctx);
+        Ok(())
+    }
+
+    async fn hint_moved(
+        &mut self,
+        changed: Result<(), Source>,
+        _ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        let Some(served) = self.served.as_mut() else {
+            return Ok(());
+        };
+        match changed {
+            Ok(()) => served.read_hint().await,
+            Err(error) => {
+                warn!(
+                    error = error_chain(error.as_ref()),
+                    "logind is gone; GetActive answers false"
+                );
+                served.hint = None;
+                served.set_locked(false).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// The system bus, connected the first time it is needed.
+    async fn system_bus(&mut self) -> Option<Bus> {
+        if self.system.is_none() {
+            self.system = connect_system(&self.backends.system_bus).await;
+        }
+        self.system.clone()
+    }
+
+    /// Starts following logind's idle blocks and reads them.
+    async fn follow_logind(&mut self, ctx: &mut Ctx<Self>) {
+        let Some(system) = self.system_bus().await else {
+            return;
+        };
+        match Logind::connect(&system).await {
+            Ok(logind) => self.logind = Some(logind),
+            Err(error) => {
+                warn!(
+                    error = error_chain(error.as_ref()),
+                    "logind can't be asked; only org.freedesktop.ScreenSaver counts"
+                );
+                return;
+            }
+        }
+        self.read_logind().await;
+        self.publish(ctx);
+    }
+
+    /// Stops following logind: no window reads its locks.
+    fn drop_logind(&mut self, ctx: &mut Ctx<Self>) {
+        self.logind = None;
+        self.logind_rows.clear();
+        self.publish(ctx);
+    }
+
+    async fn read_logind(&mut self) {
+        let Some(logind) = &self.logind else { return };
+        match logind.blocking(self.backends.uid).await {
+            Ok(rows) => self.logind_rows = rows,
+            Err(error) => {
+                warn!(
+                    error = error_chain(error.as_ref()),
+                    "reading logind's idle blocks"
+                );
+                self.logind_rows.clear();
+            }
+        }
+    }
+
+    async fn logind_moved(
+        &mut self,
+        changed: Result<(), Source>,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        match changed {
+            Ok(()) => self.read_logind().await,
+            Err(error) => {
+                warn!(
+                    error = error_chain(error.as_ref()),
+                    "logind is gone; its idle blocks don't count"
+                );
+                self.logind = None;
+                self.logind_rows.clear();
+            }
+        }
+        self.publish(ctx);
+        Ok(())
+    }
+
+    /// Publishes the state, and answers each timeout asked about: idle, and nothing inhibits.
+    fn publish(&self, ctx: &mut Ctx<Self>) {
+        let inhibitors: Vec<Inhibitor> = self
+            .served
+            .iter()
+            .flat_map(|served| served.held.rows())
+            .chain(self.logind_rows.iter().cloned())
+            .collect();
+        let inhibited = !inhibitors.is_empty();
+        ctx.publish(InhibitState {
+            idle_supported: self.notifier.as_ref().is_some_and(Notifier::supported),
+            inhibitors_available: self.served.is_some() || self.logind.is_some(),
+            serving: self.served.as_ref().is_some_and(|served| served.serving),
+            inhibitors,
+        });
+        let asks: Vec<IdleFor> = ctx.demand().queries::<IdleFor>().cloned().collect();
+        let idle = self
+            .notifier
+            .as_ref()
+            .filter(|notifier| notifier.supported())
+            .map(Notifier::idle);
+        for ask in asks {
+            let idle = idle.is_some_and(|idle| is_idle(inhibited, ask.timeout, idle));
+            ctx.answer(&ask, idle);
+        }
+    }
+}
+
+impl Served {
+    /// Follows the owners of the inhibitors an earlier run left, and drops those whose owner left
+    /// the bus in between.
+    async fn follow_holders(&mut self) -> Result<(), Error> {
+        for sender in self.held.senders() {
+            if let Ok(name) = OwnedBusName::try_from(sender.as_str()) {
+                self.owners.follow_name(name).await.map_err(Error::Names)?;
+            }
+            if self.owners.owner(&sender).is_none() {
+                self.left(&sender);
+            }
+        }
         Ok(())
     }
 
@@ -328,20 +661,6 @@ impl Inhibit {
                 debug!("org.freedesktop.ScreenSaver was taken again");
             }
             Err(error) => return Err(Error::RequestName(Box::new(error))),
-        }
-        Ok(())
-    }
-
-    /// Follows the owners of the inhibitors an earlier run left, and drops those whose owner left
-    /// the bus in between.
-    async fn follow_holders(&mut self) -> Result<(), Error> {
-        for sender in self.held.senders() {
-            if let Ok(name) = OwnedBusName::try_from(sender.as_str()) {
-                self.owners.follow_name(name).await.map_err(Error::Names)?;
-            }
-            if self.owners.owner(&sender).is_none() {
-                self.left(&sender);
-            }
         }
         Ok(())
     }
@@ -385,64 +704,6 @@ impl Inhibit {
         }
     }
 
-    /// Starts following logind's idle blocks and reads them.
-    async fn follow_logind(&mut self, ctx: &mut Ctx<Self>) {
-        let Some(system) = &self.system else { return };
-        match Logind::connect(system).await {
-            Ok(logind) => self.logind = Some(logind),
-            Err(error) => {
-                warn!(
-                    error = error_chain(error.as_ref()),
-                    "logind can't be asked; only org.freedesktop.ScreenSaver counts"
-                );
-                return;
-            }
-        }
-        self.read_logind().await;
-        self.publish(ctx);
-    }
-
-    /// Stops following logind: no window reads its locks.
-    fn drop_logind(&mut self, ctx: &mut Ctx<Self>) {
-        self.logind = None;
-        self.logind_rows.clear();
-        self.publish(ctx);
-    }
-
-    async fn read_logind(&mut self) {
-        let Some(logind) = &self.logind else { return };
-        match logind.blocking(self.uid).await {
-            Ok(rows) => self.logind_rows = rows,
-            Err(error) => {
-                warn!(
-                    error = error_chain(error.as_ref()),
-                    "reading logind's idle blocks"
-                );
-                self.logind_rows.clear();
-            }
-        }
-    }
-
-    async fn logind_moved(
-        &mut self,
-        changed: Result<(), Source>,
-        ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        match changed {
-            Ok(()) => self.read_logind().await,
-            Err(error) => {
-                warn!(
-                    error = error_chain(error.as_ref()),
-                    "logind is gone; its idle blocks don't count"
-                );
-                self.logind = None;
-                self.logind_rows.clear();
-            }
-        }
-        self.publish(ctx);
-        Ok(())
-    }
-
     /// Reads the session's `LockedHint` and tells the clients if it changed.
     async fn read_hint(&mut self) {
         let Some(hint) = &self.hint else { return };
@@ -456,25 +717,6 @@ impl Inhibit {
                 self.set_locked(false).await;
             }
         }
-    }
-
-    async fn hint_moved(
-        &mut self,
-        changed: Result<(), Source>,
-        _ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        match changed {
-            Ok(()) => self.read_hint().await,
-            Err(error) => {
-                warn!(
-                    error = error_chain(error.as_ref()),
-                    "logind is gone; GetActive answers false"
-                );
-                self.hint = None;
-                self.set_locked(false).await;
-            }
-        }
-        Ok(())
     }
 
     /// Answers `GetActive` with `locked` from now on, and sends `ActiveChanged` on both paths if
@@ -496,18 +738,6 @@ impl Inhibit {
                 );
             }
         }
-    }
-
-    fn publish(&self, ctx: &mut Ctx<Self>) {
-        let inhibitors = self
-            .held
-            .rows()
-            .chain(self.logind_rows.iter().cloned())
-            .collect();
-        ctx.publish(InhibitState {
-            serving: self.serving,
-            inhibitors,
-        });
     }
 }
 
@@ -572,6 +802,8 @@ async fn describe_owner(connection: &zbus::Connection) -> String {
     }
 }
 
+
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -583,6 +815,7 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
+    use crate::server::Request;
 
     const USER: u32 = 1000;
 
@@ -591,12 +824,19 @@ mod tests {
             session_bus: session.address.clone(),
             system_bus: system.address.clone(),
             uid: USER,
+            compositor: None,
         })
+    }
+
+    fn serving() -> DemandOf<Inhibit> {
+        Demand::default().place(IdleInhibitorServer)
     }
 
     async fn started(config: &InhibitConfig) -> (Inhibit, Ctx<Inhibit>) {
         let mut ctx = Ctx::detached();
-        let inhibit = Inhibit::start(config, &mut ctx).await.unwrap();
+        let mut inhibit = Inhibit::start(config, &mut ctx).await.unwrap();
+        ctx.set_demand(serving());
+        inhibit.serve(&mut ctx).await.unwrap();
         (inhibit, ctx)
     }
 
@@ -624,7 +864,7 @@ mod tests {
             reason: "playing".to_owned(),
             cookie,
         };
-        inhibit.request(request, ctx).await.unwrap();
+        inhibit.request(Some(request), ctx).await.unwrap();
         answer.await.unwrap()
     }
 
@@ -637,7 +877,7 @@ mod tests {
     #[test]
     fn a_read_of_either_property_asks_for_logind() {
         let definition = Inhibit::definition();
-        for property in [InhibitView::INHIBITED, InhibitView::INHIBITORS] {
+        for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
             let mut demanded = Demanded::default();
             demanded.read(property);
             let demand = definition.demand(&demanded, &mut |_| {});
@@ -655,42 +895,64 @@ mod tests {
         let (logind, _writes) = Logind::start(&system.address, Logind::permissive())
             .await
             .unwrap();
-        let (mut inhibit, mut ctx) = started(&config(&session, &system)).await;
-        let reading = |property| Demand::default().read(property);
+        let mut ctx = Ctx::detached();
+        let mut inhibit = Inhibit::start(&config(&session, &system), &mut ctx)
+            .await
+            .unwrap();
 
-        let always = ["requests", "owners", "hint"];
-        assert_eq!(inhibit.work_for(&Demand::default()).described(), always);
-        for property in [InhibitView::INHIBITED, InhibitView::INHIBITORS] {
-            let mut expected = always.map(str::to_owned).to_vec();
-            expected.push("logind[()](held, ())".to_owned());
-            assert_eq!(inhibit.work_for(&reading(property)).described(), expected);
-        }
-
-        // the changes of logind's idle blocks are followed once the held start has run
-        inhibit.follow_logind(&mut ctx).await;
-        let mut expected = always.map(str::to_owned).to_vec();
-        expected.extend([
-            "logind[()](held, ())".to_owned(),
-            "logind-changes".to_owned(),
-        ]);
+        assert!(
+            inhibit.work_for(&Demand::default()).described().is_empty(),
+            "nothing runs at rest"
+        );
+        let server = "server[()](held, ())".to_owned();
+        let logind_held = "logind[()](held, ())".to_owned();
         assert_eq!(
-            inhibit
-                .work_for(&reading(InhibitView::INHIBITORS))
-                .described(),
-            expected
+            inhibit.work_for(&serving()).described(),
+            [server.clone()]
+        );
+        for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
+            assert_eq!(
+                inhibit.work_for(&Demand::default().read(property)).described(),
+                [logind_held.clone()]
+            );
+        }
+        // a timeout asked about reads logind too: idle-for is false while it blocks
+        let asked = Demand::default().query(IdleFor {
+            timeout: Duration::from_secs(5),
+        });
+        assert_eq!(inhibit.work_for(&asked).described(), [logind_held.clone()]);
+        let zero = Demand::default().query(IdleFor {
+            timeout: Duration::ZERO,
+        });
+        assert!(inhibit.work_for(&zero).described().is_empty());
+
+        // once served and followed, their streams are polled
+        ctx.set_demand(serving());
+        inhibit.serve(&mut ctx).await.unwrap();
+        inhibit.follow_logind(&mut ctx).await;
+        let both = serving().read(IdleView::INHIBITORS);
+        assert_eq!(
+            inhibit.work_for(&both).described(),
+            [
+                server,
+                "requests".to_owned(),
+                "owners".to_owned(),
+                "hint".to_owned(),
+                logind_held,
+                "logind-changes".to_owned(),
+            ]
         );
         inhibit.drop_logind(&mut ctx);
-        assert_eq!(inhibit.work_for(&Demand::default()).described(), always);
         drop(logind);
     }
 
     #[tokio::test]
-    async fn without_logind_only_the_clients_are_followed() {
+    async fn without_logind_there_is_no_hint_to_follow() {
         let (session, system) = (PrivateBus::start(), PrivateBus::start());
         let (inhibit, _ctx) = started(&config(&session, &system)).await;
         assert_eq!(
-            inhibit.work_for(&Demand::default()).described(),
-            ["requests", "owners"]
+            inhibit.work_for(&serving()).described(),
+            ["server[()](held, ())", "requests", "owners"]
         );
     }
 
@@ -711,6 +973,43 @@ mod tests {
             None
         );
         assert_eq!(ctx.published().inhibitors.len(), 1);
+    }
+
+    /// `idle-for` is false while anything inhibits, however long the compositor says it has been
+    /// idle, and for a timeout of 0.
+    #[test]
+    fn idle_for_is_false_while_inhibited() {
+        let five = Duration::from_secs(5);
+        let idle = BTreeSet::from([five]);
+        assert!(is_idle(false, five, &idle));
+        assert!(!is_idle(true, five, &idle));
+        assert!(!is_idle(false, Duration::from_secs(6), &idle));
+        assert!(!is_idle(false, Duration::ZERO, &BTreeSet::from([Duration::ZERO])));
+    }
+
+    /// What clients hold is kept for the next run while the element is placed, and forgotten when
+    /// it goes, since the clients can't end it any more: a stop that names the placement is a
+    /// run ending.
+    #[tokio::test]
+    async fn what_clients_hold_is_forgotten_only_when_the_element_goes() {
+        let (session, system) = (PrivateBus::start(), PrivateBus::start());
+        let config = config(&session, &system);
+        let (mut inhibit, mut ctx) = started(&config).await;
+        let player = client(&session).await;
+        inhibit_for(&mut inhibit, &mut ctx, &sender(&player), "mpv").await;
+
+        // the run ends while the element is placed: the demand still names it in the stop
+        assert!(ctx.demand().placed::<IdleInhibitorServer>().is_some());
+        inhibit.unserve(&mut ctx).await;
+        assert!(ctx.published().inhibitors.is_empty());
+        let (mut inhibit, mut ctx) = started(&config).await;
+        assert_eq!(ctx.published().inhibitors.len(), 1);
+
+        // the element goes
+        ctx.set_demand(Demand::default());
+        inhibit.unserve(&mut ctx).await;
+        let (_inhibit, ctx) = started(&config).await;
+        assert!(ctx.published().inhibitors.is_empty());
     }
 
     /// Unique names are unique only within one bus: what clients held on another bus belongs to

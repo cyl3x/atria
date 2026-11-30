@@ -199,20 +199,6 @@ async fn check_workspaces(running: &mut Running, session: &Session) {
     close_window(running, "protocols keeper").await;
 }
 
-async fn check_idle(running: &mut Running, session: &Session) {
-    let idle = &mut running.states.idle;
-    // the session has no input, so the user is idle after the timeout, and back after a key
-    let state = until(idle, |state| {
-        state.supported == Some(true)
-            && !state.timeouts.is_empty()
-            && state.timeouts.iter().all(|row| row.idle)
-    })
-    .await;
-    println!("idle:\n{state:#?}");
-    session.keyboard().key("Shift_L");
-    until(idle, |state| state.timeouts.iter().all(|row| !row.idle)).await;
-}
-
 /// The session's compositor has one selection, and test threads run at once: every test that
 /// copies holds this for its whole run, so none sees another's selection.
 static SESSION_SELECTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -988,13 +974,13 @@ async fn check_outputs_revert_and_refusals(
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-async fn real_sway_windows_workspaces_and_idle() {
+async fn real_sway_windows_and_workspaces() {
     LocalSet::new()
-        .run_until(windows_workspaces_and_idle())
+        .run_until(windows_and_workspaces())
         .await;
 }
 
-async fn windows_workspaces_and_idle() {
+async fn windows_and_workspaces() {
     let _selection = SESSION_SELECTION.lock().await;
     let session = Session::require();
     let display = session.display_socket();
@@ -1016,20 +1002,15 @@ async fn windows_workspaces_and_idle() {
         state.supported.is_some()
     })
     .await;
-    until(&mut running.states.idle, |state| state.supported.is_some()).await;
     assert!(
         running.states.toplevels.get().supported == Some(true)
             && running.states.workspaces.get().supported == Some(true)
-            && running.states.idle.get().supported == Some(true)
             && running.states.toplevels.get().toplevels.is_empty()
             && running.states.workspaces.get().workspaces.is_empty()
     );
 
     running.commands.send(Command::WantToplevels(true));
     running.commands.send(Command::WantWorkspaces(true));
-    running
-        .commands
-        .send(Command::WantIdle(vec![Duration::from_secs(1)]));
     running.commands.send(Command::WantOutputs(true));
     running.commands.send(Command::WantClipboard(true));
     running.commands.send(Command::WantClipboardHistory(true));
@@ -1038,12 +1019,10 @@ async fn windows_workspaces_and_idle() {
     check_clipboard(&mut running).await;
     check_capture(&mut running, &session).await;
     check_workspaces(&mut running, &session).await;
-    check_idle(&mut running, &session).await;
 
     // nothing wanted any more: the lists empty and the connection closes
     running.commands.send(Command::WantToplevels(false));
     running.commands.send(Command::WantWorkspaces(false));
-    running.commands.send(Command::WantIdle(Vec::new()));
     running.commands.send(Command::WantOutputs(false));
     running.commands.send(Command::WantClipboard(false));
     until(&mut running.states.clipboard, |state| {
@@ -1060,10 +1039,6 @@ async fn windows_workspaces_and_idle() {
     .await;
     until(&mut running.states.workspaces, |state| {
         state.supported == Some(true) && state.workspaces.is_empty()
-    })
-    .await;
-    until(&mut running.states.idle, |state| {
-        state.supported == Some(true) && state.timeouts.is_empty()
     })
     .await;
 

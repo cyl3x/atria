@@ -17,7 +17,8 @@ use atria_core::actor::{Demand, DemandOf};
 
 use atria_headless_fakes::logind::Logind;
 use atria_inhibit::{
-    Backends, Inhibit, InhibitConfig, InhibitState, InhibitView, Inhibitor, InhibitorSource,
+    Backends, IdleInhibitorServer, IdleView, Inhibit, InhibitConfig, InhibitState, Inhibitor,
+    InhibitorSource,
 };
 use atria_test_support::{PrivateBus, until};
 use tokio::task::LocalSet;
@@ -38,11 +39,19 @@ fn backends(session: &str, system: &PrivateBus) -> Backends {
         session_bus: session.to_owned(),
         system_bus: system.address.clone(),
         uid: USER,
+        compositor: None,
     }
 }
 
+/// What a `Logic` window that places the server wants.
+fn serving() -> DemandOf<Inhibit> {
+    Demand::default().place(IdleInhibitorServer)
+}
+
 fn start(session: &PrivateBus, system: &PrivateBus) -> Running {
-    Running::start(InhibitConfig::new(backends(&session.address, system)))
+    let running = Running::start(InhibitConfig::new(backends(&session.address, system)));
+    running.mailbox.demand(serving());
+    running
 }
 
 /// Runs a test on a `LocalSet`, where actors run.
@@ -57,7 +66,7 @@ fn published(running: &Running) -> InhibitState {
 
 /// What a window that shows the inhibitors wants: logind's locks followed.
 fn reading() -> DemandOf<Inhibit> {
-    Demand::default().read(InhibitView::INHIBITORS)
+    serving().read(IdleView::INHIBITORS)
 }
 
 async fn connect(bus: &PrivateBus) -> Connection {
@@ -107,6 +116,7 @@ fn screen_saver(application: &str, reason: &str) -> Inhibitor {
 fn nothing_held() -> InhibitState {
     InhibitState {
         serving: true,
+        inhibitors_available: true,
         ..InhibitState::default()
     }
 }
@@ -604,7 +614,7 @@ async fn logind_is_followed_only_while_a_window_reads_the_inhibitors() {
         assert_eq!(rows(&state), [("Chromium", "playing a video")]);
 
         // the read that follows the last one's end drops them
-        running.mailbox.demand(Demand::default());
+        running.mailbox.demand(serving());
         until(&mut running.snapshot, |state| state.inhibitors.is_empty()).await;
         logind.set_holders(&[]).await;
         logind
@@ -666,6 +676,7 @@ async fn inhibitors_survive_a_restart_of_the_run() {
         let (session, system) = (PrivateBus::start(), no_logind());
         let front = Cuttable::in_front_of(&session);
         let mut running = Running::start(InhibitConfig::new(backends(&front.address, &system)));
+        running.mailbox.demand(serving());
         running.until_available().await;
 
         let client = connect(&session).await;

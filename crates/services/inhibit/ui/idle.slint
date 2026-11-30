@@ -1,0 +1,90 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// Where an inhibitor comes from.
+export enum IdleInhibitorSource {
+    /// A program called `org.freedesktop.ScreenSaver.Inhibit`, which browsers and players do while
+    /// a video plays.
+    screen-saver,
+    /// logind holds an inhibitor lock for `idle` for this user's account, root or a system service.
+    /// Another account's lock isn't listed.
+    logind,
+}
+
+/// Something that keeps the session from idling.
+export struct IdleInhibitor {
+    /// Who asked: the `application` of `Inhibit`, or the `who` of the logind lock. Cut to 200
+    /// characters.
+    application: string,
+    /// Why: the `reason` of `Inhibit`, or the `why` of the logind lock. Cut to 200 characters.
+    reason: string,
+    /// Which interface it came through.
+    source: IdleInhibitorSource,
+}
+
+/// Whether the user has been idle, and what keeps the session from going idle: the compositor's
+/// idle notifications and the programs that inhibit through `org.freedesktop.ScreenSaver` or a
+/// logind lock.
+export global Idle {
+    /// Whether the service reaches the compositor and the compositor has `ext-idle-notify-v1` and a
+    /// seat to watch; `availability` is `not-supported` when it hasn't. `idle-for` is false while
+    /// it isn't. The inhibitors have their own `inhibitors-available`.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind can be
+    /// asked for its idle blocks. `inhibited` and `inhibitors` are empty while it isn't, and
+    /// `idle-for` then follows the compositor alone.
+    in property <bool> inhibitors-available;
+    /// Whether the shell serves `org.freedesktop.ScreenSaver`: only while an `IdleInhibitorServer`
+    /// is placed, and false while another program owns the name, which then gets the programs'
+    /// requests; the shell serves it when that program leaves.
+    in property <bool> serving;
+    /// Whether anything keeps the session from idling: `inhibitors` isn't empty. `idle-for` is
+    /// false while this is true.
+    ///
+    /// Kept current only while a counting window reads it.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <bool> inhibited;
+    /// Every inhibitor: the programs that called `org.freedesktop.ScreenSaver.Inhibit`, newest
+    /// first, then logind's locks that block `idle` and belong to this user's account, to root or
+    /// to a system service; another account's lock keeps nothing from idling. A program that leaves
+    /// the bus or calls `UnInhibit` leaves the list.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[IdleInhibitor]> inhibitors;
+    /// Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a
+    /// window's `inhibit-idle`, a program's `org.freedesktop.ScreenSaver` or logind lock), for
+    /// `timeout`: true from that long after the last input until the next input, false before the
+    /// compositor reports it, while the compositor lacks the protocol, while `inhibited`, and for a
+    /// timeout of 0.
+    ///
+    /// The answer arrives later: until it does, this returns `false`. A binding that calls this
+    /// asks while its window counts, and runs again when the answer changes. A call that an `||`,
+    /// `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback idle-for(timeout: duration) -> bool;
+    /// Used by `IdleInhibitorServer`; not for configs.
+    pure callback activity-idle-inhibitor-server() -> bool;
+}
+
+/// Serves `org.freedesktop.ScreenSaver` while it exists, so that browsers and players that call
+/// `Inhibit` keep the session from idling. Without it no program can inhibit through the shell, and
+/// `serving` is false.
+///
+/// It acts while it exists in a counting window.
+///
+/// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
+/// hidden layer window doesn't update.
+export component IdleInhibitorServer {
+    property <bool> active: Idle.activity-idle-inhibitor-server();
+    changed active => {}
+}

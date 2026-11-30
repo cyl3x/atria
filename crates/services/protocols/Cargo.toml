@@ -1,6 +1,6 @@
 [package]
 name = "atria-protocols"
-description = "The Wayland protocols service: windows, workspaces and idle on any compositor that has the protocols"
+description = "The Wayland protocols service: windows, workspaces and outputs on any compositor that has the protocols"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

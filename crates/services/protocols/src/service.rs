@@ -15,7 +15,6 @@
 
 use std::path::PathBuf;
 use std::task::Context;
-use std::time::Duration;
 
 use atria_core::ImageAnswer;
 
@@ -33,7 +32,6 @@ use crate::state::{
 use crate::view::capture::{self, CaptureView, Preview, PreviewEvery};
 use crate::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use crate::view::gamma::{self, GammaLease, GammaView};
-use crate::view::idle::{IdleFor, IdleView};
 use crate::view::input_method::{self, InputMethodKeyboard, InputMethodView};
 use crate::view::outputs::{self, OutputsView};
 use crate::view::toplevels::{self, ToplevelsView};
@@ -209,7 +207,6 @@ impl std::fmt::Debug for Protocols {
     state = ProtocolsState,
     global(view = ToplevelsView),
     global(view = WorkspacesView),
-    global(view = IdleView, queries(IdleFor)),
     global(view = OutputsView, failure = OutputFailureReason),
     global(view = ClipboardView, activities(ClipboardHistory)),
     global(
@@ -587,13 +584,6 @@ impl Protocols {
 impl Protocols {
     /// What the demand asks of the connection now. A pure function of the demand and the fields.
     fn wanted(&self, demand: &DemandOf<Self>) -> Demand {
-        let mut idle: Vec<Duration> = demand
-            .queries::<IdleFor>()
-            .map(|ask| ask.timeout)
-            .filter(|timeout| !timeout.is_zero())
-            .collect();
-        idle.sort();
-        idle.dedup();
         let shots: Vec<capture::Wanted> = demand
             .queries::<Preview>()
             .map(Preview::wanted)
@@ -616,7 +606,6 @@ impl Protocols {
                     .iter()
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
             workspaces: demand.reads(WorkspacesView::WORKSPACES),
-            idle: idle.into_iter().collect(),
             outputs: demand.reads(OutputsView::HEADS) || self.outputs_held,
             clipboard: demand.reads(ClipboardView::SELECTION),
             clipboard_history: demand
@@ -708,34 +697,14 @@ impl Protocols {
     /// that changes nothing else wakes no global.
     fn publish(&mut self, mut updates: Updates, ctx: &mut Ctx<Self>) {
         self.support.rest(&mut updates);
-        let idle = updates.idle.is_some();
         let frames = updates.capture.as_mut().map(|capture| {
             self.shots = std::mem::take(&mut capture.previews);
         });
         if !updates.is_empty() {
             ctx.update(|state| updates.into_state(state));
         }
-        if idle {
-            Self::answer_idle(ctx);
-        }
         if frames.is_some() {
             self.answer_previews(ctx);
-        }
-    }
-
-    /// Answers each timeout asked about from the idle state.
-    fn answer_idle(ctx: &mut Ctx<Self>) {
-        let queries: Vec<IdleFor> = ctx.demand().queries::<IdleFor>().cloned().collect();
-        for ask in queries {
-            let idle = {
-                let state = &ctx.published().idle;
-                state.supported == Some(true)
-                    && state
-                        .timeouts
-                        .iter()
-                        .any(|row| row.timeout == ask.timeout && row.idle)
-            };
-            ctx.answer(&ask, idle);
         }
     }
 
@@ -831,7 +800,6 @@ impl Protocols {
     fn bind(&mut self, wanted: &Demand, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.apply_demand(wanted);
         self.settle(ctx)?;
-        Self::answer_idle(ctx);
         self.answer_previews(ctx);
         Ok(())
     }
@@ -856,7 +824,9 @@ mod tests {
     use atria_core::definition::{AnyQuery, Demanded, Service as _, Wants, check_generated};
 
     use super::*;
-    use crate::state::{IdleState, IdleTimeout, OutputId};
+    use std::time::Duration;
+
+    use crate::state::OutputId;
     use crate::testing::EmptyCompositor;
     use crate::view::capture::{CaptureKind, CaptureTargetRef};
     use atria_core::definition::Length;
@@ -933,30 +903,12 @@ mod tests {
             let items = described(wants, vec![]);
             assert!(items.len() >= sources.len(), "{items:?}");
         }
-        let idle = vec![AnyQuery::new(IdleFor {
-            timeout: Duration::from_secs(5),
-        })];
-        assert_eq!(described(Wants::default(), idle).len(), sources.len() + 1);
-        let none = vec![AnyQuery::new(IdleFor {
-            timeout: Duration::ZERO,
-        })];
-        assert_eq!(
-            described(Wants::default(), none),
-            sources,
-            "a timeout of 0 is none"
-        );
     }
 
     #[tokio::test]
     async fn the_windows_demand_is_what_the_connection_is_asked_for() {
         let (mut protocols, mut ctx, _compositor) = started().await;
         let queries = vec![
-            AnyQuery::new(IdleFor {
-                timeout: Duration::from_secs(120),
-            }),
-            AnyQuery::new(IdleFor {
-                timeout: Duration::from_secs(60),
-            }),
             AnyQuery::new(preview("A", 160.0)),
             AnyQuery::new(preview("A", 320.0)),
             AnyQuery::new(PreviewEvery {
@@ -975,8 +927,6 @@ mod tests {
         let wanted = protocols.wanted(&demand(wants, queries));
 
         assert!(wanted.toplevels && !wanted.workspaces && !wanted.outputs && !wanted.clipboard);
-        let idle: Vec<_> = wanted.idle.iter().copied().collect();
-        assert_eq!(idle, [Duration::from_secs(60), Duration::from_secs(120)]);
         assert_eq!(wanted.clipboard_history, Some(4096));
         assert_eq!(
             wanted.previews,
@@ -1052,40 +1002,6 @@ mod tests {
         let ended = protocols.wanted(&demand(Wants::default(), vec![]));
         assert_eq!(ended.gamma.all, Some(crate::Tint::new(4500, 1.0)));
         assert!(!ended.gamma_leased);
-    }
-
-    #[tokio::test]
-    async fn an_idle_ask_is_answered_from_the_state_the_compositor_gave() {
-        let (_protocols, mut ctx, _compositor) = started().await;
-        let ask = |seconds| IdleFor {
-            timeout: Duration::from_secs(seconds),
-        };
-        ctx.set_demand(demand(
-            Wants::default(),
-            vec![AnyQuery::new(ask(120)), AnyQuery::new(ask(600))],
-        ));
-        let state = ProtocolsState {
-            idle: std::sync::Arc::new(IdleState {
-                supported: Some(true),
-                timeouts: vec![
-                    IdleTimeout {
-                        timeout: Duration::from_secs(120),
-                        idle: true,
-                    },
-                    IdleTimeout {
-                        timeout: Duration::from_secs(600),
-                        idle: false,
-                    },
-                ],
-            }),
-            ..ProtocolsState::default()
-        };
-        ctx.publish(state);
-
-        Protocols::answer_idle(&mut ctx);
-
-        assert_eq!(ctx.answer_of(&ask(120)), Some(&true));
-        assert_eq!(ctx.answer_of(&ask(600)), Some(&false));
     }
 
     #[tokio::test]
