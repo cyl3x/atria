@@ -9,7 +9,8 @@ use atria_core::definition::Shape;
 use atria_lease::Held;
 
 /// A notification's id: what `Notify` returned to the application, and what the server's signals
-/// carry. Never 0. Ids aren't reused: they continue across restarts.
+/// carry. Never 0. The counter continues across restarts; an id is handed out again only after it
+/// wraps past `u32::MAX`, and never while the server keeps that notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Shape)]
 #[shape(transparent)]
 pub struct NotificationId(pub u32);
@@ -29,10 +30,10 @@ pub struct NotificationsState {
     /// updates doesn't move.
     pub notifications: Vec<Notification>,
     /// The rows of the banner list, newest first: the notifications whose
-    /// [`banner`](Notification::banner)
-    /// is set, and those whose banner left within the linger a window placed
-    /// (`NotificationLinger`), in their places, with [`leaving`](Notification::leaving) set.
-    /// A leaving one that was dismissed is no longer in `notifications`.
+    /// [`banner`](Notification::banner) is set, and those whose banner left within the linger a
+    /// placed [`NotificationLinger`](crate::NotificationLinger) asks for, in their places, with
+    /// [`leaving`](Notification::leaving) set. A leaving one that was dismissed is no longer in
+    /// `notifications`.
     pub banners: Vec<Notification>,
     /// Whether do-not-disturb is on: new notifications go to the history without a banner, except
     /// critical ones. Kept across restarts.
@@ -72,7 +73,8 @@ pub struct Notification {
     /// When it arrived, or when it was last replaced.
     pub timestamp: SystemTime,
     /// The image to show, from the first hint present and valid of `image-data`, `image_data`,
-    /// `image-path`, and `icon_data`, the specification's order of precedence.
+    /// `image-path`, and `icon_data`, the specification's order of precedence. Pixels are dropped
+    /// when a cap closes the notification, so the history doesn't hold them.
     pub image: Option<Image>,
     /// The inline reply the application offers (the `inline-reply` extension). `None` once the
     /// notification is closed, as for [`actions`](Self::actions).

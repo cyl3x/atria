@@ -52,7 +52,7 @@ pub(crate) struct Incoming {
     /// one that may replace or close it. `None` for the shell's own, and until the server sets it.
     pub(crate) sender: Option<String>,
     /// Who sent it, as far as is known; [`Origin::SandboxedApp`] is only found out for a call that
-    /// names a file or replaces a notification, which is what it changes
+    /// [`needs_sandbox_check`](Self::needs_sandbox_check), which is what it changes
     /// ([`restrict_for_sandbox`](Self::restrict_for_sandbox)).
     pub(crate) origin: Origin,
     pub(crate) app_name: String,
@@ -103,7 +103,7 @@ impl Incoming {
 }
 
 impl Incoming {
-    /// Whether it matters if the caller is sandboxed: it names a file or an application, replaces a
+    /// Whether it matters if the caller is sandboxed: it names a file or a desktop entry, replaces a
     /// notification, or carries a synchronous tag, which replaces one.
     pub(crate) fn needs_sandbox_check(&self) -> bool {
         self.replaces.is_some()
@@ -325,8 +325,8 @@ impl RawImage {
     ///
     /// Each row starts `rowstride` bytes after the one before; rows may be padded, and `GdkPixbuf`
     /// doesn't pad the last one. `None` for an image the fields don't describe consistently:
-    /// a side of 0 or less, other than 8 bits per sample, an alpha channel without 4 channels, a
-    /// rowstride shorter than a row, or too little data.
+    /// a side of 0 or less, other than 8 bits per sample, other than 3 channels without alpha or
+    /// 4 channels, a rowstride shorter than a row, or too little data.
     fn normalize(&self) -> Option<Pixels> {
         let width = u32::try_from(self.width).ok().filter(|&width| width > 0)?;
         let height = u32::try_from(self.height)
