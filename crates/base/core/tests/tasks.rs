@@ -428,6 +428,15 @@ mod tests {
         .await;
     }
 
+    #[test]
+    fn a_task_once_is_there_while_it_runs() {
+        let mut ctx = Ctx::<Probe>::detached();
+        assert!(!ctx.has_task("once"));
+        ctx.task_once("once", async |_: ActorRef<Probe>| {});
+        assert!(ctx.has_task("once"));
+        assert!(!ctx.has_task("other"));
+    }
+
     #[tokio::test]
     async fn a_busy_task_doesnt_starve_an_action() {
         local(async {

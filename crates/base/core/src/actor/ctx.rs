@@ -527,6 +527,11 @@ impl<S: Actor> Ctx<S> {
         }
     }
 
+    /// Whether a task started with `key` by [`task_once`](Self::task_once) still runs or waits.
+    pub fn has_task<K: Hash + Eq + fmt::Debug + 'static>(&self, key: K) -> bool {
+        self.tasks.has_once(&Lane::of(key))
+    }
+
     fn start_task<O, F>(&mut self, lane: Option<Lane>, once: Option<Lane>, flow: F)
     where
         O: Outcome<S::Error>,
