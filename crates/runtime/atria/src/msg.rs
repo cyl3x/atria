@@ -227,7 +227,7 @@ fn elements_table(elements: &[ipc::Element]) -> String {
 }
 
 /// `0.1.0 (protocol 1)`.
-fn version_line(version: &str, protocol: Option<u32>) -> String {
+pub(crate) fn version_line(version: &str, protocol: Option<u32>) -> String {
     match protocol {
         Some(protocol) => format!("{version} (protocol {protocol})"),
         None => version.to_owned(),
@@ -428,7 +428,7 @@ fn names(listing: &Listing) -> String {
 
 /// Writes `line` to `out` and returns `code`, or a failure when writing fails. Not `println!`,
 /// which panics when stdout is closed.
-fn print(mut out: impl Write, line: impl Display, code: ExitCode) -> ExitCode {
+pub(crate) fn print(mut out: impl Write, line: impl Display, code: ExitCode) -> ExitCode {
     if writeln!(out, "{line}").is_ok() {
         code
     } else {

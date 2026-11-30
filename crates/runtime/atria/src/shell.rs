@@ -1084,6 +1084,7 @@ impl Runtime {
                 | ipc::Request::Status
                 | ipc::Request::Reload
                 | ipc::Request::Version
+                | ipc::Request::Log
         ) {
             self.finish_load();
         }
@@ -1113,6 +1114,7 @@ impl Runtime {
             ipc::Request::Version => {
                 return ipc::Response::version(env!("CARGO_PKG_VERSION").to_owned());
             }
+            ipc::Request::Log => return ipc::Response::value(crate::recent_log::answer()),
             ipc::Request::List => {
                 return ipc::Response::listing(self.surfaces.listing());
             }

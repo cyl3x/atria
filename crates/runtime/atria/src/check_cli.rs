@@ -6,7 +6,7 @@
 
 use std::{io::Write, path::PathBuf, process::ExitCode};
 
-use atria::{Measured, ShellBuilder};
+use atria::{Checked, Lint, Measured, ShellBuilder};
 
 use crate::stats_text;
 
@@ -22,19 +22,18 @@ const PROBLEMS: u8 = 1;
 /// Exit code: no config directory to look at.
 const USAGE: u8 = 2;
 
-/// Checks the config in `dir` and prints its problems and lints on stderr, and with `with_stats`
-/// its numbers on stdout. With `deny_warnings`, a lint fails the check as a problem does.
-pub(crate) fn run(
+/// What [`atria::Shell::check`] and [`atria::Shell::lint`] find in the config in `dir`, or the
+/// reason there is nothing to check.
+pub(crate) fn check(
     shell: ShellBuilder,
     dir: Option<PathBuf>,
     with_stats: bool,
-    deny_warnings: bool,
-) -> ExitCode {
+) -> Result<(Checked, Vec<Lint>), String> {
     let shell = match dir {
         Some(dir) => shell.config_dir(dir),
         None => shell,
     };
-    let checked = shell
+    shell
         .build()
         .and_then(|shell| {
             let checked = if with_stats {
@@ -45,8 +44,18 @@ pub(crate) fn run(
             let lints = shell.lint()?;
             Ok((checked, lints))
         })
-        .map_err(|error| format!("error: {error}"));
-    let (checked, lints) = match checked {
+        .map_err(|error| format!("error: {error}"))
+}
+
+/// Checks the config in `dir` and prints its problems and lints on stderr, and with `with_stats`
+/// its numbers on stdout. With `deny_warnings`, a lint fails the check as a problem does.
+pub(crate) fn run(
+    shell: ShellBuilder,
+    dir: Option<PathBuf>,
+    with_stats: bool,
+    deny_warnings: bool,
+) -> ExitCode {
+    let (checked, lints) = match check(shell, dir, with_stats) {
         Ok(found) => found,
         Err(line) => return report(&[line], USAGE),
     };

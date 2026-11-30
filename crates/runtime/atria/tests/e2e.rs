@@ -4154,6 +4154,9 @@ mod raster;
 #[path = "e2e/rates.rs"]
 mod rates;
 
+#[path = "e2e/report.rs"]
+mod report;
+
 #[path = "e2e/reveal.rs"]
 mod reveal;
 
