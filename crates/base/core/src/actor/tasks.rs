@@ -608,4 +608,45 @@ mod tests {
         let mut cx = Context::from_waker(Waker::noop());
         assert_eq!(ctx.tasks.poll_ready(&mut cx), Poll::Pending);
     }
+
+    mod properties {
+        use std::task::Waker;
+
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            /// Tasks of any number of steps, each a `with` or an `until` that holds at once: the loop
+            /// is ready only while a task is left, however many turns they take.
+            #[test]
+            fn the_loop_is_ready_only_while_a_task_is_left(
+                tasks in vec(vec(any::<bool>(), 0..20), 0..5),
+            ) {
+                let (mut probe, mut ctx) = (Probe::default(), Ctx::<Probe>::detached());
+                for steps in tasks {
+                    ctx.task(async move |actor: ActorRef<Probe>| {
+                        for with in steps {
+                            if with {
+                                actor.with(|_: &mut Probe, _| Ok(())).await;
+                            } else {
+                                actor.until(|_: &Probe| Some(())).await;
+                            }
+                        }
+                    });
+                }
+                let mut cx = Context::from_waker(Waker::noop());
+                for _ in 0..64 {
+                    drive(&mut probe, &mut ctx).unwrap();
+                    let ready = ctx.tasks.poll_ready(&mut cx).is_ready();
+                    prop_assert_eq!(ready, !ctx.tasks.is_empty());
+                    if ctx.tasks.is_empty() {
+                        return Ok(());
+                    }
+                }
+                prop_assert!(false, "the tasks never ended");
+            }
+        }
+    }
 }
