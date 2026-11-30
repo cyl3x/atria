@@ -107,7 +107,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 - [`GammaOutput`](GammaOutput.md): One output and the tint it has.
 - [`Gamma`](Gamma.md): The colour temperature and brightness of the outputs (night light), on any compositor with `wlr-gamma-control`, from the protocols service.
-- [`GammaLease`](GammaLease.md): Tints every output without a tint of its own while it exists, also while every bar is hidden (a dimmed screen must not light up behind a fullscreen window), and puts the tint all outputs had back when it goes: the one `set-all` gave, or none.
+- [`GammaLease`](GammaLease.md): Tints every output without a tint of its own while it exists.
 
 ## greetd.slint
 

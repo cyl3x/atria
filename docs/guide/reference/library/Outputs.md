@@ -35,14 +35,14 @@ bound until they are applied or discarded.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set-enabled(output-id: string, enabled: bool)` | setter on `output-id` | Stages turning the output on or off. At least one output has to stay on. |
-| `callback set-mode(output-id: string, mode-id: string)` | setter on `output-id` | Stages a mode of the output, by `OutputMode.id`. |
-| `callback set-scale(output-id: string, scale: float)` | setter on `output-id` | Stages the output's scale, above 0. |
-| `callback set-transform(output-id: string, transform: OutputTransform)` | setter on `output-id` | Stages rotating or flipping the output. |
-| `callback set-position(output-id: string, x: int, y: int)` | setter on `output-id` | Stages moving the output's top-left corner in logical pixels. |
-| `callback set-adaptive-sync(output-id: string, enabled: bool)` | setter on `output-id` | Stages adaptive sync on or off. |
+| `callback set-enabled(output-id: string, enabled: bool)` | setter on `output-id` | Stages turning the output `output-id` on or off. At least one output has to stay on. |
+| `callback set-mode(output-id: string, mode-id: string)` | setter on `output-id` | Stages the mode `mode-id` (`OutputMode.id`) of the output `output-id`. |
+| `callback set-scale(output-id: string, scale: float)` | setter on `output-id` | Stages the scale of the output `output-id`, above 0. |
+| `callback set-transform(output-id: string, transform: OutputTransform)` | setter on `output-id` | Stages rotating or flipping the output `output-id`. |
+| `callback set-position(output-id: string, x: int, y: int)` | setter on `output-id` | Stages moving the top-left corner of the output `output-id` to `x` and `y`, in logical pixels. |
+| `callback set-adaptive-sync(output-id: string, enabled: bool)` | setter on `output-id` | Stages adaptive sync of the output `output-id` on or off. |
 | `callback test()` | command | Asks the compositor whether it would take the staged changes, without applying them. Its attempt (`test-attempt`) is `busy` until the compositor answers, then `done` if it would take them, or `failed`: `refused`, `outdated` (the outputs changed meanwhile: try again), `invalid` (nothing staged, an unknown output or mode, a scale of 0 or less, no output left on), `not-allowed` (a `test` or an `apply` is out, or waits for its confirmation). |
-| `callback apply(confirm-within: duration)` | command | Tests the staged changes and applies them as one transaction. With a timeout above 0 the new setup is taken back unless `confirm` is called within it; 0 keeps it at once. Its attempt (`apply-attempt`) is `busy` until the new setup is in effect, then `done` (`status` is `confirming` while it waits for the confirmation), or `failed` as `test-attempt` is, with `not-allowed` while an earlier `test` or `apply` is out or waits for its confirmation. One sent while the service is unavailable fails `unavailable` at once. |
+| `callback apply(confirm-within: duration)` | command | Tests the staged changes and applies them as one transaction.<br><br>With a `confirm-within` above 0 the new setup is taken back unless `confirm` is called within it; 0 keeps it at once. Its attempt (`apply-attempt`) is `busy` until the new setup is in effect, then `done` (`status` is `confirming` while it waits for the confirmation), or `failed` as `test-attempt` is, with `not-allowed` while an earlier `test` or `apply` is out or waits for its confirmation. One sent while the service is unavailable fails `unavailable` at once. |
 | `callback confirm()` | command | Keeps the new setup that waits for its confirmation. |
 | `callback revert()` | command | Takes the new setup that waits for its confirmation back, now. |
 | `callback discard()` | command | Drops the staged changes. |
