@@ -192,7 +192,7 @@ The same service in the `#[service]` form, which the rest of this section descri
 
 ```rust
 #[service(state = BluetoothState, view = BluetoothView, failure = BluetoothFailureReason,
-          activities(BluetoothPairingAgent, BluetoothDiscovery), lane = Lane)]
+          activities(BluetoothPairingAgent, BluetoothDiscovery))]
 impl Bluetooth {
     async fn start(config: &BluetoothConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> { … }
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> { … }
@@ -201,7 +201,7 @@ impl Bluetooth {
 }
 ```
 
-**Attributes of `#[service]`:** `state` and `view` (required); `functions(…)`, `queries(…)`, `activities(…)`, `events(…)`; `failure = Reason` (the reason type of the attempts, required by a global that has one); `wait = "5s"` (how long a call waits while the service is unavailable, 10 s by default); `lane = L` (what `ctx.spawn_in` orders calls by, `()` by default); `name = "…"` (the kebab case of the type by default; it is the service's name in `msg stats`); `queue = n` (how many actions may wait, 16 by default; a full queue drops the newest, logged). For several globals over one actor, declare each as `global(view = V, failure = Reason, functions(…), queries(…), activities(…), events(…))`; the first is the default.
+**Attributes of `#[service]`:** `state` and `view` (required); `functions(…)`, `queries(…)`, `activities(…)`, `events(…)`; `failure = Reason` (the reason type of the attempts, required by a global that has one); `wait = "5s"` (how long a call waits while the service is unavailable, 10 s by default); `name = "…"` (the kebab case of the type by default; it is the service's name in `msg stats`); `queue = n` (how many actions may wait, 16 by default; a full queue drops the newest, logged). For several globals over one actor, declare each as `global(view = V, failure = Reason, functions(…), queries(…), activities(…), events(…))`; the first is the default.
 
 **One service per global name.** Two registered services that declare the same global are refused, so a global that several services provide (`Compositor`) has its view, actions and state shape in a shared crate, and each service's crate implements `Project<ItsState>` for it. The runtime picks one backend at build time from the environment. A global that must stay available beside it (`Sway`) lives on the service that is registered whenever the first is the default.
 
@@ -209,7 +209,7 @@ impl Bluetooth {
 
 **`work_for`** is a pure function of `&self` and the demand: quick, no side effects, and **no read of the clock**. A deadline comes from a field, never from `Instant::now()`: a read of the clock would move the timer at every call. It is called after every handler and demand change and again until the work settles.
 
-**Handlers** are plain `fn` or `async fn` and return `()` or `Result<(), Error>`. The handler of a call's result (`spawn`, `spawn_in`) or of a source, stream or held item always takes `ctx`; only an `#[action]` may leave it out. Make a handler an `async fn` only when it awaits (clippy's `unused_async` otherwise). Every other method stays where it is: put the handlers of sources, timers and call results in a plain `impl` block below the service block.
+**Handlers** are plain `fn` or `async fn` and return `()` or `Result<(), Error>`. The handler of a value (an action, a call's result, a source's item) may leave out `ctx`; a timer's, a held item's and a process's takes it. `spawn_in(lane, …)` takes any hashable value as the lane. Make a handler an `async fn` only when it awaits (clippy's `unused_async` otherwise). Every other method stays where it is: put the handlers of sources, timers and call results in a plain `impl` block below the service block.
 
 **`wait_for_backend(config, cause)`** resolves once the backend whose absence ended a run with `Recovery::Unavailable` is back: its bus name has an owner, its socket exists. `cause` is the error that ended the run, so a service with several backends waits for the one that was missing. It must resolve at once when the backend is already back: subscribe to the change before checking the current state.
 
@@ -249,7 +249,7 @@ fn work(&self, needs: &Needs<Self>) -> Work<Self> {
 | `hold_for(name, key, start, stop)` | one per key; a new key stops the old one first | `(&mut self, &key, ctx)` each |
 | `process(name, key, process, h)` | a followed program, stopped off the actor | `h(&mut self, &key, ProcessEvent, ctx)` |
 
-An item is the same item while its kind, name and key are; declaring one twice keeps the later declaration. `every` and `every_for` take `.on_stop(h)`. An item's static name is its name in `msg stats`. Handlers are functions of the actor (`Self::x`); a closure must name its parameters' types and capture nothing. A `PollNext` in an `Option` is polled again after the actor's next turn, so only a field the actor itself changes may be one.
+An item is the same item while its kind, name and key are; declaring one twice keeps the later declaration. `every`, `every_with` and `every_for` take `.on_stop(h)`. An item's static name is its name in `msg stats`. Handlers are functions of the actor (`Self::x`); a closure must name its parameters' types and capture nothing. A `PollNext` in an `Option` is polled again after the actor's next turn, so only a field the actor itself changes may be one.
 
 **Needs:** `needs.reads(View::FIELD)` and `needs.rate(View::FIELD)` for a `watched` or `rate` field of any of the service's globals, `needs.queries::<Q>()` and `needs.placed::<A>()`; a handler and `start` read the same through `ctx.needs()`. A field that copies another (`#[view(from = keyboards)]`) counts as a read of it. A test builds needs with `Needs::default().read(View::FIELD)`, `.read_every(…)`, `.query(…)` and `.place(…)`.
 
@@ -262,7 +262,9 @@ An item is the same item while its kind, name and key are; declaring one twice k
 | `publish(state)` | publishes once the handler returns; moves the state; an equal state wakes nobody |
 | `update(\|s\| …)` | changes the state in place, copying once while the windows hold the old one |
 | `published()` | the state published last |
-| `demand()` | the joined demand the work was last reconciled for (empty in `start`) |
+| `needs()` | what the windows need, as of the last reconcile; in `start`, as of the run's start |
+| `task(flow)`, `task_in(lane, flow)`, `task_once(key, flow)` | runs a flow of `with` and `until` steps on the actor's turns; `task_in` runs one per lane, a newer one replacing the one that waits; `task_once` drops the flow while one with its key runs |
+| `has_task(key)` | whether a `task_once` with the key runs or waits |
 | `answer(&query, answer)`, `answer_of(&query)` | answers a query, reads an answer (`Snapshot::answer_of` too) |
 | `fail(&query, failure)`, `failure_of::<R>(&query)` | fails a query that can fail, reads why as a `Failure<R>`; the last answer stays |
 | `attempt()`, `begin_attempt::<View, _, _>(&action)` | the attempt of the action that runs, to end later (once per handler); an attempt the service began itself |
@@ -292,7 +294,7 @@ impl Recover for Error {
 ```
 
 - **`Retry`:** a transient failure; the service restarts after a capped exponential backoff.
-- **`Unavailable`:** the backend is not there; the service is marked unavailable and restarts once `wait_for_backend` resolves. `Recover::reason` overrides the reason a config sees (`not configured`, `in use`, …) where the class and a refused access do not say it.
+- **`Unavailable`:** the backend is not there; the service is marked unavailable and restarts once `retry_when` says the backend is back. `Recover::reason` overrides the reason a config sees (`not configured`, `in use`, …) where the class and a refused access do not say it.
 - **`Backoff`:** a work item's error backs off that item alone. Anywhere else it is `Retry`.
 - **A panic** in a handler, a source or a work item is caught and treated as `Retry`; the next run starts from fresh state.
 - **A refusal is not an error.** A handler of an action with an attempt that can't do what was asked returns `Err(Failure::new(reason, detail))`: the attempt fails and the run goes on. An error through `?` ends the run, and fails the attempt `unavailable`. `atria_dbus::failure(&error)` maps a D-Bus error to the shared reasons.
