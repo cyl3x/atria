@@ -1,4 +1,4 @@
-//! The published states: windows, workspaces and idle timeouts, as plain data.
+//! The published states: windows, workspaces, outputs and the rest, as plain data.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -91,26 +91,6 @@ pub struct WorkspacesState {
     pub supported: Option<bool>,
     /// The workspaces in the order the compositor announced them, which is not sorted.
     pub workspaces: Vec<Workspace>,
-}
-
-/// One idle timeout a window asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IdleTimeout {
-    /// How long without keyboard or pointer input, and without anything inhibiting idle (a video
-    /// playing), before the compositor calls the user idle.
-    pub timeout: Duration,
-    /// Whether the compositor called the user idle after `timeout` and hasn't said they are back.
-    pub idle: bool,
-}
-
-/// The idle timeouts being watched.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct IdleState {
-    /// Whether the compositor has `ext-idle-notify-v1` and a seat to watch, once the service has read its globals;
-    /// `None` before that, or while it can't connect.
-    pub supported: Option<bool>,
-    /// One per timeout wanted, shortest first.
-    pub timeouts: Vec<IdleTimeout>,
 }
 
 /// The gamma tables of the outputs.
@@ -645,8 +625,6 @@ pub struct ProtocolsState {
     pub toplevels: Arc<ToplevelsState>,
     /// The workspaces.
     pub workspaces: Arc<WorkspacesState>,
-    /// The idle timeouts.
-    pub idle: Arc<IdleState>,
     /// The outputs.
     pub outputs: Arc<OutputsState>,
     /// The clipboard.

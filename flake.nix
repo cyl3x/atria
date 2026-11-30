@@ -308,13 +308,29 @@
         RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
         ATRIA_TEST_PAM_MODULES = pamModules;
       };
+
+      # the dev shell with the environment the Nix `tests`, `docs` and `e2e` checks run in, for the pull requests' cargo jobs (tools/ci-cargo.sh)
+      ciShell = devShell.overrideAttrs (old: {
+        __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+        LP_NUM_THREADS = "4";
+        MALLOC_ARENA_MAX = "2";
+        LIBGL_ALWAYS_SOFTWARE = "1";
+        TZDIR = "${pkgs.tzdata}/share/zoneinfo";
+        ATRIA_TEST_TRAY_INDICATOR = import ./crates/services/tray/tests/indicator.nix { inherit pkgs; };
+        ATRIA_TEST_TIMING = "report";
+        ATRIA_TEST_TIMEOUT_MS = "30000";
+        ATRIA_XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
+        # the session's screenshot tool, which the Nix check takes from sessionTools
+        nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.grim ];
+      });
     in {
-      inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell devShell;
+      inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell devShell ciShell;
 
       # what every check builds first, and the dev shell's slint tools, which take an hour to build from source
-      ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless slintLsp slintViewer; };
-      # CI keys its store cache on this derivation, which only manifests, the lock files, the build setup and the slint tools change
-      ciKey = pkgs.linkFarm "atria-ci-key" { inherit cargoArtifacts slintLsp slintViewer; };
+      ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless slintLsp slintViewer ciShell; };
+      # CI keys its store cache on this derivation, which only manifests, the lock files, the build setup, the slint tools and the cargo jobs' shell change
+      ciKey = pkgs.linkFarm "atria-ci-key" { inherit cargoArtifacts slintLsp slintViewer ciShell; };
 
       checks = {
         # the wrapper's build runs shellcheck
@@ -539,18 +555,22 @@
     });
 
     # build tools for CI and iteration, kept out of `nix flake show`; `nix build .#ci-deps`, `.#fast-checks` and `.#options-doc` still resolve
-    legacyPackages = forEachSystem (pkgs: {
+    legacyPackages = forEachSystem (pkgs: let
+      matrixOf = skipped: let
+        all = lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system};
+        alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
+      in map (name: { inherit name; checks = [ name ]; }) (lib.subtractLists skipped alone)
+        ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ skipped) all; } ];
+    in {
       ci-deps = (build pkgs).ciDeps;
       # `tools/update-reference.sh --options` builds it
       options-doc = (import ./nix/options-doc.nix { inherit pkgs self nixpkgs home-manager; }).package;
-      # CI keys its store cache on depsDrv, and runs this matrix: the slow checks each get a runner, every other check shares one, so a new check lands in CI by itself
+      # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, every other check shares one, so a new check lands in CI by itself
       ci = {
         depsDrv = (build pkgs).ciKey.drvPath;
-        matrix = let
-          all = lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system};
-          alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
-        in map (name: { inherit name; checks = [ name ]; }) alone
-          ++ [ { name = "rest"; checks = lib.subtractLists alone all; } ];
+        matrix = matrixOf [];
+        # pull requests run these with cargo in the dev shell (tools/ci-cargo.sh) from `main`'s cached target
+        pullRequestMatrix = matrixOf [ "clippy" "tests" "e2e" "docs" ];
       };
       # for the walks of docs/testing.md: `nix build .#legacyPackages.x86_64-linux.walks`, then `PATH=$PWD/result/bin:$PATH`
       lock-shell = (build pkgs).lockShell;
@@ -574,6 +594,7 @@
 
     devShells = forEachSystem (pkgs: {
       default = (build pkgs).devShell;
+      ci = (build pkgs).ciShell;
     });
   };
 }

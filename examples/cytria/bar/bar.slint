@@ -29,7 +29,7 @@ import { ThemedWindow } from "../lib/window.slint";
 import { TrayItems } from "../panels/tray.slint";
 import { Levels } from "../levels.slint";
 import { CustomModule, CustomPosition, Settings } from "../settings.slint";
-import { Menus, OutputFocus, Panels, State } from "../state.slint";
+import { Menus, Panels, State } from "../state.slint";
 import { Motion, Style } from "../style.slint";
 import { Palette } from "std-widgets.slint";
 
@@ -52,7 +52,7 @@ component Custom inherits HorizontalLayout {
         pad: root.module.position == CustomPosition.left ? Style.tool-padding : Style.module-padding;
         min-chars: root.module.min-chars;
         clicked(button) => {
-            if button == PointerEventButton.left && root.module.click != "" { Exec.spawn(["sh", "-c", root.module.click]); }
+            if button == PointerEventButton.left && root.module.click != "" { Exec.shell(root.module.click); }
         }
     }
 }
@@ -196,7 +196,7 @@ export component Bar inherits ThemedWindow {
     property <bool> drawer-flush: root.holds-panel && State.panel != "" && State.panel-flush;
 
     // the focused output's bar publishes its islands for the OSD and the notification popups
-    property <bool> focused-here: OutputFocus.focused(Screen.name);
+    property <bool> focused-here: Screen.focused;
     function publish-focus() {
         State.focus-output = Screen.name;
         State.focus-centre = root.island-centre;

@@ -1,5 +1,5 @@
-//! Searching the applications: a fuzzy match over what an entry says about itself, and a boost for
-//! what the user launches often and lately.
+//! Scoring a text against the applications: a fuzzy match over what an entry says about itself, and
+//! a boost for what the user launches often and lately. [`launch`](crate::launch) orders by it.
 //!
 //! It runs on the UI thread while a binding is evaluated, so it reads the prepared index of each
 //! application and allocates nothing per application.
@@ -32,38 +32,6 @@ pub(crate) struct Searcher {
 }
 
 impl Searcher {
-    /// The applications that match `text`, best first, at most `limit` of them (0: all). Every
-    /// word of `text` has to match some field of an application. An empty `text` matches all, the
-    /// most used first. Ties keep the order of `applications`, which is by name. `now` is in
-    /// seconds since the Unix epoch.
-    pub(crate) fn search<'a>(
-        &mut self,
-        applications: &'a [Application],
-        text: &str,
-        limit: usize,
-        now: i64,
-    ) -> Vec<&'a Application> {
-        let pattern = atria_core::fuzzy::pattern(text);
-        let mut ranked: Vec<(f64, &Application)> = applications
-            .iter()
-            .filter_map(|application| {
-                let fuzzy = if pattern.atoms.is_empty() {
-                    0.0
-                } else {
-                    self.fuzzy(&pattern, application)?
-                };
-                Some((fuzzy + frecency(application, now), application))
-            })
-            .collect();
-        ranked.sort_by(|left, right| right.0.total_cmp(&left.0));
-        let found = ranked.into_iter().map(|(_score, application)| application);
-        if limit == 0 {
-            found.collect()
-        } else {
-            found.take(limit).collect()
-        }
-    }
-
     /// The score of something that has no prepared index, from its title, detail and keywords
     /// ([`scored`]); `None` when a word matches none of them. `buffer` holds the UTF-32 copy.
     pub(crate) fn fuzzy_text(
@@ -159,6 +127,8 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::ApplicationsState;
+    use crate::launch::Ranker;
 
     const NOW: i64 = 1_800_000_000;
     const DAY: i64 = 86_400;
@@ -174,18 +144,22 @@ mod tests {
     }
 
     fn found(applications: &[Application], text: &str, limit: usize) -> Vec<String> {
-        Searcher::default()
-            .search(applications, text, limit, NOW)
+        let state = ApplicationsState {
+            applications: applications.to_vec(),
+            ..ApplicationsState::default()
+        };
+        Ranker::default()
+            .applications(&state, text, limit, NOW)
             .into_iter()
             .map(|application| application.id.clone())
             .collect()
     }
 
     #[test]
-    fn an_empty_text_lists_everything_in_the_given_order() {
+    fn an_empty_text_lists_everything_by_title() {
         let applications = [application("b", "Beta"), application("a", "Alpha")];
-        assert_eq!(found(&applications, "", 0), ["b", "a"]);
-        assert_eq!(found(&applications, "  ", 1), ["b"]);
+        assert_eq!(found(&applications, "", 0), ["a", "b"]);
+        assert_eq!(found(&applications, "  ", 1), ["a"]);
     }
 
     #[test]
@@ -344,8 +318,12 @@ mod tests {
                 application.indexed(&[format!("{first}-keyword"), format!("{second}-keyword")])
             })
             .collect();
-        let mut searcher = Searcher::default();
-        searcher.search(&applications, "warm", 8, NOW);
+        let state = ApplicationsState {
+            applications,
+            ..ApplicationsState::default()
+        };
+        let mut ranker = Ranker::default();
+        ranker.applications(&state, "warm", 8, NOW);
         let texts = ["f", "fir", "firefox", "term 4", "calc", "xyz"];
         let rounds: u32 = 20;
         // the fastest round: a machine busy with other builds slows some rounds, not all
@@ -353,7 +331,7 @@ mod tests {
             .map(|_round| {
                 let started = Instant::now();
                 for text in texts {
-                    searcher.search(&applications, text, 8, NOW);
+                    ranker.applications(&state, text, 8, NOW);
                 }
                 started.elapsed()
             })

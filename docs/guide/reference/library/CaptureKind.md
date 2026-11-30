@@ -11,4 +11,4 @@ import { CaptureKind } from "@atria/capture.slint";
 ## Values
 
 - `output`: All of an output; the target's `name` is the output's name, such as `DP-1`.
-- `toplevel`: One window; the target's `name` is the `id` of its row in `Toplevels`, which must be read for the window to be known.
+- `toplevel`: One window; the target's `id` is a window's `id`, as `Compositor.windows` and `Toplevels` have it.

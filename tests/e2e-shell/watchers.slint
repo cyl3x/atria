@@ -7,8 +7,7 @@ import { Logic } from "@atria/lib.slint";
 import { BluetoothPairingAgent } from "@atria/bluetooth.slint";
 import { ClipboardHistory } from "@atria/clipboard.slint";
 import { GammaLease } from "@atria/gamma.slint";
-import { Idle } from "@atria/idle.slint";
-import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { Idle, IdleInhibitorServer } from "@atria/idle.slint";
 import { InputMethodKeyboard } from "@atria/inputmethod.slint";
 import { Lock } from "@atria/lock.slint";
 import { NetworkSecretAgent } from "@atria/network.slint";
@@ -21,6 +20,7 @@ import { State } from "state.slint";
 
 export component Watchers inherits Logic {
     NotificationServer { }
+    IdleInhibitorServer { }
     TrayWatcher { }
     PolkitAgent { }
     PinentryAgent { }
@@ -35,9 +35,8 @@ export component Watchers inherits Logic {
 
     // dim after two minutes, lock after ten, neither while something inhibits idle (a video
     // playing); the dim lasts while the lease element exists
-    // the call comes first: a short-circuit that skips it stops watching its timeout
-    property <bool> idle-dim: Idle.idle-for(120s) && !IdleInhibitors.inhibited;
-    property <bool> idle-lock: Idle.idle-for(600s) && !IdleInhibitors.inhibited;
+    property <bool> idle-dim: Idle.idle-for(120s);
+    property <bool> idle-lock: Idle.idle-for(600s);
     if root.idle-dim: GammaLease { temperature: 6500; brightness: 0.4; }
     changed idle-lock => {
         if root.idle-lock { Lock.lock(); }

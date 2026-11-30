@@ -3,7 +3,6 @@
 import { Lists, Screen } from "@atria/lib.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Idle } from "@atria/idle.slint";
-import { IdleInhibitors } from "@atria/idleinhibitors.slint";
 import { Sway } from "@atria/sway.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "theme.slint";
@@ -63,7 +62,7 @@ export component WorkspacePills inherits HorizontalLayout {
 // Turns the outputs off after `idle-screen-off-seconds` without input and on again with the next one; sway's
 // `output * power` does it, so this is shown only while sway is there.
 export component ScreenOff inherits Rectangle {
-    property <bool> off: Settings.idle-screen-off-seconds > 0 && Idle.idle-for(Settings.idle-screen-off-seconds * 1s) && !IdleInhibitors.inhibited;
+    property <bool> off: Settings.idle-screen-off-seconds > 0 && Idle.idle-for(Settings.idle-screen-off-seconds * 1s);
 
     changed off => { Sway.run(root.off ? "output * power off" : "output * power on"); }
 }

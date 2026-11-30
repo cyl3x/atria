@@ -24,7 +24,7 @@ atria-framework.workspace = true
 atria-greetd.workspace = true
 atria-hyprland.workspace = true
 atria-icons.workspace = true
-atria-inhibit.workspace = true
+atria-idle.workspace = true
 atria-ipc.workspace = true
 atria-lock.workspace = true
 # only the lock-auth helper's main uses it, so that only that binary links libpam
