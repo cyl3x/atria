@@ -15,7 +15,7 @@ From 1.0, a break of any of these needs a major version:
 - the lint names a config writes in `allow(…)`;
 - the Nix options: `programs.atria` in the NixOS and home-manager modules, `nixosModules.default`, `homeModules.default`, and the packages `atria` and `default`.
 
-Not promised: the Rust crates (`publish = false`, version numbers without semver meaning), diagnostic requests such as `msg stats`, the test-only requests (`elements`, `activate`, `tap`), and the internal flake outputs.
+Not promised: the Rust crates (`publish = false`, version numbers without semver meaning), diagnostic requests such as `msg stats`, the test-only requests (`elements`, `activate`, `tap`), the `activity-…` callbacks of service globals, which only the generated activity elements call and which the reference leaves out, and the internal flake outputs.
 
 Before 1.0 a change to a promised interface breaks directly, with no alias or deprecation period, and is called out and marked.
 

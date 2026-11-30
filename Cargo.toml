@@ -42,7 +42,7 @@ atria-compositor = { path = "crates/services/compositor" }
 atria-greetd = { path = "crates/services/greetd" }
 atria-hyprland = { path = "crates/services/hyprland" }
 atria-icons = { path = "crates/services/icons" }
-atria-inhibit = { path = "crates/services/inhibit" }
+atria-idle = { path = "crates/services/idle" }
 atria-lock = { path = "crates/services/lock" }
 atria-lock-pam = { path = "crates/services/lock-pam" }
 atria-media = { path = "crates/services/media" }

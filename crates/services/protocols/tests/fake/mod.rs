@@ -31,10 +31,9 @@ use atria_protocols::view::outputs::{self, OutputsView};
 use atria_protocols::view::toplevels::{self, ToplevelsView};
 use atria_protocols::view::workspaces::{self, WorkspacesView};
 use atria_protocols::{
-    CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, IdleFor, IdleState,
-    InputMethodPolicy, InputMethodState, OutputChange, OutputId, OutputsState, Protocols,
-    ProtocolsConfig, ProtocolsState, Region, Text, Tint, ToplevelId, ToplevelsState, WorkspaceId,
-    WorkspacesState,
+    CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, InputMethodPolicy,
+    InputMethodState, OutputChange, OutputId, OutputsState, Protocols, ProtocolsConfig,
+    ProtocolsState, Region, Text, Tint, ToplevelId, ToplevelsState, WorkspaceId, WorkspacesState,
 };
 use atria_test_support::{Caller, Running};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
@@ -287,7 +286,6 @@ impl<T: Send + 'static> Drop for Fake<T> {
 pub(crate) enum Command {
     WantToplevels(bool),
     WantWorkspaces(bool),
-    WantIdle(Vec<Duration>),
     WantOutputs(bool),
     WantClipboard(bool),
     WantClipboardHistory(bool),
@@ -371,7 +369,6 @@ struct Wanting {
     still: bool,
     gamma: bool,
     lease: Option<Tint>,
-    idle: Vec<Duration>,
     previews: Vec<CaptureTarget>,
     preview_size: Option<(u32, u32)>,
     preview_interval: Option<Duration>,
@@ -406,11 +403,7 @@ impl Wanting {
                 brightness: tint.brightness,
             });
         }
-        let mut queries: Vec<AnyQuery> = self
-            .idle
-            .iter()
-            .map(|timeout| AnyQuery::new(IdleFor { timeout: *timeout }))
-            .collect();
+        let mut queries: Vec<AnyQuery> = Vec::new();
         let (width, height) = self.preview_size.unwrap_or((320, 180));
         let (width, height) = (Length(f64::from(width)), Length(f64::from(height)));
         queries.extend(
@@ -481,7 +474,6 @@ impl Commands {
         match command {
             Command::WantToplevels(on) => wanting.toplevels = on,
             Command::WantWorkspaces(on) => wanting.workspaces = on,
-            Command::WantIdle(timeouts) => wanting.idle = timeouts,
             Command::WantOutputs(on) => wanting.outputs = on,
             Command::WantClipboard(on) => wanting.clipboard = on,
             Command::WantClipboardHistory(on) => wanting.history = on,
@@ -628,7 +620,6 @@ pub(crate) async fn until<T: Clone + Debug + 'static>(
 pub(crate) struct States {
     pub(crate) toplevels: Part<ToplevelsState>,
     pub(crate) workspaces: Part<WorkspacesState>,
-    pub(crate) idle: Part<IdleState>,
     pub(crate) outputs: Part<OutputsState>,
     pub(crate) clipboard: Part<ClipboardState>,
     pub(crate) capture: Part<CaptureState>,
@@ -688,10 +679,6 @@ pub(crate) async fn start(socket: &Path) -> Started {
         workspaces: Part {
             snapshot: running.snapshot.clone(),
             get: |state| &state.workspaces,
-        },
-        idle: Part {
-            snapshot: running.snapshot.clone(),
-            get: |state| &state.idle,
         },
         outputs: Part {
             snapshot: running.snapshot.clone(),

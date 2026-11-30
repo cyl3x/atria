@@ -1,6 +1,6 @@
 // Shows the Idle global: two timeouts, 2 s and 5 s, and whether the user has been
 // idle that long. A touch of the keyboard or pointer in the session ends the idle state. A row
-// counts as idle only while nothing inhibits (IdleInhibitors): a player that calls
+// counts as idle only while nothing inhibits (Idle.inhibited): a player that calls
 // org.freedesktop.ScreenSaver.Inhibit, or a logind lock for idle, holds the rows at "active".
 //
 // Run: `atria --config examples/features/idle`. In the headless session, which keeps it off your
@@ -12,10 +12,14 @@
 // Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
-import { LayerWindow } from "@atria/lib.slint";
-import { Idle } from "@atria/idle.slint";
-import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Idle, IdleInhibitorServer } from "@atria/idle.slint";
 import { Palette } from "std-widgets.slint";
+
+// The shell serves org.freedesktop.ScreenSaver while this window exists.
+export component Server inherits Logic {
+    IdleInhibitorServer { }
+}
 
 export component Watch inherits LayerWindow {
     background: Palette.background;
@@ -40,7 +44,7 @@ export component Watch inherits LayerWindow {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: !IdleInhibitors.available ? "no idle inhibitors" : IdleInhibitors.serving ? "serving ScreenSaver" : "another program serves ScreenSaver";
+                    text: !Idle.inhibitors-available ? "no idle inhibitors" : Idle.serving ? "serving ScreenSaver" : "another program serves ScreenSaver";
                     accessible-role: text;
                     accessible-id: "inhibit-serving";
                     color: Palette.foreground.transparentize(0.4);
@@ -48,7 +52,7 @@ export component Watch inherits LayerWindow {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: IdleInhibitors.inhibited ? "inhibited by " + IdleInhibitors.inhibitors[0].application : "not inhibited";
+                    text: Idle.inhibited ? "inhibited by " + Idle.inhibitors[0].application : "not inhibited";
                     accessible-role: text;
                     accessible-id: "inhibit-state";
                     color: Palette.foreground;
@@ -56,9 +60,9 @@ export component Watch inherits LayerWindow {
                     vertical-alignment: center;
                 }
                 for seconds in [2, 5]: Text {
-                    text: seconds + " s: " + (Idle.idle-for(seconds * 1s) && !IdleInhibitors.inhibited ? "idle" : "active");
+                    text: seconds + " s: " + (Idle.idle-for(seconds * 1s) ? "idle" : "active");
                     accessible-role: text;
-                    accessible-label: "timeout " + seconds;
+                    accessible-id: "timeout-" + seconds;
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;

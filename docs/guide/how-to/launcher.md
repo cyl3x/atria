@@ -86,6 +86,8 @@ export component Launcher inherits LayerWindow {
 **Adapting it**
 - To rank the installed applications for a text, call `Applications.search(text, limit)`; an empty text lists all, the most launched first.
 - To add your own items (projects, bookmarks, commands), call `LaunchSearch.search(text, items, limit)` with a list of `LaunchSearchItem`, and count a start of one with `LaunchSearch.record-launch(source, id)` so it moves up. Start an application with `Applications.launch(application-id, action-id)`.
+- To offer an application's actions ("New Window") on its row, find its entry with `Lists.find-application-entry(Applications.applications, [Lists.equals("id", item.id)])` (an index, -1 when there is none) and read `Applications.applications[index].actions`; start one with `Applications.launch(item.id, action.id)`. The search already keeps the list read.
+- To show sections, filter the answer by `source`, one list per section: `Lists.filter-launch-search-item(root.results, [Lists.equals("source", "code")])`; the applications are the source `applications`.
 - To calculate in the same field, bind `Calculator.result(expression)` and show `value` while `has-value`; read `result-attempt(expression)` for `busy` and a failure `reason`.
 - To open it from a key, use a [key binding](key-binding.md): `bindsym $mod+space nop atria toggle launcher`.
 - For a long result list, use a `ListView` ([a list from a service](service-list.md)).

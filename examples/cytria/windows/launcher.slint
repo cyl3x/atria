@@ -116,7 +116,6 @@ export component Launcher inherits Rectangle {
     property <[LaunchSearchItem]> found: root.searching && !root.clipping
         ? LaunchSearch.search(root.text, [], 0)
         : [];
-    property <[int]> listed: Lists.filter-launch-search-item(root.found, []);
     // the history's program answers a few ms after each key; its last answer stays meanwhile (no
     // flash), once one came since the `:`
     property <bool> scripted: Settings.commands.launcher-search != "";
@@ -128,12 +127,12 @@ export component Launcher inherits Rectangle {
     // without a program: the entries holding the text after the `:`, newest first
     property <string> needle: Strings.replace("^:\\s*", root.text, "");
     property <[int]> held: root.clipping && !root.scripted
-        ? Lists.sort-clipboard-entry(Clipboard.history, root.needle == "" ? [] : [Lists.contains("text", root.needle)], "time", true)
+        ? Lists.sort-clipboard-entry(Clipboard.history, root.needle == "" ? [] : [Lists.contains-words("text", root.needle)], "time", true)
         : [];
 
     // the rows in order: the calculator's, then the list's
     property <int> first-row: root.calculated ? 1 : 0;
-    property <int> listed-count: root.clipping ? (root.scripted ? root.clips.length : root.held.length) : root.listed.length;
+    property <int> listed-count: root.clipping ? (root.scripted ? root.clips.length : root.held.length) : root.found.length;
     property <int> count: root.first-row + root.listed-count;
     // the row the keys moved to, within the rows there are; -1 while there are none
     property <int> selected;
@@ -210,7 +209,7 @@ export component Launcher inherits Rectangle {
                 pinned: entry.pinned,
             };
         }
-        let item = root.found[root.listed[index]];
+        let item = root.found[index];
         return {
             kind: "app",
             id: item.id,
@@ -347,7 +346,7 @@ export component Launcher inherits Rectangle {
                                 ListRow {
                                     y: Style.menu-row-gap / 2;
                                     height: Style.menu-row-height;
-                                    // Icons.app also loads an Icon= path (Waydroid's apps)
+                                    // Icons.app-icon also loads an Icon= path (Waydroid's apps)
                                     icon: slot.entry.kind == "app" ? Icons.app-icon(slot.entry.id, Style.menu-icon-size)
                                         : Icons.icon(slot.entry.icon, Style.menu-icon-size);
                                     glyph: slot.entry.pinned ? "\u{f08d}"

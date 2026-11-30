@@ -14,6 +14,7 @@ use slint_interpreter::Value;
 use super::{
     HIDDEN, SHOWN, Window, fill_screen, global_bool,
     handlers::{arguments, text},
+    is_focused,
     placement::{read_placement, whole_pixels},
     set_global,
     settings::{from_toml, pascal_case, same_name},
@@ -32,7 +33,11 @@ impl ShellWindow for Window {
 
     fn set_output(&self, output: &Output) {
         self.per_output.set(true);
-        fill_screen(&self.instance, output);
+        fill_screen(
+            &self.instance,
+            output,
+            is_focused(&self.context, &output.name),
+        );
     }
 
     fn shown(&self) -> bool {

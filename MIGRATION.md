@@ -1,0 +1,46 @@
+# Migration
+
+The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
+
+## Unreleased
+
+### `IdleInhibitors` became part of `Idle`
+
+`IdleInhibitors` and its file `@atria/idleinhibitors.slint` are gone. `inhibited`, `inhibitors` and `serving` are on `Idle`, and `Idle.idle-for` is false while anything inhibits, so an idle step no longer combines two globals. `org.freedesktop.ScreenSaver` is served only while a `Logic` window places `IdleInhibitorServer {}`, as `NotificationServer {}` serves its name. `IdleInhibitors.available` is `Idle.inhibitors-available` (the inhibitors can be listed); `Idle.available` still says whether the compositor has `ext-idle-notify-v1`.
+
+```slint
+// fragment: before
+import { Idle } from "@atria/idle.slint";
+import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+property <bool> away: Idle.idle-for(600s) && !IdleInhibitors.inhibited;
+```
+
+```slint
+// fragment: after
+import { Idle, IdleInhibitorServer } from "@atria/idle.slint";
+property <bool> away: Idle.idle-for(600s);
+// in a Logic window, to serve the bus name
+IdleInhibitorServer { }
+```
+
+### `pointer-regions` became `InputRegion`
+
+`LayerWindow.pointer-regions` and the `PointerRegion` struct are gone. Put an `InputRegion` into each element that takes the pointer; `pointer-input: PointerInput.regions` keeps its meaning, the window takes the pointer only there.
+
+```slint
+// fragment: before
+pointer-input: PointerInput.regions;
+pointer-regions: [{ x: panel.x, y: panel.y, width: panel.width, height: panel.height }];
+panel := Rectangle { /* … */ }
+```
+
+```slint
+// fragment: after
+pointer-input: PointerInput.regions;
+panel := Rectangle {
+    InputRegion { width: parent.width; height: parent.height; }
+    /* … */
+}
+```
+
+The region follows the element wherever it is, so offsets you computed by hand for a nested or moving element go.

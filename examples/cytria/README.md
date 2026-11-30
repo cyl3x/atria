@@ -119,7 +119,7 @@ bindsym XF86MonBrightnessDown nop atria call brightness-down
 
 Another compositor binds the same calls to `atria msg call NAME [ARG...]` run as a command. `atria msg list` shows every handler and window, and `panel-toggle` takes `calendar`, `media`, `system`, `display`, `audio`, `battery`, `bluetooth`, `network` or `notifications`. Alt+Tab held through `switcher-next` focuses the window when Alt is let go.
 
-On a compositor that is not sway the scratchpad and binding-mode modules and the workspace refresh go: `bar/compositor.slint` is the one file that uses `Sway`, and a replacement that exports the same names (`ScratchpadSlot`, `ModeSlot`, `ZoneRefresh`, `WorkspaceAreas`, `LeftDrawer`, `LeftDrawerLink`) is the whole port.
+On a compositor that is not sway the scratchpad and binding-mode modules go: `bar/compositor.slint` is the one file that uses `Sway`, and a replacement that exports the same names (`ScratchpadSlot`, `ModeSlot`, `LeftDrawer`, `LeftDrawerLink`) is the whole port.
 
 ## Settings
 

@@ -7,7 +7,6 @@ import { Keyboard, KeyboardFocus, Layer, Lists, Screen, Surface } from "@atria/l
 import { Applications } from "@atria/applications.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Compositor, CompositorWindow } from "@atria/compositor.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Closer } from "dock.slint";
 import { AppIcon, ShellWindow } from "widgets.slint";
 import { Theme } from "theme.slint";
@@ -132,7 +131,7 @@ export component Switcher inherits ShellWindow {
     property <[int]> selected-windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("app-id", root.selected-app), Lists.equals("own", "false")]);
     // 96 px icons, 48 px when the list would be wider than the output
     property <length> icon-size: root.apps.length * (Theme.switcher-icon + 24px) + 24px > Screen.width * 0.9 && Screen.width > 0 ? 48px : Theme.switcher-icon;
-    property <bool> pictures: Capture.windows-supported && Toplevels.toplevels.length > 0 && root.up;
+    property <bool> pictures: Capture.windows-supported && root.up;
     callback hidden();
     hidden => {
         root.open = false;

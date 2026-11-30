@@ -44,6 +44,7 @@ The conditions are a list that every row must meet, each written as a field name
 - `Lists.one-of(field, ["a", "b"])` holds when the field equals any of the values, and `Lists.none-of` when it equals none.
 - `Lists.matches(field, "^pattern$")` holds when the field's text matches the regular expression. A pattern that does not compile matches nothing, and the shell logs it once.
 - `Lists.contains(field, "text")` holds when the text contains it, whatever the case.
+- `Lists.contains-words(field, "two words")` holds when the text contains every word, split on whitespace, in any order and whatever the case; no words holds for every row that has the field. Case is folded as `contains` folds it, by Unicode lowercase.
 - Conditions are joined by "and". Wrap those that should be joined by "or" in `Lists.either(group, condition)` with the same nonzero group number. Each group needs one of its conditions to hold, and several groups, with the plain conditions, all must.
 
 A field name a row does not have never matches. `atria check` warns about a literal one ([`list-field-unknown`](lints.md#list-field-unknown)), and the running shell logs a name built at run time once. When a filter finds nothing, check the spelling in the row's reference page.

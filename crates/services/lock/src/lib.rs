@@ -4,7 +4,7 @@
 //! [`Lock`] is an actor on atria-core's runtime and publishes one [`LockState`]. It owns the
 //! lock's state machine, locks on logind's request (`loginctl lock-session`, and before the
 //! machine sleeps, with a delay inhibitor), sets logind's `LockedHint` on the session while it is
-//! locked (apps follow it, and `atria-inhibit` serves it as `org.freedesktop.ScreenSaver`'s
+//! locked (apps follow it, and `atria-idle` serves it as `org.freedesktop.ScreenSaver`'s
 //! `GetActive`), and keeps a marker file so that a restarted shell locks again. Locking and
 //! unlocking the compositor happen on the UI thread, which the service asks through
 //! [`Ui`](atria_core::ui::Ui) and which reports the compositor's lock back. The crate also owns

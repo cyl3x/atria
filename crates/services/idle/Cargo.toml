@@ -1,6 +1,6 @@
 [package]
-name = "atria-inhibit"
-description = "The idle inhibition service: org.freedesktop.ScreenSaver and logind's idle blocks"
+name = "atria-idle"
+description = "The idle service: the compositor's idle notifications, org.freedesktop.ScreenSaver and logind's idle blocks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,11 +13,14 @@ workspace = true
 [dependencies]
 atria-core.workspace = true
 atria-dbus.workspace = true
+atria-protocols.workspace = true
 futures-core.workspace = true
 rustix = { workspace = true, features = ["process"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 zbus = { workspace = true, features = ["service"] }
 zbus_systemd.workspace = true
 

@@ -1777,7 +1777,7 @@ fn a_dismissed_banner_stays_as_a_leaving_row_for_the_linger() {
 }
 
 /// A program that calls `org.freedesktop.ScreenSaver.Inhibit` on the session's bus and stays on
-/// it, as a player does, shows in `IdleInhibitors` and holds the idle rows at "active"; ending the
+/// it, as a player does, shows in `Idle.inhibitors` and holds the idle rows at "active"; ending the
 /// inhibitor, or leaving the bus, ends it.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -1787,6 +1787,8 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
     let shell = Shell::start(SHELL, repo("examples/features/idle"));
     let watch = shell.window("test-idle");
     expect(watch.id("inhibit-state")).to_have_text("not inhibited");
+    // the session has no input: the 2 s row turns idle
+    expect(watch.id("timeout-2")).to_have_text("2 s: idle");
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1802,12 +1804,14 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
             .deserialize()
             .expect("a cookie");
         expect(watch.id("inhibit-state")).to_have_text("inhibited by mpv");
+        expect(watch.id("timeout-2")).to_have_text("2 s: active");
 
         client
             .call_method(Some(NAME), PATH, Some(NAME), "UnInhibit", &(cookie,))
             .await
             .expect("UnInhibit");
         expect(watch.id("inhibit-state")).to_have_text("not inhibited");
+        expect(watch.id("timeout-2")).to_have_text("2 s: idle");
 
         client
             .call_method(
@@ -4130,6 +4134,9 @@ mod attempts;
 
 #[path = "e2e/blur.rs"]
 mod blur;
+
+#[path = "e2e/capture.rs"]
+mod capture;
 
 #[path = "e2e/faults.rs"]
 mod faults;

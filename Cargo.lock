@@ -277,7 +277,7 @@ dependencies = [
  "atria-headless-fakes",
  "atria-hyprland",
  "atria-icons",
- "atria-inhibit",
+ "atria-idle",
  "atria-ipc",
  "atria-lock",
  "atria-lock-pam",
@@ -305,6 +305,7 @@ dependencies = [
  "i-slint-compiler",
  "i-slint-core",
  "png",
+ "proptest",
  "regex-lite",
  "rustix 1.1.6",
  "serde_json",
@@ -633,18 +634,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "atria-inhibit"
+name = "atria-idle"
 version = "0.1.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
  "atria-headless-fakes",
+ "atria-protocols",
  "atria-test-support",
  "futures-core",
  "rustix 1.1.6",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
  "zbus 6.2.1",
  "zbus_systemd",
 ]

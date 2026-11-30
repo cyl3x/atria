@@ -169,6 +169,42 @@ mod tests {
         );
     }
 
+    /// An answer of 948 rows, as `LaunchSearch.search` gives one with `limit` 0, as the model a
+    /// config iterates. Printed with `--nocapture`; the assertion guards the order of magnitude.
+    #[test]
+    fn a_launch_search_answer_of_948_rows_becomes_a_model_quickly() {
+        use atria_applications::LaunchSearchItem;
+        use atria_core::definition::Shape as _;
+
+        let rows: Vec<Value> = (0..948)
+            .map(|number| {
+                LaunchSearchItem {
+                    source: "applications".to_owned(),
+                    id: format!("org.example.App{number}.desktop"),
+                    title: format!("Application {number}"),
+                    detail: "Web Browser".to_owned(),
+                    icon: "firefox".to_owned(),
+                    keywords: String::new(),
+                    launches: 3,
+                }
+                .to_value()
+            })
+            .collect();
+        let answer = Value::List(rows);
+        let fastest = (0..20)
+            .map(|_round| {
+                let started = std::time::Instant::now();
+                let model = to_slint(&answer, None);
+                (started.elapsed(), model)
+            })
+            .map(|(elapsed, _model)| elapsed)
+            .min()
+            .unwrap_or_default();
+        eprintln!("948 rows to a model: {fastest:?}");
+        let budget_ms = if cfg!(debug_assertions) { 40 } else { 8 };
+        assert!(fastest.as_millis() < budget_ms, "{fastest:?}");
+    }
+
     #[test]
     fn a_wiped_argument_keeps_no_text() {
         let mut values = vec![Value::List(vec![Value::from("hunter2")])];

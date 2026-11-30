@@ -213,10 +213,10 @@ export component Launcher inherits Panel {
     property <bool> calc-row: self.answered && (self.calculating || self.asked.value != Strings.trim(self.expression));
     property <int> first: self.calc-row ? 1 : 0;
 
-    // applications, emoji, panels and session actions rank together, then the kind and the view pick
+    // the applications rank alone; each provider ranks its own items, without the applications
     property <[LaunchSearchItem]> items: self.provider == 1 ? Emoji.all : self.provider == 2 ? PanelItems.all : self.provider == 3 ? Sessions.items : [];
     property <bool> ranked: !self.choosing && !self.calculating && !self.overview && (!self.slash || (self.provider >= 1 && self.provider <= 3));
-    property <[LaunchSearchItem]> found: self.ranked ? LaunchSearch.search(self.needle, self.items, 0) : [];
+    property <[LaunchSearchItem]> found: self.ranked ? (self.provider >= 1 ? LaunchSearch.search-items(self.needle, self.items, 0) : LaunchSearch.search(self.needle, [], 0)) : [];
     property <bool> browsing: !self.slash && self.text == "";
     property <ListCondition> by-view: self.browsing && self.view == "recent" ? Lists.at-least("launches", "1") : Lists.differs("id", "");
     property <ListCondition> pinned-settings: self.browsing && self.view == "pinned" ? Lists.either(1, Lists.one-of("id", Settings.launcher-pinned)) : Lists.differs("id", "");
@@ -230,7 +230,7 @@ export component Launcher inherits Panel {
             : Lists.sort-launch-search-item(self.found, [Lists.equals("source", "applications"), self.by-view, self.pinned-settings, self.pinned-saved, self.by-category], "title", false);
     // /win: the windows whose title or application holds the text
     property <[int]> windows: self.provider == 4 && !self.choosing
-        ? Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.either(1, Lists.contains("title", self.needle)), Lists.either(1, Lists.contains("app-id", self.needle))])
+        ? Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.either(1, Lists.contains-words("title", self.needle)), Lists.either(1, Lists.contains-words("app-id", self.needle))])
         : [];
     // dmenu: the lines the text matches, as the launcher matches
     property <[string]> choices: self.choosing ? Strings.filter(Strings.split(self.lines, "\n"), self.text) : [];
