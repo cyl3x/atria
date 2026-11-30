@@ -282,6 +282,7 @@ impl Shell {
             .service::<atria_power::Power>(atria_power::Backends::system())
             .service::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::system())
             .service::<atria_session::Session>(atria_session::Backends::system())
+            .service::<atria_shapes::Shapes>(())
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
             .service::<atria_sources::Sources>(())
             .service::<atria_strings::Strings>(())
@@ -574,6 +575,7 @@ fn new_surfaces(handle: &Handle, started: Instant, commands: &Commands) -> Surfa
                 window.connect_key_navigation(&platform);
                 window.connect_keyboard(&platform);
                 window.connect_pointer_over(&platform);
+                window.connect_areas(&platform);
                 window.connect_output(&platform);
                 let platform = platform.clone();
                 window.connect_frames(
@@ -1083,6 +1085,7 @@ impl Runtime {
                 | ipc::Request::Status
                 | ipc::Request::Reload
                 | ipc::Request::Version
+                | ipc::Request::Log
         ) {
             self.finish_load();
         }
@@ -1112,6 +1115,7 @@ impl Runtime {
             ipc::Request::Version => {
                 return ipc::Response::version(env!("CARGO_PKG_VERSION").to_owned());
             }
+            ipc::Request::Log => return ipc::Response::value(crate::recent_log::answer()),
             ipc::Request::List => {
                 return ipc::Response::listing(self.surfaces.listing());
             }

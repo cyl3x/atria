@@ -315,7 +315,9 @@ impl State {
             frame_pending: false,
             entered: Vec::new(),
             followed: None,
+            blur: None,
         });
+        self.update_blur(weak);
     }
 
     /// Asks the compositor to answer once it has processed what was sent so far, when a zone

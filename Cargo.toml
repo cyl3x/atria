@@ -54,6 +54,7 @@ atria-polkit = { path = "crates/services/polkit" }
 atria-power = { path = "crates/services/power" }
 atria-protocols = { path = "crates/services/protocols" }
 atria-session = { path = "crates/services/session" }
+atria-shapes = { path = "crates/services/shapes" }
 atria-sources = { path = "crates/services/sources" }
 atria-strings = { path = "crates/services/strings" }
 atria-sway = { path = "crates/services/sway" }

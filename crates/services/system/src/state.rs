@@ -36,7 +36,7 @@ pub struct CpuUsage {
 }
 
 /// Memory and swap in bytes, from `/proc/meminfo`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Memory {
     /// All usable memory.
     pub total: u64,
@@ -50,6 +50,10 @@ pub struct Memory {
     pub swap_total: u64,
     /// Unused swap.
     pub swap_free: u64,
+    /// The used share, `1 - available / total`, of the last [`HISTORY`](crate::HISTORY) samples
+    /// at most, the oldest first and the current one last. It builds up while usage is read and
+    /// is empty again after.
+    pub history: Vec<f64>,
 }
 
 /// The number of runnable and waiting tasks, averaged over 1, 5, and 15 minutes.

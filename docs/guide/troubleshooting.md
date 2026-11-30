@@ -16,6 +16,7 @@ atria msg why Audio               # why a service runs, and what asks it for wor
 - [A high idle cost](#a-high-idle-cost)
 - [Animations that stutter](#animations-that-stutter)
 - [`atria msg` cannot reach the shell](#atria-msg-cannot-reach-the-shell)
+- [Reporting a bug](#reporting-a-bug)
 
 ## A config that will not load
 
@@ -109,3 +110,13 @@ A full-screen window that drops frames at a high resolution: start the shell wit
 `atria msg ...` exits 3 when no shell answers. The socket is named after the Wayland display, `$XDG_RUNTIME_DIR/atria/$WAYLAND_DISPLAY/ipc.sock`, so the command must run in an environment that has the same `WAYLAND_DISPLAY` as the shell (a terminal inside the session does; a service started elsewhere may not). A second shell on the same display refuses to start and names the process that holds it.
 
 Exit code 1 means the shell answered and refused: an unknown handler name (the message suggests close names), wrong arguments, or a handler that failed. `atria msg list` shows what the shell offers.
+
+## Reporting a bug
+
+`atria report` prints what a maintainer asks for first as Markdown: the versions of atria, the running shell, Slint, the kernel and the distribution; the compositor and the session's variables; what `atria check` says about the config; and, when a shell runs, `msg status`, `msg stats` and the last warnings and errors it logged. Without a running shell it says so and prints the rest.
+
+```sh
+atria report > report.md
+```
+
+Your home directory is written as `~`, and no host or user name is added. Read the output before you share it: window titles, service errors and file names can still say more than you want to.

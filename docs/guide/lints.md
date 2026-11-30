@@ -30,7 +30,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
-- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`
+- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
 - [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 
@@ -189,6 +189,17 @@ warning[transform-not-drawn]: `transform-scale` is not drawn by the software ren
 ```
 
 Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform sets `ATRIA_RENDERER=gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
+
+### `backdrop-blur-not-drawn`
+
+The software renderer, the default, does not draw `backdrop-blur`: the rectangle draws without the blur. Only the GPU renderer does, and it blurs what the same window drew under the rectangle, never another window's content. `atria check` reads `ATRIA_RENDERER` as the shell does and skips this lint when it is `gpu`. Otherwise the lint reports every binding of `backdrop-blur`.
+
+```
+warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the rectangle draws without the blur. With `ATRIA_RENDERER=gpu` it blurs only what its own window drew under it, and the check skips this lint
+  help: draw a translucent `background` without the blur, or set `ATRIA_RENDERER=gpu` and allow the lint where the blur is meant
+```
+
+Fix: a translucent `background` alone, or `ATRIA_RENDERER=gpu` ([performance](performance.md#the-renderer)) with the lint allowed where the blur is meant.
 
 ## Bindings and lists
 

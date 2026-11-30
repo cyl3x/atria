@@ -25,6 +25,7 @@ The variant is the `command` field; its fields sit next to it.
 | `stats` | none | Answers with the shell's own numbers (`msg stats --json` prints them). |
 | `status` | none | Answers with each service's state: since when, restarts, the last error, what it waits for, and whether it runs and the loaded config imports it (`msg status --json` prints it). |
 | `why` | `global` | Answers with why the service behind the global runs or doesn't, and what its work is (`msg why --json` prints it). |
+| `log` | none | Answers with the last warnings and errors the shell logged (at most 100, each cut at 1 KB), oldest first, one per line in `value`; no `value` when there are none. `atria report` prints them. |
 | `call` | `name`, `args` (strings, default none), `wait` (default false) | Calls a handler, a public callback of the config's windows. Arguments are converted to the handler's parameter types: `string`, `int`, `float`, `bool`. |
 | `action` | `global`, `action`, `args` (strings, default none) | Sends an internal action of the service behind the global, one no window's callback sends, such as `reconnect` for `Network`. Arguments are converted to the action's parameter types. |
 | `elements` | `namespace`; the selector `id`, `label`, `role` and `output` (each optional) | Lists the accessible elements of the namespace's windows, shown or hidden, that match every selector field given: `id` is the element's `accessible-id`, `label` its accessible label, `role` its role. Only in a shell started with `ATRIA_TEST_MODE=1`; otherwise an error. |
@@ -83,7 +84,7 @@ A client acts on `code`, never on the wording of `message`. A client treats a co
 From 1.0 on, a change to what is stable is a major version.
 
 - **Stable:** the requests `reload`, `quit`, `show` (with `argument`), `hide`, `toggle`, `list`, `status`, `call` (with `wait`), `pending` and `version`; the `ok` fields they answer with; the `error` response with its `code`s; and the CLI's exit codes 0 to 3 ([command line](cli.md)). What grows additively (a request, a field, a code) is not a break, and the protocol number stays: the optional `output` of `show`, `hide` and `toggle` is such a field.
-- **Not promised:** `stats`, `why` and their JSON (diagnostics, which change with the shell's internals), `action`, and the test-only `elements`, `activate`, `tap` and `test-events`.
+- **Not promised:** `stats`, `why`, `log` and their JSON or lines (diagnostics, which change with the shell's internals), `action`, and the test-only `elements`, `activate`, `tap` and `test-events`.
 - **The protocol number** is `version`'s `protocol`. It goes up for a change an older client can't ignore: a field or request changing its meaning, or one removed.
 
 ## An exchange

@@ -335,6 +335,24 @@ impl Shape for Length {
     }
 }
 
+/// A Slint `angle`, in degrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Angle(pub f64);
+
+impl Shape for Angle {
+    fn slint_type() -> Cow<'static, str> {
+        Cow::Borrowed("angle")
+    }
+
+    fn to_value(&self) -> Value {
+        Value::Number(self.0)
+    }
+
+    fn from_value(value: &Value) -> Option<Self> {
+        value.as_number().map(Self)
+    }
+}
+
 impl Shape for ImageAnswer {
     fn slint_type() -> Cow<'static, str> {
         Cow::Borrowed("image")
@@ -454,6 +472,7 @@ mod tests {
         assert_eq!(Duration::slint_type(), "duration");
         assert_eq!(Secret::slint_type(), "string");
         assert_eq!(Length::slint_type(), "length");
+        assert_eq!(Angle::slint_type(), "angle");
         assert_eq!(i64::from_value(&(-5_i64).to_value()), Some(-5));
         assert_eq!((-5_i64).to_value(), Value::Number(-5.0));
         assert_eq!(7_u64.to_value(), Value::Number(7.0));

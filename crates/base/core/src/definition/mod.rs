@@ -54,7 +54,7 @@ pub use kinds::{
     Activity, Argument, Callback, Context, Event, Function, FunctionOver, Join, ListDef, Needed,
     ParameterDef, Progress, Project, PropertyDef, PropertyId, Query, RateDef, ReadDef, View,
 };
-pub use shape::{Declarations, Length, Shape};
+pub use shape::{Angle, Declarations, Length, Shape};
 pub use value::{ArgumentError, Value};
 
 use crate::actor::{ActionKind, Actor, Demand, Unreported};

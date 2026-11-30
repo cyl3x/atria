@@ -7,7 +7,7 @@ Generated from the command's definition: the `--help` of `atria` and of each sub
 From 1.0 on, a change to what is stable is a major version.
 
 - **Stable:** `--config` and `--hot`, and `atria msg` with `reload`, `quit`, `version`, `show`, `hide`, `toggle`, `list` (with `--json` and `--names`), `status` (with `--json`) and `call` (with `--timeout`), with the exit codes 0 to 3 listed under `atria msg`. Their output on stdout is for scripts; what goes to stderr is for people.
-- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg elements` (test mode), `atria docs`, and the output of `check`.
+- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg elements` (test mode), `atria docs`, `atria report`, and the output of `check`.
 - **The protocol** behind `msg`, with its error codes, is on [the IPC page](ipc.md).
 
 ## Key bindings: `nop atria …`
@@ -37,6 +37,7 @@ Usage: atria [OPTIONS]
 Commands:
   msg          Send a command to the shell running on $WAYLAND_DISPLAY
   check        Check a config without running it: it compiles, its settings fit, it has a window
+  report       Print the facts for a bug report as Markdown: versions, session, config check, the running shell's state and recent warnings. Review it before sharing
   docs         Write the generated reference pages (the `@atria` library, the command line) as Markdown, or the library's `.slint` files for an editor
   completions  Print a completion script for a shell (static: subcommands and options, not handler names)
   help         Print this message or the help of the given subcommand(s)
@@ -390,6 +391,21 @@ Exit codes:
   0  no problems
   1  the config has problems, printed on stderr; with --deny-warnings, lints too
   2  wrong command line
+```
+
+### `atria report`
+
+```text
+Print the facts for a bug report as Markdown: versions, session, config check, the running shell's state and recent warnings. Review it before sharing
+
+Usage: atria report [OPTIONS]
+
+Options:
+      --config <DIR>
+          The config: shell.slint and what it imports [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]
+
+  -h, --help
+          Print help
 ```
 
 ### `atria docs`

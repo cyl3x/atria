@@ -416,6 +416,19 @@ fn a_guard_on_a_protocol_globals_availability_holds_and_the_data_read_inside_it_
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn shapes_answer_path_commands_that_follow_the_config() {
+    let shell = Shell::start(SHELL, repo("examples/features/shapes"));
+    let window = shell.window("test-shapes");
+    expect(window.id("ring")).to_have_text("M 40 8 A 32 32 0 0 1 72 40");
+    expect(window.id("line")).to_have_text("M 0 38.4 L 40 19.2 L 80 28.8 L 120 4.8 L 160 36");
+
+    window.role("button").with_label("advance").click();
+    expect(window.id("ring")).to_have_text("M 40 8 A 32 32 0 0 1 40 72");
+    expect(window.id("line")).to_have_text("M 0 38.4 L 40 19.2 L 80 28.8 L 120 4.8 L 160 24");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn the_launchers_arrows_move_the_selection_and_return_activates_the_window() {
     let session = Session::require();
     let shell = Shell::start(SHELL, repo("tests/e2e-shell"));
@@ -4115,11 +4128,17 @@ fn the_full_examples_start_with_fakes_show_every_window_and_log_no_error() {
 #[path = "e2e/attempts.rs"]
 mod attempts;
 
+#[path = "e2e/blur.rs"]
+mod blur;
+
 #[path = "e2e/capture.rs"]
 mod capture;
 
 #[path = "e2e/faults.rs"]
 mod faults;
+
+#[path = "e2e/input_region.rs"]
+mod input_region;
 
 #[path = "e2e/frames.rs"]
 mod frames;
@@ -4153,6 +4172,9 @@ mod raster;
 
 #[path = "e2e/rates.rs"]
 mod rates;
+
+#[path = "e2e/report.rs"]
+mod report;
 
 #[path = "e2e/reveal.rs"]
 mod reveal;

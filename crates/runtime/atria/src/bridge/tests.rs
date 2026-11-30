@@ -648,6 +648,313 @@ mod settings {
     }
 }
 
+mod blur_areas {
+    use atria_wayland::{BlurRegion, Rect};
+
+    use slint::ComponentHandle as _;
+
+    use super::*;
+    use crate::areas::{self, Wanted};
+
+    /// The regions of the `BlurArea`s in `body`, inside a 200x100 window.
+    fn found(body: &str) -> Vec<BlurRegion> {
+        let window = window(&format!(
+            r#"
+            import {{ BlurArea, LayerWindow }} from "@atria/lib.slint";
+            component Card inherits BlurArea {{ width: 20px; height: 10px; }}
+            export component Shown inherits LayerWindow {{
+                in-out property <bool> on: true;
+                {body}
+            }}
+            "#
+        ));
+        window
+            .instance()
+            .window()
+            .set_size(slint::LogicalSize::new(200.0, 100.0));
+        areas::find(
+            window.instance().window(),
+            Wanted {
+                blur: true,
+                input: false,
+            },
+        )
+        .blur
+    }
+
+    const fn region(x: i32, y: i32, width: u32, height: u32, radii: [u32; 4]) -> BlurRegion {
+        BlurRegion {
+            rect: Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+            radii,
+        }
+    }
+
+    #[test]
+    fn an_area_is_found_with_its_geometry_and_radius() {
+        assert_eq!(
+            found("BlurArea { x: 10px; y: 4px; width: 80px; height: 30px; border-radius: 12px; }"),
+            [region(10, 4, 80, 30, [12; 4])]
+        );
+    }
+
+    #[test]
+    fn each_corner_has_its_radius() {
+        assert_eq!(
+            found(
+                "BlurArea { x: 0px; y: 0px; width: 80px; height: 30px; border-top-left-radius: 2px; border-top-right-radius: 4px; border-bottom-right-radius: 6px; border-bottom-left-radius: 8px; }"
+            ),
+            [region(0, 0, 80, 30, [2, 4, 6, 8])]
+        );
+    }
+
+    #[test]
+    fn a_nested_area_is_in_window_coordinates() {
+        assert_eq!(
+            found(
+                "Rectangle { x: 30px; y: 20px; width: 100px; height: 60px; Rectangle { x: 5px; y: 6px; width: 50px; height: 40px; BlurArea { x: 1px; y: 2px; width: 10px; height: 10px; } } }"
+            ),
+            [region(36, 28, 10, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn an_element_that_inherits_the_area_is_found_and_a_rectangle_is_not() {
+        assert_eq!(
+            found(
+                "Card { x: 7px; y: 0px; } Rectangle { x: 0px; y: 0px; width: 9px; height: 9px; border-radius: 3px; }"
+            ),
+            [region(7, 0, 20, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn a_clipping_ancestor_cuts_the_area_and_squares_the_corners_it_reached() {
+        assert_eq!(
+            found(
+                "Rectangle { clip: true; x: 0px; y: 0px; width: 50px; height: 20px; BlurArea { x: 0px; y: 0px; width: 80px; height: 30px; border-radius: 8px; } }"
+            ),
+            [region(0, 0, 50, 20, [8, 0, 0, 0])]
+        );
+    }
+
+    #[test]
+    fn a_scrolled_flickable_shows_the_part_in_view() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -30px; BlurArea { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            [region(0, 0, 60, 20, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn an_area_scrolled_out_of_view_is_dropped() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -100px; BlurArea { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            []
+        );
+    }
+
+    #[test]
+    fn an_area_that_is_not_visible_or_in_a_hidden_parent_is_dropped() {
+        assert_eq!(
+            found(
+                "BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; visible: false; } Rectangle { visible: false; BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; } } BlurArea { x: 50px; y: 0px; width: 10px; height: 10px; visible: root.on; }"
+            ),
+            [region(50, 0, 10, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn areas_in_if_and_for_follow_their_condition_and_rows() {
+        assert_eq!(
+            found(
+                "if root.on: BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; } for index in 2: BlurArea { x: 20px + index * 30px; y: 0px; width: 10px; height: 10px; } if !root.on: BlurArea { x: 150px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [
+                region(0, 0, 10, 10, [0; 4]),
+                region(20, 0, 10, 10, [0; 4]),
+                region(50, 0, 10, 10, [0; 4])
+            ]
+        );
+    }
+
+    #[test]
+    fn an_area_beyond_the_window_is_clamped_to_it() {
+        assert_eq!(
+            found(
+                "BlurArea { x: -10px; y: -4px; width: 50px; height: 30px; border-radius: 6px; } BlurArea { x: 180px; y: 90px; width: 50px; height: 30px; border-radius: 6px; } BlurArea { x: 300px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [
+                region(0, 0, 40, 26, [0, 0, 6, 0]),
+                region(180, 90, 20, 10, [6, 0, 0, 0]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_area_is_found_once_whatever_it_draws() {
+        for style in [
+            "",
+            "background: red;",
+            "border-width: 2px; border-color: blue;",
+            "border-radius: 4px; background: red;",
+            "clip: true;",
+            "drop-shadow-blur: 4px; drop-shadow-color: black;",
+            "opacity: 0.5; background: red;",
+        ] {
+            assert_eq!(
+                found(&format!(
+                    "BlurArea {{ x: 3px; y: 4px; width: 20px; height: 10px; {style} }}"
+                ))
+                .len(),
+                1,
+                "{style}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_window_with_an_area_has_the_hook() {
+        let with = |body: &str| {
+            window(&format!(
+                r#"
+                import {{ BlurArea, LayerWindow }} from "@atria/lib.slint";
+                component Card inherits BlurArea {{ }}
+                component Row inherits Rectangle {{ Card {{ }} }}
+                export component Shown inherits LayerWindow {{ in-out property <bool> on: true; {body} }}
+                "#
+            ))
+            .wanted
+            .blur
+        };
+        assert!(!with("Rectangle { }"));
+        assert!(with("BlurArea { }"));
+        assert!(with("Row { }"));
+        assert!(with("if root.on: Card { }"));
+    }
+}
+
+mod input_regions {
+    use atria_wayland::Rect;
+    use slint::ComponentHandle as _;
+
+    use super::*;
+    use crate::areas::{self, Wanted};
+    use atria_framework::Input;
+
+    use crate::bridge::{set_global, takes_input_regions};
+
+    fn window_of(body: &str, pointer: &str) -> Window {
+        let window = window(&format!(
+            r#"
+            import {{ InputRegion, BlurArea, LayerWindow, PointerInput }} from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {{
+                pointer-input: PointerInput.{pointer};
+                {body}
+            }}
+            "#
+        ));
+        window
+            .instance()
+            .window()
+            .set_size(slint::LogicalSize::new(200.0, 100.0));
+        window
+    }
+
+    fn found(body: &str) -> Vec<Rect> {
+        areas::find(
+            window_of(body, "regions").instance().window(),
+            Wanted {
+                blur: false,
+                input: true,
+            },
+        )
+        .input
+    }
+
+    const fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_nested_region_is_in_window_coordinates_and_a_blur_area_is_not_one() {
+        assert_eq!(
+            found(
+                "Rectangle { x: 30px; y: 20px; width: 100px; height: 60px; InputRegion { x: 5px; y: 6px; width: 10px; height: 12px; } BlurArea { width: 3px; height: 3px; } }"
+            ),
+            [rect(35, 26, 10, 12)]
+        );
+    }
+
+    #[test]
+    fn a_region_follows_its_clips_visibility_and_the_window() {
+        assert_eq!(
+            found(
+                "Rectangle { clip: true; x: 0px; y: 0px; width: 50px; height: 20px; InputRegion { x: 10px; y: 0px; width: 80px; height: 30px; } } InputRegion { x: 0px; y: 40px; width: 10px; height: 10px; visible: false; } InputRegion { x: 190px; y: 90px; width: 40px; height: 40px; } InputRegion { x: 400px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [rect(10, 0, 40, 20), rect(190, 90, 10, 10)]
+        );
+    }
+
+    #[test]
+    fn a_region_in_a_scrolled_flickable_is_the_part_in_view() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -30px; InputRegion { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            [rect(0, 0, 60, 20)]
+        );
+    }
+
+    #[test]
+    fn the_window_asks_for_its_regions_only_with_pointer_input_regions() {
+        for (pointer, input) in [
+            ("all", Input::All),
+            ("none", Input::None),
+            ("regions", Input::Elements),
+        ] {
+            let window = window_of("InputRegion { }", pointer);
+            assert_eq!(window.placement().input, input);
+        }
+    }
+
+    #[test]
+    fn the_window_takes_regions_while_it_is_visible_only() {
+        let regions = window_of("InputRegion { }", "regions");
+        assert!(!takes_input_regions(regions.instance()));
+        set_global(regions.instance(), "Surface", "visible", Value::Bool(true));
+        assert!(takes_input_regions(regions.instance()));
+        let none = window_of("InputRegion { }", "none");
+        set_global(none.instance(), "Surface", "visible", Value::Bool(true));
+        assert!(!takes_input_regions(none.instance()));
+    }
+
+    #[test]
+    fn a_window_has_a_hook_for_what_its_definition_has() {
+        let wanted = |body: &str| {
+            let wanted = window_of(body, "all").wanted;
+            (wanted.blur, wanted.input)
+        };
+        assert_eq!(wanted("Rectangle { }"), (false, false));
+        assert_eq!(wanted("InputRegion { }"), (false, true));
+        assert_eq!(wanted("BlurArea { }"), (true, false));
+        assert_eq!(wanted("BlurArea { } InputRegion { }"), (true, true));
+    }
+}
+
 mod handlers {
     use super::*;
     use std::assert_matches;

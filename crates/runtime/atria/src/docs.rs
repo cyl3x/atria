@@ -49,7 +49,7 @@ const STABILITY: &str = "
 From 1.0 on, a change to what is stable is a major version.
 
 - **Stable:** `--config` and `--hot`, and `atria msg` with `reload`, `quit`, `version`, `show`, `hide`, `toggle`, `list` (with `--json` and `--names`), `status` (with `--json`) and `call` (with `--timeout`), with the exit codes 0 to 3 listed under `atria msg`. Their output on stdout is for scripts; what goes to stderr is for people.
-- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg elements` (test mode), `atria docs`, and the output of `check`.
+- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg elements` (test mode), `atria docs`, `atria report`, and the output of `check`.
 - **The protocol** behind `msg`, with its error codes, is on [the IPC page](ipc.md).
 ";
 

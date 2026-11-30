@@ -281,6 +281,7 @@ async fn usage_is_read_at_once_and_cpu_usage_after_one_interval() {
                 cached: 2 << 30,
                 swap_total: 4 << 30,
                 swap_free: 4 << 30,
+                history: vec![0.5],
             })
         );
         assert_eq!(
@@ -321,6 +322,23 @@ async fn usage_is_read_at_once_and_cpu_usage_after_one_interval() {
         assert_eq!(
             snapshot.cpu.clone().map(|cpu| cpu.history),
             Some(vec![0.5, 1.0])
+        );
+        assert_eq!(
+            snapshot.memory.clone().map(|memory| memory.history),
+            Some(vec![0.5, 0.5, 0.5]),
+            "one used share for each usage sample"
+        );
+
+        // the history ends with the reading
+        running.mailbox.demand(reading(None, None, &[]));
+        until(&mut running.snapshot, |snapshot| snapshot.memory.is_none()).await;
+        running
+            .mailbox
+            .demand(reading(Some(Duration::from_secs(2)), None, &[]));
+        let snapshot = until(&mut running.snapshot, |snapshot| snapshot.memory.is_some()).await;
+        assert_eq!(
+            snapshot.memory.clone().map(|memory| memory.history),
+            Some(vec![0.5])
         );
         running.shutdown().await;
     });

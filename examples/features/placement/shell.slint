@@ -12,7 +12,7 @@
 // Test hooks: the `test-…` namespaces and the accessible labels on the texts are what the tests find
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
-import { ExclusiveZone, PointerInput, Layer, LayerWindow } from "@atria/lib.slint";
+import { ExclusiveZone, InputRegion, PointerInput, Layer, LayerWindow } from "@atria/lib.slint";
 import { Palette } from "std-widgets.slint";
 
 export global State {
@@ -51,10 +51,10 @@ export component Overlay inherits LayerWindow {
     anchors: { top: true, bottom: true, left: true, right: true };
     exclusive-zone: ExclusiveZone.ignore;
     pointer-input: PointerInput.regions;
-    pointer-regions: [{ x: card.x, y: card.y, width: card.width, height: card.height }];
     inhibit-idle: State.awake;
 
     card := Rectangle {
+        InputRegion { width: parent.width; height: parent.height; }
         background: Palette.alternate-background;
         border-color: Palette.border;
         border-width: 1px;

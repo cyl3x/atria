@@ -1,5 +1,5 @@
 //! atria: the runtime's binary, a thin `main` over the library: the command line, the log
-//! subscriber, and `atria msg`, `check`, `docs` and `completions`. Everything else is
+//! subscriber, and `atria msg`, `check`, `report`, `docs` and `completions`. Everything else is
 //! [`atria::Shell`].
 
 mod audit;
@@ -7,6 +7,7 @@ mod check_cli;
 mod docs;
 mod layout;
 mod msg;
+mod report;
 mod stats_text;
 
 use std::io::Write as _;
@@ -76,6 +77,17 @@ enum Action {
                     warnings on stderr), as when it has errors"
         )]
         deny_warnings: bool,
+    },
+    /// Print the facts for a bug report as Markdown: versions, session, config check, the running
+    /// shell's state and recent warnings. Review it before sharing.
+    Report {
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "The config: shell.slint and what it imports \
+                    [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]"
+        )]
+        config: Option<PathBuf>,
     },
     /// Write the generated reference pages (the `@atria` library, the command line) as Markdown,
     /// or the library's `.slint` files for an editor
@@ -378,6 +390,7 @@ fn main() -> ExitCode {
             stats,
             deny_warnings,
         }) => return check_cli::run(shell, config, stats, deny_warnings),
+        Some(Action::Report { config }) => return report::run(shell, config),
         Some(Action::Docs {
             out,
             library,

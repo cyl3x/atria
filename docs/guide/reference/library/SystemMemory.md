@@ -17,3 +17,4 @@ import { SystemMemory } from "@atria/system.slint";
 | `cached` | `float` | The page cache, which the kernel drops when memory is needed; part of `available`, not additional to it. |
 | `swap-total` | `float` | All swap; 0 without swap. |
 | `swap-free` | `float` | Unused swap. |
+| `history` | \[`float`\] | The used share of memory, `1 - available / total`, 0 to 1, of the last 60 samples at most, the oldest first and the current one last. It builds up while `memory` is read and is empty again once it isn't, so a graph is only full if something has read it for a while. |

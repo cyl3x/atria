@@ -2,6 +2,7 @@
 // gauges, the CPU's last minute and cores, each chip's hottest sensor, and the busiest processes.
 
 import { Lists } from "@atria/lib.slint";
+import { Shapes } from "@atria/shapes.slint";
 import { Strings } from "@atria/strings.slint";
 import { System, SystemCpu, SystemMemory, SystemProcess, SystemSignal, SystemSensor } from "@atria/system.slint";
 import { Card, CardHeader } from "../lib/card.slint";
@@ -24,12 +25,8 @@ component Gauge inherits Rectangle {
     in property <string> detail;
 
     property <float> f: clamp(root.fraction, 0, 1);
-    // the ring in a 64-unit box: radius 27, the stroke 6 wide
-    property <float> r: 27;
-    pure function at(turn: float) -> string {
-        let angle = 135deg + turn * 270deg;
-        return (32 + root.r * Math.cos(angle)) + " " + (32 + root.r * Math.sin(angle));
-    }
+    // the ring in a 64px box, the stroke 6px wide
+    property <length> r: 24.5px;
 
     background: Theme.raised;
     border-radius: Theme.card-radius;
@@ -53,9 +50,8 @@ component Gauge inherits Rectangle {
                 Path {
                     width: 64px;
                     height: 64px;
-                    viewbox-width: 64;
-                    viewbox-height: 64;
-                    commands: "M " + root.at(0) + " A " + root.r + " " + root.r + " 0 1 1 " + root.at(1);
+                    fit: preserve;
+                    commands: Shapes.arc(32px, 32px, root.r, 135deg, 270deg);
                     stroke: Theme.highlight;
                     stroke-width: 6px;
                     stroke-line-cap: round;
@@ -63,9 +59,8 @@ component Gauge inherits Rectangle {
                 if root.f > 0.005: Path {
                     width: 64px;
                     height: 64px;
-                    viewbox-width: 64;
-                    viewbox-height: 64;
-                    commands: "M " + root.at(0) + " A " + root.r + " " + root.r + " 0 " + (root.f > 2 / 3 ? 1 : 0) + " 1 " + root.at(root.f);
+                    fit: preserve;
+                    commands: Shapes.arc(32px, 32px, root.r, 135deg, root.f * 270deg);
                     stroke: root.tint;
                     stroke-width: 6px;
                     stroke-line-cap: round;
