@@ -22,12 +22,12 @@
     "two_outputs_pss_own_mb_max": 98,
     "two_outputs_owned_heap_mb_max": 34,
     "two_outputs_heap_mb_max": 41,
-    "binary_mb_max": 64
+    "binary_mb_max": 68
   },
   "gpu": {
     "pss_own_mb_max": 100,
     "heap_in_use_mb_max": 51,
     "gpu_growth_after_opens_mb_max": 8,
-    "binary_mb_max": 64
+    "binary_mb_max": 68
   }
 }

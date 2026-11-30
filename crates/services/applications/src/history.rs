@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -49,16 +49,7 @@ impl History {
     ///
     /// The operating system's error when the directory or the file can't be written.
     pub(crate) fn save(&self, path: &Path) -> io::Result<()> {
-        let directory = path
-            .parent()
-            .filter(|directory| !directory.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        fs::create_dir_all(directory)?;
-        // 0600, like the other state files: it lists what the user starts, and when
-        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-        temporary.write_all(&serde_json::to_vec(self)?)?;
-        temporary.persist(path).map_err(|error| error.error)?;
-        Ok(())
+        atria_core::write_file_atomically(path, &serde_json::to_vec(self)?)
     }
 
     /// Counts a launch of `id` at `now`.

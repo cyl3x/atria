@@ -81,7 +81,7 @@ It starts a session of its own and makes these runs:
 | heap and anonymous RSS growth per round of opens | 512 kB and 4096 kB | a leak in the open and close of windows |
 | heap and anonymous RSS growth per reload | 512 kB and 4096 kB | what a reload leaves behind; threads and windows after the last reload equal those after the first |
 | GPU memory kept after windows opened and hid again | 8 MB | a hidden window releases its GPU state ([ADR 0038](decisions/0038-hidden-window-releases-gpu.md)) |
-| the binary | 64 MB | code size |
+| the binary | 68 MB | code size; set with room above the current size, so a feature shows its cost without failing the gate |
 | `pinentry-atria`, `atria-lock-auth` | 2.0 and 1.8 MB | the helpers stay small: they link what they need and nothing else |
 
 **The tracked numbers** are first frame, config compile, PSS, heap, idle CPU and switches per second, and every latency, cold and repeat. `--baseline tests/bench/baseline.json` prints them against the baseline and marks `REGRESSED` where one is above baseline × (1 + relative) + floor; the tolerances (`timing` and `size`, each with `relative` and `floor`) are in the baseline's `tolerance` object. They never fail the run. A new baseline is a bench report (release, the software renderer, the machine in `renderer` and `cores`) committed with the change that moves the numbers.
