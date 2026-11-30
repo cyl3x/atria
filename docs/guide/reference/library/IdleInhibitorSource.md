@@ -1,11 +1,11 @@
 # IdleInhibitorSource
 
-An enum of the `@atria` library, declared in `idleinhibitors.slint`.
+An enum of the `@atria` library, declared in `idle.slint`.
 
 Where an inhibitor comes from.
 
 ```slint
-import { IdleInhibitorSource } from "@atria/idleinhibitors.slint";
+import { IdleInhibitorSource } from "@atria/idle.slint";
 ```
 
 ## Values
