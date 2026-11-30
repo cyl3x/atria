@@ -2,9 +2,9 @@
 
 A desktop shell framework for Wayland. A whole desktop (bar, panels, launcher, notifications, lock screen, greeter) is one config written in [Slint](https://slint.dev). atria backs it with services for audio, Bluetooth, network, power, media players, notifications, the tray, applications, the clipboard, polkit, pinentry, the lock screen and greetd, and your own in Rust or as a script.
 
-- **You pay for what you use:** a part the config doesn't use costs nothing, and a part it uses does its costly work, such as a CPU graph or a window preview, only while it is on screen. Nothing polls where the system reports changes.
+- **You pay for what you use:** a capability the config doesn't use costs nothing, and one it uses does its costly work, such as a CPU graph or a window preview, only while it is on screen. Nothing polls where the system reports changes.
 - **Idle is free:** 0 wakeups and 0 ms CPU while nothing happens. The benchmark's test shell starts in 98 ms, takes 77 MB and opens its windows in under 8 ms ([performance](docs/performance.md#the-baseline)).
-- **No crash, no freeze:** when one part fails, such as Bluetooth when its daemon stops, the rest of the desktop runs on, and a mistake in the config never takes the shell down.
+- **No crash, no freeze:** when one capability fails, such as Bluetooth when its daemon stops, the rest of the desktop runs on, and a mistake in the config never takes the shell down.
 
 <p><a href="docs/media/tour.mp4"><img src="docs/media/tour.gif" width="100%" alt="A terminal starts the example shells cytria, gnotria and noctria in turn"></a></p>
 
@@ -37,7 +37,7 @@ export component Bar inherits LayerWindow {
 
 - **sway** 1.11 or later.
 - **Hyprland** 0.54 or later, as an alpha.
-- **Any other compositor with `wlr-layer-shell`.** Workspaces and windows come from `ext-workspace-v1` and `ext-foreign-toplevel-list-v1` where it has them, and each other protocol enables its part, such as `ext-session-lock-v1` for the lock screen ([the protocols](docs/development/wayland-platform.md#compositor-requirements)).
+- **Any other compositor with `wlr-layer-shell`.** Workspaces and windows come from `ext-workspace-v1` and `ext-foreign-toplevel-list-v1` where it has them, and each other protocol enables its capability, such as `ext-session-lock-v1` for the lock screen ([the protocols](docs/development/wayland-platform.md#compositor-requirements)).
 
 [Compositors](docs/guide/compositors.md) says what each backend adds.
 
