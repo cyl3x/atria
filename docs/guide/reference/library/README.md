@@ -357,6 +357,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`ExclusiveZone`](ExclusiveZone.md): The space a window keeps other windows out of.
 - [`PointerInput`](PointerInput.md): Which parts of a window take pointer input: all of it (the default), none (clicks reach what's under it), or the `pointer-regions` only.
 - [`PointerRegion`](PointerRegion.md): A rectangle of a window, relative to its top left corner.
+- [`BlurRegion`](BlurRegion.md): A rounded rectangle of a window whose background the compositor blurs, relative to its top left corner.
 - [`KeyboardFocus`](KeyboardFocus.md): Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`, as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
 - [`Decorations`](Decorations.md): Who draws a `NormalWindow`'s title bar and border: the config (`client`, the default) or the compositor (`server`).
 - [`CloseResponse`](CloseResponse.md): What a `NormalWindow` does when the compositor asks it to close (the title bar's button, `swaymsg kill`, a key binding), as its `close-requested` callback answers: `hide` (the default) or `keep` it shown.

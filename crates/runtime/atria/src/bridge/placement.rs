@@ -3,7 +3,8 @@
 
 use atria_framework::{Placement, WindowRole};
 use atria_wayland::{
-    Anchor, Decorations, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins, Rect,
+    Anchor, BlurRegion, Decorations, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig,
+    Margins, Rect,
 };
 use slint::Model;
 use slint_interpreter::{ComponentInstance, Value};
@@ -81,6 +82,7 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
             _ => Vec::new(),
         }),
     };
+    let blur = blur_regions(get("blur-regions"));
     let role = if matches!(get("logic"), Some(Value::Bool(true))) {
         WindowRole::Logic
     } else if matches!(get("lock"), Some(Value::Bool(true))) {
@@ -98,6 +100,7 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
         per_output,
         starts_hidden,
         input,
+        blur,
         inhibit_idle: matches!(get("inhibit-idle"), Some(Value::Bool(true))),
         linger: duration(get("linger").as_ref()),
         hide_after: duration(get("hide-after").as_ref()),
@@ -108,6 +111,29 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
         },
         role,
     })
+}
+
+/// The `blur-regions` a window declares; none for anything but a list.
+fn blur_regions(value: Option<Value>) -> Vec<BlurRegion> {
+    let Some(Value::Model(regions)) = value else {
+        return Vec::new();
+    };
+    regions
+        .iter()
+        .map(|region| {
+            let side = |name| pixels(field(&region, name));
+            let unsigned = |name| side(name).try_into().unwrap_or(0);
+            BlurRegion {
+                rect: Rect {
+                    x: side("x"),
+                    y: side("y"),
+                    width: unsigned("width"),
+                    height: unsigned("height"),
+                },
+                radius: unsigned("radius"),
+            }
+        })
+        .collect()
 }
 
 /// A `duration` property's value; zero for anything but a positive number.

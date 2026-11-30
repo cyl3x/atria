@@ -619,6 +619,22 @@ impl Window {
         }
     }
 
+    /// Keeps `Surface.blur-active` as the platform says the compositor blurs the window.
+    pub(crate) fn connect_blur(&self, platform: &atria_wayland::Handle) {
+        let weak = self.instance.as_weak();
+        let hooked = platform.on_blur_active(self.instance.window(), move |active| {
+            if let Some(instance) = weak.upgrade() {
+                set_global(&instance, "Surface", "blur-active", Value::Bool(active));
+            }
+        });
+        if let Err(error) = hooked {
+            tracing::debug!(
+                error = &error as &dyn std::error::Error,
+                "no blur to follow in this window"
+            );
+        }
+    }
+
     /// Hides the window when an Escape reaches it and no element accepts it, if it sets
     /// `escape-hides`, which is read now.
     pub(crate) fn connect_escape_hides(

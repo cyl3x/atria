@@ -648,6 +648,79 @@ mod settings {
     }
 }
 
+mod blur {
+    use atria_wayland::{BlurRegion, Rect};
+
+    use super::*;
+
+    const fn region(x: i32, radius: u32) -> BlurRegion {
+        BlurRegion {
+            rect: Rect {
+                x,
+                y: 4,
+                width: 80,
+                height: 30,
+            },
+            radius,
+        }
+    }
+
+    #[test]
+    fn blur_regions_follow_the_elements_they_are_bound_to() {
+        let window = window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {
+                in-out property <length> left: 10px;
+                panel := Rectangle { x: root.left; y: 4px; width: 80px; height: 30px; }
+                blur-regions: [{ x: panel.x, y: panel.y, width: panel.width, height: panel.height, radius: 12px }];
+            }
+            "#,
+        );
+        assert_eq!(window.placement().blur, [region(10, 12)]);
+        window
+            .instance()
+            .set_property("left", Value::Number(40.0))
+            .unwrap();
+        assert_eq!(window.placement().blur, [region(40, 12)]);
+    }
+
+    #[test]
+    fn a_window_without_blur_regions_has_none() {
+        let window = window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {}
+            "#,
+        );
+        assert_eq!(window.placement().blur, []);
+    }
+
+    #[test]
+    fn a_negative_size_or_radius_is_none() {
+        let window = window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {
+                blur-regions: [{ x: 2px, y: 3px, width: -5px, height: 7px, radius: -1px }];
+            }
+            "#,
+        );
+        assert_eq!(
+            window.placement().blur,
+            [BlurRegion {
+                rect: Rect {
+                    x: 2,
+                    y: 3,
+                    width: 0,
+                    height: 7
+                },
+                radius: 0
+            }]
+        );
+    }
+}
+
 mod handlers {
     use super::*;
     use std::assert_matches;

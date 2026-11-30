@@ -574,6 +574,7 @@ fn new_surfaces(handle: &Handle, started: Instant, commands: &Commands) -> Surfa
                 window.connect_key_navigation(&platform);
                 window.connect_keyboard(&platform);
                 window.connect_pointer_over(&platform);
+                window.connect_blur(&platform);
                 window.connect_output(&platform);
                 let platform = platform.clone();
                 window.connect_frames(

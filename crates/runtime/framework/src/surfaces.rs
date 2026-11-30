@@ -16,8 +16,8 @@ use std::{
 };
 
 use atria_wayland::{
-    Decorations, Edge, Handle, InputKind, KeyLocks, KeyModifiers, KeyboardInteractivity,
-    LayerConfig, Output, Rect, RevealStrip, ToplevelConfig,
+    BlurRegion, Decorations, Edge, Handle, InputKind, KeyLocks, KeyModifiers,
+    KeyboardInteractivity, LayerConfig, Output, Rect, RevealStrip, ToplevelConfig,
 };
 use slint::PlatformError;
 use tracing::{debug, error, info, warn};
@@ -67,6 +67,8 @@ pub struct Placement {
     /// The parts that take pointer input, in logical pixels: `None` for all of it, empty for
     /// none.
     pub input: Option<Vec<Rect>>,
+    /// The parts whose background the compositor blurs, in logical pixels; empty for none.
+    pub blur: Vec<BlurRegion>,
     /// Whether it keeps the screen from blanking while shown.
     pub inhibit_idle: bool,
     /// How long it stays mapped after it is asked to hide, so that its exit animation can play
@@ -117,7 +119,8 @@ impl Placement {
 
     /// Whether `other` asks for the same surface, input region and idle inhibition: what placing
     /// a shown window applies. `starts_hidden`, `per_output`, `linger` and `hide_after` are read when
-    /// the window is created, shown or hidden, so a change of them places nothing again.
+    /// the window is created, shown or hidden, so a change of them places nothing again; `blur`
+    /// changes on its own, with the next frame.
     fn same_surface(&self, other: &Self) -> bool {
         self.layer == other.layer
             && self.input == other.input
@@ -845,9 +848,24 @@ impl Surfaces {
     pub fn placements_changed(&mut self) {
         for entry in &self.entries {
             for (output, window) in entry.visible_windows() {
-                let placed = self.placed.borrow().get(&key(window)).cloned();
-                if placed.is_some_and(|placed| !placed.same_surface(&placement_of(window, output)))
+                let live = placement_of(window, output);
+                if let Some(placed) = self.placed.borrow_mut().get_mut(&key(window))
+                    && placed.blur != live.blur
                 {
+                    if let Err(source) = self
+                        .platform
+                        .set_blur_regions(window.window(), live.blur.clone())
+                    {
+                        error!(
+                            namespace = placed.layer.namespace,
+                            error = &source as &dyn std::error::Error,
+                            "placing a window"
+                        );
+                    }
+                    placed.blur.clone_from(&live.blur);
+                }
+                let placed = self.placed.borrow().get(&key(window)).cloned();
+                if placed.is_some_and(|placed| !placed.same_surface(&live)) {
                     debug!(window = entry.kind.name(), "placement changed");
                     if let Some(missing) = self.missing_output(window, output) {
                         // it comes back when the output does (`outputs_changed`), or when its
@@ -1887,10 +1905,11 @@ impl Surfaces {
     ) -> bool {
         let live = self.note_placed(window, output);
         let input = self.platform.set_input_region(window.window(), live.input);
+        let blur = self.platform.set_blur_regions(window.window(), live.blur);
         let idle = self
             .platform
             .set_idle_inhibit(window.window(), live.inhibit_idle);
-        for source in [input.err(), idle.err()].into_iter().flatten() {
+        for source in [input.err(), blur.err(), idle.err()].into_iter().flatten() {
             error!(
                 namespace = placement.layer.namespace,
                 error = &source as &dyn std::error::Error,
@@ -2268,6 +2287,7 @@ mod tests {
             per_output: false,
             starts_hidden: false,
             input: None,
+            blur: Vec::new(),
             inhibit_idle: false,
             linger: Duration::ZERO,
             hide_after: Duration::ZERO,
