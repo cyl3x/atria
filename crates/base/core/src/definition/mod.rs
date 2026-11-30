@@ -250,7 +250,8 @@ impl Definition {
     }
 
     /// The attempts the counting windows watch: each call of an action's `-attempt` callback,
-    /// once. A call whose arguments aren't a target is left out, as it reads `idle`.
+    /// once. A call whose arguments aren't a target is kept, and reads `idle`: no action call
+    /// makes its key.
     pub fn watched(&self, demanded: &Demanded) -> Vec<AttemptKey> {
         let mut keys = Vec::new();
         for global in &self.globals {
