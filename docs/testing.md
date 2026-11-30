@@ -172,7 +172,7 @@ Each keeps the session off the live desktop:
 
 - **Backend:** niri picks the winit backend when `WAYLAND_DISPLAY`, `WAYLAND_SOCKET` or `DISPLAY` is set and the TTY backend (libseat, DRM) otherwise; there is no fallback from one to the other. The stack script never passes `--session`, which removes those variables. It runs inside the Hyprland sandbox all the same.
 - **Config:** `niri.kdl` in the session: `us,de` layouts, no animations, no hot corners, no startup overlay.
-- **Recordings:** `crates/testing/headless/fixtures/niri/` has niri 26.04's replies and event lines from a nested session (three windows on two workspaces, one floating): `reply-*.json` are raw replies, `events-*.jsonl` the lines of an `EventStream` connection after each action.
+- **Recordings:** `crates/services/niri/tests/fixtures/` has niri 26.04's replies and event lines from a nested session (three windows on two workspaces, one floating), which the service's tests replay: `reply-*.json` are raw replies, `events-*.jsonl` the lines of an `EventStream` connection after each action. `crates/testing/headless/fixtures/niri/reply-outputs.json` is the one the kit reads.
 
 ### Fake services
 

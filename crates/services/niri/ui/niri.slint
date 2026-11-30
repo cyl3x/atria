@@ -1,0 +1,30 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { ServiceAvailability } from "availability.slint";
+
+/// What only niri has: the overview and raw actions. A config that imports `Niri` is niri-specific;
+/// windows and workspaces are `Compositor`'s.
+export global Niri {
+    /// Whether the service reaches niri; the rest is empty while it doesn't.
+    in property <bool> available;
+    /// `available`, or why the service doesn't reach its backend.
+    in property <ServiceAvailability> availability;
+    /// Whether the overview is open.
+    in property <bool> overview-open;
+    /// Opens the overview, or closes it.
+    ///
+    /// A setter.
+    callback set-overview-open(open: bool);
+    /// Runs a niri action as JSON, as `niri msg action` does with `--json`: one object whose key is
+    /// the action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`.
+    /// Text that isn't one JSON object, and an action niri refuses, are logged.
+    ///
+    /// A command.
+    callback action(json: string);
+}
