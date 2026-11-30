@@ -347,7 +347,7 @@ export component Launcher inherits Rectangle {
                                 ListRow {
                                     y: Style.menu-row-gap / 2;
                                     height: Style.menu-row-height;
-                                    // Icons.app also loads an Icon= path (Waydroid's apps)
+                                    // Icons.app-icon also loads an Icon= path (Waydroid's apps)
                                     icon: slot.entry.kind == "app" ? Icons.app-icon(slot.entry.id, Style.menu-icon-size)
                                         : Icons.icon(slot.entry.icon, Style.menu-icon-size);
                                     glyph: slot.entry.pinned ? "\u{f08d}"
