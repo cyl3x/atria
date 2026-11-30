@@ -1,5 +1,6 @@
-//! What `atria msg stats` answers with: the shell's own numbers about itself, as plain data; and
-//! what `atria msg why` answers with.
+//! What `atria msg stats` and `atria msg why` answer with: the shell's numbers about itself, as
+//! plain data.
+//!
 //! Sizes are in bytes, times in milliseconds unless the field says otherwise. Every field has a
 //! default, so a client reads an answer from a shell that has fewer of them.
 
@@ -17,7 +18,7 @@ pub struct Stats {
     pub config: Config,
     /// Every window, one entry for each instance.
     pub windows: Vec<WindowStats>,
-    /// The running services, by the library global that starts them.
+    /// The services that run or that the loaded config wants, one entry for each library global.
     pub services: Vec<Service>,
     /// What each service's tasks and blocking jobs cost since start, by the name of the service
     /// in the logs. A service with several globals (`protocols`) is one entry.
@@ -45,9 +46,10 @@ pub struct Process {
     pub voluntary_switches: u64,
     /// Context switches of all threads since start where the kernel took the CPU away.
     pub involuntary_switches: u64,
-    /// CPU time since start of the live threads, summed by thread name (`services`,
-    /// `services-blocking`, the main thread's). A thread that ended counts in
-    /// [`cpu_ms`](Self::cpu_ms) only, so the sum can be lower.
+    /// CPU time since start, summed by thread name (`services`, `services-blocking`, the main
+    /// thread's). The ended threads of the services runtime's blocking pool count in
+    /// `services-blocking`; any other ended thread counts in [`cpu_ms`](Self::cpu_ms) only, so the
+    /// sum can be lower.
     pub thread_cpu: Vec<ThreadCpu>,
 }
 
@@ -57,14 +59,14 @@ pub struct Process {
 pub struct ThreadCpu {
     /// The thread name (`comm`).
     pub name: String,
-    /// How many threads have it now.
+    /// How many threads have it now; 0 for the ended blocking-pool threads.
     pub threads: u32,
-    /// Their CPU time since start, user and system, in microseconds. A thread that has ended no
-    /// longer counts.
+    /// Their CPU time since start, user and system, in microseconds. Ended threads count only for
+    /// the services runtime's blocking pool.
     pub cpu_us: u64,
 }
 
-/// Resident memory, from `/proc/self/smaps_rollup` and the `[heap]` mapping of `smaps`.
+/// Resident memory, from `/proc/self/smaps_rollup`, `status` and the `[heap]` mapping of `smaps`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
@@ -117,7 +119,7 @@ pub struct Heap {
 pub struct Config {
     /// How often a config loaded since the shell started: the first load and every reload.
     pub loads: u32,
-    /// How long the last compile took.
+    /// How long the last load's compile took, both stages of a first load together.
     pub compile_ms: u64,
     /// The heap before the last compile.
     pub before_compile: Mark,
@@ -125,8 +127,9 @@ pub struct Config {
     pub after_compile: Mark,
     /// The heap after the free pages were handed back to the kernel.
     pub after_trim: Mark,
-    /// What the compiles added to the heap, in bytes. A first load compiles in two stages with
-    /// the first's windows between them: each stage counts alone, and the marks are the first's.
+    /// What the last load's compiles added to the heap, in bytes. A first load compiles in two
+    /// stages with the first's windows between them: each stage counts alone, and the marks are
+    /// the first's.
     pub compile_heap: u64,
     /// What was compiled.
     pub size: CompiledSize,
@@ -314,8 +317,8 @@ pub struct Service {
     /// Whether it provides its state; `None` when it hasn't said, as in-process services such as
     /// `Clock` and `Icons` never do.
     pub available: Option<bool>,
-    /// Why it isn't available (`starting`, `restarting`, `not running`, `no permission`); empty
-    /// while it is, and when `available` is `None`.
+    /// Why it isn't available (`starting`, `restarting`, `not running`, `no permission`, `in use`,
+    /// `not configured`, `not supported`); empty while it is, and when `available` is `None`.
     pub unavailable_reason: String,
     /// Updates that reached the UI thread: snapshots, and for some services what they read.
     pub snapshots: u64,

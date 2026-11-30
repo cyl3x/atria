@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use atria_core::runtime_dir;
 
 /// The directory of the instance on one Wayland display:
-/// `$XDG_RUNTIME_DIR/atria/<display>/`, holding `ipc.sock` and `ipc.lock`.
+/// `$XDG_RUNTIME_DIR/atria/<display>/`, holding `ipc.sock` and `ipc.lock`. In the path, every
+/// byte of the display but ASCII letters, digits, `-` and `_` is percent-encoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     /// The display's name as `WAYLAND_DISPLAY` gives it, for messages.
