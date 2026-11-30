@@ -504,8 +504,10 @@ impl LayerWindow {
     }
 
     pub(crate) fn set_input_region(&self, region: Option<Vec<Rect>>) {
-        *self.input_region.borrow_mut() = region;
-        self.request(Request::InputRegion);
+        if *self.input_region.borrow() != region {
+            *self.input_region.borrow_mut() = region;
+            self.request(Request::InputRegion);
+        }
     }
 
     pub(crate) fn blur_regions(&self) -> Vec<BlurRegion> {

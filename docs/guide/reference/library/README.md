@@ -285,7 +285,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## privacy.slint
 
-- [`PrivacyKind`](PrivacyKind.md): What a capture is of.
+- [`PrivacyKind`](PrivacyKind.md): The kind of source an application captures from.
 - [`PrivacyUse`](PrivacyUse.md): An application using a microphone, a camera or a screen capture.
 - [`Privacy`](Privacy.md): The applications capturing a microphone, a camera or a screen right now, from the audio service on PipeWire.
 
@@ -296,6 +296,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SessionInhibitor`](SessionInhibitor.md): A program that holds a block lock on an action, as the confirm step of a power menu names it.
 - [`SessionAction`](SessionAction.md): An action and whether the machine lets the user take it.
 - [`Session`](Session.md): The machine's power actions.
+
+## shapes.slint
+
+- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, so that a config draws gauges, rings and graphs with a `Path` of its own and keeps the stroke, fill and animation itself.
 
 ## sources.slint
 
@@ -355,8 +359,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Anchors`](Anchors.md): The output edges a window is anchored to.
 - [`Margins`](Margins.md): A window's distance from the output edges it's anchored to.
 - [`ExclusiveZone`](ExclusiveZone.md): The space a window keeps other windows out of.
-- [`PointerInput`](PointerInput.md): Which parts of a window take pointer input: all of it (the default), none (clicks reach what's under it), or the `pointer-regions` only.
-- [`PointerRegion`](PointerRegion.md): A rectangle of a window, relative to its top left corner.
+- [`PointerInput`](PointerInput.md): Which parts of a window take pointer input: all of it (the default), none (clicks reach what's under it), or the window's `InputRegion` elements only.
 - [`KeyboardFocus`](KeyboardFocus.md): Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`, as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
 - [`Decorations`](Decorations.md): Who draws a `NormalWindow`'s title bar and border: the config (`client`, the default) or the compositor (`server`).
 - [`CloseResponse`](CloseResponse.md): What a `NormalWindow` does when the compositor asks it to close (the title bar's button, `swaymsg kill`, a key binding), as its `close-requested` callback answers: `hide` (the default) or `keep` it shown.
@@ -367,6 +370,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Cursor`](Cursor.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
 - [`Appear`](Appear.md): Turns `appeared` true after the first frame that drew it, so a new element fades in without a `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to `appear := Appear { }`.
 - [`Armed`](Armed.md): Says when a consent window may act: `armed` is false while the window is hidden and for `delay` after its first frame is on screen, then true.
+- [`InputRegion`](InputRegion.md): A rectangle of the window that takes pointer input when the window has `pointer-input: PointerInput.regions`; it draws nothing and does nothing otherwise.
 - [`BlurArea`](BlurArea.md): A rectangle behind which the compositor blurs the window's background, in its shape: wherever the element is, however it moves and whatever clips it, with its `border-radius` and the per-corner radii.
 - [`Keyboard`](Keyboard.md): The keyboard's state, the same in every window, set by the runtime, and the keys a config sends to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch button.
 - [`LayerWindow`](LayerWindow.md): A window of the shell: a layer surface the runtime shows.

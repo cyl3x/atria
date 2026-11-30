@@ -17,7 +17,7 @@ use std::{
 
 use atria_wayland::{
     Decorations, Edge, Handle, InputKind, KeyLocks, KeyModifiers, KeyboardInteractivity,
-    LayerConfig, Output, Rect, RevealStrip, ToplevelConfig,
+    LayerConfig, Output, RevealStrip, ToplevelConfig,
 };
 use slint::PlatformError;
 use tracing::{debug, error, info, warn};
@@ -64,9 +64,8 @@ pub struct Placement {
     pub per_output: bool,
     /// Whether it exists hidden until shown, instead of being shown when the config loads.
     pub starts_hidden: bool,
-    /// The parts that take pointer input, in logical pixels: `None` for all of it, empty for
-    /// none.
-    pub input: Option<Vec<Rect>>,
+    /// The parts that take pointer input.
+    pub input: Input,
     /// Whether it keeps the screen from blanking while shown.
     pub inhibit_idle: bool,
     /// How long it stays mapped after it is asked to hide, so that its exit animation can play
@@ -124,6 +123,18 @@ impl Placement {
             && self.inhibit_idle == other.inhibit_idle
             && self.role == other.role
     }
+}
+
+/// The parts of a window that take pointer input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// Every part.
+    All,
+    /// No part.
+    None,
+    /// The window's `InputRegion` elements, which the window sets itself before each frame; none
+    /// until it does.
+    Elements,
 }
 
 /// One window of the config, created by its [`WindowKind`].
@@ -1886,7 +1897,14 @@ impl Surfaces {
         output: Option<&str>,
     ) -> bool {
         let live = self.note_placed(window, output);
-        let input = self.platform.set_input_region(window.window(), live.input);
+        let region = match live.input {
+            Input::All => None,
+            Input::None | Input::Elements => Some(Vec::new()),
+        };
+        let input = self.platform.set_input_region(window.window(), region);
+        if live.input == Input::Elements {
+            window.window().request_redraw();
+        }
         let idle = self
             .platform
             .set_idle_inhibit(window.window(), live.inhibit_idle);
@@ -2267,7 +2285,7 @@ mod tests {
             layer: LayerConfig::default(),
             per_output: false,
             starts_hidden: false,
-            input: None,
+            input: Input::All,
             inhibit_idle: false,
             linger: Duration::ZERO,
             hide_after: Duration::ZERO,

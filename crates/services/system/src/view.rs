@@ -39,6 +39,10 @@ pub struct SystemMemory {
     pub swap_total: f64,
     /// Unused swap.
     pub swap_free: f64,
+    /// The used share of memory, `1 - available / total`, 0 to 1, of the last 60 samples at most,
+    /// the oldest first and the current one last. It builds up while `memory` is read and is empty
+    /// again once it isn't, so a graph is only full if something has read it for a while.
+    pub history: Vec<f64>,
 }
 
 /// How many tasks are running or waiting to run, averaged over 1, 5, and 15 minutes.
@@ -207,7 +211,7 @@ impl Project<SystemState> for SystemView {
     fn project(state: &SystemState, (): &()) -> Self {
         Self {
             cpu: state.cpu.as_ref().map(cpu),
-            memory: state.memory.map(memory),
+            memory: state.memory.as_ref().map(memory),
             load: state.load.map(load),
             uptime: state.uptime,
             processes: state.processes.iter().map(process).collect(),
@@ -246,13 +250,14 @@ fn cpu(cpu: &CpuUsage) -> SystemCpu {
     }
 }
 
-fn memory(memory: Memory) -> SystemMemory {
+fn memory(memory: &Memory) -> SystemMemory {
     SystemMemory {
         total: bytes(memory.total),
         available: bytes(memory.available),
         cached: bytes(memory.cached),
         swap_total: bytes(memory.swap_total),
         swap_free: bytes(memory.swap_free),
+        history: memory.history.clone(),
     }
 }
 
@@ -348,6 +353,7 @@ mod tests {
                 cached: 2 << 30,
                 swap_total: 0,
                 swap_free: 0,
+                history: vec![0.4, 0.5],
             }),
             load: Some(LoadAverage {
                 one: 0.5,
@@ -374,6 +380,7 @@ mod tests {
             (memory.total, memory.available),
             (17_179_869_184.0, 8_589_934_592.0)
         );
+        assert_eq!(memory.history, vec![0.4, 0.5]);
         assert_eq!(view.load.map(|load| load.fifteen), Some(0.125));
         assert_eq!(view.processes[0].id, "4242:987654");
         assert_eq!(view.processes[0].pid, 4242);

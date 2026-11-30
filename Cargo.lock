@@ -290,6 +290,7 @@ dependencies = [
  "atria-power",
  "atria-protocols",
  "atria-session",
+ "atria-shapes",
  "atria-sources",
  "atria-strings",
  "atria-sway",
@@ -303,6 +304,7 @@ dependencies = [
  "i-slint-compiler",
  "i-slint-core",
  "png",
+ "proptest",
  "regex-lite",
  "rustix 1.1.6",
  "serde_json",
@@ -905,6 +907,16 @@ dependencies = [
  "tracing",
  "zbus 6.2.1",
  "zbus_systemd",
+]
+
+[[package]]
+name = "atria-shapes"
+version = "0.1.0"
+dependencies = [
+ "atria-core",
+ "atria-test-support",
+ "proptest",
+ "tokio",
 ]
 
 [[package]]

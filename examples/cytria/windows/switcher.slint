@@ -5,7 +5,7 @@
 // windows slice: open until Return, a click or Escape. Tab steps in the order of use, the arrows
 // through the grid; a controller's D-pad, cross, circle, R1 and L1 arrive as those keys.
 
-import { ExclusiveZone, PointerInput, Keyboard, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
+import { ExclusiveZone, InputRegion, PointerInput, Keyboard, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
 import { Toplevels } from "@atria/toplevels.slint";
@@ -105,7 +105,6 @@ export component Switcher inherits ThemedWindow {
     forward-focus: keys;
     // only the frame takes clicks: elsewhere they reach the windows
     pointer-input: root.open ? PointerInput.regions : PointerInput.none;
-    pointer-regions: [{ x: body.x, y: Style.bar-height, width: body.width, height: body.height }];
 
     property <int> count: Compositor.windows.length;
     property <int> selected;
@@ -235,6 +234,7 @@ export component Switcher inherits ThemedWindow {
 
             // the workspace island, deeper: the bar widens the island above to the same width
             body := Rectangle {
+                InputRegion { width: parent.width; height: parent.height; }
                 x: 0;
                 y: 0;
                 width: root.up ? root.grown : State.anchor-left;

@@ -33,10 +33,14 @@ export struct LaunchSearchItem {
 /// that calls `search` does, as one that reads `Applications.applications` or calls
 /// `Applications.search` does (the two together are one read).
 ///
+/// `search-items` ranks `items` alone and doesn't want the applications read: a launcher view of
+/// the config's own kinds, such as emoji or session actions, doesn't pay for the desktop entries.
+///
 /// `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
 /// is answered at once, from the applications as last read, and ranks them together with `items` by
 /// the title first (an exact match, then a prefix, then the start of a word) and then by the fuzzy
-/// match; `Applications.search` ranks the applications the same way.
+/// match over the title, the detail and the keywords. `Applications.search` ranks the applications
+/// the same way.
 export global LaunchSearch {
     /// Counts a start of an item of the config's own for the ranking: it moves up for the same
     /// text, as a launched application does. The count is kept in the state directory
@@ -55,4 +59,14 @@ export global LaunchSearch {
     /// Answered at once from the service's latest state: a binding that calls this runs again at
     /// every new state.
     pure callback search(text: string, items: [LaunchSearchItem], limit: int) -> [LaunchSearchItem];
+    /// `items` alone, ranked for `text` as `search` ranks them: best first, at most `limit` of them
+    /// (0 for all). The applications aren't in the list, and a call of this doesn't want them read.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    pure callback search-items(
+        text: string,
+        items: [LaunchSearchItem],
+        limit: int
+    ) -> [LaunchSearchItem];
 }

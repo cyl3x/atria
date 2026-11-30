@@ -43,8 +43,7 @@ Inherits `Window`.
 | `exclusive-zone` | `in` | [`ExclusiveZone`](ExclusiveZone.md) | | The space it keeps other windows out of; `ExclusiveZone.respect` unless set. |
 | `exclusive-size` | `in` | `length` | | What `ExclusiveZone.reserve` reserves. |
 | `keyboard-focus` | `in` | [`KeyboardFocus`](KeyboardFocus.md) | | Which keyboard input it takes; `KeyboardFocus.none` unless set. |
-| `pointer-input` | `in` | [`PointerInput`](PointerInput.md) | | Which parts take pointer input; with `PointerInput.regions`, the rectangles of `pointer-regions`, typically bound to elements' geometry so they follow it. |
-| `pointer-regions` | `in` | \[[`PointerRegion`](PointerRegion.md)\] | | The rectangles that take pointer input when `pointer-input` is `PointerInput.regions`. |
+| `pointer-input` | `in` | [`PointerInput`](PointerInput.md) | | Which parts take pointer input; with `PointerInput.regions`, the window's `InputRegion` elements. |
 | `inhibit-idle` | `in` | `bool` | | Keeps the screen from blanking or locking while the window is shown. |
 | `key-navigation` | `in` | `bool` | | Moves a keyboard cursor over the window's elements with the arrow keys (the controller's D-pad too) and activates the one under it with Return or Space: `Cursor` says where it is, and a control draws itself with a binding on it. Left and Right step an element that has increment and decrement actions (a `SliderArea`) instead. While a text input has the focus, the keys go to it. The window takes these keys before its elements do, so a window whose own `FocusScope` handles arrows leaves it off. Read when the window is created. |
 | `escape-hides` | `in` | `bool` | | Hides the window, as `Shell.hide` does, when an Escape press reaches it and no element accepts it: a key handler that returns `accept` or a text field that takes the key keeps the window, and a popup of the window takes its own Escape first. Read when the window is created. |

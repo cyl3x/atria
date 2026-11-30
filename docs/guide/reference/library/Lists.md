@@ -251,12 +251,6 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure callback sort-pad-controller(items: [PadController], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-pad-controller(items: [PadController], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-pad-controller(items: [PadController], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
-| `pure callback count-pointer-region(items: [PointerRegion], conditions: [ListCondition]) -> int` | How many `PointerRegion` rows of `items` meet every condition. |
-| `pure callback filter-pointer-region(items: [PointerRegion], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
-| `pure callback find-pointer-region(items: [PointerRegion], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
-| `pure callback sort-pointer-region(items: [PointerRegion], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
-| `pure callback distinct-pointer-region(items: [PointerRegion], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
-| `pure callback aggregate-pointer-region(items: [PointerRegion], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-polkit-detail(items: [PolkitDetail], conditions: [ListCondition]) -> int` | How many `PolkitDetail` rows of `items` meet every condition. |
 | `pure callback filter-polkit-detail(items: [PolkitDetail], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-polkit-detail(items: [PolkitDetail], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
@@ -357,6 +351,7 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure function none-of(field: string, values: [string]) -> ListCondition` | `field` equals none of `values`: the negation of `one-of`. A row without the field never holds, as for every condition. |
 | `pure function matches(field: string, pattern: string) -> ListCondition` | `field`, as text, matches the regular expression `pattern` anywhere. A pattern that doesn't compile matches nothing, and the running shell logs it once. |
 | `pure function contains(field: string, text: string) -> ListCondition` | `field`, as text, contains `text`, whatever the case. |
+| `pure function contains-words(field: string, text: string) -> ListCondition` | `field`, as text, contains every word of `text` (split on whitespace), in any order and whatever the case; `text` without words holds for every row that has the field. |
 | `pure function either(group: int, condition: ListCondition) -> ListCondition` | `condition`, joined with the other conditions of the same nonzero group by "or". |
 
 ## Use

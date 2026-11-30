@@ -3,7 +3,7 @@
 // type in the field and the rows show each one's source. A title that starts with the text ranks
 // above one that only matches fuzzily, whatever the source (`trunk` puts `platform_trunk` above
 // an application whose letters merely contain it). Enter starts the first row: an application
-// through `Applications.launch`, an item by counting it with `LaunchSearch.used` (what a config
+// through `Applications.launch`, an item by counting it with `LaunchSearch.record-launch` (what a config
 // would also run something for) so it moves up the next time.
 //
 // Run: `atria --config examples/features/launch-search`. In the headless session, which keeps it
@@ -33,7 +33,7 @@ export component Launcher inherits LayerWindow {
     keyboard-focus: KeyboardFocus.on-click;
 
     property <string> started;
-    // the third argument only makes the binding ask again when the applications, the launch counts or the projects change
+    // at most 6 rows
     property <[LaunchSearchItem]> found: LaunchSearch.search(field.text, Projects.projects, 6);
 
     init => { field.focus(); }

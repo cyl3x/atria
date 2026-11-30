@@ -2,7 +2,7 @@
 // right click and a button that opens the app grid. It is part of the overview and the app grid,
 // and with `dock = "always"` also a window of its own on every output, dash-to-dock style: it hides
 // while a window reaches into it and comes back for the pointer at the bottom edge (`reveal-edge`).
-import { ClickArea, ExclusiveZone, Layer, Lists, Logic, PointerInput, Screen, Shell, Surface } from "@atria/lib.slint";
+import { ClickArea, ExclusiveZone, Layer, Lists, Logic, InputRegion, PointerInput, Screen, Shell, Surface } from "@atria/lib.slint";
 import { ApplicationEntry, Applications } from "@atria/applications.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { AppIcon, Glyph, MenuRow, PopoverFrame, ShellWindow } from "widgets.slint";
@@ -264,10 +264,6 @@ export component Dock inherits ShellWindow {
     linger: Theme.slide;
     // the window is as wide as the output: only the dock itself and the bottom margin take the pointer
     pointer-input: PointerInput.regions;
-    pointer-regions: [
-        { x: 0px, y: stage.height - Theme.dash-margin, width: stage.width, height: Theme.dash-margin },
-        { x: (stage.width - dash.width) / 2, y: stage.height - dash.height - Theme.dash-margin, width: dash.width, height: dash.height },
-    ];
     background: transparent;
 
     property <bool> hovering: dash.busy || edge.has-hover;
@@ -283,6 +279,9 @@ export component Dock inherits ShellWindow {
 
     VerticalLayout {
         stage := Rectangle {
+            // the margin under the dock and the dock itself take the pointer
+            InputRegion { x: 0px; y: parent.height - Theme.dash-margin; width: parent.width; height: Theme.dash-margin; }
+            InputRegion { x: dash.x; y: dash.y; width: dash.width; height: dash.height; }
             min-height: Theme.dock-zone;
 
             // the margin under the dock too, so a pointer rising from the edge stays on it

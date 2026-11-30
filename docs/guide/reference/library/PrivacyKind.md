@@ -2,7 +2,7 @@
 
 An enum of the `@atria` library, declared in `privacy.slint`.
 
-What a capture is of.
+The kind of source an application captures from.
 
 ```slint
 import { PrivacyKind } from "@atria/privacy.slint";
