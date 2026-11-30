@@ -164,6 +164,37 @@ Something a window places with parameters (which levels to warn at, whether disc
 
 A source that feeds an event follows the backend always: a hidden window that only declares the handler is no counting window.
 
+## Needs and subscriptions
+
+Needs decide what runs, never what you send. Publish when state changes, answer a query when you have the answer, handle every action; the runtime delivers only what windows read.
+
+1. `start` runs with no needs.
+2. A shown window that reads a field makes its need `Shown` (`Every(rate)` for a rate-driven field).
+3. `subscriptions` is asked again, sees the need, and starts the item.
+4. Hiding the window ends the need, and the next call leaves the item out: it stops.
+5. A query's live arguments show in `needs.asked::<Q>()`.
+
+```rust
+fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
+    let mut subscriptions = Subscriptions::new();
+    subscriptions
+        .watch("uevents", |b, cx| b.monitor.poll_changed(cx), Self::changed)
+        .watch_if(
+            needs.keyboards().is_wanted() || needs.keyboard().is_wanted(),
+            "keyboard-hw",
+            |b, cx| hw::poll_changed(&mut b.hw, cx),
+            Self::changed,
+        );
+    subscriptions
+}
+```
+
+`needs.keyboards()` is generated from the view's fields (`Need::No`, `Shown`, `Every(Duration)`); `needs.placed::<A>()` stays. A test builds needs with `Needs::<S>::default().showing(View::FIELD)`, `.showing_every(…)`, `.placing(…)` and `.asking(…)`.
+
+`fn retry_when(config, cause) -> RetryWhen` says when a run that ended as unavailable starts again: `RetryWhen::socket(path)`, `sockets`, `directory`, `usable(dirs, check)`, `after(duration)`, `never()`, `from_future(…)`, and in `atria_dbus` `any_bus_name(bus, names)` and `every_bus_name`. The default is `RetryWhen::backoff()`.
+
+A service not yet moved over keeps `work_for`, `Work`, `source`, `stream`, `held`, `held_with` and `wait_for_backend`; those names go at the rollout.
+
 ## The actor
 
 ```rust
