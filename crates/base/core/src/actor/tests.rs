@@ -3052,7 +3052,7 @@ impl Actor for PanicsEarly {
             runs.fetch_add(1, Ordering::SeqCst) > 0,
             "a start that panics"
         );
-        std::future::ready(Ok(Self))
+        ready(Ok(Self))
     }
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
@@ -3074,6 +3074,58 @@ async fn a_start_that_panics_before_it_returns_its_future_restarts_the_service()
         );
         until_available(&mut early.spawned.availability, available).await;
         early.shutdown().await;
+    })
+    .await;
+}
+
+/// An actor that counts its `work_for` calls and starts a task that doesn't touch it.
+struct Reconciled {
+    reconciled: Arc<AtomicU32>,
+}
+
+impl Reconciled {
+    fn nap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |_: ActorRef<Self>| sleep(Duration::from_secs(1)).await);
+    }
+}
+
+impl Actor for Reconciled {
+    const NAME: &'static str = "reconciled";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::nap);
+    }
+
+    async fn start(reconciled: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            reconciled: Arc::clone(reconciled),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        self.reconciled.fetch_add(1, Ordering::SeqCst);
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_of_a_task_that_never_touches_the_actor_doesnt_reconcile() {
+    local(async {
+        let reconciled = Arc::new(AtomicU32::new(0));
+        let service = Local::<Reconciled>::start(Arc::clone(&reconciled));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        let before = reconciled.load(Ordering::SeqCst);
+        // the task ends in a turn of its own
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(reconciled.load(Ordering::SeqCst), before);
+        service.shutdown().await;
     })
     .await;
 }

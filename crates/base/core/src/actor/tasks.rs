@@ -458,21 +458,26 @@ impl<S: Actor> Tasks<S> {
 /// woke, again while one moved another, at most [`ROUNDS`] times; the rest waits for the next
 /// turn, after the actions that came meanwhile.
 ///
+/// Whether a `with` closure ran: only that changes the actor.
+///
 /// # Errors
 ///
 /// The error of a `with` closure or of a task's end, which ends the run.
-pub(super) fn drive<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<(), S::Error> {
+pub(super) fn drive<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<bool, S::Error> {
+    let mut with_ran = false;
     if ctx.tasks.is_empty() {
         // a wake after the last task ended must not keep the loop turning
         ctx.tasks.hub.any.store(false, Ordering::SeqCst);
-        run_requests(actor, ctx)?;
+        with_ran = run_requests(actor, ctx)?;
         if ctx.tasks.is_empty() {
-            return Ok(());
+            return Ok(with_ran);
         }
     }
     for _ in 0..ROUNDS {
         ctx.tasks.hub.any.store(false, Ordering::SeqCst);
-        let mut moved = run_requests(actor, ctx)?;
+        let ran = run_requests(actor, ctx)?;
+        with_ran |= ran;
+        let mut moved = ran;
         moved |= ctx.tasks.shared.run_checks(actor);
         let (finished, polled) = ctx.tasks.poll_awake();
         moved |= polled;
@@ -480,14 +485,14 @@ pub(super) fn drive<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<(), S::
             finish(ctx)?;
         }
         if !moved {
-            return Ok(());
+            return Ok(with_ran);
         }
     }
     warn!(rounds = ROUNDS, "the tasks didn't settle");
     // the wake of the last `with` outlives the task it was for
     let left = !ctx.tasks.is_empty();
     ctx.tasks.hub.any.store(left, Ordering::SeqCst);
-    Ok(())
+    Ok(with_ran)
 }
 
 /// Runs the queued `with` closures; whether any ran.

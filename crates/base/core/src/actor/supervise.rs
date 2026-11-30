@@ -472,6 +472,7 @@ async fn serve<S: Actor>(
     loop {
         let event = next_event(actor, ctx, running, inbox, stop, counters, after_action).await;
         after_action = matches!(event, Event::Action(_));
+        let tasks_turn = matches!(event, Event::Tasks);
         let handled = match event {
             Event::Stop => return Ok(()),
             Event::Demand | Event::Tasks => Some(Ok(())),
@@ -528,10 +529,14 @@ async fn serve<S: Actor>(
             Some(Ok(())) => ctx.end_current(),
         }
         // the tasks go before the flush, so that what they end shows after the state of the turn
-        drive(actor, ctx).map_err(Failure::Error)?;
+        let with_ran = drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
         if let Some(why) = ctx.take_ended() {
             return Err(Failure::Closed(why));
+        }
+        // only a `with` changes the actor in a turn the tasks woke
+        if tasks_turn && !with_ran {
+            continue;
         }
         reconcile(actor, ctx, running, &mut inbox.demand, stop, counters)
             .await

@@ -114,6 +114,8 @@ pub struct Network {
     /// the failure of their devices: the manager's list may drop them in the same batch, and a
     /// join still needs the outcome. Cleared when the next batch starts.
     ended: BTreeMap<Path, (ActiveState, Option<NetworkFailureReason>)>,
+    /// The activations NetworkManager started on its own that no window watches, until they end.
+    unwatched: BTreeSet<Path>,
     meter: Meter,
     /// The devices a traffic ask named that the manager doesn't list, logged once while asked.
     unlisted: BTreeSet<InterfaceName>,
@@ -178,6 +180,7 @@ impl Service for Network {
             store: Store::default(),
             dirty: BTreeSet::new(),
             ended: BTreeMap::new(),
+            unwatched: BTreeSet::new(),
             meter: Meter::new(config.backends.traffic.clone()),
             unlisted: BTreeSet::new(),
             scans: Scans::default(),
@@ -515,8 +518,11 @@ impl Network {
     /// Follows the activations NetworkManager started on its own, for the attempts a window
     /// watches, until they are up or down.
     fn follow_own_activations(&mut self, ctx: &mut Ctx<Self>) {
-        for (path, uuid) in self.store.activating() {
-            if ctx.has_task(path.clone()) {
+        let activating = self.store.activating();
+        self.unwatched
+            .retain(|path| activating.iter().any(|(activating, _)| activating == path));
+        for (path, uuid) in activating {
+            if ctx.has_task(path.clone()) || self.unwatched.contains(&path) {
                 continue;
             }
             let own = SetActive {
@@ -524,6 +530,7 @@ impl Network {
                 active: true,
             };
             let Some(attempt) = ctx.begin_attempt::<NetworkView, _, _>(&own) else {
+                self.unwatched.insert(path);
                 continue;
             };
             let owner = self.owner.clone();
