@@ -6,9 +6,11 @@ use std::path::Path;
 
 use tempfile::NamedTempFile;
 
-/// Replaces `path` with `contents`: a synced file in the same directory (mode 0600), renamed over
-/// it, so a reader never sees half of it. Creates the directory. An empty directory standing where
-/// the file belongs is removed first; one with entries is the user's and stays, and the write fails.
+/// Replaces `path` with `contents`, so a reader never sees half of it.
+///
+/// The contents go to a synced file in the same directory (mode 0600), which is renamed over
+/// `path`. Creates the directory. An empty directory standing where the file belongs is removed
+/// first; one with entries is the user's and stays, and the write fails.
 ///
 /// Blocking.
 ///

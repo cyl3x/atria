@@ -148,7 +148,8 @@ pub(super) fn doc_lines(out: &mut String, indent: &str, doc: &str) {
     flush(out, indent, paragraph);
 }
 
-/// Starts the declaration of a `kind` (`struct` or `enum`) called `name`.
+/// Starts the declaration of a `kind` (`struct` or `enum`) called `name`, after the `///` lines
+/// of `doc`.
 pub fn begin(kind: &str, doc: &str, name: &str) -> String {
     let mut text = String::new();
     doc_lines(&mut text, "", doc);

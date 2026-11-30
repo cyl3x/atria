@@ -41,8 +41,10 @@ impl Availability {
 }
 
 /// Why a service is [`Unavailable`](Availability::Unavailable), in words stable enough for a
-/// config to show or match: [`variant`](Self::variant) is the value of the library's
-/// `ServiceAvailability` a global's `availability` holds.
+/// config to show or match.
+///
+/// [`variant`](Self::variant) is the value of the library's `ServiceAvailability` a global's
+/// `availability` holds.
 ///
 /// An attempt's failure says it in the words of one call: `Shared::Unavailable` for a call that
 /// meets a service that isn't available, whatever the reason, and `Shared::NotAllowed` for a call
@@ -120,11 +122,14 @@ pub enum Recovery {
     /// service after a capped exponential backoff.
     Retry,
     /// The backend isn't there, such as a D-Bus service that isn't running or a missing Bluetooth
-    /// adapter: mark the service unavailable and restart it once its wait for the backend
-    /// resolves, not on a timer.
+    /// adapter.
+    ///
+    /// The service is marked unavailable and restarted once its wait for the backend resolves. A
+    /// backend that is back but fails again within a minute is retried after a backoff first.
     Unavailable,
-    /// A failure of one piece of a service's work, such as a sensor that didn't read: the work
-    /// item that returned it backs off and runs again, and the rest goes on
+    /// A failure of one piece of a service's work, such as a sensor that didn't read.
+    ///
+    /// The work item that returned it backs off and runs again, and the rest goes on
     /// ([`Work`](crate::actor::Work)). Anywhere else it is [`Retry`](Self::Retry).
     Backoff,
 }

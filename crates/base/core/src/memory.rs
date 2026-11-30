@@ -5,10 +5,11 @@ use rustix::mm::mlock;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use tracing::{debug, warn};
 
-/// Keeps the process out of a core dump and out of other processes' reach. Call it first thing in
-/// a helper process, before it reads a secret. Not being dumpable also denies other processes of
-/// the user `ptrace` and `/proc/<pid>/mem`, and makes `/proc/self` belong to root. A failure is
-/// logged and never returned.
+/// Keeps the process out of a core dump and out of other processes' reach.
+///
+/// Call it first thing in a helper process, before it reads a secret. Not being dumpable also
+/// denies other processes of the user `ptrace` and `/proc/<pid>/mem`, and makes `/proc/self`
+/// belong to root. A failure is logged and never returned.
 ///
 /// It doesn't lock memory: `mlockall(MCL_FUTURE)` makes every later mapping count against
 /// `RLIMIT_MEMLOCK` (8 MiB by default), and past it PAM can't load a module and a password hash
@@ -25,10 +26,12 @@ pub fn protect_memory() {
     }
 }
 
-/// Keeps the pages that hold `buffer` out of swap, best effort: a failure (`RLIMIT_MEMLOCK` too low)
-/// is a debug line and the pages stay swappable. Call it on a buffer before the secret is written
-/// into it. The pages stay locked until the process ends, which costs a few pages of the limit
-/// and nothing else: it never locks a later mapping, so it can't make an allocation fail.
+/// Keeps the pages that hold `buffer` out of swap, best effort.
+///
+/// A failure (`RLIMIT_MEMLOCK` too low) is a debug line and the pages stay swappable. Call it on
+/// a buffer before the secret is written into it. The pages stay locked until the process ends,
+/// which costs a few pages of the limit and nothing else: it never locks a later mapping, so it
+/// can't make an allocation fail.
 ///
 /// Only the pages of `buffer` are locked, whatever else shares them. A copy made elsewhere (PAM,
 /// a toolkit's text field) isn't.

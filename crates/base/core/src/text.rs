@@ -38,8 +38,8 @@ fn is_kept(character: char) -> bool {
 /// characters other than newline and tab, and without the bidirectional controls.
 ///
 /// Removed characters don't count towards the limit. A text that needs no change comes back as it
-/// is, and one that is cut is never copied whole: only what is kept. Use it for bodies and other text that may span lines; for a name or
-/// a title use [`bounded_line`].
+/// is, and one that is cut is never copied whole: only what is kept. Use it for bodies and other
+/// text that may span lines; for a name or a title use [`bounded_line`].
 #[must_use]
 pub fn bounded<T: AsRef<str> + Into<String>>(text: T, max_chars: usize) -> String {
     let chars = text.as_ref();

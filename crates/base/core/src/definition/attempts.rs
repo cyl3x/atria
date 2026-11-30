@@ -34,9 +34,10 @@ pub const GRACE: Duration = Duration::from_secs(2);
 /// How many ended attempts nobody watches are held at most, the oldest leaving first.
 pub const UNSEEN_CAP: usize = 64;
 
-/// One value that names a target: a string, a flag, a number or an enum's variant, held as plain
-/// data so the table crosses threads. A float's bits stand for it, so a key never holds a NaN
-/// that differs from itself.
+/// One value that names a target, held as plain data so the table crosses threads.
+///
+/// A string, a flag, a number or an enum's variant. A float's bits stand for it, so a key never
+/// holds a NaN that differs from itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TargetValue {
     /// A `bool`.
@@ -234,7 +235,7 @@ impl AttemptValue {
         super::Failure::from_failed(self.failed.as_ref()?)
     }
 
-    /// It didn't, for `failed`.
+    /// An attempt that failed with `failed`.
     pub const fn failed(failed: Failed) -> Self {
         Self {
             status: AttemptStatus::Failed,
@@ -724,9 +725,11 @@ impl Attempts {
         self.change(|table, now| table.read(key, now))
     }
 
-    /// UI thread: the attempts the windows watch now. An ended one nobody watches any more goes;
-    /// the keys that went, and those that ended while nobody watched and are watched now, are
-    /// returned, for the bindings that read them.
+    /// UI thread: sets the attempts the windows watch now. An ended one nobody watches any more
+    /// goes.
+    ///
+    /// Returns the keys that went, and those that ended while nobody watched and are watched now,
+    /// for the bindings that read them.
     pub fn set_watched(&self, keys: &[AttemptKey]) -> Vec<AttemptKey> {
         self.change(|table, now| table.set_watched(keys, now))
     }

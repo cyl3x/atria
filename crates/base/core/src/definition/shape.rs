@@ -8,9 +8,10 @@ use super::Value;
 use super::value::hash_number;
 use crate::{Image, ImageAnswer, Secret};
 
-/// A Rust type that has a Slint type: it is written to a global's properties, passed to a
-/// callback's arguments and returned as an answer. Derived for structs, unit enums and
-/// transparent newtypes (`#[derive(Shape)]`).
+/// A Rust type that has a Slint type.
+///
+/// It is written to a global's properties, passed to a callback's arguments and returned as an
+/// answer. Derived for structs, unit enums and transparent newtypes (`#[derive(Shape)]`).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no Slint type",
     label = "a property, an argument or an answer is a `Shape`",

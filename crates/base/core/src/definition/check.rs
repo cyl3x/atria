@@ -24,7 +24,7 @@ pub enum GeneratedError {
         /// What failed.
         error: std::io::Error,
     },
-    /// An exported name doesn't start with the global's singular.
+    /// An exported name is neither the global nor its singular followed by a capital.
     Misnamed {
         /// The global.
         global: &'static str,
@@ -94,11 +94,12 @@ impl fmt::Display for GeneratedError {
 impl std::error::Error for GeneratedError {}
 
 /// Checks each global of `definition` against its committed file in `dir`
-/// ([`GlobalDef::file`]): the file holds what the definition generates, the names it exports
-/// follow the global's (`Notifications` exports `Notification` and `NotificationServer`, never
+/// ([`GlobalDef::file`]). For a service's tests; compiling the files is the runtime's check.
+///
+/// A file passes when it holds what the definition generates, the names it exports follow the
+/// global's (`Notifications` exports `Notification` and `NotificationServer`, never
 /// `NotificationsEntry`), and its docs don't say how the global is filled or cite decisions.
-/// With `ATRIA_TEST_BLESS` in the environment it writes the files first. For a service's tests;
-/// compiling the files is the runtime's check.
+/// With `ATRIA_TEST_BLESS` in the environment it writes the files first.
 ///
 /// # Errors
 ///
