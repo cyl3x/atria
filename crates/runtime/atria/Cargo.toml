@@ -74,6 +74,7 @@ zeroize.workspace = true
 atria-e2e.workspace = true
 atria-headless-fakes.workspace = true
 png.workspace = true
+proptest.workspace = true
 futures-core.workspace = true
 tempfile.workspace = true
 zbus.workspace = true

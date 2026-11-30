@@ -128,7 +128,7 @@ export component Launcher inherits Rectangle {
     // without a program: the entries holding the text after the `:`, newest first
     property <string> needle: Strings.replace("^:\\s*", root.text, "");
     property <[int]> held: root.clipping && !root.scripted
-        ? Lists.sort-clipboard-entry(Clipboard.history, root.needle == "" ? [] : [Lists.contains("text", root.needle)], "time", true)
+        ? Lists.sort-clipboard-entry(Clipboard.history, root.needle == "" ? [] : [Lists.contains-words("text", root.needle)], "time", true)
         : [];
 
     // the rows in order: the calculator's, then the list's
