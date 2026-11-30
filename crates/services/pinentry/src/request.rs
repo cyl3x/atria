@@ -24,7 +24,7 @@ pub enum Mode {
 /// An empty text is one gpg-agent didn't set: the config shows its own wording.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
-    /// What kind of answer is wanted.
+    /// What kind of answer is wanted; `None` where the request didn't say (see [`Ask::mode`]).
     pub mode: Option<Mode>,
     /// `SETTITLE`: the window's title.
     pub title: String,
@@ -55,9 +55,9 @@ pub struct Ask {
     #[serde(default)]
     pub owner: Option<u32>,
     /// `SETKEYINFO`: what the Secret Service stores this request's passphrase under (the
-    /// `keygrip` attribute of schema `org.gnupg.Passphrase`). Set only for a request that may be
-    /// answered from there: gpg-agent sent `OPTION allow-external-password-cache` and a keyinfo.
-    /// The service takes it out of the request before it publishes it.
+    /// `keygrip` attribute of schema `org.gnupg.Passphrase`). Set only for a passphrase request
+    /// that may be answered from there: gpg-agent sent `OPTION allow-external-password-cache` and
+    /// a keyinfo. The service takes it out of the request before it publishes it.
     #[serde(default)]
     pub cache_key: Option<String>,
 }
@@ -85,7 +85,7 @@ pub enum Reply {
     NotConfirmed,
     /// The user cancelled.
     Cancelled,
-    /// The shell can't show the request: no window places the agent.
+    /// The shell can't show the request: no window places the agent. The text is the reason.
     Refused(String),
 }
 
@@ -110,6 +110,6 @@ pub enum ToProgram {
     Answer(Reply),
     /// Asks gpg-agent how good this passphrase is, which only it can say.
     CheckQuality(Secret),
-    /// The user started to answer: the request no longer gives up when its timeout is up.
+    /// The user started to answer: the request stops giving up when its timeout is up.
     StopTimeout,
 }

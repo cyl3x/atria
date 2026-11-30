@@ -254,7 +254,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PinentryFailureReason`](PinentryFailureReason.md): Why an answer failed: what `Pinentry.answer-attempt` says when it has failed.
 - [`PinentryFailure`](PinentryFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PinentryAttempt`](PinentryAttempt.md): How the latest call of an action on a target went.
-- [`Pinentry`](Pinentry.md): GnuPG's pinentry: gpg-agent asks for a passphrase or PIN, or a confirmation, and the user answers here instead of in a window of another program.
+- [`Pinentry`](Pinentry.md): GnuPG's pinentry: gpg-agent asks for a passphrase, a PIN or a confirmation, and the user answers in the config's dialog instead of a window of another program.
 - [`PinentryAgent`](PinentryAgent.md): Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in `Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and `cancel`.
 
 ## polkit.slint
@@ -267,7 +267,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PolkitFailureReason`](PolkitFailureReason.md): Why an answer failed: what `Polkit.answer-attempt` says when it has failed.
 - [`PolkitFailure`](PolkitFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PolkitAttempt`](PolkitAttempt.md): How the latest call of an action on a target went.
-- [`Polkit`](Polkit.md): The session's Polkit authentication agent: polkit asks to authorize an action, the user answers PAM's questions here, and polkit's own helper checks the answers.
+- [`Polkit`](Polkit.md): The session's authentication agent: polkit asks to authorize an action, and the user answers PAM's questions in the config's dialog.
 - [`PolkitAgent`](PolkitAgent.md): Makes the shell the session's authentication agent while it exists: polkit's requests show in `Polkit.request`, answered by `answer`, `select-identity` and `cancel`.
 
 ## power.slint
