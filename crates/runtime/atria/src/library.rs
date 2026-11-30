@@ -39,13 +39,14 @@ pub(crate) const RUNTIME_GLOBALS: &[&str] = &[
     "Keyboard",
     "DragData",
     "BlurAreas",
+    "InputRegions",
 ];
 
 /// The file that declares [`RUNTIME_GLOBALS`].
 pub(crate) const RUNTIME_FILE: &str = "window.slint";
 
 /// The names of the framework's files a config doesn't import: the runtime's own machinery.
-const INTERNAL: &[&str] = &["Placement", "FrameClock", "BlurAreas"];
+const INTERNAL: &[&str] = &["Placement", "FrameClock", "BlurAreas", "InputRegions"];
 
 /// The library: its files, and which global each name a service's file exports belongs to.
 #[derive(Debug, Default)]
