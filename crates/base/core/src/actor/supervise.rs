@@ -22,6 +22,7 @@ use super::events::{EVENTS, EventQueue, Events};
 use super::handlers::{BoxedAction, Handlers};
 use super::mailbox::{Mailbox, Queue};
 use super::running::Running;
+use super::tasks::drive;
 use super::work::Due;
 use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf};
 use crate::definition::{Attempts, Shared};
@@ -353,6 +354,7 @@ async fn run<S: Actor>(
         Arc::clone(&inbox.attempts),
         inbox.epoch,
     );
+    ctx.declare_events(handlers.events());
     let starting = caught(timed(counters, "start", S::start(config, &mut ctx)));
     let mut actor = match stop.run_until_cancelled(starting).await {
         None => return Ok(()),
@@ -446,6 +448,8 @@ enum Event<S: Actor> {
     /// A call's task panicked.
     Panicked(Panic),
     Item(usize, Due),
+    /// A task woke, or a task's `with` waits.
+    Tasks,
 }
 
 /// Serves events until a stop (`Ok`) or a failure.
@@ -464,7 +468,7 @@ async fn serve<S: Actor>(
         after_action = matches!(event, Event::Action(_));
         let handled = match event {
             Event::Stop => return Ok(()),
-            Event::Demand => Some(Ok(())),
+            Event::Demand | Event::Tasks => Some(Ok(())),
             Event::Done(None) => continue,
             // the run fails as a handler's panic does, with the call's own payload
             Event::Panicked(payload) => resume_unwind(payload),
@@ -517,6 +521,8 @@ async fn serve<S: Actor>(
             // an action that returned and didn't keep its attempt ended it
             Some(Ok(())) => ctx.end_current(),
         }
+        // the tasks go before the flush, so that what they end shows after the state of the turn
+        drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
         if let Some(why) = ctx.take_ended() {
             return Err(Failure::Closed(why));
@@ -524,6 +530,8 @@ async fn serve<S: Actor>(
         reconcile(actor, ctx, running, &mut inbox.demand, stop, counters)
             .await
             .map_err(Failure::Error)?;
+        // the work's starts and stops change the state the tasks wait for
+        drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
     }
 }
@@ -568,6 +576,7 @@ async fn next_event<S: Actor>(
     let mut stopped = pin!(stop.cancelled());
     let mut demanded = pin!(inbox.demand.changed());
     let out = ctx.calls.out();
+    let ctx_tasks = &ctx.tasks;
     let mut done = pin!(ctx.calls.next());
     let queue = &inbox.queue;
     // a finished future isn't polled again: a closed demand channel, or no call out
@@ -592,6 +601,9 @@ async fn next_event<S: Actor>(
                 Some((_, Err(payload))) => return Poll::Ready(Event::Panicked(payload)),
                 None => calls_out = false,
             }
+        }
+        if ctx_tasks.poll_ready(cx).is_ready() {
+            return Poll::Ready(Event::Tasks);
         }
         if let Poll::Ready((index, due)) = running.poll(actor, cx) {
             return Poll::Ready(Event::Item(index, due));
