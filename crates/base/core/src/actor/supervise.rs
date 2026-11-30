@@ -358,7 +358,10 @@ async fn run<S: Actor>(
     // `start` sees what the windows need now, and answers to what nobody asks are dropped
     let needed = Arc::clone(&inbox.demand.borrow());
     ctx.track(&needed);
-    let starting = caught(timed(counters, "start", S::start(config, &mut ctx)));
+    // `start` may return a future without having run: its body is run inside the guards
+    let starting = caught(timed(counters, "start", async {
+        S::start(config, &mut ctx).await
+    }));
     let mut actor = match stop.run_until_cancelled(starting).await {
         None => return Ok(()),
         Some(Err(message)) => return Err(Failure::Panic(message)),
@@ -469,6 +472,7 @@ async fn serve<S: Actor>(
     loop {
         let event = next_event(actor, ctx, running, inbox, stop, counters, after_action).await;
         after_action = matches!(event, Event::Action(_));
+        let tasks_turn = matches!(event, Event::Tasks);
         let handled = match event {
             Event::Stop => return Ok(()),
             Event::Demand | Event::Tasks => Some(Ok(())),
@@ -525,10 +529,14 @@ async fn serve<S: Actor>(
             Some(Ok(())) => ctx.end_current(),
         }
         // the tasks go before the flush, so that what they end shows after the state of the turn
-        drive(actor, ctx).map_err(Failure::Error)?;
+        let with_ran = drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
         if let Some(why) = ctx.take_ended() {
             return Err(Failure::Closed(why));
+        }
+        // only a `with` changes the actor in a turn the tasks woke
+        if tasks_turn && !with_ran {
+            continue;
         }
         reconcile(actor, ctx, running, &mut inbox.demand, stop, counters)
             .await
@@ -580,6 +588,7 @@ async fn next_event<S: Actor>(
     let mut demanded = pin!(inbox.demand.changed());
     let out = ctx.calls.out();
     let ctx_tasks = &ctx.tasks;
+    let tasks_out = ctx_tasks.out();
     let mut done = pin!(ctx.calls.next());
     let queue = &inbox.queue;
     // a finished future isn't polled again: a closed demand channel, or no call out
@@ -614,14 +623,14 @@ async fn next_event<S: Actor>(
         if after_action && let Poll::Ready(action) = queue.poll_next(cx) {
             return Poll::Ready(Event::Action(action));
         }
-        queue.idle(look, |mark| out.after(mark) || counters.jobs_out(mark));
+        queue.idle(look, |mark| {
+            out.after(mark) || tasks_out.after(mark) || counters.jobs_out(mark)
+        });
         Poll::Pending
     })
     .await
 }
 
-/// Runs `future`, catching a panic in any of its polls as its message. The future is dropped
-/// after a panic; what it borrowed is left as the panic left it.
 /// What a run that ended as unavailable waits for before it starts again.
 async fn wait_for_backend<S: Actor>(
     config: &S::Config,
@@ -635,6 +644,8 @@ async fn wait_for_backend<S: Actor>(
     }
 }
 
+/// Runs `future`, catching a panic in any of its polls as its message. The future is dropped
+/// after a panic; what it borrowed is left as the panic left it.
 pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, String> {
     let mut future = pin!(future);
     poll_fn(

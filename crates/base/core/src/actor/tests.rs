@@ -115,6 +115,10 @@ struct JobThatPanics;
 struct Check;
 struct Join(u32);
 struct Tap;
+/// A task that calls out for 20 s, then reports.
+struct TaskCall(u32);
+/// A task that waits for an `until` that never holds.
+struct TaskParked;
 /// A blocking job that waits for the test to send on its gate, started outside the ctx's calls.
 struct HeldJob(Arc<Mutex<std::sync::mpsc::Receiver<()>>>);
 struct Secret(&'static str);
@@ -154,6 +158,12 @@ impl ActionType for Join {
     const WAITS: bool = true;
 }
 impl ActionType for Tap {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskCall {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskParked {
     const WAITS: bool = true;
 }
 impl ActionType for HeldJob {
@@ -201,6 +211,25 @@ impl Probe {
         drop(crate::spawn_blocking(move || {
             gate.lock().unwrap().recv().unwrap_or_default();
         }));
+    }
+
+    fn task_call(&mut self, TaskCall(value): TaskCall, ctx: &mut Ctx<Self>) {
+        ctx.task(async move |actor: ActorRef<Self>| {
+            sleep(Duration::from_secs(20)).await;
+            actor
+                .with(move |probe: &mut Self, ctx| {
+                    probe.seen.slow.push(value);
+                    probe.publish(ctx);
+                    Ok(())
+                })
+                .await;
+        });
+    }
+
+    fn task_parked(&mut self, _: TaskParked, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            actor.until(|_: &Self| None::<()>).await;
+        });
     }
 
     fn tap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
@@ -380,6 +409,8 @@ impl Actor for Probe {
             .action(Self::bump)
             .action(Self::set_gamma)
             .action(Self::slow)
+            .action(Self::task_call)
+            .action(Self::task_parked)
             .action(Self::forever)
             .action(Self::fail_b)
             .action(Self::panic)
@@ -3000,6 +3031,164 @@ async fn a_panic_making_the_handlers_or_dropping_the_actor_is_a_failed_run() {
     .await;
 }
 
+/// An actor whose `start` is a plain `fn` that panics, before it returns its future, on its
+/// first run.
+struct PanicsEarly;
+
+impl Actor for PanicsEarly {
+    const NAME: &'static str = "panics-early";
+    type Config = AtomicU32;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn start(
+        runs: &AtomicU32,
+        _ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Self::Error>> {
+        assert!(
+            runs.fetch_add(1, Ordering::SeqCst) > 0,
+            "a start that panics"
+        );
+        ready(Ok(Self))
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_panics_before_it_returns_its_future_restarts_the_service() {
+    local(async {
+        let mut early = Local::<PanicsEarly>::start(AtomicU32::new(0));
+        let failed = until_available(&mut early.spawned.availability, unavailable).await;
+        assert_eq!(
+            failed,
+            Availability::Unavailable {
+                reason: UnavailableReason::Restarting,
+                detail: "panicked: a start that panics".to_owned(),
+            }
+        );
+        until_available(&mut early.spawned.availability, available).await;
+        early.shutdown().await;
+    })
+    .await;
+}
+
+/// An actor that counts its `work_for` calls and starts a task that doesn't touch it.
+struct Reconciled {
+    reconciled: Arc<AtomicU32>,
+}
+
+impl Reconciled {
+    fn nap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |_: ActorRef<Self>| sleep(Duration::from_secs(1)).await);
+    }
+}
+
+impl Actor for Reconciled {
+    const NAME: &'static str = "reconciled";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::nap);
+    }
+
+    async fn start(reconciled: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            reconciled: Arc::clone(reconciled),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        self.reconciled.fetch_add(1, Ordering::SeqCst);
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_of_a_task_that_never_touches_the_actor_doesnt_reconcile() {
+    local(async {
+        let reconciled = Arc::new(AtomicU32::new(0));
+        let service = Local::<Reconciled>::start(Arc::clone(&reconciled));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        let before = reconciled.load(Ordering::SeqCst);
+        // the task ends in a turn of its own
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(reconciled.load(Ordering::SeqCst), before);
+        service.shutdown().await;
+    })
+    .await;
+}
+
+/// An actor whose action hands its `ActorRef` to a future that no task polls.
+struct Outsider {
+    heard: Arc<AtomicU32>,
+}
+
+impl Outsider {
+    fn hand_out(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            tokio::task::spawn_local(async move {
+                sleep(Duration::from_secs(1)).await;
+                actor
+                    .with(|outsider: &mut Self, _| {
+                        outsider.heard.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await;
+            });
+        });
+    }
+}
+
+impl Actor for Outsider {
+    const NAME: &'static str = "outsider";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::hand_out);
+    }
+
+    async fn start(heard: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            heard: Arc::clone(heard),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_with_from_a_future_outside_the_tasks_runs_without_another_event() {
+    local(async {
+        let heard = Arc::new(AtomicU32::new(0));
+        let service = Local::<Outsider>::start(Arc::clone(&heard));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(heard.load(Ordering::SeqCst), 1);
+        service.shutdown().await;
+    })
+    .await;
+}
+
 /// A stream that is always ready beside actions that wait, and the order they were handled in.
 struct Turns {
     items: mpsc::UnboundedReceiver<()>,
@@ -3198,6 +3387,32 @@ async fn quiet_waits_for_a_call_in_flight_and_settled_does_not() {
             .await
             .expect("the call ended, so the actor is quiet");
         assert_eq!(probe.seen().slow, [1], "its result was handled first");
+        probe.running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_waits_for_a_tasks_call_and_not_for_its_until() {
+    local(async {
+        let mut probe = probe();
+        probe.until_available(available).await;
+        probe.mailbox().act(TaskCall(1));
+        probe.mailbox().settled().await;
+        assert!(
+            timeout(Duration::from_secs(10), probe.mailbox().quiet())
+                .await
+                .is_err(),
+            "quiet while the task's 20 s call is out"
+        );
+        timeout(Duration::from_secs(30), probe.mailbox().quiet())
+            .await
+            .expect("the call ended");
+        assert_eq!(probe.seen().slow, [1]);
+        probe.mailbox().act(TaskParked);
+        timeout(PATIENCE, probe.mailbox().quiet())
+            .await
+            .expect("a task that waits for the state holds nothing");
         probe.running.shutdown().await;
     })
     .await;

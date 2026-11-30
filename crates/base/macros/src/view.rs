@@ -207,7 +207,7 @@ fn global(input: &DeriveInput) -> syn::Result<Global> {
     })
 }
 
-/// That each `from` names another field of the view that is `watched` or has a `rate`.
+/// That each `from` names another field of the view that is `watched`.
 fn check_from(fields: &[Field]) -> syn::Result<()> {
     for field in fields {
         let Read::From(target) = &field.read else {
@@ -216,11 +216,11 @@ fn check_from(fields: &[Field]) -> syn::Result<()> {
         let counted = fields
             .iter()
             .find(|other| other.ident == *target)
-            .is_some_and(|other| matches!(other.read, Read::Watched | Read::Rate(_)));
+            .is_some_and(|other| matches!(other.read, Read::Watched));
         if !counted {
             return Err(syn::Error::new_spanned(
                 target,
-                "`from` names another field of this view that is `watched` or has a `rate`",
+                "`from` names another field of this view that is `watched`",
             ));
         }
     }
