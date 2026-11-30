@@ -1,19 +1,19 @@
 // Scrolling and reserved room: what lists need beyond Slint's layouts.
 
-import { Cursor } from "@atria/lib.slint";
+import { KeyNavigation } from "@atria/lib.slint";
 import { Theme } from "theme.slint";
 
 // a list that scrolls the cursor's control into view when the cursor moves within it; it watches
 // the control, not its rectangle, so its own scrolling doesn't feed back
 export component CursorScroll inherits Flickable {
-    property <string> cursor: Cursor.at;
+    property <string> cursor: KeyNavigation.at;
     changed cursor => {
         let top = root.absolute-position.y;
-        let bottom = Cursor.y + Cursor.height;
-        let inside = Cursor.y >= top + root.content-y && bottom <= top + root.content-y + root.content-height;
+        let bottom = KeyNavigation.y + KeyNavigation.height;
+        let inside = KeyNavigation.y >= top + root.content-y && bottom <= top + root.content-y + root.content-height;
         if !inside { return; }
-        if Cursor.y < top {
-            root.content-y = min(0px, root.content-y + top - Cursor.y);
+        if KeyNavigation.y < top {
+            root.content-y = min(0px, root.content-y + top - KeyNavigation.y);
         } else if bottom > top + root.height {
             root.content-y = max(root.height - root.content-height, root.content-y - (bottom - top - root.height));
         }

@@ -2,7 +2,7 @@
 // the popup window, a drawer in the same place. An application's others fold under its newest as
 // peeking sheets; the chip in the card's head unfolds them.
 
-import { Appear, ClickArea, Cursor, Layer, Lists, InputRegion, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Appear, ClickArea, KeyNavigation, Layer, Lists, InputRegion, PointerInput, Screen, Surface } from "@atria/lib.slint";
 import { Clock } from "@atria/clock.slint";
 import { Icons } from "@atria/icons.slint";
 import { Notification, NotificationUrgency, Notifications } from "@atria/notifications.slint";
@@ -124,8 +124,8 @@ export component NotificationCard inherits Rectangle {
     drop-shadow-color: root.lifted ? #00000059 : transparent;
     // the cursor's ring; a critical one keeps an outline of its red, a popup one of the accent
     property <color> mark: root.critical ? Theme.palette.red : Theme.palette.orange;
-    border-width: root.lit && Cursor.visible ? 1.5px : root.critical || root.popup ? 1px : 0;
-    border-color: root.lit && Cursor.visible ? Theme.foreground : root.mark.with-alpha(root.critical ? 0.5 : 0.35);
+    border-width: root.lit && KeyNavigation.visible ? 1.5px : root.critical || root.popup ? 1px : 0;
+    border-color: root.lit && KeyNavigation.visible ? Theme.foreground : root.mark.with-alpha(root.critical ? 0.5 : 0.35);
 
     // a popup's mark down its left edge
     if root.popup: Rectangle {

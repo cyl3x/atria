@@ -4,6 +4,22 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Cursor` became `KeyNavigation`
+
+The global that says where the keyboard cursor of `key-navigation: true` is, is `KeyNavigation`, as the window's property is. Its members (`at`, `visible`, `x`, `y`, `width`, `height`, `reset()`) are unchanged: rename the import and each use.
+
+```slint
+// fragment: before
+import { Cursor } from "@atria/lib.slint";
+property <bool> under-cursor: Cursor.visible && Cursor.at == root.id;
+```
+
+```slint
+// fragment: after
+import { KeyNavigation } from "@atria/lib.slint";
+property <bool> under-cursor: KeyNavigation.visible && KeyNavigation.at == root.id;
+```
+
 ### `pointer-regions` became `InputRegion`
 
 `LayerWindow.pointer-regions` and the `PointerRegion` struct are gone. Put an `InputRegion` into each element that takes the pointer; `pointer-input: PointerInput.regions` keeps its meaning, the window takes the pointer only there.

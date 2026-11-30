@@ -1,11 +1,11 @@
-# Cursor
+# KeyNavigation
 
 A global of the `@atria` library, declared in `window.slint`.
 
 The keyboard cursor of the window owning this copy of the globals, set by the runtime for a
 window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for
 any other window. A control draws itself as the cursor with a binding on these, not a handler:
-`background: Cursor.visible && Cursor.at == "audio-tab" ? Palette.accent-background : Palette.background;`
+`background: KeyNavigation.visible && KeyNavigation.at == "audio-tab" ? Palette.accent-background : Palette.background;`
 
 The cursor rests on an element with an `accessible-id`, an accessible role and a default action
 (`accessible-action-default`, which Return and Space run) or increment and decrement actions
@@ -43,9 +43,9 @@ edge along the arrow and between the centres across it.
 ## Use
 
 ```slint
-import { Cursor } from "@atria/lib.slint";
+import { KeyNavigation } from "@atria/lib.slint";
 ```
 
-Shown in `examples/cytria`, `examples/features/key-navigation`.
+Shown in `examples/features/key-navigation`, `examples/cytria`.
 
 How-to: [Keyboard navigation](../../how-to/key-navigation.md).
