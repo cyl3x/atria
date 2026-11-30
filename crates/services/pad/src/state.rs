@@ -14,13 +14,14 @@ pub struct PadState {
     /// The wheel while it's open, with the left stick of the controller that opened it.
     ///
     /// Holding a controller's PS or guide button for 0.4 s opens it; [`CloseWheel`] closes it, and
-    /// so does that controller going away.
+    /// so do that controller going away and a lock.
     ///
     /// [`CloseWheel`]: crate::CloseWheel
     pub wheel: Option<Stick>,
     /// Desktop mode: the virtual pointer and keyboard the controllers drive.
     pub desktop: Desktop,
-    /// Whether the controllers are grabbed now: the shell asked for it and the session isn't locked.
+    /// Whether the controllers are grabbed now: the shell asked for it and the session isn't
+    /// locked.
     pub grabbed: bool,
 }
 
