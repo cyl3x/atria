@@ -56,7 +56,7 @@ imports = [ inputs.atria.homeModules.default ];
 programs.atria.enable = true;
 ```
 
-See [install and start atria](docs/guide/how-to/install.md), or [Arch Linux and Ubuntu](docs/guide/install-other-distributions.md) to build from source.
+See [install and start atria](docs/guide/how-to/install.md), or [Arch Linux and Ubuntu](docs/guide/install-other-distributions.md) for a release tarball or a build from source.
 
 ## Examples
 

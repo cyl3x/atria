@@ -1,6 +1,6 @@
 # Install on Arch Linux and Ubuntu
 
-atria is a Nix flake first ([install and start atria](how-to/install.md)). This page installs it without Nix on **Arch Linux** and **Ubuntu 26.04 or later**: the packages, a build, and the few files the Nix modules would write.
+atria is a Nix flake first ([install and start atria](how-to/install.md)). This page installs it without Nix on **Arch Linux** and **Ubuntu 26.04 or later**: the packages, a release or a build, and the few files the Nix modules would write.
 
 ## What you need
 
@@ -34,6 +34,27 @@ The first line of each command is what the build needs (the development files of
 A service whose daemon is missing says `not-running` and the shell carries on, so add what the config imports: `networkmanager` (Ubuntu `network-manager`) for `Network`, `bluez` for `Bluetooth`, `upower` and `power-profiles-daemon` for `Power`, `polkit` (`polkitd`) for `Polkit`, `fprintd` (Ubuntu also `libpam-fprintd`, which holds `pam_fprintd`) for a fingerprint that unlocks the lock ([the lock](#4-the-lock)). `Notifications` and `Tray` own their D-Bus names, so stop mako or dunst first.
 
 ## 2. Build and install
+
+**From a release:** each [release](https://github.com/cyl3x/atria/releases) has a tarball of what this section installs, built for x86_64. It needs these packages in place of section 1's:
+
+```sh
+# Arch Linux
+sudo pacman -S --needed wayland libxkbcommon libglvnd fontconfig libpipewire pam sway pipewire \
+  wireplumber pipewire-pulse ttf-dejavu tzdata xkeyboard-config mesa adwaita-icon-theme
+# Ubuntu 26.04 or later
+sudo apt install sway pipewire wireplumber pipewire-pulse fonts-dejavu-core tzdata xkb-data \
+  libwayland-egl1 libgl1-mesa-dri adwaita-icon-theme
+```
+
+Unpack it into `/usr/local`, then continue at `C=` below:
+
+```sh
+sha256sum -c atria-<version>-x86_64-linux.tar.gz.sha256
+sudo tar -C /usr/local --strip-components=1 -xf atria-<version>-x86_64-linux.tar.gz
+atria docs --library ~/.local/share/atria/ui
+```
+
+**From the source:**
 
 ```sh
 git clone https://github.com/cyl3x/atria && cd atria

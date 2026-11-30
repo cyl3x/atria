@@ -1,0 +1,30 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: tarball and release
+    runs-on: ubuntu-latest
+    # a release build of Slint and the dependencies from source, with thin LTO and one codegen unit
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # git-cliff reads the commits since the previous tag
+          fetch-depth: 0
+      - run: tools/release.sh "${GITHUB_REF_NAME#v}" dist
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Release notes
+        run: nix shell nixpkgs#git-cliff -c git cliff --latest --strip header > notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "atria ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
