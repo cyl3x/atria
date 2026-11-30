@@ -10,10 +10,11 @@ use crate::compositor::Compositor;
 /// Variables of the live desktop: services the buses start inherit them, and a portal once drew
 /// file choosers on the user's screen. `JOURNAL_STREAM` is the live session's journal, where a log
 /// file is wanted.
-const LIVE: [&str; 5] = [
+const LIVE: [&str; 6] = [
     "WAYLAND_DISPLAY",
     "SWAYSOCK",
     "I3SOCK",
+    "NIRI_SOCKET",
     "DISPLAY",
     "JOURNAL_STREAM",
 ];
@@ -211,6 +212,7 @@ mod tests {
             "WAYLAND_DISPLAY",
             "SWAYSOCK",
             "I3SOCK",
+            "NIRI_SOCKET",
             "DISPLAY",
             "JOURNAL_STREAM",
             "PIPEWIRE_CONFIG_NAME",
