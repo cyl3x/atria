@@ -45,10 +45,13 @@ pub struct LaunchSearchItem {
 /// applications: one that calls `search` does, as one that reads `Applications.applications` or
 /// calls `Applications.search` does (the two together are one read).
 ///
+/// `search-items` ranks `items` alone and doesn't want the applications read: a launcher view of
+/// the config's own kinds, such as emoji or session actions, doesn't pay for the desktop entries.
+///
 /// `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
 /// is answered at once, from the applications as last read, and ranks them together with `items`
 /// by the title first (an exact match, then a prefix, then the start of a word) and then by the
-/// fuzzy match, as walker does.
+/// fuzzy match over the title, the detail and the keywords.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(global = "LaunchSearch")]
 pub struct LaunchSearchView {}
@@ -89,6 +92,19 @@ pub(crate) struct Search {
     pub limit: i32,
 }
 
+/// `items` alone, ranked for `text` as `search` ranks them: best first, at most `limit` of them
+/// (0 for all). The applications aren't in the list, and a call of this doesn't want them read.
+#[derive(Debug, Clone, PartialEq, Eq, Query)]
+#[query(answer = Vec<LaunchSearchItem>)]
+pub(crate) struct SearchItems {
+    /// What the user typed.
+    pub text: String,
+    /// The config's own items.
+    pub items: Vec<LaunchSearchItem>,
+    /// How many to return at most; 0 for all.
+    pub limit: i32,
+}
+
 /// What `LaunchSearch.search` keeps between calls: the matcher's buffers.
 #[derive(Debug, Default)]
 pub struct LaunchContext {
@@ -113,6 +129,23 @@ impl FunctionOver<ApplicationsState, LaunchContext> for Search {
     }
 }
 
+impl FunctionOver<ApplicationsState, LaunchContext> for SearchItems {
+    fn answer_over(
+        &self,
+        state: &ApplicationsState,
+        context: &LaunchContext,
+    ) -> Vec<LaunchSearchItem> {
+        let limit = usize::try_from(self.limit).unwrap_or_default();
+        context.ranker.borrow_mut().rank_items(
+            state,
+            &self.items,
+            &self.text,
+            limit,
+            history::now(),
+        )
+    }
+}
+
 /// Something to rank, by reference to where it lives.
 enum Candidate<'a> {
     Application(&'a Application),
@@ -134,9 +167,33 @@ impl Ranker {
         limit: usize,
         now: i64,
     ) -> Vec<LaunchSearchItem> {
+        self.rank_over(state, &state.applications, items, text, limit, now)
+    }
+
+    /// `items` alone, ranked as [`Self::rank`] ranks them with the applications.
+    fn rank_items(
+        &mut self,
+        state: &ApplicationsState,
+        items: &[LaunchSearchItem],
+        text: &str,
+        limit: usize,
+        now: i64,
+    ) -> Vec<LaunchSearchItem> {
+        self.rank_over(state, &[], items, text, limit, now)
+    }
+
+    fn rank_over(
+        &mut self,
+        state: &ApplicationsState,
+        applications: &[Application],
+        items: &[LaunchSearchItem],
+        text: &str,
+        limit: usize,
+        now: i64,
+    ) -> Vec<LaunchSearchItem> {
         let text = text.trim();
         let pattern = fuzzy::pattern(text);
-        let applications = state.applications.iter().map(Candidate::Application);
+        let applications = applications.iter().map(Candidate::Application);
         let own = items.iter().map(Candidate::Item);
         let mut ranked: Vec<(Tier, f64, Candidate<'_>)> = applications
             .chain(own)
@@ -408,6 +465,37 @@ mod tests {
     }
 
     #[test]
+    fn items_alone_rank_as_they_do_with_the_applications() {
+        let mut counted = state(vec![application("fox", "Firefox Tools")]);
+        counted
+            .items
+            .record(&history::item_key("code", "b"), NOW - DAY);
+        let items = [
+            item("code", "a", "Firefox Alpha"),
+            item("code", "b", "Firefox Beta"),
+            item("code", "c", "Other"),
+        ];
+        let alone = Ranker::default().rank_items(&counted, &items, "firefox", 0, NOW);
+        let with = Ranker::default().rank(&counted, &items, "firefox", 0, NOW);
+        assert_eq!(
+            alone.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert_eq!(
+            with.into_iter()
+                .filter(|row| row.source != APPLICATIONS_SOURCE)
+                .collect::<Vec<_>>(),
+            alone
+        );
+        assert_eq!(
+            Ranker::default()
+                .rank_items(&counted, &items, "", 1, NOW)
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn a_limit_caps_the_answer() {
         let state = state(vec![
             application("a", "Edit one"),
@@ -439,10 +527,8 @@ mod tests {
         );
     }
 
-    /// A rough timing, printed with `--nocapture`: the assertion only guards against a search that
-    /// is far off the budget of a binding.
-    #[test]
-    fn five_hundred_applications_and_a_hundred_items_are_ranked_quickly() {
+    /// 500 applications: the load of the timing tests.
+    fn timed_applications() -> Vec<Application> {
         let words = [
             "Firefox",
             "Terminal",
@@ -451,7 +537,7 @@ mod tests {
             "Browser",
             "Player",
         ];
-        let applications: Vec<Application> = (0..500)
+        (0..500)
             .map(|number| {
                 let first = words[number % words.len()];
                 let second = words[(number / words.len()) % words.len()];
@@ -463,7 +549,14 @@ mod tests {
                 app.comment = format!("Does {first} things with {second} for everyone");
                 app.indexed(&[format!("{first}-keyword")])
             })
-            .collect();
+            .collect()
+    }
+
+    /// A rough timing, printed with `--nocapture`: the assertion only guards against a search that
+    /// is far off the budget of a binding.
+    #[test]
+    fn five_hundred_applications_and_a_hundred_items_are_ranked_quickly() {
+        let applications = timed_applications();
         let items: Vec<LaunchSearchItem> = (0..100)
             .map(|number| LaunchSearchItem {
                 detail: format!("/home/user/projects/work/project_{number}"),
@@ -497,5 +590,60 @@ mod tests {
         // the order of growth is far over either budget
         let budget_ms = if cfg!(debug_assertions) { 15 } else { 5 };
         assert!(each.as_millis() < budget_ms, "{each:?}");
+    }
+
+    /// As noctria's `/emo` and a launcher with `limit` 0 call it: 500 applications and 448 items,
+    /// every match returned, then the answer as the values a config sees. Printed with
+    /// `--nocapture`; the assertion guards the order of magnitude, a frame being 16 ms.
+    #[test]
+    fn every_match_of_five_hundred_applications_and_448_items_is_answered_quickly() {
+        let items: Vec<LaunchSearchItem> = (0..448)
+            .map(|number| LaunchSearchItem {
+                keywords: format!("smile happy face {number}"),
+                ..item(
+                    "emoji",
+                    &format!("e{number}"),
+                    &format!("grinning face {number}"),
+                )
+            })
+            .collect();
+        let state = state(timed_applications());
+        let mut ranker = Ranker::default();
+        let mut answers = 0;
+        let mut time = |label: &str, work: &mut dyn FnMut() -> usize| {
+            work();
+            let rounds: u32 = 20;
+            let fastest = (0..rounds)
+                .map(|_round| {
+                    let started = Instant::now();
+                    answers = work();
+                    started.elapsed()
+                })
+                .min()
+                .unwrap_or_default();
+            eprintln!("{label}: {fastest:?}, {answers} rows");
+            fastest
+        };
+        let texts = ["f", "fir", "face 4", "xyz", ""];
+        let mut worst = std::time::Duration::ZERO;
+        for text in texts {
+            let listed = time(&format!("rank {text:?}, limit 0"), &mut || {
+                ranker.rank(&state, &items, text, 0, NOW).len()
+            });
+            let converted = time(&format!("rank and convert {text:?}, limit 0"), &mut || {
+                let rows = ranker.rank(&state, &items, text, 0, NOW);
+                rows.iter().map(Shape::to_value).collect::<Vec<_>>().len()
+            });
+            worst = worst.max(listed).max(converted);
+        }
+        let arguments = time("the items as a call's arguments, 448", &mut || {
+            items
+                .iter()
+                .filter_map(|row| LaunchSearchItem::from_value(&row.to_value()))
+                .count()
+        });
+        // a debug build is several times slower than a release one
+        let budget_ms = if cfg!(debug_assertions) { 40 } else { 8 };
+        assert!(worst.max(arguments).as_millis() < budget_ms, "{worst:?}");
     }
 }

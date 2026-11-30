@@ -7,7 +7,6 @@ import { ApplicationEntry, Applications } from "@atria/applications.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
 import { Images } from "@atria/images.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Dash } from "dock.slint";
 import { AppIcon, AppTile, Glyph, SearchField, ShellWindow } from "widgets.slint";
 import { Settings } from "settings.slint";
@@ -204,7 +203,7 @@ export component Overview inherits ShellWindow {
     property <[int]> workspaces: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
     property <int> current: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name), Lists.equals("visible", "true")]);
     property <[ApplicationEntry]> found: Applications.search(search.text, 12);
-    property <bool> pictures: Capture.windows-supported && Toplevels.toplevels.length > 0;
+    property <bool> pictures: Capture.windows-supported;
 
     // 0 closed, 1 open: the workspace's box grows from the output to its place, the rest fades in
     property <float> progress: Surface.visible ? 1 : 0;

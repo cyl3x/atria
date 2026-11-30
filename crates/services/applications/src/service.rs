@@ -124,7 +124,10 @@ pub struct Applications {
         functions(Search),
         queries(EntryFor)
     ),
-    global(view = LaunchSearchView, functions(launch::Search)),
+    global(
+        view = LaunchSearchView,
+        functions(launch::Search, launch::SearchItems)
+    ),
     queue = 32
 )]
 impl Applications {
@@ -567,6 +570,16 @@ mod tests {
         assert!(
             ranking.reads(ApplicationsView::APPLICATIONS),
             "a call of `LaunchSearch.search` reads the applications too"
+        );
+        let items_only = call(
+            "LaunchSearch",
+            "search-items",
+            vec![Value::from("ed"), Value::List(vec![]), Value::Number(8.0)],
+        );
+        assert_eq!(
+            items_only,
+            Demand::default(),
+            "a call of `LaunchSearch.search-items` never reads the applications"
         );
 
         let mut demanded = Demanded::default();

@@ -148,7 +148,7 @@ pub struct Card {
     pub profiles: Vec<CardProfile>,
 }
 
-/// What a capture is of.
+/// The kind of source an application captures from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Shape)]
 #[shape(name = "PrivacyKind")]
 pub enum UseKind {

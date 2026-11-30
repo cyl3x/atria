@@ -351,6 +351,7 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure function none-of(field: string, values: [string]) -> ListCondition` | `field` equals none of `values`: the negation of `one-of`. A row without the field never holds, as for every condition. |
 | `pure function matches(field: string, pattern: string) -> ListCondition` | `field`, as text, matches the regular expression `pattern` anywhere. A pattern that doesn't compile matches nothing, and the running shell logs it once. |
 | `pure function contains(field: string, text: string) -> ListCondition` | `field`, as text, contains `text`, whatever the case. |
+| `pure function contains-words(field: string, text: string) -> ListCondition` | `field`, as text, contains every word of `text` (split on whitespace), in any order and whatever the case; `text` without words holds for every row that has the field. |
 | `pure function either(group: int, condition: ListCondition) -> ListCondition` | `condition`, joined with the other conditions of the same nonzero group by "or". |
 
 ## Use

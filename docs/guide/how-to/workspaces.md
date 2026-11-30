@@ -7,7 +7,7 @@ import { ClickArea, LayerWindow, Screen } from "@atria/lib.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Icons } from "@atria/icons.slint";
 
-export component Workspaces inherits LayerWindow {
+export component WorkspaceStrip inherits LayerWindow {
     namespace: "workspaces";
     per-output: true;
     anchors: { top: true, left: true };

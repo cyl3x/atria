@@ -285,7 +285,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## privacy.slint
 
-- [`PrivacyKind`](PrivacyKind.md): What a capture is of.
+- [`PrivacyKind`](PrivacyKind.md): The kind of source an application captures from.
 - [`PrivacyUse`](PrivacyUse.md): An application using a microphone, a camera or a screen capture.
 - [`Privacy`](Privacy.md): The applications capturing a microphone, a camera or a screen right now, from the audio service on PipeWire.
 

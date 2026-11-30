@@ -22,7 +22,7 @@ export component ClipboardPanel inherits Panel {
     forward-focus: field;
 
     property <string> needle: field.text;
-    property <[int]> entries: Lists.sort-clipboard-entry(Clipboard.history, self.needle == "" ? [] : [Lists.contains("text", self.needle)], "time", true);
+    property <[int]> entries: Lists.sort-clipboard-entry(Clipboard.history, self.needle == "" ? [] : [Lists.contains-words("text", self.needle)], "time", true);
     property <int> selected;
     property <int> cursor: max(0, min(self.selected, self.entries.length - 1));
     property <ClipboardEntry> current: Clipboard.history[self.entries[self.cursor]];

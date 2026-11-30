@@ -1,0 +1,37 @@
+// A still of a window taken from `Compositor.windows` alone, for the test in tests/e2e/capture.rs:
+// nothing here reads `Toplevels` or shows a preview. A button takes the still; its attempt is shown.
+// Test hooks: the `test-capture-still` namespace and the `accessible-id`s.
+
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Capture, CaptureKind } from "@atria/capture.slint";
+import { Compositor } from "@atria/compositor.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-capture-still";
+    anchors: { top: true, left: true };
+
+    function capture(id: string) { Capture.capture({ kind: CaptureKind.toplevel, id: id }); }
+
+    VerticalLayout {
+        Text {
+            text: Capture.capture-attempt().status == AttemptStatus.done ? "done" : Capture.capture-attempt().status == AttemptStatus.failed ? "failed: " + Capture.capture-attempt().failure.detail : Capture.capture-attempt().status == AttemptStatus.busy ? "busy" : "";
+            accessible-role: text;
+            accessible-id: "capture attempt";
+        }
+        Text {
+            text: Compositor.windows.length + " windows";
+            accessible-role: text;
+            accessible-id: "count";
+        }
+        for window in Compositor.windows: HorizontalLayout {
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                accessible-role: button;
+                accessible-label: "capture " + window.title;
+                accessible-action-default => { root.capture(window.id); }
+                TouchArea { clicked => { root.capture(window.id); } }
+            }
+        }
+    }
+}
