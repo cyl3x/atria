@@ -172,6 +172,8 @@ pub enum Compositor {
     Sway,
     /// A Hyprland nested in a sandboxed labwc (`headless start --hyprland`).
     Hyprland,
+    /// A niri nested in a sandboxed labwc (`headless start --niri`).
+    Niri,
 }
 
 /// The session's compositor, from the session's own record of it.
@@ -179,6 +181,8 @@ pub(crate) fn compositor() -> Compositor {
     let dir = session_dir();
     if record_of(&dir, "HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         Compositor::Hyprland
+    } else if record_of(&dir, "NIRI_SOCKET").is_some() {
+        Compositor::Niri
     } else {
         Compositor::Sway
     }
