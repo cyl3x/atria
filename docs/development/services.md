@@ -1,13 +1,13 @@
 # Writing a service
 
-A service is an actor that backs one or more globals of the `@atria` library. This page is the author's guide for a new service, in the repository or in a crate of your own. The model is in [architecture](../architecture.md) ([ADR 0008](../decisions/0008-actor-service-model.md), [ADR 0010](../decisions/0010-work-for-reconciliation.md)); the code to read beside it is [`crates/services/clock`](../../crates/services/clock) (functions and a rate, no backend) and [`examples/custom-service`](../../examples/custom-service) (an action and no work, registered from a binary of your own). [`crates/base/core/src/actor`](../../crates/base/core/src/actor) and [`crates/base/macros/src/lib.rs`](../../crates/base/macros/src/lib.rs) hold the API and the attribute grammar.
+A service is an actor that backs one or more globals of the `@atria` library. The current form is `impl Service` with `surface`, `start` and `work` (backlight, network, [`examples/custom-service`](../../examples/custom-service)); the services not yet moved over keep the `#[service]` block, which the sections below describe. This page is the author's guide for a new service, in the repository or in a crate of your own. The model is in [architecture](../architecture.md) ([ADR 0008](../decisions/0008-actor-service-model.md), [ADR 0010](../decisions/0010-work-for-reconciliation.md)); the code to read beside it is [`crates/services/clock`](../../crates/services/clock) (functions and a rate, no backend) and [`examples/custom-service`](../../examples/custom-service) (an action and no work, registered from a binary of your own). [`crates/base/core/src/actor`](../../crates/base/core/src/actor) and [`crates/base/macros/src/lib.rs`](../../crates/base/macros/src/lib.rs) hold the API and the attribute grammar.
 
 ## The parts of a service crate
 
 | File | What it holds |
 |---|---|
 | `src/view.rs` | the state's projection to the global (`View`), the queries, functions, actions, activities and events (the derives) |
-| `src/service.rs` | the actor: its fields, and the `#[service]` block with `start`, `work_for` and the action handlers |
+| `src/service.rs` | the actor: its fields, and `impl Service` with `surface`, `start` and `work`, or the `#[service]` block with `start`, `work_for` and the action handlers |
 | `src/error.rs` | the crate's one error enum and its `Recover` implementation |
 | `ui/<name>.slint` | the generated Slint file; never edited by hand |
 | domain modules | parsers, stores, state mapping: plain code, tested without a system |
@@ -31,8 +31,9 @@ Every type that crosses to a config derives something from `atria_core::definiti
 | events: plain, `reply`, `input` | `power`, `tray`, `pad` |
 | several globals over one actor | `protocols` |
 | a global shared by several services | `compositor`, with `sway` and `hyprland` |
-| work: `every`, `held_with`, `process`, `at_wall` | `clock`, `network`, `calculator`, `power` |
-| `wait_for_backend` | `network`, `audio` |
+| work: `every`, `hold_with`, `process`, `at_wall` | `clock`, `network`, `calculator`, `power` |
+| `retry_when` | `network` |
+| `wait_for_backend` | `audio` |
 
 ## State and view
 
@@ -170,14 +171,33 @@ A source that feeds an event follows the backend always: a hidden window that on
 #[derive(Debug)]
 pub struct Network { /* what one run holds */ }
 
-#[service(state = NetworkState, view = NetworkView, queries(Traffic),
-          activities(NetworkSecretAgent), lane = Lane)]
-impl Network {
+impl Service for Network {
+    const NAME: &'static str = "network";
+    type Config = NetworkConfig;
+    type State = NetworkState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface.global::<NetworkView>().failure::<NetworkFailureReason>()
+            .query::<Traffic>().activity::<NetworkSecretAgent>()
+            .action(Self::rescan).action(Self::connect_access_point);
+    }
     async fn start(config: &NetworkConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> { … }
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> { … }
+    fn retry_when(config: &NetworkConfig, cause: &Error) -> RetryWhen { … }
+}
+```
+
+The same service in the `#[service]` form, which the rest of this section describes:
+
+```rust
+#[service(state = BluetoothState, view = BluetoothView, failure = BluetoothFailureReason,
+          activities(BluetoothPairingAgent, BluetoothDiscovery), lane = Lane)]
+impl Bluetooth {
+    async fn start(config: &BluetoothConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> { … }
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> { … }
-    async fn wait_for_backend(config: &NetworkConfig, cause: &Error) -> Result<(), Error> { … }
-    #[action] fn rescan(&mut self, _: Rescan) { … }
-    #[action] fn connect_access_point(&mut self, a: ConnectAccessPoint, ctx: &mut Ctx<Self>) { … }
+    async fn wait_for_backend(config: &BluetoothConfig, cause: &Error) -> Result<(), Error> { … }
+    #[action] fn pair(&mut self, a: Pair, ctx: &mut Ctx<Self>) { … }
 }
 ```
 
