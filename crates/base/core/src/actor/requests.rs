@@ -138,7 +138,9 @@ impl<Q, A, E> Requests<Q, A, E> {
     /// numbers from `ids`.
     #[must_use]
     pub fn new(ids: &RequestIds, cap: usize) -> (Asker<Q, A, E>, Self) {
-        let (asked, incoming) = mpsc::channel(cap.max(1));
+        // room beyond `cap`, so a burst reaches `keep`, which refuses what is over, instead of
+        // failing the daemon's send
+        let (asked, incoming) = mpsc::channel(cap.max(1).saturating_mul(2));
         (
             Asker { asked },
             Self {
