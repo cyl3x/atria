@@ -106,9 +106,16 @@ fn restore_workspaces(before: &Shown) {
             return;
         }
     };
-    if compositor() == Compositor::Hyprland {
-        restore_hyprland_workspaces(before, &now);
-        return;
+    match compositor() {
+        Compositor::Hyprland => {
+            restore_hyprland_workspaces(before, &now);
+            return;
+        }
+        Compositor::Niri => {
+            restore_niri_workspaces(before, &now);
+            return;
+        }
+        Compositor::Sway => {}
     }
     let put = |args: &[&str]| {
         let socket = PathBuf::from(record(&session_dir(), "SWAYSOCK"));
@@ -161,6 +168,20 @@ fn restore_hyprland_workspaces(before: &Shown, now: &Shown) {
         && now.focused.as_ref() != Some(focused)
     {
         put(format!("hl.dsp.focus({{ monitor = '{focused}' }})"));
+    }
+}
+
+/// Shows on niri's output the workspace it showed at the start of the test. niri drops an empty
+/// workspace once it isn't shown, so a workspace is its index.
+fn restore_niri_workspaces(before: &Shown, now: &Shown) {
+    for (workspace, output) in &before.workspaces {
+        if !now
+            .workspaces
+            .contains(&(workspace.clone(), output.clone()))
+            && let Err(error) = niri_msg(&["action", "focus-workspace", workspace])
+        {
+            eprintln!("the workspaces were not put back: {error}");
+        }
     }
 }
 
@@ -233,6 +254,44 @@ pub(crate) fn hyprctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
     all.extend_from_slice(args);
     let said = hyprctl(&all)?;
     serde_json::from_str(&said).map_err(|error| format!("hyprctl {args:?}: {error}"))
+}
+
+/// Runs the session's `niri msg ARGS` and returns what it prints. The socket and the program come
+/// from the session's own record, never from the environment.
+pub(crate) fn niri_msg(args: &[&str]) -> Result<String, String> {
+    let dir = session_dir();
+    let (Some(socket), Some(program)) = (
+        record_of(&dir, "NIRI_SOCKET"),
+        record_of(&dir, "ATRIA_TEST_NIRI"),
+    ) else {
+        return Err("this session does not run niri (headless start --niri)".to_owned());
+    };
+    if !socket.starts_with("/tmp/ahy.") {
+        return Err(format!("{socket} is not a niri session's socket"));
+    }
+    let answer = Command::new(program)
+        .env("NIRI_SOCKET", socket)
+        .arg("msg")
+        .args(args)
+        .output()
+        .map_err(|error| format!("running niri: {error}"))?;
+    if answer.status.success() {
+        Ok(String::from_utf8_lossy(&answer.stdout).into_owned())
+    } else {
+        Err(format!(
+            "niri msg {args:?}: {} {}",
+            answer.status,
+            String::from_utf8_lossy(&answer.stderr)
+        ))
+    }
+}
+
+/// What `niri msg --json ARGS` prints, parsed.
+pub(crate) fn niri_json(args: &[&str]) -> Result<serde_json::Value, String> {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let said = niri_msg(&all)?;
+    serde_json::from_str(&said).map_err(|error| format!("niri msg {args:?}: {error}"))
 }
 
 /// The headless session this process runs in, held until it drops: no other test of the process
@@ -455,9 +514,9 @@ impl Session {
     /// # Errors
     /// The message when `swaymsg` can't run or exits with a failure.
     pub fn try_swaymsg(&self, args: &[&str]) -> Result<(), String> {
-        if compositor() == Compositor::Hyprland {
+        if compositor() != Compositor::Sway {
             return Err(format!(
-                "swaymsg {args:?}: this session runs Hyprland, which this helper does not serve"
+                "swaymsg {args:?}: this session runs another compositor, which this helper does not serve"
             ));
         }
         let _slow = self.log.act(format!("swaymsg {args:?}"));
@@ -488,12 +547,24 @@ impl Session {
         hyprctl(args).unwrap_or_else(|error| panic!("{error}"))
     }
 
+    /// Runs `niri msg ARGS` against the session's niri and returns what it prints (`--json` goes
+    /// in `args`); fails the test when it can't.
+    pub fn niri(&self, args: &[&str]) -> String {
+        let _slow = self.log.act(format!("niri msg {args:?}"));
+        niri_msg(args).unwrap_or_else(|error| panic!("{error}"))
+    }
+
     /// Binds `keys` in the session's compositor to `command`; the binding goes when the returned
     /// guard drops, so the next test doesn't hear it.
     ///
     /// `command` is a sway command (`bindsym`). On Hyprland only `nop TEXT` is served, as the
     /// `event` dispatcher with TEXT (`compositors.md`), and `keys` are sway's (`Ctrl+Alt+F10`).
+    /// niri binds nothing at run time: this fails the test there.
     pub fn bind(&self, keys: &str, command: &str) -> Binding<'_> {
+        assert!(
+            compositor() != Compositor::Niri,
+            "niri binds keys from its config, not at run time"
+        );
         if compositor() == Compositor::Hyprland {
             let Some(text) = command.strip_prefix("nop ") else {
                 panic!("on Hyprland a binding is `nop TEXT`, not {command:?}");
@@ -535,6 +606,10 @@ impl Session {
     pub fn focused_window(&self) -> Option<String> {
         if compositor() == Compositor::Hyprland {
             let window = hyprctl_json(&["activewindow"]).unwrap_or_else(|error| panic!("{error}"));
+            return window.get("title")?.as_str().map(str::to_owned);
+        }
+        if compositor() == Compositor::Niri {
+            let window = niri_json(&["focused-window"]).unwrap_or_else(|error| panic!("{error}"));
             return window.get("title")?.as_str().map(str::to_owned);
         }
         let tree = sway_json("get_tree").unwrap_or_else(|error| panic!("{error}"));
@@ -709,6 +784,10 @@ impl Session {
     ///
     /// Take [`keep_outputs`](Self::keep_outputs) first, so the output goes when the test ends.
     pub fn create_output(&self) -> String {
+        assert!(
+            compositor() != Compositor::Niri,
+            "niri nested has one output"
+        );
         let before = self.outputs();
         if compositor() == Compositor::Hyprland {
             self.hyprctl(&["output", "create", "headless"]);
@@ -727,6 +806,10 @@ impl Session {
 
     /// Unplugs the output `name`.
     pub fn unplug_output(&self, name: &str) {
+        assert!(
+            compositor() != Compositor::Niri,
+            "niri nested has one output"
+        );
         if compositor() == Compositor::Hyprland {
             self.hyprctl(&["output", "remove", name]);
         } else {
@@ -741,7 +824,7 @@ impl Session {
     pub fn freeze_compositor(&self) -> CompositorFrozen {
         assert!(
             compositor() == Compositor::Sway,
-            "freeze_compositor stops sway's process; Hyprland runs in a sandbox of its own"
+            "freeze_compositor stops sway's process; Hyprland and niri run in a sandbox of their own"
         );
         let pid = fs::read_to_string(self.dir.join("sway.pid"))
             .unwrap_or_else(|error| panic!("the session's sway.pid: {error}"))
@@ -840,6 +923,8 @@ impl Drop for Binding<'_> {
         // a failure to unbind must not panic during an unwind; the session's sway ends with the run
         let unbound = if compositor() == Compositor::Hyprland {
             hyprctl(&["eval", &format!("hl.unbind({:?})", self.keys)]).map(drop)
+        } else if compositor() == Compositor::Niri {
+            Ok(())
         } else {
             self.session.try_swaymsg(&["unbindsym", &self.keys])
         };
@@ -1024,6 +1109,10 @@ impl Drop for OutputsKept<'_> {
                 return;
             }
         };
+        if compositor() == Compositor::Niri {
+            // niri nested has one output, which the kit doesn't change
+            return;
+        }
         if compositor() == Compositor::Hyprland {
             // what a test plugs in goes; Hyprland's scale and power are not changed by the kit
             for name in now
