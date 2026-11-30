@@ -198,6 +198,58 @@ fn global(input: &DeriveInput) -> syn::Result<Global> {
     })
 }
 
+/// The struct of a view's accessors: how much each field a window can read is needed.
+fn needs_struct(ident: &Ident, vis: &syn::Visibility, fields: &[Field]) -> TokenStream {
+    let needs = needs_ident(ident);
+    let doc = format!("What the windows need of the fields of [`{ident}`].");
+    let accessors = fields
+        .iter()
+        .filter(|field| !matches!(field.read, Read::Not))
+        .map(|field| {
+            let member = &field.ident;
+            let constant = format_ident!(
+                "{}",
+                member.to_string().trim_start_matches("r#").to_uppercase()
+            );
+            let doc = format!("How much `{}` is needed.", field.name);
+            quote! {
+                #[doc = #doc]
+                #[must_use]
+                #vis fn #member(&self) -> ::atria_core::actor::Need {
+                    ::atria_core::actor::Need::of(&self.0, #ident::#constant)
+                }
+            }
+        });
+    quote! {
+        #[doc = #doc]
+        #[derive(Debug, Clone)]
+        #vis struct #needs(::std::sync::Arc<::atria_core::actor::Demand<
+            ::atria_core::definition::Wants,
+            ::atria_core::definition::AnyQuery,
+        >>);
+
+        #[automatically_derived]
+        impl ::atria_core::actor::ViewNeeds for #needs {
+            fn over(
+                demand: ::std::sync::Arc<::atria_core::actor::Demand<
+                    ::atria_core::definition::Wants,
+                    ::atria_core::definition::AnyQuery,
+                >>,
+            ) -> Self {
+                Self(demand)
+            }
+        }
+
+        impl #needs {
+            #(#accessors)*
+        }
+    }
+}
+
+fn needs_ident(ident: &Ident) -> Ident {
+    format_ident!("{ident}Needs")
+}
+
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     attrs::no_generics(input)?;
     let ident = &input.ident;
@@ -235,9 +287,14 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .iter()
         .any(|part| !part.constant.is_empty())
         .then(|| quote! { impl #ident { #(#constants)* } });
+    let needs = needs_struct(ident, &input.vis, &fields);
+    let needs_type = needs_ident(ident);
     Ok(quote! {
+        #needs
+
         #[automatically_derived]
         impl ::atria_core::definition::View for #ident {
+            type Needs = #needs_type;
             type Context = #context;
             const GLOBAL: &'static str = #name;
             const DOC: &'static str = #doc;

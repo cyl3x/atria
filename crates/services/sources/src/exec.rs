@@ -28,7 +28,7 @@ const PIPE_GRACE: Duration = Duration::from_millis(100);
 /// ends, and the programs `spawn` started outlive it in their scopes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Exec")]
-pub(crate) struct ExecView {}
+pub struct ExecView {}
 
 /// What the service publishes: nothing, the results are the answers to `result`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -79,6 +79,7 @@ impl Service for Probe {
     type Config = ();
     type State = ();
     type Error = Infallible;
+    type View = ProbeView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);
@@ -90,7 +91,7 @@ impl Service for Probe {
 }
 
 impl Probe {
-    fn handler(&mut self, _count: u32) {}
+    fn handler(&mut self, _start: Start, _count: u32) {}
 }
 
 fn main() {}

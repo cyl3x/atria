@@ -1,7 +1,7 @@
 error[E0277]: an action or a query with an attempt needs its global to name a failure
-  --> tests/compile_fail/surface_internal_action_with_attempt.rs:84:17
+  --> tests/compile_fail/surface_internal_action_with_attempt.rs:85:17
    |
-84 |         surface.internal(Self::start_it);
+85 |         surface.internal(Self::start_it);
    |                 ^^^^^^^^ this global has no failure
    |
    = help: the trait `Failing` is not implemented for `Unreported`

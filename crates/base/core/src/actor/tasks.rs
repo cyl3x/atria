@@ -476,6 +476,7 @@ mod tests {
         type Config = ();
         type State = ();
         type Error = Broke;
+        type View = ();
 
         fn surface(_: &mut Surface<Self>) {}
 

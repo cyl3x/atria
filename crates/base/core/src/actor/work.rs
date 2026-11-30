@@ -22,7 +22,8 @@ use super::{Actor, Ctx, LocalBoxFuture};
 use crate::wall_sleep::wait_wall;
 use crate::{Aligned, Followed, Process, ProcessError, error_chain, wait_for_due};
 
-/// The work an actor does now: built by [`Actor::work_for`], one item per thing that runs.
+/// What an actor follows and keeps now: built by `subscriptions`, one item per thing that runs.
+/// Earlier called `Work`.
 ///
 /// Every item has a static name, which logs and `msg stats` use; keyed kinds have a key, and an
 /// item is the same item while its kind, name and key are. Declaring one item twice keeps the
@@ -33,24 +34,24 @@ use crate::{Aligned, Followed, Process, ProcessError, error_chain, wait_for_due}
 /// clock: a deadline comes from a field (a lease's end, the time a scan is due), so the same state
 /// declares the same work, a timer isn't moved at every call, and one that fired waits for a new
 /// deadline instead of firing again.
-pub struct Work<S: Actor> {
+pub struct Subscriptions<S: Actor> {
     pub(super) items: Vec<Box<dyn Item<S>>>,
 }
 
-impl<S: Actor> Default for Work<S> {
+impl<S: Actor> Default for Subscriptions<S> {
     fn default() -> Self {
         Self { items: Vec::new() }
     }
 }
 
-impl<S: Actor> Debug for Work<S> {
+impl<S: Actor> Debug for Subscriptions<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.described()).finish()
     }
 }
 
 /// A source of items that keeps its waker in itself, as `poll_recv` and `poll_join_next` do:
-/// what [`Work::stream`] follows.
+/// what [`Subscriptions::listen`] follows.
 ///
 /// `Ready(None)` says nothing is there: an empty [`JoinSet`], which waits until a handler changes
 /// the actor, after which the runtime polls it again. For a channel it says every sender is
@@ -93,7 +94,7 @@ impl<T: 'static> PollNext for JoinSet<T> {
     }
 }
 
-/// What a followed process says, to the handler of [`Work::process`].
+/// What a followed process says, to the handler of [`Subscriptions::process`].
 #[derive(Debug)]
 pub enum ProcessEvent {
     /// It started; its stdin when it was built with [`Process::keep_stdin`].
@@ -106,7 +107,7 @@ pub enum ProcessEvent {
     Ended(ProcessError),
 }
 
-impl<S: Actor> Work<S> {
+impl<S: Actor> Subscriptions<S> {
     /// No work.
     #[must_use]
     pub fn new() -> Self {
@@ -140,8 +141,8 @@ impl<S: Actor> Work<S> {
     /// `FileWatch::poll_event` do. A future made and dropped inside `poll` (`Notify::notified`,
     /// `watch::Receiver::changed`, a `Sleep`) takes its waker with it: such a source is
     /// unsupported, as its items then wait until something else wakes the actor. A timer is
-    /// [`every`](Self::every) or [`at`](Self::at), a channel [`stream`](Self::stream).
-    pub fn source<T: 'static, H, M>(
+    /// [`every`](Self::every) or [`at`](Self::at), a channel [`listen`](Self::listen).
+    pub fn watch<T: 'static, H, M>(
         &mut self,
         name: &'static str,
         poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
@@ -164,7 +165,7 @@ impl<S: Actor> Work<S> {
     /// A [`PollNext`] in the actor's state, such as a channel from another thread or a
     /// [`JoinSet`]: `field` finds it, and `handler` takes each item. A channel whose senders are
     /// all gone ends the run, which starts again after a backoff: nothing would come.
-    pub fn stream<C, H, M>(
+    pub fn listen<C, H, M>(
         &mut self,
         name: &'static str,
         field: fn(&mut S) -> &mut C,
@@ -318,7 +319,7 @@ impl<S: Actor> Work<S> {
     /// The hooks run on the actor, as handlers do: while one awaits, no action, item or call
     /// result is handled. A start or stop that waits for a slow peer sends its call with
     /// [`Ctx::spawn_in`] instead and takes the result as a handler.
-    pub fn held<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
+    pub fn keep<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
     where
         St: Hook<S, M1>,
         Sp: Hook<S, M2>,
@@ -338,11 +339,11 @@ impl<S: Actor> Work<S> {
         self
     }
 
-    /// Like [`held`](Self::held), one per `key`, with `params`. New params restart the item
+    /// Like [`keep`](Self::keep), one per `key`, with `params`. New params restart the item
     /// (stop, then start), unless it has an update hook
     /// ([`on_update`](AddedHeldWith::on_update)), which takes them in place. The hooks run on the
-    /// actor, as [`held`](Self::held)'s do.
-    pub fn held_with<K, P, St, Sp, M1, M2>(
+    /// actor, as [`keep`](Self::keep)'s do.
+    pub fn keep_with<K, P, St, Sp, M1, M2>(
         &mut self,
         name: &'static str,
         key: K,
@@ -411,10 +412,118 @@ impl<S: Actor> Work<S> {
     }
 }
 
-/// The [`every`](Work::every) item just added: [`on_stop`](Self::on_stop) adds a hook, or the
-/// [`Work`] goes on through it.
+impl<S: Actor> Subscriptions<S> {
+    /// [`watch`](Self::watch) when `wanted`: a conditional item as one expression.
+    pub fn watch_if<T: 'static, H, M>(
+        &mut self,
+        wanted: bool,
+        name: &'static str,
+        poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
+        handler: H,
+    ) -> &mut Self
+    where
+        H: Handler<S, T, M>,
+        M: 'static,
+    {
+        if wanted {
+            self.watch(name, poll, handler);
+        }
+        self
+    }
+
+    /// [`keep`](Self::keep) when `wanted`.
+    pub fn keep_if<St, Sp, M1, M2>(
+        &mut self,
+        wanted: bool,
+        name: &'static str,
+        start: St,
+        stop: Sp,
+    ) -> &mut Self
+    where
+        St: Hook<S, M1>,
+        Sp: Hook<S, M2>,
+        M1: 'static,
+        M2: 'static,
+    {
+        if wanted {
+            self.keep(name, start, stop);
+        }
+        self
+    }
+
+    /// The name [`watch`](Self::watch) had.
+    #[doc(hidden)]
+    pub fn source<T: 'static, H, M>(
+        &mut self,
+        name: &'static str,
+        poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
+        handler: H,
+    ) -> &mut Self
+    where
+        H: Handler<S, T, M>,
+        M: 'static,
+    {
+        self.watch(name, poll, handler)
+    }
+
+    /// The name [`listen`](Self::listen) had.
+    #[doc(hidden)]
+    pub fn stream<C, H, M>(
+        &mut self,
+        name: &'static str,
+        field: fn(&mut S) -> &mut C,
+        handler: H,
+    ) -> &mut Self
+    where
+        C: PollNext + 'static,
+        C::Item: 'static,
+        H: Handler<S, C::Item, M>,
+        M: 'static,
+    {
+        self.listen(name, field, handler)
+    }
+
+    /// The name [`keep`](Self::keep) had.
+    #[doc(hidden)]
+    pub fn held<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
+    where
+        St: Hook<S, M1>,
+        Sp: Hook<S, M2>,
+        M1: 'static,
+        M2: 'static,
+    {
+        self.keep(name, start, stop)
+    }
+
+    /// The name [`keep_with`](Self::keep_with) had.
+    #[doc(hidden)]
+    pub fn held_with<K, P, St, Sp, M1, M2>(
+        &mut self,
+        name: &'static str,
+        key: K,
+        params: P,
+        start: St,
+        stop: Sp,
+    ) -> AddedHeldWith<'_, S, K, P>
+    where
+        K: PartialEq + Debug + 'static,
+        P: PartialEq + Debug + 'static,
+        St: KeyedHook<S, K, P, M1>,
+        Sp: HookWith<S, K, M2>,
+        M1: 'static,
+        M2: 'static,
+    {
+        self.keep_with(name, key, params, start, stop)
+    }
+}
+
+/// The name [`Subscriptions`] had.
+pub type Work<S> = Subscriptions<S>;
+
+/// The [`every`](Subscriptions::every) item just added: [`on_stop`](Self::on_stop) adds a hook, or the
+/// [`Subscriptions`] goes on through it.
 pub struct AddedEvery<'a, S: Actor> {
-    work: &'a mut Work<S>,
+    work: &'a mut Subscriptions<S>,
     index: usize,
 }
 
@@ -431,10 +540,10 @@ impl<S: Actor> AddedEvery<'_, S> {
     }
 }
 
-/// The [`every_with`](Work::every_with) item just added: [`on_stop`](Self::on_stop) adds a hook,
-/// or the [`Work`] goes on through it.
+/// The [`every_with`](Subscriptions::every_with) item just added: [`on_stop`](Self::on_stop) adds a hook,
+/// or the [`Subscriptions`] goes on through it.
 pub struct AddedEveryWith<'a, S: Actor, K> {
-    work: &'a mut Work<S>,
+    work: &'a mut Subscriptions<S>,
     index: usize,
     key: PhantomData<fn(K)>,
 }
@@ -452,10 +561,10 @@ impl<S: Actor, K: 'static> AddedEveryWith<'_, S, K> {
     }
 }
 
-/// The [`held_with`](Work::held_with) item just added: [`on_update`](Self::on_update) adds a
-/// hook, or the [`Work`] goes on through it.
+/// The [`held_with`](Subscriptions::keep_with) item just added: [`on_update`](Self::on_update) adds a
+/// hook, or the [`Subscriptions`] goes on through it.
 pub struct AddedHeldWith<'a, S: Actor, K, P> {
-    work: &'a mut Work<S>,
+    work: &'a mut Subscriptions<S>,
     index: usize,
     types: PhantomData<fn(K, P)>,
 }
@@ -478,15 +587,15 @@ impl<S: Actor, K: 'static, P: 'static> AddedHeldWith<'_, S, K, P> {
 macro_rules! goes_on {
     ($($added:ident<$($param:ident),*>),*) => {$(
         impl<S: Actor, $($param),*> Deref for $added<'_, S, $($param),*> {
-            type Target = Work<S>;
+            type Target = Subscriptions<S>;
 
-            fn deref(&self) -> &Work<S> {
+            fn deref(&self) -> &Subscriptions<S> {
                 self.work
             }
         }
 
         impl<S: Actor, $($param),*> DerefMut for $added<'_, S, $($param),*> {
-            fn deref_mut(&mut self) -> &mut Work<S> {
+            fn deref_mut(&mut self) -> &mut Subscriptions<S> {
                 self.work
             }
         }
@@ -517,7 +626,7 @@ pub(super) struct Updated {
     pub(super) due: bool,
 }
 
-/// One item of [`Work`], erased.
+/// One item of [`Subscriptions`], erased.
 pub(super) trait Item<S: Actor>: Any {
     fn name(&self) -> &'static str;
 

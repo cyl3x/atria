@@ -799,6 +799,7 @@ mod tests {
         type Config = ();
         type State = ();
         type Error = Never;
+        type View = ();
 
         fn surface(_: &mut Surface<Self>) {}
 

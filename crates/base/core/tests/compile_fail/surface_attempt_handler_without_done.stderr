@@ -1,7 +1,7 @@
 error[E0277]: the handler of an action with an attempt has to report it
-  --> tests/compile_fail/surface_attempt_handler_without_done.rs:84:71
+  --> tests/compile_fail/surface_attempt_handler_without_done.rs:85:71
    |
-84 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::start_it);
+85 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::start_it);
    |                                                                       ^^^^^^ this handler reports no attempt
    |
    = help: the trait `Reporting` is not implemented for `Unreported`

@@ -24,7 +24,7 @@ use super::mailbox::{Mailbox, Queue};
 use super::running::Running;
 use super::tasks::drive;
 use super::work::Due;
-use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf};
+use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf, WatchError};
 use crate::definition::{Attempts, Shared};
 use crate::metrics::{Counters, Registered, jobs_done, metered, timed};
 use crate::{Availability, Recover, Recovery, UnavailableReason, error_chain};
@@ -287,7 +287,7 @@ async fn supervise<S: Actor>(
                 }
             }
             match stop
-                .run_until_cancelled(caught(S::wait_for_backend(config, cause)))
+                .run_until_cancelled(caught(wait_for_backend::<S>(config, cause)))
                 .await
             {
                 None => return,
@@ -298,7 +298,7 @@ async fn supervise<S: Actor>(
                 Some(Ok(Err(watch_error))) => {
                     let delay = backoff.next_delay();
                     error!(
-                        error = error_chain(&watch_error),
+                        error = error_chain(&*watch_error),
                         restart_in = ?delay,
                         "can't watch for the backend"
                     );
@@ -550,7 +550,7 @@ async fn reconcile<S: Actor>(
         // shared, and the borrow let go: the UI thread's next demand mustn't wait for `work_for`
         let demand = Arc::clone(&demand.borrow_and_update());
         ctx.track(&demand);
-        let work = actor.work_for(&demand);
+        let work = actor.work_for_shared(&demand);
         let ran = running.reconcile(work, actor, ctx, counters, stop).await;
         running.publish(counters);
         if !ran? || stop.is_cancelled() {
@@ -619,6 +619,19 @@ async fn next_event<S: Actor>(
 
 /// Runs `future`, catching a panic in any of its polls as its message. The future is dropped
 /// after a panic; what it borrowed is left as the panic left it.
+/// What a run that ended as unavailable waits for before it starts again.
+async fn wait_for_backend<S: Actor>(
+    config: &S::Config,
+    cause: &S::Error,
+) -> Result<(), WatchError> {
+    match S::retry_when(config, cause).into_wait() {
+        Some(wait) => wait.await,
+        None => S::wait_for_backend(config, cause)
+            .await
+            .map_err(|error| Box::new(error) as WatchError),
+    }
+}
+
 pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, String> {
     let mut future = pin!(future);
     poll_fn(

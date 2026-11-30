@@ -10,7 +10,7 @@ mod tests {
     use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Duration;
 
-    use atria_core::actor::{ActorRef, Ctx, Done, Failure, Service, Surface};
+    use atria_core::actor::{ActorRef, Ctx, Done, Failure, Need, Needs, Service, Surface};
     use atria_core::definition::{
         Action, AttemptKey, AttemptStatus, AttemptValue, Failed, View, failure_reason,
     };
@@ -43,6 +43,12 @@ mod tests {
     struct ProbeState {
         /// What happened.
         count: u32,
+        /// Shown by a window.
+        #[view(watched)]
+        seen: u32,
+        /// Shown by a window that wants it fresh.
+        #[view(rate = "1s")]
+        tick: u32,
     }
 
     /// Waits for `open`, then ends.
@@ -201,6 +207,7 @@ mod tests {
         type Config = Log;
         type State = ProbeState;
         type Error = Broke;
+        type View = ProbeState;
 
         fn surface(surface: &mut Surface<Self>) {
             surface
@@ -429,6 +436,17 @@ mod tests {
     }
 
     #[test]
+    fn a_view_field_is_needed_as_nothing_shown_or_every_so_often() {
+        let none = Needs::<Probe>::default();
+        assert_eq!((none.seen(), none.tick()), (Need::No, Need::No));
+        let shown = none.showing(ProbeState::SEEN);
+        assert_eq!(shown.seen(), Need::Shown);
+        let often = shown.showing_every(ProbeState::TICK, Duration::from_secs(2));
+        assert_eq!(often.tick(), Need::Every(Duration::from_secs(2)));
+        assert!(often.tick().is_wanted() && !Need::No.is_wanted());
+    }
+
+    #[test]
     fn a_task_once_is_there_while_it_runs() {
         let mut ctx = Ctx::<Probe>::detached();
         assert!(!ctx.has_task("once"));
@@ -514,6 +532,7 @@ mod tests {
         type Config = ();
         type State = ProbeState;
         type Error = Infallible;
+        type View = ProbeState;
 
         fn surface(surface: &mut Surface<Self>) {
             surface

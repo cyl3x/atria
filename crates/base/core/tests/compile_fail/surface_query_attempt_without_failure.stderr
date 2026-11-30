@@ -1,7 +1,7 @@
 error[E0277]: an action or a query with an attempt needs its global to name a failure
-  --> tests/compile_fail/surface_query_attempt_without_failure.rs:84:39
+  --> tests/compile_fail/surface_query_attempt_without_failure.rs:85:39
    |
-84 |         surface.global::<ProbeView>().query::<Look>();
+85 |         surface.global::<ProbeView>().query::<Look>();
    |                                       ^^^^^ this global has no failure
    |
    = help: the trait `Failing` is not implemented for `Unreported`

@@ -8,11 +8,11 @@ error[E0277]: `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::ti
    |
    = help: the trait `Hook<_, _>` is not implemented for fn item `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::tick}`
    = note: it returns nothing or `Result<(), <Error>>`
-note: required by a bound in `Work::<S>::every`
+note: required by a bound in `Subscriptions::<S>::every`
   --> src/actor/work.rs
    |
    |     pub fn every<H, M>(
    |            ----- required by a bound in this associated function
 ...
    |         H: Hook<S, M>,
-   |            ^^^^^^^^^^ required by this bound in `Work::<S>::every`
+   |            ^^^^^^^^^^ required by this bound in `Subscriptions::<S>::every`

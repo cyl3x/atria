@@ -242,6 +242,10 @@ pub(crate) fn expand(attribute: TokenStream, item: ItemImpl) -> syn::Result<Toke
         })
         .transpose()?;
     check_views(&globals, &handlers)?;
+    let view = globals
+        .first()
+        .and_then(|global| global.view.as_ref())
+        .ok_or_else(|| syn::Error::new(self_ty.span(), "a service needs a `view`"))?;
     let surface = surface_body(&globals, &handlers);
     let attributes = &item.attrs;
     Ok(quote! {
@@ -257,6 +261,7 @@ pub(crate) fn expand(attribute: TokenStream, item: ItemImpl) -> syn::Result<Toke
             type Config = #config;
             type State = #state;
             type Error = #error;
+            type View = #view;
 
             fn surface(surface: &mut ::atria_core::actor::Surface<Self>) {
                 #surface

@@ -7,10 +7,12 @@ use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::future::{Future, ready};
 use std::marker::PhantomData;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::{
-    Actor, Allowed, Ctx, DemandOf, Handler, Handlers, Reported, Reports, Unreported, Work,
+    Actor, Allowed, Ctx, DemandOf, Handler, Handlers, Needs, Reported, Reports, RetryWhen,
+    Subscriptions, Unreported, Work,
 };
 use crate::Recover;
 use crate::definition::{
@@ -49,6 +51,9 @@ pub trait Service: Sized + 'static {
     /// The service's error, whose [`Recover`] classification decides what follows a failure.
     type Error: StdError + Recover + 'static;
 
+    /// The view of its first global, whose fields [`Needs`] has accessors for.
+    type View: View;
+
     /// Declares the globals and the handlers of their callbacks. A plain function, walked once per
     /// start of the service and for its [`definition`](Self::definition).
     fn surface(surface: &mut Surface<Self>);
@@ -68,33 +73,40 @@ pub trait Service: Sized + 'static {
         ctx: &mut Ctx<Self>,
     ) -> impl Future<Output = Result<Self, Self::Error>>;
 
-    /// The work the service does now, for `demand` and its own state.
+    /// What the service follows and keeps now, for what the windows need ([`Needs`]) and its own
+    /// state.
     ///
     /// The runtime calls it after the start, after every handler and every demand change, and
     /// again after any start, stop or update of a work item changed the state, until the work
     /// settles (at most 8 times in a row, then a warning). Items are matched by kind, name and
     /// key: a new one starts, a gone one stops, and a kept one takes its new params in place.
     /// Keep it a plain function of its inputs, quick and without side effects, that never reads
-    /// the clock: a deadline comes from the state ([`Work`]). No work by default.
+    /// the clock: a deadline comes from the state ([`Subscriptions`]). Nothing by default.
+    fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
+        self.work_for(needs.raw())
+    }
+
+    /// The name [`subscriptions`](Self::subscriptions) had, for the services not yet ported.
+    #[doc(hidden)]
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         Work::new()
     }
 
-    /// Resolves once the backend whose absence ended a run with
-    /// [`Recovery::Unavailable`](crate::Recovery::Unavailable) is back: its D-Bus name has an
-    /// owner, its socket exists. `cause` is the error that ended the run, so a service with
-    /// several backends waits for the one that was missing. The default resolves at once, so a
-    /// service that can't watch its backend tries again after a backoff: at once, then after
-    /// 500 ms, doubling up to 30 s.
+    /// When a run that ended as [`Recovery::Unavailable`](crate::Recovery::Unavailable) starts
+    /// again: once the backend whose absence ended it is back, such as
+    /// `RetryWhen::socket(&config.socket)`. `cause` is the error that ended the run, so a service
+    /// with several backends waits for the one that was missing. The default is a
+    /// [`backoff`](RetryWhen::backoff): at once, then after 500 ms, doubling up to 30 s.
     ///
-    /// The runtime restarts the service when it resolves, so it must resolve at once when the
-    /// backend is already back: subscribe to the change before checking the current state, or a
-    /// return in between is missed.
-    ///
-    /// # Errors
-    ///
-    /// When the backend can't be watched. The runtime logs it and restarts the service after a
-    /// backoff instead, whatever the error's classification. A panic counts as such an error.
+    /// The runtime restarts the service when it resolves, so it holds at once when the backend is
+    /// already back. A wait that fails is logged, and the service tries again after a backoff.
+    fn retry_when(_config: &Self::Config, _cause: &Self::Error) -> RetryWhen {
+        RetryWhen::backoff()
+    }
+
+    /// The name [`retry_when`](Self::retry_when) had: an `async fn` that resolves once the backend
+    /// is back, for the services not yet ported. Used while `retry_when` is the default.
+    #[doc(hidden)]
     fn wait_for_backend(
         _config: &Self::Config,
         _cause: &Self::Error,
@@ -129,7 +141,15 @@ impl<S: Service> Actor for S {
     }
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
-        <S as Service>::work_for(self, demand)
+        S::subscriptions(self, &Needs::new(Arc::new(demand.clone())))
+    }
+
+    fn work_for_shared(&self, demand: &Arc<DemandOf<Self>>) -> Work<Self> {
+        S::subscriptions(self, &Needs::new(Arc::clone(demand)))
+    }
+
+    fn retry_when(config: &Self::Config, cause: &Self::Error) -> RetryWhen {
+        <S as Service>::retry_when(config, cause)
     }
 
     fn wait_for_backend(

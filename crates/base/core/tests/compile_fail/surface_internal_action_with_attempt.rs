@@ -79,6 +79,7 @@ impl Service for Probe {
     type Config = ();
     type State = ();
     type Error = Infallible;
+    type View = ProbeView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface.internal(Self::start_it);
