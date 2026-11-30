@@ -164,33 +164,6 @@ Something a window places with parameters (which levels to warn at, whether disc
 
 A source that feeds an event follows the backend always: a hidden window that only declares the handler is no counting window.
 
-## Needs and subscriptions
-
-Needs decide what runs, never what you send. Publish when state changes, answer a query when you have the answer, handle every action; the runtime delivers only what windows read.
-
-1. `start` runs with no needs.
-2. A shown window that reads a field makes its need `Shown` (`Every(rate)` for a rate-driven field).
-3. `subscriptions` is asked again, sees the need, and starts the item.
-4. Hiding the window ends the need, and the next call leaves the item out: it stops.
-5. A query's live arguments show in `needs.asked::<Q>()`.
-
-```rust
-fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
-    let mut subscriptions = Subscriptions::new();
-    subscriptions.watch("uevents", |b, cx| b.monitor.poll_changed(cx), Self::changed);
-    if needs.keyboards().is_wanted() || needs.keyboard().is_wanted() {
-        subscriptions.watch("keyboard-hw", |b, cx| hw::poll_changed(&mut b.hw, cx), Self::changed);
-    }
-    subscriptions
-}
-```
-
-`needs.keyboards()` is generated from the view's fields (`Need::No`, `Shown`, `Every(Duration)`); `needs.placed::<A>()` stays. A test builds needs with `Needs::<S>::default().showing(View::FIELD)`, `.showing_every(…)`, `.placing(…)` and `.asking(…)`.
-
-`fn retry_when(config, cause) -> RetryWhen` says when a run that ended as unavailable starts again: `RetryWhen::socket(path)`, `sockets`, `directory`, `usable(dirs, check)`, `after(duration)`, `never()`, `from_future(…)`, and in `atria_dbus` `any_bus_name(bus, names)` and `every_bus_name`. The default is `RetryWhen::backoff()`.
-
-A service not yet moved over keeps `work_for`, `Work`, `source`, `stream`, `held`, `held_with` and `wait_for_backend`; those names go at the rollout.
-
 ## The actor
 
 ```rust
@@ -220,35 +193,47 @@ impl Network {
 
 **`wait_for_backend(config, cause)`** resolves once the backend whose absence ended a run with `Recovery::Unavailable` is back: its bus name has an owner, its socket exists. `cause` is the error that ended the run, so a service with several backends waits for the one that was missing. It must resolve at once when the backend is already back: subscribe to the change before checking the current state.
 
-### Work
+### When work runs
 
-`work_for` returns a `Work<Self>` of items, each with a static name (shown by `msg stats`: a kebab-case noun for what runs, such as `events`, `logind-changes`). An item is the same item while its kind, name and key are; a new one starts, a gone one stops, a kept one takes its new parameters in place. Declaring one twice keeps the later declaration. Handlers are functions of the actor (`Self::x`); a closure must name its parameters' types and capture nothing.
+A service's **work** is what it runs now: the events it reads, its timers, what it holds and the programs it follows. `work` declares it from the needs and the actor's fields, and the runtime starts what is new and stops what is gone.
 
-| Kind | Handler | Notes |
+1. `start` connects and publishes the first state.
+2. The runtime calls `work` and starts its items.
+3. An event source's item, a timer or a call's result runs its handler, one at a time. After each, the runtime calls `work` again.
+4. A window that is shown, or a `Logic` window, needs what its bindings read, query or place. A hidden window needs nothing. An event is no need: a source that feeds an event runs always.
+5. When a need ends, the next `work` leaves its item out, and the item's stop runs. A run that ends stops every item it started.
+
+With nothing shown, `work` returns only what follows the backend, and nothing wakes. `work` is a plain function: quick, without side effects, and without the clock; a deadline is a field. Needs decide what runs, never what you send: publish when state changes, answer a query when you have the answer, handle every action.
+
+```rust
+fn work(&self, needs: &Needs<Self>) -> Work<Self> {
+    let mut work = Work::new();
+    work.events("uevents", |b| &mut b.monitor, Self::changed);
+    if needs.reads(BacklightView::KEYBOARDS) {
+        work.events("keyboard-hw", |b| &mut b.hw, Self::changed);
+    }
+    work
+}
+```
+
+| Item | Runs | Handler |
 |---|---|---|
-| `source(name, poll_fn, h)` | `h(&mut self, T, ctx)` | `poll_fn: fn(&mut S, &mut Context) -> Poll<T>`; the waker lives in the actor's state. Poll fairly so one busy source cannot starve later items. |
-| `stream(name, \|s\| &mut s.field, h)` | `h(&mut self, Item, ctx)` | any `PollNext`: `mpsc` receivers, `JoinSet`, `Mirror`, `Owners` |
-| `every(name, period, h)` → `.on_stop(stop)` | `h(&mut self, ctx)` | wall-clock multiples, first tick at once, a new period in place |
-| `every_with(name, key, period, params, h)` → `.on_stop(stop)` | `h(&mut self, &P, ctx)` | params in place; one item whose params are a set serves many targets with one read |
-| `at(name, Option<Instant>, h)` | `h(&mut self, ctx)` | `None` declares nothing; a fired item waits for a new deadline |
-| `at_wall(name, Option<SystemTime>, h)` | `h(&mut self, ctx)` | suspend-aware: ends at the wall-clock moment |
-| `held(name, start, stop)` | `(&mut self, ctx)` each | every start that began gets its stop, at every end |
-| `held_with(name, key, params, start, stop)` → `.on_update(u)` | start `(&mut self, &K, &P, ctx)`, stop `(&mut self, &K, ctx)` | new params restart it unless `on_update` takes them in place; a new key is a new item |
-| `process(name, key, Process, h)` | `h(&mut self, &K, ProcessEvent, ctx)` | followed helper process, stopped off the actor |
+| `events(name, \|s\| &mut s.field, h)` | each item of a `PollNext` field: a channel, `JoinSet`, `Mirror`, `Owners`, or an `Option` of one, which waits while `None` | `h(&mut self, item, ctx)` |
+| `poll(name, \|s, cx\| …, h)` | each `Ready` of a poll function over more than one field; it keeps its waker in the actor's state, and a future made inside it loses its waker | `h(&mut self, item, ctx)` |
+| `every(name, period, h)` | at each multiple of `period`, the first at once; a new period in place | `h(&mut self, ctx)` |
+| `every_with(name, period, params, h)` | as `every`; new params at the next tick | `h(&mut self, &params, ctx)` |
+| `every_for(name, key, period, h)` | one per key; a new key ticks at once | `h(&mut self, &key, ctx)` |
+| `at(name, deadline, h)`, `at_wall(…)` | once at the deadline; `None` declares nothing | `h(&mut self, ctx)` |
+| `hold(name, start, stop)` | `start` when declared, `stop` when gone | `(&mut self, ctx)` each |
+| `hold_with(name, params, start, stop)` | `start` again with new params, in place | `start(&mut self, &params, ctx)`, `stop(&mut self, ctx)` |
+| `hold_for(name, key, start, stop)` | one per key; a new key stops the old one first | `(&mut self, &key, ctx)` each |
+| `process(name, key, process, h)` | a followed program, stopped off the actor | `h(&mut self, &key, ProcessEvent, ctx)` |
 
-A key or params of type `()` is left out of the handler (`held_with("agent", owner, (), …)` has `register(&mut self, owner: &OwnedUniqueName, ctx)`). `Work::described()` renders the items as text for table tests.
+An item is the same item while its kind, name and key are; declaring one twice keeps the later declaration. `every` and `every_for` take `.on_stop(h)`. An item's static name is its name in `msg stats`. Handlers are functions of the actor (`Self::x`); a closure must name its parameters' types and capture nothing. A `PollNext` in an `Option` is polled again after the actor's next turn, so only a field the actor itself changes may be one.
 
-**Pure and quiet at rest.** Without counting windows that read, query or place anything, `work_for` declares only the sources that follow the backend. Verify it with a table test.
+**Needs:** `needs.reads(View::FIELD)` and `needs.rate(View::FIELD)` for a `watched` or `rate` field of any of the service's globals, `needs.queries::<Q>()` and `needs.placed::<A>()`; a handler and `start` read the same through `ctx.needs()`. A field that copies another (`#[view(from = keyboards)]`) counts as a read of it. A test builds needs with `Needs::default().read(View::FIELD)`, `.read_every(…)`, `.query(…)` and `.place(…)`.
 
-**Patterns:**
-
-- **A read gates a follow:** `if demand.reads(View::FIELD) { work.held("follow", start, stop); }`. The start subscribes, then reads again and publishes. Keep a source that follows signals declared only while the held resource exists.
-- **A rate:** `if let Some(rate) = demand.rate(View::FIELD) { work.every("tick", rate, Self::tick); }`.
-- **Parameters that act:** `work.held_with(name, (), a.clone(), Self::placed, Self::gone).on_update(Self::placed)`; the update keeps the actor's memory, a new key would restart it. A handler reads the demand through `ctx.demand()`, so the actor keeps no copy.
-- **State that goes stale** (a meter's last sample) is dropped in `on_stop`.
-- **A process the actor restarts itself:** key the `process` item by a generation counter in the actor; bump it to replace the process and ignore events whose key is not current.
-- **A thread of the actor's own** (audio) ends its channel by dropping the sender: a `stream` over an `mpsc` whose senders are all gone ends the run, as `Retry` with a warning. A `JoinSet` that is empty only waits.
-- **An item whose start returns `Err` ends the run** (`Recovery` applies), as a bus name another agent holds needs.
+**Retrying:** `fn retry_when(config, cause) -> RetryWhen` says when a run that ended as unavailable starts again: `RetryWhen::socket(path)`, `sockets`, `directory`, `usable(dirs, check)`, `after(duration)`, `never()`, `from_future(…)`, and in `atria_dbus` `any_bus_name(bus, names)` and `every_bus_name`. The default is `RetryWhen::backoff()`.
 
 ### `Ctx`
 
@@ -270,10 +255,6 @@ A key or params of type `()` is left out of the handler (`held_with("agent", own
 Spawned futures are `Send + 'static` tokio tasks: clone the `Connection` into them, never borrow the actor. A call that panics fails the run. Calls end with the run. A newer `spawn_in` call replaces one that waits, handler and all: where a later change reads what an earlier one left (a lease over a profile write), keep a queue in the actor and start each write with `ctx.spawn`.
 
 **What runs where.** The actor never waits for a slow peer in a handler, unless the wait is bounded by a timeout and named in the module doc. User actions go out with `detach_in` or `spawn_in`, best-effort calls with `detach`. A held start may await a bounded read; one that waits for a person or an unbounded peer sends a call instead. A call result that is stale when it arrives (a restart in between) is dropped in its handler by tagging the call with what it was for.
-
-### Demand
-
-`demand.reads(View::FIELD)`, `demand.rate(View::FIELD) -> Option<Duration>`, `demand.placed::<A>() -> Option<&A>` and `demand.queries::<Q>()` (each query once) are available in `work_for` and, through `ctx.demand()`, in any handler. The order of `demand.queries` is the order of the join, not of typing. A query that is private text gets a `Debug` that shows a count only.
 
 ## Errors and recovery
 
