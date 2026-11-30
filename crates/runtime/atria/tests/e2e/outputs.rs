@@ -68,6 +68,24 @@ fn a_per_output_window_appears_on_a_new_output_and_goes_with_it() {
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn screen_focused_follows_the_output_with_the_focus() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let first = session.outputs().remove(0);
+    let second = session.create_output();
+    session.swaymsg(&["focus", "output", &first]);
+    let shell = shell_with_two(&session);
+    let per_output = shell.window("test-outputs-per");
+    expect(per_output.clone().on_output(&first).id("focus")).to_have_text("focused");
+    expect(per_output.clone().on_output(&second).id("focus")).to_have_text("not focused");
+
+    session.swaymsg(&["focus", "output", &second]);
+    expect(per_output.clone().on_output(&first).id("focus")).to_have_text("not focused");
+    expect(per_output.on_output(&second).id("focus")).to_have_text("focused");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn a_single_window_on_an_unplugged_output_comes_back_and_an_on_request_one_counts_as_hidden() {
     let session = Session::require();
     let _kept = session.keep_outputs();
