@@ -975,9 +975,7 @@ async fn check_outputs_revert_and_refusals(
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 async fn real_sway_windows_and_workspaces() {
-    LocalSet::new()
-        .run_until(windows_and_workspaces())
-        .await;
+    LocalSet::new().run_until(windows_and_workspaces()).await;
 }
 
 async fn windows_and_workspaces() {

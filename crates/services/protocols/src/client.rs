@@ -39,11 +39,11 @@ use workspace_manager::LiveWorkspaces;
 
 use crate::data_control::{Read, Reading};
 use crate::gamma::GammaDemand;
-use crate::state::{
-    CaptureState, CaptureTarget, ClipboardState, GammaState, InputMethodState,
-    OutputsState, ProtocolsState, ToplevelsState, WorkspacesState,
-};
 use crate::link::{Link, connection_error};
+use crate::state::{
+    CaptureState, CaptureTarget, ClipboardState, GammaState, InputMethodState, OutputsState,
+    ProtocolsState, ToplevelsState, WorkspacesState,
+};
 use crate::{Command, Error, InputMethodPolicy};
 
 /// What the windows of the shell want read now.

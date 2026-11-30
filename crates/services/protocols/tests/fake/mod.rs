@@ -31,10 +31,9 @@ use atria_protocols::view::outputs::{self, OutputsView};
 use atria_protocols::view::toplevels::{self, ToplevelsView};
 use atria_protocols::view::workspaces::{self, WorkspacesView};
 use atria_protocols::{
-    CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState,
-    InputMethodPolicy, InputMethodState, OutputChange, OutputId, OutputsState, Protocols,
-    ProtocolsConfig, ProtocolsState, Region, Text, Tint, ToplevelId, ToplevelsState, WorkspaceId,
-    WorkspacesState,
+    CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, InputMethodPolicy,
+    InputMethodState, OutputChange, OutputId, OutputsState, Protocols, ProtocolsConfig,
+    ProtocolsState, Region, Text, Tint, ToplevelId, ToplevelsState, WorkspaceId, WorkspacesState,
 };
 use atria_test_support::{Caller, Running};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};

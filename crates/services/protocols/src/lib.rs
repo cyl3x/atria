@@ -142,9 +142,10 @@ pub use outputs::OutputChange;
 pub use service::{InputMethodPolicy, Protocols, ProtocolsConfig, compositor_socket};
 pub use state::{
     CaptureFailureReason, CaptureState, CaptureTarget, ClipboardEntry, ClipboardKind,
-    ClipboardState, EntryId, GammaOutput, GammaState, Head, InputMethodState, InputMethodStatus, InputPurpose, Mode, ModeId, OutputFailureReason, OutputId,
-    OutputStatus, OutputsState, ProtocolsState, Region, Selection, Shot, StillStatus, Text,
-    Toplevel, ToplevelId, ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
+    ClipboardState, EntryId, GammaOutput, GammaState, Head, InputMethodState, InputMethodStatus,
+    InputPurpose, Mode, ModeId, OutputFailureReason, OutputId, OutputStatus, OutputsState,
+    ProtocolsState, Region, Selection, Shot, StillStatus, Text, Toplevel, ToplevelId,
+    ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
 };
 pub use view::capture::{CaptureImages, CaptureView};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
