@@ -40,6 +40,7 @@
 //!   `applications` does nothing, since `Applications.launch` counts those. The two globals
 //!   share one service: its state carries a `revision` that grows with the counts and with each
 //!   read of the applications, and both searches run again at each new state.
+//!   `search-items` ranks the items alone, so a call of it reads no desktop entry.
 //! - **Entries by app id:** `Applications.entry-for` is a query: each app id a counting window's
 //!   binding asks is looked up on the blocking pool without reading the list, the entry named
 //!   after the id (also in lower case), else the one whose `StartupWMClass` is the id in any
