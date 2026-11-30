@@ -184,7 +184,8 @@ impl Service for Power {
         };
         power.follow().await?;
         power.settle_lease(ctx).await;
-        power.publish(ctx);
+        // the first warning is the held alert's, which reads the levels as they are then
+        ctx.publish(state(&power.mirror, &power.followed, power.lease.as_ref()));
         Ok(power)
     }
 
