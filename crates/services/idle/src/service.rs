@@ -345,6 +345,9 @@ impl Idle {
             .await
             .map_err(Error::Names)?;
         let bus_id = bus_id(&watch).await?;
+        let owners = Owners::follow(&watch, &[Name::Exact(NAME)])
+            .await
+            .map_err(Error::Names)?;
         let held = {
             let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
             let mut held = mem::take(&mut kept.held);
@@ -360,9 +363,7 @@ impl Idle {
         self.serial += 1;
         let serial = self.serial;
         let mut served = Served {
-            owners: Owners::follow(&watch, &[Name::Exact(NAME)])
-                .await
-                .map_err(Error::Names)?,
+            owners,
             serving,
             connection: connection.clone(),
             requests,
