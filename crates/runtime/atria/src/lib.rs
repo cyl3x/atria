@@ -29,6 +29,7 @@ mod library;
 mod lints;
 pub mod logging;
 mod navigation;
+mod recent_log;
 mod reference;
 mod registry;
 mod services;

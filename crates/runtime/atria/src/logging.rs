@@ -1,5 +1,6 @@
 //! The log subscriber a binary installs: journald when the journal captures our output, stderr
-//! otherwise. Levels come from `RUST_LOG`, `info` by default.
+//! otherwise. Levels come from `RUST_LOG`, `info` by default. Warnings and errors also go to
+//! [`crate::recent_log`], whatever `RUST_LOG` says.
 
 use std::io::IsTerminal;
 
@@ -24,6 +25,7 @@ pub fn init() {
     let installed = Registry::default()
         .with(output.with_filter(filter))
         .with(recorder)
+        .with(crate::recent_log::layer())
         .try_init();
     if let Some(error) = journald_error {
         tracing::warn!(
