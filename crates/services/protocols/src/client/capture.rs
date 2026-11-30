@@ -1,63 +1,18 @@
-//! Capturing: the objects bound while a preview is asked for or a still is wanted, and one capture at a time
-//! through a shared-memory pool.
+//! Capturing: the objects bound while a preview is asked for or a still is wanted, and one capture
+//! at a time through a shared-memory pool.
 //!
 //! One job runs at once, a still before the previews, so the pool holds one frame and no more.
 //! `ext-image-copy-capture-v1` is used where the compositor has it, `zwlr_screencopy_manager_v1`
-//! for outputs where it hasn't. A job makes its session, waits for the constraints, asks for one
-//! frame, and when it is ready reads it out of the pool on the blocking pool, scaled and turned
-//! upright, so neither the services runtime nor the UI thread touches a full frame.
+//! for outputs where it hasn't; windows need the ext protocols. A job makes its session, waits for
+//! the constraints, asks for one frame, and when it is ready reads it out of the pool on the
+//! blocking pool, scaled and turned upright, so neither the services runtime nor the UI thread
+//! touches a full frame. Sessions are made per frame: a persistent one would need its
+//! buffer-constraint changes tracked.
 //!
 //! Pixels exist in memory only: a frame is kept until the next replaces it or nothing wants it,
 //! and goes nowhere but the file or the clipboard an action names. Nothing here logs pixels.
-//!
-//! # Notes
-//!
-//! - **Capture.** `src/frames.rs` is the pure part (pixel formats, the box-filter scale,
-//!   orientation, regions, PNG, the preview schedule: unit tests); this file is the Wayland part.
-//!   **One capture runs at a time**, a still before the previews, through one `wl_shm` pool (a
-//!   memfd of the largest frame so far, grown with `resize`, dropped when it is larger than the
-//!   previews need or nothing previews). A job makes its source
-//!   (`ext_output_image_capture_source_manager_v1` for an output by name,
-//!   `ext_foreign_toplevel_image_capture_source_manager_v1` for the `ext-foreign-toplevel-list`
-//!   handle of a window id) and session, waits for `buffer_size`, `shm_format` and `done`, picks
-//!   the first format it reads (XRGB8888, ARGB8888, XBGR8888, ABGR8888, then the two 10-bit
-//!   ones; anything the compositor offers beyond is ignored, dmabuf included), attaches a buffer,
-//!   captures, and on `ready` reads the frame on the blocking pool from the memfd with `read_at`
-//!   in bands of 1 MiB (no `unsafe`, no mapping), converting to premultiplied RGBA, scaling for a
-//!   preview (each source pixel goes to one output pixel, the output is the mean) and turning it
-//!   upright by the frame's `transform`. Sessions are made per frame: constraints are re-sent for
-//!   every session anyway, and a persistent one would need its buffer-constraint changes tracked.
-//!   A capture the compositor doesn't answer in 5 s fails; a still whose output or window isn't
-//!   known yet waits 3 s for it (the output names arrive after the bind). `wlr-screencopy` v3
-//!   does the same for outputs when the ext copy manager is missing (`y_invert` becomes a
-//!   vertical flip); windows need the ext protocols. wlroots' v1 asks for a frame itself
-//!   (`needs_frame`, 0.20.2 `types/wlr_screencopy_v1.c`: `wlr_output_update_needs_frame` in
-//!   `copy`), so sway commits and answers on an idle output, headless or DRM, without damage.
-//! - **Previews** are what the asks `Capture.preview` and `Capture.preview-every` need: each
-//!   target once, when it exists; a target asked for live at most once per interval (never
-//!   faster than 100 ms, 1 s when none is set), and one that turns live is due at once when its
-//!   last frame is older than the interval; a failed capture of a target that isn't live is tried
-//!   again after an interval; round robin, one at a time, so memory is one frame plus the
-//!   previews. A target that doesn't exist yet or can't be captured has no frame: the ask stays
-//!   pending. A frame equal to the last isn't published, so a still screen wakes nobody. The
-//!   frames are scaled to the largest box asked for.
-//! - **The still:** a window that reads `Capture.still` keeps it, and a `capture` request is a
-//!   demand of its own (`Demand::still_held`): it is taken before any window reads the still,
-//!   and holds the still until `discard` or until a window that read the still stops reading it.
-//!   It is the full resolution of the source, held as one `Pixels` until replaced, discarded, or
-//!   nothing wants it. `save` writes a PNG (straight alpha, fast compression, a region cut to the
-//!   still) on the blocking pool to the path the config names: into a new `0600` file beside it,
-//!   renamed over it, so a file there is replaced and a symlink there is replaced, not followed;
-//!   nothing is left when the write fails. `copy` encodes the same PNG and makes it the selection
-//!   as `image/png` through the clipboard source, which binds what it needs for the write if
-//!   nothing reads the clipboard; the service serves the bytes, and the copy lands even when the
-//!   still is discarded before the picture is encoded.
-//! - **Privacy:** pixels live in memory only; the state has no serde derives, its `Debug` prints
-//!   sizes, nothing logs them, and a file or the clipboard gets them only through an action.
-//!   Capture is the compositor's privileged protocol: a shell run as the user's own service may
-//!   use it, a sandboxed client may not (sway's security-context filter). Not done: cursors in
-//!   the frame (`paint_cursors`), dmabuf, damage tracking (every frame is a full copy), HDR
-//!   formats beyond 10 bits.
+//! Frames carry no cursor, every frame is a full copy, and only the formats of `PixelFormat` are
+//! read: a dmabuf or wider format is ignored.
 
 use std::fs::File;
 use std::io::{BufWriter, Write as _};

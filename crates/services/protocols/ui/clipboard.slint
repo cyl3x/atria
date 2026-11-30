@@ -74,27 +74,30 @@ export global Clipboard {
     ///
     /// Kept current only while a counting window reads it.
     in property <ClipboardSelection> selection;
-    /// The history, newest copy first: text up to the quota, other entries as their formats and
-    /// size. A copy that is in the history already moves to the front.
+    /// The history, newest copy first: unpinned text within the quota and at most 500 entries,
+    /// other unpinned entries as their formats and size, at most 100. A copy that is in the history
+    /// already moves to the front.
     in property <[ClipboardEntry]> history;
-    /// Makes the text the selection. Needs no read of the clipboard: the service opens what it
-    /// needs for the write, and serves the text until another client copies something (only the one
-    /// selection the shell set is kept, in memory).
+    /// Makes `text` the selection.
+    ///
+    /// It needs no read of the clipboard: the service opens what it needs for the write, and serves
+    /// the text until another client copies something (only the one selection the shell set is
+    /// kept, in memory).
     ///
     /// Does nothing, and logs a warning, while `available` is false.
     ///
     /// A setter.
     callback set-text(text: string);
-    /// Makes a history entry's text the selection, served as `set-text`'s. Does nothing for an
-    /// entry that isn't `text`.
+    /// Makes the text of the history entry `entry-id` the selection, served as `set-text`'s. Does
+    /// nothing for an entry that isn't `text`.
     ///
     /// A command.
     callback copy(entry-id: int);
-    /// Pins or unpins a history entry.
+    /// Pins or unpins the history entry `entry-id`.
     ///
     /// A setter on `entry-id`.
     callback set-pinned(entry-id: int, pinned: bool);
-    /// Drops a history entry, pinned or not.
+    /// Drops the history entry `entry-id`, pinned or not.
     ///
     /// A command.
     callback remove(entry-id: int);
@@ -115,8 +118,9 @@ export global Clipboard {
 /// Place it in a `Logic` window: it must work while no layer window is shown, and an `if` in a
 /// hidden layer window doesn't update.
 export component ClipboardHistory {
-    /// The most bytes of unpinned text the history keeps, in bytes; older entries go to fit it. The
-    /// largest of every element's. Elements in several windows join at the largest.
+    /// The most unpinned text the history keeps, in bytes; older entries go to fit it. The largest
+    /// of every element's. A quota that is negative, not a number or a petabyte or more is 1 MiB.
+    /// Elements in several windows join at the largest.
     in property <float> quota: 1048576;
     property <bool> active: Clipboard.activity-clipboard-history(quota);
     changed active => {}

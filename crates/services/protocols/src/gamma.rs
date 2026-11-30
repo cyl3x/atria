@@ -47,8 +47,8 @@ impl Tint {
         self == Self::NEUTRAL
     }
 
-    /// The tint with its values brought into range, as [`new`](Self::new) does; for one that came
-    /// from outside the crate's constructor, such as a file.
+    /// The tint with its values brought into range, as [`new`](Self::new) does; for one built
+    /// from the public fields.
     fn clamped(self) -> Self {
         Self::new(self.temperature, self.brightness)
     }

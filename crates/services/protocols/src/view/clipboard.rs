@@ -77,8 +77,9 @@ pub struct ClipboardView {
     /// The selection; meaningful while `has-selection`.
     #[view(has_doc = "Whether something is selected.", watched)]
     pub selection: Option<ClipboardSelectionRow>,
-    /// The history, newest copy first: text up to the quota, other entries as their formats and
-    /// size. A copy that is in the history already moves to the front.
+    /// The history, newest copy first: unpinned text within the quota and at most 500 entries,
+    /// other unpinned entries as their formats and size, at most 100. A copy that is in the
+    /// history already moves to the front.
     #[view(key = id, long, activity = ClipboardHistory)]
     pub history: Vec<ClipboardEntryRow>,
 }
@@ -102,8 +103,9 @@ impl Project<ProtocolsState> for ClipboardView {
 #[derive(Debug, Clone, PartialEq, Activity)]
 #[activity(logic)]
 pub struct ClipboardHistory {
-    /// The most bytes of unpinned text the history keeps, in bytes; older entries go to fit it.
-    /// The largest of every element's.
+    /// The most unpinned text the history keeps, in bytes; older entries go to fit it. The
+    /// largest of every element's. A quota that is negative, not a number or a
+    /// petabyte or more is 1 MiB.
     #[join(max)]
     pub quota: f64,
 }
@@ -133,9 +135,11 @@ impl ClipboardHistory {
     }
 }
 
-/// Makes the text the selection. Needs no read of the clipboard: the service opens what it needs
-/// for the write, and serves the text until another client copies something (only the one
-/// selection the shell set is kept, in memory).
+/// Makes `text` the selection.
+///
+/// It needs no read of the clipboard: the service opens what it needs for the write, and serves
+/// the text until another client copies something (only the one selection the shell set is kept,
+/// in memory).
 ///
 /// Does nothing, and logs a warning, while `available` is false.
 #[derive(Debug, Clone, PartialEq, Action)]
@@ -145,8 +149,8 @@ pub struct SetText {
     pub text: Text,
 }
 
-/// Makes a history entry's text the selection, served as `set-text`'s. Does nothing for an entry
-/// that isn't `text`.
+/// Makes the text of the history entry `entry-id` the selection, served as `set-text`'s. Does
+/// nothing for an entry that isn't `text`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Copy {
@@ -154,7 +158,7 @@ pub struct Copy {
     pub entry_id: EntryId,
 }
 
-/// Pins or unpins a history entry.
+/// Pins or unpins the history entry `entry-id`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = entry_id)]
 pub struct SetPinned {
@@ -164,7 +168,7 @@ pub struct SetPinned {
     pub pinned: bool,
 }
 
-/// Drops a history entry, pinned or not.
+/// Drops the history entry `entry-id`, pinned or not.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Remove {

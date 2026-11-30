@@ -3,24 +3,25 @@ use atria_core::{Recover, Recovery, UnavailableReason};
 /// A boxed error from a library, which keeps its type out of the public interface.
 type Source = Box<dyn std::error::Error + Send + Sync>;
 
-/// Errors of atria-protocols.
+/// Why the service can't reach the compositor.
 ///
-/// A compositor without one of the protocols isn't one: that part's state says it isn't
-/// supported, and the rest keeps working.
+/// [`NotConfigured`](Self::NotConfigured) and [`Connect`](Self::Connect) make the service
+/// unavailable; the others end the run, which restarts. A compositor without one of the protocols
+/// is no error: that global's state says it isn't supported, and the rest keeps working.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// There is no compositor socket to connect to: `$WAYLAND_DISPLAY` or the runtime directory
-    /// is unset.
+    /// There is no compositor socket to connect to: `$WAYLAND_DISPLAY` is unset, or relative and
+    /// `$XDG_RUNTIME_DIR` is unset.
     #[error("no Wayland display to connect to")]
     NotConfigured,
-    /// The compositor's socket can't be connected to.
+    /// Connecting to the compositor's socket, or reading its globals, failed.
     #[error("connecting to the compositor")]
     Connect {
         /// Why it failed.
         #[source]
         source: Source,
     },
-    /// The compositor's socket can't be watched for.
+    /// Waiting for the compositor's socket to appear failed.
     #[error("watching for the compositor's socket")]
     Watch(#[source] atria_core::FileWatchError),
     /// The connection to the compositor failed or the compositor broke the protocol.

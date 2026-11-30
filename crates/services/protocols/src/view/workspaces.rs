@@ -33,8 +33,8 @@ impl Project<ProtocolsState> for WorkspacesView {
     }
 }
 
-/// Asks the compositor to show the workspace. The compositor decides; the list changes when it
-/// agreed.
+/// Asks the compositor to show the workspace `workspace-id`. The compositor decides; the list
+/// changes when it agreed. Does nothing for an `id` that isn't in the list.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Activate {

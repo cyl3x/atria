@@ -2,31 +2,17 @@
 //! that has one.
 //!
 //! A gamma table belongs to the client that set it: the compositor resets an output's table when
-//! the control is destroyed, when the connection closes, and when the process dies. So releasing a
-//! control is how an output goes back to normal, a restarted shell starts from untinted outputs,
+//! the control is destroyed, when the connection closes, and when the process dies. So releasing
+//! a control is how an output goes back to normal, a restarted shell starts from untinted outputs,
 //! and the compositor lets one client hold an output's control at a time: another client that
 //! asks for it makes ours `failed`, which this module takes as "someone else changed it" and
 //! doesn't fight. An output that can't be tinted at all (a headless or nested compositor, a
 //! virtual output) answers `failed` at once, without a size, and is handled the same way: the
 //! tint is not asked of it again until another is wanted.
 //!
-//! # Notes
-//!
-//! - **Gamma.** `src/gamma.rs` is the pure part (a `Tint` of kelvin and brightness, Tanner
-//!   Helland's black-body approximation normalised so 6500 K is exactly neutral, the three-ramp
-//!   `u16` table, the demand: a tint for all outputs and overrides for single ones);
-//!   `src/client/gamma.rs` is the Wayland part, one `zwlr_gamma_control_v1` per output **that has a
-//!   tint**. **A gamma table belongs to the client that set it:** the compositor resets an output's
-//!   table when the control is destroyed, the connection closes or the process dies. So releasing
-//!   the control is how an output goes back to normal, nothing needs restoring after a crash, and a
-//!   restarted shell begins untinted. A neutral tint wants no control, and with no tint set nothing is held (reading
-//!   `Gamma.outputs` only lists the outputs). The table goes through a `memfd`
-//!   written at offset 0 (the compositor reads from the start) after the compositor's `gamma_size`;
-//!   another table replaces it on the same control. `failed` is how the compositor says another
-//!   client took the output, and also how an output without gamma answers at once (no size): either
-//!   way the service doesn't ask again for that tint; an
-//!   output that goes away drops its control. **The headless sway's outputs have no gamma table**
-//!   (every control fails at once, pixman and gles2 alike), so a real tint can't be seen there.
+//! A neutral tint wants no control, and with no tint set nothing is held: reading `Gamma.outputs`
+//! only lists the outputs. The headless sway's outputs have no gamma table, so a real tint can't
+//! be seen there.
 
 use std::collections::HashMap;
 use std::fs::File;

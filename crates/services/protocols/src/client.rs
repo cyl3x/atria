@@ -1,8 +1,8 @@
 //! The Wayland side: the objects bound for what is demanded, and the events that fill the books.
 //!
 //! Nothing here awaits except reading the socket ([`Link::poll_read`]); the service drives it.
-//! A protocol is bound when something demands it and torn down when nothing does, and the whole
-//! connection goes with the last demand.
+//! A protocol is bound when something demands it and torn down when nothing does; the connection
+//! stays.
 
 use atria_core::{EventCounter, event_counter};
 use std::collections::HashMap;
