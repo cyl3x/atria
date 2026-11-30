@@ -156,8 +156,8 @@ fn sanitize(text: &str) -> String {
 ///
 /// # Errors
 ///
-/// When the uid has no entry: the name `$USER` would give isn't trusted to pick whose password
-/// unlocks the session.
+/// When the uid has no entry or the lookup fails: the name `$USER` would give isn't trusted to pick
+/// whose password unlocks the session.
 pub fn current_user() -> Result<String, String> {
     let uid = getuid().as_raw();
     user_named(User::from_uid(Uid::from_raw(uid)), uid)
