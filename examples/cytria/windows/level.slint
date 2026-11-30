@@ -8,7 +8,7 @@ import { SideFlare } from "../bar/island.slint";
 import { Glyph, Label } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
-import { OutputFocus, State } from "../state.slint";
+import { State } from "../state.slint";
 import { Motion, Style } from "../style.slint";
 
 export component LevelEdge inherits ThemedWindow {
@@ -28,7 +28,7 @@ export component LevelEdge inherits ThemedWindow {
     width: 180px;
 
     // the output with the keyboard's focus shows the level
-    property <bool> focused-here: OutputFocus.focused(Screen.name);
+    property <bool> focused-here: Screen.focused;
     property <bool> level-here: State.osd != "" && root.focused-here;
     // drawn out of the edge once the window is on screen, folded back as it goes
     property <bool> up: root.level-here && Surface.visible;

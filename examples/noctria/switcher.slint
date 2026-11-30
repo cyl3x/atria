@@ -6,7 +6,6 @@ import { Keyboard, KeyboardFocus, Layer, Lists, Screen, Surface } from "@atria/l
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Compositor, CompositorWindow } from "@atria/compositor.slint";
 import { Icons } from "@atria/icons.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "theme.slint";
 import { ShellWindow } from "widgets/base.slint";
@@ -121,7 +120,7 @@ export component Switcher inherits ShellWindow {
     property <[int]> wins: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false")]);
     property <int> count: root.wins.length;
     property <bool> carousel: Settings.switcher-style != "icons";
-    property <bool> pictures: Capture.windows-supported && Toplevels.toplevels.length > 0;
+    property <bool> pictures: Capture.windows-supported;
     // five cards of 280, 380 and 500 px, narrower when the output is
     property <float> fit: Screen.width > 0 ? min(1, (Screen.width - 4 * Theme.pad) / ((500 + 2 * 380 + 2 * 280) * 1px * Settings.scale + 4 * Theme.space-md)) : 1;
     property <int> columns: max(1, min(root.count, 8));

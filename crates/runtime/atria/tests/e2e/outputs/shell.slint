@@ -106,6 +106,13 @@ export component PerOutput inherits LayerWindow {
         accessible-role: text;
         accessible-id: "screen";
     }
+    Text {
+        y: 20px;
+        text: Screen.focused ? "focused" : "not focused";
+        color: white;
+        accessible-role: text;
+        accessible-id: "focus";
+    }
 }
 
 component Button inherits Rectangle {

@@ -16,8 +16,9 @@ use std::thread;
 use atria_core::actor::{Demand, DemandOf};
 
 use atria_headless_fakes::logind::Logind;
-use atria_inhibit::{
-    Backends, Inhibit, InhibitConfig, InhibitState, InhibitView, Inhibitor, InhibitorSource,
+use atria_idle::{
+    Backends, Idle, IdleConfig, IdleInhibitorServer, IdleState, IdleView, Inhibitor,
+    InhibitorSource,
 };
 use atria_test_support::{PrivateBus, until};
 use tokio::task::LocalSet;
@@ -28,7 +29,7 @@ const NAME: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
 const OTHER_PATH: &str = "/ScreenSaver";
 
-type Running = atria_test_support::Running<Inhibit>;
+type Running = atria_test_support::Running<Idle>;
 
 /// The account the tests run as, for the fake logind's holders.
 const USER: u32 = 1000;
@@ -38,11 +39,19 @@ fn backends(session: &str, system: &PrivateBus) -> Backends {
         session_bus: session.to_owned(),
         system_bus: system.address.clone(),
         uid: USER,
+        compositor: None,
     }
 }
 
+/// What a `Logic` window that places the server wants.
+fn serving() -> DemandOf<Idle> {
+    Demand::default().place(IdleInhibitorServer)
+}
+
 fn start(session: &PrivateBus, system: &PrivateBus) -> Running {
-    Running::start(InhibitConfig::new(backends(&session.address, system)))
+    let running = Running::start(IdleConfig::new(backends(&session.address, system)));
+    running.mailbox.demand(serving());
+    running
 }
 
 /// Runs a test on a `LocalSet`, where actors run.
@@ -51,13 +60,13 @@ async fn local(test: impl Future<Output = ()>) {
 }
 
 /// The state the service published last.
-fn published(running: &Running) -> InhibitState {
+fn published(running: &Running) -> IdleState {
     (*running.snapshot.borrow().value).clone()
 }
 
 /// What a window that shows the inhibitors wants: logind's locks followed.
-fn reading() -> DemandOf<Inhibit> {
-    Demand::default().read(InhibitView::INHIBITORS)
+fn reading() -> DemandOf<Idle> {
+    serving().read(IdleView::INHIBITORS)
 }
 
 async fn connect(bus: &PrivateBus) -> Connection {
@@ -104,14 +113,15 @@ fn screen_saver(application: &str, reason: &str) -> Inhibitor {
 }
 
 /// What a service that owns the name shows while nothing inhibits.
-fn nothing_held() -> InhibitState {
-    InhibitState {
+fn nothing_held() -> IdleState {
+    IdleState {
         serving: true,
-        ..InhibitState::default()
+        inhibitors_available: true,
+        ..IdleState::default()
     }
 }
 
-fn rows(state: &InhibitState) -> Vec<(&str, &str)> {
+fn rows(state: &IdleState) -> Vec<(&str, &str)> {
     state
         .inhibitors
         .iter()
@@ -604,7 +614,7 @@ async fn logind_is_followed_only_while_a_window_reads_the_inhibitors() {
         assert_eq!(rows(&state), [("Chromium", "playing a video")]);
 
         // the read that follows the last one's end drops them
-        running.mailbox.demand(Demand::default());
+        running.mailbox.demand(serving());
         until(&mut running.snapshot, |state| state.inhibitors.is_empty()).await;
         logind.set_holders(&[]).await;
         logind
@@ -665,7 +675,8 @@ async fn inhibitors_survive_a_restart_of_the_run() {
     local(async {
         let (session, system) = (PrivateBus::start(), no_logind());
         let front = Cuttable::in_front_of(&session);
-        let mut running = Running::start(InhibitConfig::new(backends(&front.address, &system)));
+        let mut running = Running::start(IdleConfig::new(backends(&front.address, &system)));
+        running.mailbox.demand(serving());
         running.until_available().await;
 
         let client = connect(&session).await;

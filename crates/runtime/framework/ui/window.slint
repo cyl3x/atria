@@ -221,6 +221,10 @@ export global Screen {
     /// Whether the output is known: always for a `per-output` window, once the surface enters an
     /// output for any other.
     in property <bool> output-known;
+    /// Whether the output has the focus: the compositor's backend says its workspace is the
+    /// focused one. False while `output-known` is false and where no backend runs
+    /// (`Compositor.available` is false).
+    in property <bool> focused;
 }
 
 /// The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is

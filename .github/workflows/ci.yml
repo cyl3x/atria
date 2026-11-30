@@ -56,7 +56,10 @@ jobs:
         id: plan
         run: |
           echo "key=nix-deps-${{ runner.os }}-$(nix eval --raw .#legacyPackages.x86_64-linux.ci.depsDrv | cut -d- -f1 | cut -d/ -f4)" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(nix eval --json .#legacyPackages.x86_64-linux.ci.matrix)" >> "$GITHUB_OUTPUT"
+          # pull requests run clippy, the tests, e2e and the docs check as the cargo jobs below
+          matrix=matrix
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then matrix=pullRequestMatrix; fi
+          echo "matrix=$(nix eval --json .#legacyPackages.x86_64-linux.ci.$matrix)" >> "$GITHUB_OUTPUT"
       # the Nix store through GitHub's documented cache API; Magic Nix Cache relies on an undocumented one
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
@@ -125,6 +128,90 @@ jobs:
         with:
           name: bench-report
           path: bench-report
+
+  # a pull request's clippy, tests, e2e and docs check, with cargo in the dev shell on the target `main` cached (tools/ci-cargo.sh): only
+  # the crates the change reaches are compiled
+  cargo:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'pull_request'
+    needs: deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [clippy, tests, e2e, docs]
+    steps:
+      # the whole history: the cached target's commit is the base of the files that keep their time
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ needs.deps.outputs.key }}
+          save: false
+      # `main`'s entry: a pull request restores it and saves nothing
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-${{ runner.os }}-${{ github.sha }}
+          restore-keys: cargo-target-${{ runner.os }}-
+      - name: Run the check
+        env:
+          E2E_EVIDENCE: ${{ runner.temp }}/e2e-evidence
+        run: nix develop .#ci --command tools/ci-cargo.sh ${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && matrix.name == 'e2e'
+        with:
+          name: e2e-evidence-e2e
+          path: ${{ runner.temp }}/e2e-evidence
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # `main` builds what the cargo jobs need and keeps it as the repository's one cargo entry (about 2.3 GB compressed, beside the Nix store's 5 GB)
+  cargo-target:
+    name: cargo target cache
+    if: github.event_name == 'push'
+    needs: deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ needs.deps.outputs.key }}
+          save: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-${{ runner.os }}-${{ github.sha }}
+          restore-keys: cargo-target-${{ runner.os }}-
+      - run: nix develop .#ci --command tools/ci-cargo.sh warm
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-${{ runner.os }}-${{ github.sha }}
+      # the older entries go once the new one is saved
+      - name: Drop the older entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: cargo-target-${{ runner.os }}-${{ github.sha }}
+        run: |
+          gh cache list --key "cargo-target-${RUNNER_OS}-" --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete
 
   cargo-deny:
     name: cargo deny

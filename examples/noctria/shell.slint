@@ -4,6 +4,7 @@
 import { Logic } from "@atria/lib.slint";
 import { BluetoothPairingAgent } from "@atria/bluetooth.slint";
 import { ClipboardHistory } from "@atria/clipboard.slint";
+import { IdleInhibitorServer } from "@atria/idle.slint";
 import { NotificationServer } from "@atria/notifications.slint";
 import { PolkitAgent } from "@atria/polkit.slint";
 import { Sway } from "@atria/sway.slint";
@@ -17,6 +18,7 @@ import { WallpaperDriver } from "wallpaper.slint";
 // agent, and what picks the wallpaper and acts on idleness, while this window exists, shown or not.
 export component Agents inherits Logic {
     NotificationServer { }
+    IdleInhibitorServer { }
     TrayWatcher { }
     ClipboardHistory { quota: Settings.clipboard-quota; }
     PolkitAgent { }

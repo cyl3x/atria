@@ -5,7 +5,6 @@
 pub mod capture;
 pub mod clipboard;
 pub mod gamma;
-pub mod idle;
 pub mod input_method;
 pub mod outputs;
 pub mod toplevels;

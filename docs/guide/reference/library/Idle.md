@@ -2,21 +2,26 @@
 
 A global of the `@atria` library, declared in `idle.slint`.
 
-Whether the user has been idle, on any compositor with `ext-idle-notify-v1`, from the protocols
-service.
+Whether the user has been idle, and what keeps the session from going idle: the compositor's
+idle notifications and the programs that inhibit through `org.freedesktop.ScreenSaver` or a
+logind lock.
 
 ## Properties
 
 | Name | Direction | Type | Description |
 |---|---|---|---|
-| `available` | `in` | `bool` | Whether the service reaches the compositor and the compositor has `ext-idle-notify-v1` and a seat to watch; `availability` is `not-supported` when it hasn't. `idle-for` is false while it isn't. |
+| `available` | `in` | `bool` | Whether the service reaches the compositor and the compositor has `ext-idle-notify-v1` and a seat to watch; `availability` is `not-supported` when it hasn't. `idle-for` is false while it isn't. The inhibitors have their own `inhibitors-available`. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
+| `inhibitors-available` | `in` | `bool` | Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind can be asked for its idle blocks. `inhibited` and `inhibitors` are empty while it isn't, and `idle-for` then follows the compositor alone. |
+| `serving` | `in` | `bool` | Whether the shell serves `org.freedesktop.ScreenSaver`: only while an `IdleInhibitorServer` is placed, and false while another program owns the name, which then gets the programs' requests; the shell serves it when that program leaves. |
+| `inhibited` | `in` | `bool` | Whether anything keeps the session from idling: `inhibitors` isn't empty. `idle-for` is false while this is true.<br><br>Kept current only while a counting window reads it.<br><br>Kept current only while a counting window reads it. |
+| `inhibitors` | `in` | \[[`IdleInhibitor`](IdleInhibitor.md)\] | Every inhibitor: the programs that called `org.freedesktop.ScreenSaver.Inhibit`, newest first, then logind's locks that block `idle` and belong to this user's account, to root or to a system service; another account's lock keeps nothing from idling. A program that leaves the bus or calls `UnInhibit` leaves the list.<br><br>Kept current only while a counting window reads it. |
 
 ## Queries
 
 | Signature | Description |
 |---|---|
-| `pure callback idle-for(timeout: duration) -> bool` | Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a video playing), for `timeout`: true from that long after the last input until the next input, false before the compositor reports it, while the compositor lacks the protocol, and for a timeout of 0. Write the call first, as `Idle.idle-for(120s) && !inhibited`: after an `\|\|` or `&&` that skips it, it doesn't watch the timeout.<br><br>The answer arrives later: until it does, this returns `false`. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
+| `pure callback idle-for(timeout: duration) -> bool` | Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a window's `inhibit-idle`, a program's `org.freedesktop.ScreenSaver` or logind lock), for `timeout`: true from that long after the last input until the next input, false before the compositor reports it, while the compositor lacks the protocol, while `inhibited`, and for a timeout of 0.<br><br>The answer arrives later: until it does, this returns `false`. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
 
 ## Use
 

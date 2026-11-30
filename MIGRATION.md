@@ -20,6 +20,25 @@ import { KeyNavigation } from "@atria/lib.slint";
 property <bool> under-cursor: KeyNavigation.visible && KeyNavigation.at == root.id;
 ```
 
+### `IdleInhibitors` became part of `Idle`
+
+`IdleInhibitors` and its file `@atria/idleinhibitors.slint` are gone. `inhibited`, `inhibitors` and `serving` are on `Idle`, and `Idle.idle-for` is false while anything inhibits, so an idle step no longer combines two globals. `org.freedesktop.ScreenSaver` is served only while a `Logic` window places `IdleInhibitorServer {}`, as `NotificationServer {}` serves its name. `IdleInhibitors.available` is `Idle.inhibitors-available` (the inhibitors can be listed); `Idle.available` still says whether the compositor has `ext-idle-notify-v1`.
+
+```slint
+// fragment: before
+import { Idle } from "@atria/idle.slint";
+import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+property <bool> away: Idle.idle-for(600s) && !IdleInhibitors.inhibited;
+```
+
+```slint
+// fragment: after
+import { Idle, IdleInhibitorServer } from "@atria/idle.slint";
+property <bool> away: Idle.idle-for(600s);
+// in a Logic window, to serve the bus name
+IdleInhibitorServer { }
+```
+
 ### `pointer-regions` became `InputRegion`
 
 `LayerWindow.pointer-regions` and the `PointerRegion` struct are gone. Put an `InputRegion` into each element that takes the pointer; `pointer-input: PointerInput.regions` keeps its meaning, the window takes the pointer only there.

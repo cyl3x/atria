@@ -19,6 +19,7 @@ empty name) and `output-known` is false: a `shown` handler of such a window sees
 | `width` | `in` | `length` | Its width in logical pixels (the physical width over `scale`, after the output's rotation); 0 while `output-known` is false. |
 | `height` | `in` | `length` | Its height in logical pixels, likewise. |
 | `output-known` | `in` | `bool` | Whether the output is known: always for a `per-output` window, once the surface enters an output for any other. |
+| `focused` | `in` | `bool` | Whether the output has the focus: the compositor's backend says its workspace is the focused one. False while `output-known` is false and where no backend runs (`Compositor.available` is false). |
 
 ## Use
 
