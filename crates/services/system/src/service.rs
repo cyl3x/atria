@@ -28,7 +28,7 @@ const LONGEST: Duration = Duration::from_hours(1);
 const SENSORS_EVERY: Duration = Duration::from_secs(3);
 /// How often disks are read: they fill slowly, and a read may wait on a network mount.
 const DISKS_EVERY: Duration = Duration::from_secs(30);
-/// How many samples [`CpuUsage::history`] keeps.
+/// How many samples [`CpuUsage::history`] and [`Memory::history`] keep.
 pub const HISTORY: usize = 60;
 /// How many processes each list holds.
 const PROCESSES: usize = 10;
@@ -90,6 +90,8 @@ pub struct System {
     last_cpu: Option<CpuTimes>,
     /// The total CPU usage of the last samples.
     cpu_history: VecDeque<f64>,
+    /// The used share of memory of the last samples.
+    memory_history: VecDeque<f64>,
     /// The sensors the selectors matched; it outlives the demand, so that a later one finds the
     /// sensors again with what this one learned of the slow ones.
     selection: Option<Selection>,
@@ -148,6 +150,7 @@ impl System {
             uid: rustix::process::getuid().as_raw(),
             last_cpu: None,
             cpu_history: VecDeque::new(),
+            memory_history: VecDeque::new(),
             selection: None,
             reselect: false,
             sampler: None,
@@ -246,6 +249,9 @@ impl System {
             .map(|(earlier, later)| usage::usage(earlier, later))
             .map(|usage| self.with_history(usage));
         self.last_cpu = cpu;
+        let memory = memory
+            .as_ref()
+            .map(|memory| self.with_memory_history(memory));
         ctx.update(|state| {
             state.cpu = usage;
             state.memory = memory;
@@ -259,6 +265,7 @@ impl System {
     fn stop_usage(&mut self, ctx: &mut Ctx<Self>) {
         self.last_cpu = None;
         self.cpu_history.clear();
+        self.memory_history.clear();
         ctx.update(|state| {
             state.cpu = None;
             state.memory = None;
@@ -273,6 +280,15 @@ impl System {
         CpuUsage {
             history: self.cpu_history.iter().copied().collect(),
             ..usage
+        }
+    }
+
+    /// `memory` with its used share appended to the history.
+    fn with_memory_history(&mut self, memory: &Memory) -> Memory {
+        push_history(&mut self.memory_history, used_share(memory));
+        Memory {
+            history: self.memory_history.iter().copied().collect(),
+            ..memory.clone()
         }
     }
 
@@ -496,6 +512,18 @@ fn read_sensors(
         readings = selection.read(interval);
     }
     (selection, readings.sensors)
+}
+
+/// `1 - available / total`, 0 for no memory at all.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a share of byte counts: rounding beyond 2^53 bytes doesn't matter"
+)]
+fn used_share(memory: &Memory) -> f64 {
+    if memory.total == 0 {
+        return 0.0;
+    }
+    (1.0 - memory.available as f64 / memory.total as f64).clamp(0.0, 1.0)
 }
 
 /// Appends `total`, dropping the oldest samples beyond [`HISTORY`].
@@ -820,6 +848,21 @@ mod tests {
         );
         assert_eq!(global.queries[0].attempt, None);
         assert_eq!(global.queries[1].attempt, None);
+    }
+
+    #[test]
+    fn the_used_share_is_what_is_not_available() {
+        let memory = |total, available| Memory {
+            total,
+            available,
+            cached: 0,
+            swap_total: 0,
+            swap_free: 0,
+            history: Vec::new(),
+        };
+        assert_eq!(used_share(&memory(16, 4)), 0.75);
+        assert_eq!(used_share(&memory(0, 0)), 0.0);
+        assert_eq!(used_share(&memory(8, 9)), 0.0, "more available than total");
     }
 
     #[test]
