@@ -132,7 +132,7 @@ impl Sources {
         }
         for ask in demand.queries::<Output>() {
             let spec = &ask.source;
-            work.held_with("source", spec.clone(), (), Self::begin, Self::end);
+            work.hold_for("source", spec.clone(), Self::begin, Self::end);
             let row = self.rows.get(spec);
             if !spec.is_readable() {
                 continue;
@@ -146,13 +146,7 @@ impl Sources {
                     Self::followed,
                 );
             } else if !spec.interval.0.is_zero() && !row.is_some_and(|row| row.parked) {
-                work.every_with(
-                    "interval",
-                    spec.clone(),
-                    spec.interval.0,
-                    spec.clone(),
-                    Self::tick,
-                );
+                work.every_for("interval", spec.clone(), spec.interval.0, Self::tick);
             }
         }
         work.at(

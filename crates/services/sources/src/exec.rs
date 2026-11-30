@@ -28,7 +28,7 @@ const PIPE_GRACE: Duration = Duration::from_millis(100);
 /// ends, and the programs `spawn` started outlive it in their scopes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Exec")]
-pub struct ExecView {}
+pub(crate) struct ExecView {}
 
 /// What the service publishes: nothing, the results are the answers to `result`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -137,7 +137,7 @@ impl Exec {
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
         for ask in demand.queries::<ResultOf>() {
-            work.held_with("result", ask.id.clone(), (), Self::asked, Self::dropped);
+            work.hold_for("result", ask.id.clone(), Self::asked, Self::dropped);
         }
         work
     }

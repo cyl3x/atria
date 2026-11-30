@@ -142,8 +142,7 @@ impl Calculator {
         if live.is_empty() {
             return work;
         }
-        work.held_with("live", (), Live(live), Self::live_changed, Self::unlive)
-            .on_update(Self::live_changed);
+        work.hold_with("live", Live(live), Self::live_changed, Self::unlive);
         work.process(
             "helper",
             self.generation,

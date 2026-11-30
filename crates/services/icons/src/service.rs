@@ -277,9 +277,9 @@ impl Icons {
         let mut work = Work::new();
         for request in requests(demand) {
             if let Some(file) = request.file(self.home.as_deref()) {
-                work.held_with("watches", file, (), Self::watch, Self::unwatch);
+                work.hold_for("watches", file, Self::watch, Self::unwatch);
             }
-            work.held_with("decodes", request, (), Self::load, Self::forget);
+            work.hold_for("decodes", request, Self::load, Self::forget);
         }
         if self.watch.is_some() {
             work.source("files", Self::poll_files, Self::file_event);
