@@ -45,6 +45,8 @@ enum Checked {
 struct Check<S>(Box<dyn FnMut(&S) -> Checked>);
 
 struct Shared<S: Actor> {
+    /// Woken when a request or a check is added from outside the actor's turn.
+    hub: Arc<Hub>,
     requests: RefCell<VecDeque<Request<S>>>,
     checks: RefCell<Vec<Check<S>>>,
 }
@@ -92,9 +94,12 @@ impl Hold {
     }
 }
 
-impl Drop for Hold {
+/// Releases the hold when the task's slot goes, whatever futures still hold its [`ActorRef`].
+struct Release(Rc<Hold>);
+
+impl Drop for Release {
     fn drop(&mut self) {
-        self.release();
+        self.0.release();
     }
 }
 
@@ -161,6 +166,7 @@ impl<S: Actor> ActorRef<S> {
                 sent.set(f(actor, ctx)?);
                 Ok(())
             }));
+        self.shared.hub.wake();
         poll_fn(|cx| reply.poll(cx)).await
     }
 
@@ -186,6 +192,7 @@ impl<S: Actor> ActorRef<S> {
                     Checked::Waiting
                 }
             })));
+        self.shared.hub.wake();
         poll_fn(|cx| reply.poll(cx)).await
     }
 }
@@ -233,7 +240,7 @@ struct Slot<S: Actor> {
     lane: Option<Lane>,
     once: Option<Lane>,
     waker: Arc<TaskWaker>,
-    hold: Rc<Hold>,
+    hold: Release,
     state: State<S>,
 }
 
@@ -250,13 +257,15 @@ pub(super) struct Tasks<S: Actor> {
 
 impl<S: Actor> Default for Tasks<S> {
     fn default() -> Self {
+        let hub = Arc::<Hub>::default();
         Self {
             slots: Vec::new(),
             shared: Rc::new(Shared {
+                hub: Arc::clone(&hub),
                 requests: RefCell::new(VecDeque::new()),
                 checks: RefCell::new(Vec::new()),
             }),
-            hub: Arc::default(),
+            hub,
             out: Arc::default(),
             changed: false,
         }
@@ -313,6 +322,7 @@ impl<S: Actor> Tasks<S> {
         } else {
             self.start(&waker, &hold, maker)
         };
+        let hold = Release(hold);
         self.slots.push(Slot {
             name,
             lane,
@@ -347,7 +357,7 @@ impl<S: Actor> Tasks<S> {
         let State::Queued(maker) = state else {
             return;
         };
-        let state = self.start(&waker, &hold, maker);
+        let state = self.start(&waker, &hold.0, maker);
         self.slots.insert(
             position,
             Slot {

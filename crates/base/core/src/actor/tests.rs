@@ -3130,6 +3130,65 @@ async fn a_turn_of_a_task_that_never_touches_the_actor_doesnt_reconcile() {
     .await;
 }
 
+/// An actor whose action hands its `ActorRef` to a future that no task polls.
+struct Outsider {
+    heard: Arc<AtomicU32>,
+}
+
+impl Outsider {
+    fn hand_out(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            tokio::task::spawn_local(async move {
+                sleep(Duration::from_secs(1)).await;
+                actor
+                    .with(|outsider: &mut Self, _| {
+                        outsider.heard.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await;
+            });
+        });
+    }
+}
+
+impl Actor for Outsider {
+    const NAME: &'static str = "outsider";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::hand_out);
+    }
+
+    async fn start(heard: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            heard: Arc::clone(heard),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_with_from_a_future_outside_the_tasks_runs_without_another_event() {
+    local(async {
+        let heard = Arc::new(AtomicU32::new(0));
+        let service = Local::<Outsider>::start(Arc::clone(&heard));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(heard.load(Ordering::SeqCst), 1);
+        service.shutdown().await;
+    })
+    .await;
+}
+
 /// A stream that is always ready beside actions that wait, and the order they were handled in.
 struct Turns {
     items: mpsc::UnboundedReceiver<()>,
