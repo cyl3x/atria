@@ -52,7 +52,7 @@ component Custom inherits HorizontalLayout {
         pad: root.module.position == CustomPosition.left ? Style.tool-padding : Style.module-padding;
         min-chars: root.module.min-chars;
         clicked(button) => {
-            if button == PointerEventButton.left && root.module.click != "" { Exec.spawn(["sh", "-c", root.module.click]); }
+            if button == PointerEventButton.left && root.module.click != "" { Exec.shell(root.module.click); }
         }
     }
 }
