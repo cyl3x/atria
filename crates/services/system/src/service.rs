@@ -144,7 +144,14 @@ fn shortest(demand: &DemandOf<System>, fields: &[PropertyId]) -> Option<Duration
 )]
 impl System {
     fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-        ctx.publish(SystemState::default());
+        // a procfs file never waits, so the one read at the start doesn't hold the runtime
+        let host_name = std::fs::read_to_string(backends.proc.join("sys/kernel/hostname"))
+            .map(|name| name.trim().to_owned())
+            .unwrap_or_default();
+        ctx.publish(SystemState {
+            host_name,
+            ..SystemState::default()
+        });
         Ok(Self {
             backends: backends.clone(),
             uid: rustix::process::getuid().as_raw(),
