@@ -19,7 +19,7 @@ use super::events::{BoxedEvent, EventQueue};
 use super::handlers::{OnceHandler, Outcome};
 use super::lane::Lane;
 use super::tasks::{ActorRef, Finish, Maker, Tasks, drive};
-use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf, short_name};
+use super::{Actor, DemandOf, LocalBoxFuture, Needs, SnapshotOf, short_name};
 use crate::definition::{
     AttemptKey, Attempts, Call, Callback, Ended, Event, Failed, Failure, FailureReason, View,
 };
@@ -51,8 +51,8 @@ pub(super) enum CallKey {
 /// their own. Services thread only; a test makes one with [`detached`](Self::detached).
 pub struct Ctx<S: Actor> {
     snapshot: SnapshotOf<S>,
-    /// The demand last seen, which the handlers read.
-    demand: Arc<DemandOf<S>>,
+    /// What the windows needed last: the demand last seen, which the handlers read.
+    needs: Needs<S>,
     /// The queries of `demand`: an answer to another one is dropped. `None` while detached
     /// without a demand, which takes every answer.
     asked: Option<HashSet<S::Query>>,
@@ -106,7 +106,7 @@ impl<S: Actor> Ctx<S> {
         let snapshot = publisher.borrow().clone();
         Self {
             snapshot,
-            demand: Arc::default(),
+            needs: Needs::default(),
             asked: None,
             dirty: false,
             publisher: Some(publisher),
@@ -140,7 +140,7 @@ impl<S: Actor> Ctx<S> {
     pub fn detached() -> Self {
         Self {
             snapshot: SnapshotOf::<S>::default(),
-            demand: Arc::default(),
+            needs: Needs::default(),
             asked: None,
             dirty: false,
             publisher: None,
@@ -276,12 +276,25 @@ impl<S: Actor> Ctx<S> {
         self.dirty = true;
     }
 
-    /// What the windows want now, joined over every counting window: what was read, asked and
-    /// placed when the work was last reconciled, which is before every handler's turn. A handler
-    /// reads a placed element's parameters here (`ctx.demand().placed::<A>()`) instead of keeping
-    /// a copy. Empty in `start`, which runs before the first reconcile.
+    /// What [`needs`](Self::needs) holds, for the services not yet moved over.
+    #[doc(hidden)]
     pub fn demand(&self) -> &DemandOf<S> {
-        &self.demand
+        &self.needs.demand
+    }
+
+    /// What the windows need now, joined over every counting window: what was read, asked and
+    /// placed when the work was last reconciled, which is before every handler's turn and, in
+    /// `start`, the needs of the run's start. A handler reads a placed element's parameters here
+    /// (`ctx.needs().placed::<A>()`) instead of keeping a copy.
+    pub fn needs(&self) -> &Needs<S> {
+        &self.needs
+    }
+
+    /// Takes `needs` as what the windows need, for a test that calls a handler as a plain method
+    /// on a [`detached`](Self::detached) context: [`needs`](Self::needs) reads it, and answers to
+    /// queries it doesn't ask are dropped from then on.
+    pub fn set_needs(&mut self, needs: &Needs<S>) {
+        self.track(&needs.demand);
     }
 
     /// Takes `demand` as what the windows want, for a test that calls a handler as a plain method
@@ -656,7 +669,7 @@ impl<S: Actor> Ctx<S> {
     /// Takes the queries of `demand` as the ones asked, and drops the answers to the others: once
     /// per demand, not per event.
     pub(super) fn track(&mut self, demand: &Arc<DemandOf<S>>) {
-        if self.asked.is_some() && Arc::ptr_eq(&self.demand, demand) {
+        if self.asked.is_some() && Arc::ptr_eq(&self.needs.demand, demand) {
             return;
         }
         let queries: HashSet<S::Query> = demand.queries.iter().cloned().collect();
@@ -678,7 +691,7 @@ impl<S: Actor> Ctx<S> {
             Arc::make_mut(&mut self.snapshot.query_failures).retain(|ask, _| queries.contains(ask));
             self.dirty = true;
         }
-        self.demand = Arc::clone(demand);
+        self.needs = Needs::new(Arc::clone(demand));
         self.asked = Some(queries);
     }
 
@@ -799,7 +812,6 @@ mod tests {
         type Config = ();
         type State = ();
         type Error = Never;
-        type View = ();
 
         fn surface(_: &mut Surface<Self>) {}
 

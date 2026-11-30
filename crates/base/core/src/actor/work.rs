@@ -1,4 +1,4 @@
-//! Declared work: what [`Actor::work_for`] returns. Each item has a kind, a static name, a key and
+//! Declared work: what [`Service::work`](super::Service::work) returns. Each item has a kind, a static name, a key and
 //! params; the runtime ([`Running`](super::running::Running)) matches items by kind, name and key,
 //! starts new ones, stops gone ones, and hands a kept one its new params in place.
 
@@ -17,41 +17,36 @@ use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::handlers::{Handler, Hook, HookWith, KeyedHook, ProcessHandler};
+use super::handlers::{Handler, Hook, HookWith, ProcessHandler};
 use super::{Actor, Ctx, LocalBoxFuture};
 use crate::wall_sleep::wait_wall;
 use crate::{Aligned, Followed, Process, ProcessError, error_chain, wait_for_due};
 
-/// What an actor follows and keeps now: built by `subscriptions`, one item per thing that runs.
-/// Earlier called `Work`.
+/// Items that run while declared, matched by kind, name and key.
 ///
-/// Every item has a static name, which logs and `msg stats` use; keyed kinds have a key, and an
-/// item is the same item while its kind, name and key are. Declaring one item twice keeps the
-/// later declaration's params, at the first one's place. Handlers are functions of the actor,
-/// never capturing closures: what an item needs is in its key and params, or in the actor.
-///
-/// **Pure:** `work_for` builds it from the demand and the actor's fields alone, and never reads the
-/// clock: a deadline comes from a field (a lease's end, the time a scan is due), so the same state
-/// declares the same work, a timer isn't moved at every call, and one that fired waits for a new
-/// deadline instead of firing again.
-pub struct Subscriptions<S: Actor> {
+/// Every item has a static name, which logs and `msg stats` use; keyed kinds have a key. Declaring
+/// one item twice keeps the later declaration's params, at the first one's place. Handlers are
+/// functions of the actor, never capturing closures: what an item needs is in its key and params,
+/// or in the actor. `work` builds it from the needs and the actor's fields alone and never reads
+/// the clock: a deadline comes from a field.
+pub struct Work<S: Actor> {
     pub(super) items: Vec<Box<dyn Item<S>>>,
 }
 
-impl<S: Actor> Default for Subscriptions<S> {
+impl<S: Actor> Default for Work<S> {
     fn default() -> Self {
         Self { items: Vec::new() }
     }
 }
 
-impl<S: Actor> Debug for Subscriptions<S> {
+impl<S: Actor> Debug for Work<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.described()).finish()
     }
 }
 
 /// A source of items that keeps its waker in itself, as `poll_recv` and `poll_join_next` do:
-/// what [`Subscriptions::listen`] follows.
+/// what [`Work::events`] follows.
 ///
 /// `Ready(None)` says nothing is there: an empty [`JoinSet`], which waits until a handler changes
 /// the actor, after which the runtime polls it again. For a channel it says every sender is
@@ -94,7 +89,21 @@ impl<T: 'static> PollNext for JoinSet<T> {
     }
 }
 
-/// What a followed process says, to the handler of [`Subscriptions::process`].
+/// `None` waits, with no waker kept: the actor polls it again after its next turn, so only a field
+/// that the actor's own turns fill may be one.
+impl<C: PollNext> PollNext for Option<C> {
+    type Item = C::Item;
+    const CLOSED_ENDS: bool = C::CLOSED_ENDS;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match self {
+            Some(source) => source.poll_next(cx),
+            None => Poll::Pending,
+        }
+    }
+}
+
+/// What a followed process says, to the handler of [`Work::process`].
 #[derive(Debug)]
 pub enum ProcessEvent {
     /// It started; its stdin when it was built with [`Process::keep_stdin`].
@@ -107,7 +116,7 @@ pub enum ProcessEvent {
     Ended(ProcessError),
 }
 
-impl<S: Actor> Subscriptions<S> {
+impl<S: Actor> Work<S> {
     /// No work.
     #[must_use]
     pub fn new() -> Self {
@@ -141,8 +150,9 @@ impl<S: Actor> Subscriptions<S> {
     /// `FileWatch::poll_event` do. A future made and dropped inside `poll` (`Notify::notified`,
     /// `watch::Receiver::changed`, a `Sleep`) takes its waker with it: such a source is
     /// unsupported, as its items then wait until something else wakes the actor. A timer is
-    /// [`every`](Self::every) or [`at`](Self::at), a channel [`listen`](Self::listen).
-    pub fn watch<T: 'static, H, M>(
+    /// [`every`](Self::every) or [`at`](Self::at), and a field that is a [`PollNext`] is
+    /// [`events`](Self::events).
+    pub fn poll<T: 'static, H, M>(
         &mut self,
         name: &'static str,
         poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
@@ -162,10 +172,11 @@ impl<S: Actor> Subscriptions<S> {
         self
     }
 
-    /// A [`PollNext`] in the actor's state, such as a channel from another thread or a
-    /// [`JoinSet`]: `field` finds it, and `handler` takes each item. A channel whose senders are
-    /// all gone ends the run, which starts again after a backoff: nothing would come.
-    pub fn listen<C, H, M>(
+    /// The items of a [`PollNext`] in the actor's state, such as a channel from another thread, a
+    /// [`JoinSet`] or an `Option` of one: `field` finds it, and `handler` takes each item. A
+    /// channel whose senders are all gone ends the run, which starts again after a backoff:
+    /// nothing would come.
+    pub fn events<C, H, M>(
         &mut self,
         name: &'static str,
         field: fn(&mut S) -> &mut C,
@@ -209,24 +220,40 @@ impl<S: Actor> Subscriptions<S> {
         AddedEvery { work: self, index }
     }
 
-    /// Like [`every`](Self::every), one per `key`, handed `params`. New params take effect in
-    /// place, at the next tick, without a restart: one item whose params are a set serves many
-    /// targets with one read.
-    pub fn every_with<K, P, H, M>(
+    /// Like [`every`](Self::every), handed `params`. New params take effect in place, at the next
+    /// tick, without a restart: one item whose params are a set serves many targets with one
+    /// read.
+    pub fn every_with<P, H, M>(
         &mut self,
         name: &'static str,
-        key: K,
         period: Duration,
         params: P,
         handler: H,
-    ) -> AddedEveryWith<'_, S, K>
+    ) -> AddedEvery<'_, S>
     where
-        K: PartialEq + Debug + 'static,
         P: PartialEq + Debug + 'static,
         H: HookWith<S, P, M>,
         M: 'static,
     {
-        let index = self.every_item(name, key, period, params, Keyed::new(handler));
+        let index = self.every_item(name, (), period, params, Keyed::new(handler));
+        AddedEvery { work: self, index }
+    }
+
+    /// Like [`every`](Self::every), one per `key`, handed the key: a new key is a new item, which
+    /// ticks at once.
+    pub fn every_for<K, H, M>(
+        &mut self,
+        name: &'static str,
+        key: K,
+        period: Duration,
+        handler: H,
+    ) -> AddedEveryWith<'_, S, K>
+    where
+        K: Clone + PartialEq + Debug + 'static,
+        H: HookWith<S, K, M>,
+        M: 'static,
+    {
+        let index = self.every_item(name, key.clone(), period, key, Keyed::new(handler));
         AddedEveryWith {
             work: self,
             index,
@@ -319,7 +346,7 @@ impl<S: Actor> Subscriptions<S> {
     /// The hooks run on the actor, as handlers do: while one awaits, no action, item or call
     /// result is handled. A start or stop that waits for a slow peer sends its call with
     /// [`Ctx::spawn_in`] instead and takes the result as a handler.
-    pub fn keep<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
+    pub fn hold<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
     where
         St: Hook<S, M1>,
         Sp: Hook<S, M2>,
@@ -332,48 +359,71 @@ impl<S: Actor> Subscriptions<S> {
             params: (),
             start: Bare::new(start),
             stop: Bare::new(stop),
-            update: None,
+            in_place: false,
             started: false,
             update_due: false,
         }));
         self
     }
 
-    /// Like [`keep`](Self::keep), one per `key`, with `params`. New params restart the item
-    /// (stop, then start), unless it has an update hook
-    /// ([`on_update`](AddedHeldWith::on_update)), which takes them in place. The hooks run on the
-    /// actor, as [`keep`](Self::keep)'s do.
-    pub fn keep_with<K, P, St, Sp, M1, M2>(
+    /// Like [`hold`](Self::hold), with `params`. New params run `start` again, in place and
+    /// without a stop, so a start has to take what it holds already: a gamma ramp that follows a
+    /// slider at its rate. A [`Recovery::Backoff`](crate::Recovery::Backoff) error backs off the
+    /// item, which then starts again (stop, start) with the params of then.
+    pub fn hold_with<P, St, Sp, M1, M2>(
         &mut self,
         name: &'static str,
-        key: K,
         params: P,
         start: St,
         stop: Sp,
-    ) -> AddedHeldWith<'_, S, K, P>
+    ) -> &mut Self
+    where
+        P: PartialEq + Debug + 'static,
+        St: HookWith<S, P, M1>,
+        Sp: Hook<S, M2>,
+        M1: 'static,
+        M2: 'static,
+    {
+        self.push(Box::new(Held {
+            name,
+            key: (),
+            params,
+            start: OfParams::new(start),
+            stop: Bare::new(stop),
+            in_place: true,
+            started: false,
+            update_due: false,
+        }));
+        self
+    }
+
+    /// Like [`hold`](Self::hold), one per `key`, handed to both hooks. A new key is a new item: the
+    /// old one stops before the new one starts.
+    pub fn hold_for<K, St, Sp, M1, M2>(
+        &mut self,
+        name: &'static str,
+        key: K,
+        start: St,
+        stop: Sp,
+    ) -> &mut Self
     where
         K: PartialEq + Debug + 'static,
-        P: PartialEq + Debug + 'static,
-        St: KeyedHook<S, K, P, M1>,
+        St: HookWith<S, K, M1>,
         Sp: HookWith<S, K, M2>,
         M1: 'static,
         M2: 'static,
     {
-        let index = self.push(Box::new(Held {
+        self.push(Box::new(Held {
             name,
             key,
-            params,
-            start: Keyed::new(start),
+            params: (),
+            start: OfKey::new(start),
             stop: Keyed::new(stop),
-            update: None,
+            in_place: false,
             started: false,
             update_due: false,
         }));
-        AddedHeldWith {
-            work: self,
-            index,
-            types: PhantomData,
-        }
+        self
     }
 
     /// A followed process, one per `key`: started with the item, its stdout's lines handed to
@@ -412,8 +462,8 @@ impl<S: Actor> Subscriptions<S> {
     }
 }
 
-impl<S: Actor> Subscriptions<S> {
-    /// The name [`watch`](Self::watch) had.
+impl<S: Actor> Work<S> {
+    /// The name [`poll`](Self::poll) had, for the services not yet moved over.
     #[doc(hidden)]
     pub fn source<T: 'static, H, M>(
         &mut self,
@@ -425,10 +475,10 @@ impl<S: Actor> Subscriptions<S> {
         H: Handler<S, T, M>,
         M: 'static,
     {
-        self.watch(name, poll, handler)
+        self.poll(name, poll, handler)
     }
 
-    /// The name [`listen`](Self::listen) had.
+    /// The name [`events`](Self::events) had, for the services not yet moved over.
     #[doc(hidden)]
     pub fn stream<C, H, M>(
         &mut self,
@@ -442,10 +492,10 @@ impl<S: Actor> Subscriptions<S> {
         H: Handler<S, C::Item, M>,
         M: 'static,
     {
-        self.listen(name, field, handler)
+        self.events(name, field, handler)
     }
 
-    /// The name [`keep`](Self::keep) had.
+    /// The name [`hold`](Self::hold) had, for the services not yet moved over.
     #[doc(hidden)]
     pub fn held<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
     where
@@ -454,38 +504,14 @@ impl<S: Actor> Subscriptions<S> {
         M1: 'static,
         M2: 'static,
     {
-        self.keep(name, start, stop)
-    }
-
-    /// The name [`keep_with`](Self::keep_with) had.
-    #[doc(hidden)]
-    pub fn held_with<K, P, St, Sp, M1, M2>(
-        &mut self,
-        name: &'static str,
-        key: K,
-        params: P,
-        start: St,
-        stop: Sp,
-    ) -> AddedHeldWith<'_, S, K, P>
-    where
-        K: PartialEq + Debug + 'static,
-        P: PartialEq + Debug + 'static,
-        St: KeyedHook<S, K, P, M1>,
-        Sp: HookWith<S, K, M2>,
-        M1: 'static,
-        M2: 'static,
-    {
-        self.keep_with(name, key, params, start, stop)
+        self.hold(name, start, stop)
     }
 }
 
-/// The name [`Subscriptions`] had.
-pub type Work<S> = Subscriptions<S>;
-
-/// The [`every`](Subscriptions::every) item just added: [`on_stop`](Self::on_stop) adds a hook, or the
-/// [`Subscriptions`] goes on through it.
+/// The [`every`](Work::every) item just added: [`on_stop`](Self::on_stop) adds a hook, or the
+/// [`Work`] goes on through it.
 pub struct AddedEvery<'a, S: Actor> {
-    work: &'a mut Subscriptions<S>,
+    work: &'a mut Work<S>,
     index: usize,
 }
 
@@ -502,10 +528,10 @@ impl<S: Actor> AddedEvery<'_, S> {
     }
 }
 
-/// The [`every_with`](Subscriptions::every_with) item just added: [`on_stop`](Self::on_stop) adds a hook,
-/// or the [`Subscriptions`] goes on through it.
+/// The [`every_for`](Work::every_for) item just added: [`on_stop`](Self::on_stop) adds a hook,
+/// or the [`Work`] goes on through it.
 pub struct AddedEveryWith<'a, S: Actor, K> {
-    work: &'a mut Subscriptions<S>,
+    work: &'a mut Work<S>,
     index: usize,
     key: PhantomData<fn(K)>,
 }
@@ -523,41 +549,18 @@ impl<S: Actor, K: 'static> AddedEveryWith<'_, S, K> {
     }
 }
 
-/// The [`held_with`](Subscriptions::keep_with) item just added: [`on_update`](Self::on_update) adds a
-/// hook, or the [`Subscriptions`] goes on through it.
-pub struct AddedHeldWith<'a, S: Actor, K, P> {
-    work: &'a mut Subscriptions<S>,
-    index: usize,
-    types: PhantomData<fn(K, P)>,
-}
-
-impl<S: Actor, K: 'static, P: 'static> AddedHeldWith<'_, S, K, P> {
-    /// Takes new params in place with `update` instead of a restart, such as a gamma ramp that
-    /// follows a slider at its rate. A [`Recovery::Backoff`](crate::Recovery::Backoff) error
-    /// backs off the item, which then starts again (stop, start) with the params of then. It
-    /// runs on the actor, as the item's start does.
-    pub fn on_update<U, M>(self, update: U)
-    where
-        U: KeyedHook<S, K, P, M>,
-        M: 'static,
-    {
-        let hook: Box<dyn StartHook<S, K, P>> = Box::new(Keyed::new(update));
-        self.work.set_hook(self.index, Box::new(hook));
-    }
-}
-
 macro_rules! goes_on {
-    ($($added:ident<$($param:ident),*>),*) => {$(
+    ($($added:ident[$($param:ident),*]),*) => {$(
         impl<S: Actor, $($param),*> Deref for $added<'_, S, $($param),*> {
-            type Target = Subscriptions<S>;
+            type Target = Work<S>;
 
-            fn deref(&self) -> &Subscriptions<S> {
+            fn deref(&self) -> &Work<S> {
                 self.work
             }
         }
 
         impl<S: Actor, $($param),*> DerefMut for $added<'_, S, $($param),*> {
-            fn deref_mut(&mut self) -> &mut Subscriptions<S> {
+            fn deref_mut(&mut self) -> &mut Work<S> {
                 self.work
             }
         }
@@ -570,7 +573,7 @@ macro_rules! goes_on {
     )*};
 }
 
-goes_on!(AddedEvery<>, AddedEveryWith<K>, AddedHeldWith<K, P>);
+goes_on!(AddedEvery[], AddedEveryWith[K]);
 
 /// What a due item does: run its handler, or start again after its backoff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -588,7 +591,7 @@ pub(super) struct Updated {
     pub(super) due: bool,
 }
 
-/// One item of [`Subscriptions`], erased.
+/// One item of [`Work`], erased.
 pub(super) trait Item<S: Actor>: Any {
     fn name(&self) -> &'static str;
 
@@ -772,8 +775,14 @@ trait StartHook<S: Actor, K, P>: 'static {
 /// A handler that takes neither key nor params.
 struct Bare<H, M>(H, PhantomData<fn() -> M>);
 
-/// A handler that takes the key, or the params, or both.
+/// A handler that takes the params, or the key.
 struct Keyed<H, M>(H, PhantomData<fn() -> M>);
+
+/// A start that takes the params.
+struct OfParams<H, M>(H, PhantomData<fn() -> M>);
+
+/// A start that takes the key.
+struct OfKey<H, M>(H, PhantomData<fn() -> M>);
 
 impl<H, M> Bare<H, M> {
     fn new(handler: H) -> Self {
@@ -782,6 +791,18 @@ impl<H, M> Bare<H, M> {
 }
 
 impl<H, M> Keyed<H, M> {
+    fn new(handler: H) -> Self {
+        Self(handler, PhantomData)
+    }
+}
+
+impl<H, M> OfParams<H, M> {
+    fn new(handler: H) -> Self {
+        Self(handler, PhantomData)
+    }
+}
+
+impl<H, M> OfKey<H, M> {
     fn new(handler: H) -> Self {
         Self(handler, PhantomData)
     }
@@ -843,19 +864,29 @@ impl<S: Actor, H: Hook<S, M>, M: 'static> StartHook<S, (), ()> for Bare<H, M> {
     }
 }
 
-impl<S: Actor, K: 'static, P: 'static, H, M> StartHook<S, K, P> for Keyed<H, M>
-where
-    H: KeyedHook<S, K, P, M>,
-    M: 'static,
+impl<S: Actor, P: 'static, H: HookWith<S, P, M>, M: 'static> StartHook<S, (), P>
+    for OfParams<H, M>
 {
     fn call<'a>(
         &'a self,
         actor: &'a mut S,
-        key: &'a K,
+        _key: &'a (),
         params: &'a P,
         ctx: &'a mut Ctx<S>,
     ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
-        self.0.call(actor, key, params, ctx)
+        self.0.call(actor, params, ctx)
+    }
+}
+
+impl<S: Actor, K: 'static, H: HookWith<S, K, M>, M: 'static> StartHook<S, K, ()> for OfKey<H, M> {
+    fn call<'a>(
+        &'a self,
+        actor: &'a mut S,
+        key: &'a K,
+        _params: &'a (),
+        ctx: &'a mut Ctx<S>,
+    ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
+        self.0.call(actor, key, ctx)
     }
 }
 
@@ -1062,20 +1093,21 @@ impl<S: Actor, H: StartHook<S, (), ()>> Item<S> for At<H> {
     }
 }
 
-struct Held<S: Actor, K, P, St, Sp> {
+struct Held<K, P, St, Sp> {
     name: &'static str,
     key: K,
     params: P,
     start: St,
     stop: Sp,
-    update: Option<Box<dyn StartHook<S, K, P>>>,
+    /// New params run `start` again in place; otherwise they restart the item.
+    in_place: bool,
     /// A start began, so a stop is due.
     started: bool,
     /// New params wait for the update hook.
     update_due: bool,
 }
 
-impl<S: Actor, K, P, St, Sp> Item<S> for Held<S, K, P, St, Sp>
+impl<S: Actor, K, P, St, Sp> Item<S> for Held<K, P, St, Sp>
 where
     K: PartialEq + Debug + 'static,
     P: PartialEq + Debug + 'static,
@@ -1096,7 +1128,7 @@ where
 
     fn restarts_for(&self, newer: &dyn Item<S>) -> bool {
         let newer: &dyn Any = newer;
-        self.update.is_none()
+        !self.in_place
             && newer
                 .downcast_ref::<Self>()
                 .is_some_and(|newer| newer.params != self.params)
@@ -1113,7 +1145,7 @@ where
         }
         Updated {
             changed,
-            due: self.update_due && self.update.is_some(),
+            due: self.update_due && self.in_place,
         }
     }
 
@@ -1150,11 +1182,10 @@ where
         actor: &'a mut S,
         ctx: &'a mut Ctx<S>,
     ) -> Option<LocalBoxFuture<'a, Result<(), S::Error>>> {
-        if !std::mem::take(&mut self.update_due) {
+        if !std::mem::take(&mut self.update_due) || !self.in_place {
             return None;
         }
-        let update = self.update.as_ref()?;
-        Some(update.call(actor, &self.key, &self.params, ctx))
+        Some(self.start.call(actor, &self.key, &self.params, ctx))
     }
 
     fn stop<'a>(
@@ -1176,12 +1207,6 @@ where
 
     fn stops(&self) -> bool {
         self.started
-    }
-
-    fn set_hook(&mut self, hook: Box<dyn Any>) {
-        if let Some(update) = self::hook::<dyn StartHook<S, K, P>>(hook) {
-            self.update = Some(update);
-        }
     }
 }
 

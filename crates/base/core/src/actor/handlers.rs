@@ -160,25 +160,6 @@ pub enum Plain {}
 #[derive(Debug)]
 pub enum Async {}
 
-/// The marker of a plain `fn` that leaves out an argument of type `()`: the hook of a keyed item
-/// whose key or params are `()` takes nothing for them, rather than a `&()` that clippy's
-/// `trivially_copy_pass_by_ref` refuses.
-#[derive(Debug)]
-pub enum PlainUnit {}
-
-/// The marker of an `async fn` that leaves out an argument of type `()` ([`PlainUnit`]).
-#[derive(Debug)]
-pub enum AsyncUnit {}
-
-/// The marker of a plain `fn` of a held item whose key is `()`: it takes the params alone. Apart
-/// from [`PlainUnit`], which leaves out unit params, so the two never overlap.
-#[derive(Debug)]
-pub enum PlainUnitKey {}
-
-/// The marker of an `async fn` of a held item whose key is `()` ([`PlainUnitKey`]).
-#[derive(Debug)]
-pub enum AsyncUnitKey {}
-
 /// Declares a handler trait for one shape of arguments, with its two implementations: a plain
 /// `Fn` ([`Plain`]) and an `AsyncFn` ([`Async`]). The marker keeps them apart, so one method takes
 /// both kinds.
@@ -314,8 +295,8 @@ handler! {
 }
 
 handler! {
-    /// A handler that takes a reference: a keyed timer's tick with its params, or a keyed item's
-    /// stop with its key. `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns
+    /// A handler that takes a reference: a timer's tick with its params or its key, or a held
+    /// item's start with its params or its key, or its stop with its key. `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns
     /// nothing or `Result<(), Self::Error>`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `&{X}`",
@@ -323,18 +304,6 @@ handler! {
         note = "it returns nothing or `Result<(), <Error>>`"
     )]
     HookWith<X>['a](value: &'a X => &X)
-}
-
-handler! {
-    /// A handler that takes a key and params: a keyed held item's start or update.
-    /// `fn(&mut self, &K, &P, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
-    /// `Result<(), Self::Error>`.
-    #[diagnostic::on_unimplemented(
-        message = "`{Self}` isn't a handler of `&{K}` and `&{P}`",
-        label = "a handler here is `fn(&mut self, &{K}, &{P}, &mut Ctx<Self>)`, or an `async fn`",
-        note = "it returns nothing or `Result<(), <Error>>`"
-    )]
-    KeyedHook<K, P>['a](key: &'a K => &K, params: &'a P => &P)
 }
 
 handler! {
@@ -412,58 +381,6 @@ where
         Box::pin(async move { self(actor, value, &mut *ctx).await.finish(ctx) })
     }
 }
-
-/// Implements a handler trait whose argument of type `()` a function leaves out (`$plain` and
-/// `$async`, the markers): `$trait_args` are the trait's arguments after the actor, `$kept` what
-/// the function takes besides the actor and the context.
-macro_rules! without_unit {
-    (
-        $name:ident[$($trait_arg:ty),*]<$($param:ident),*>[$lt:lifetime]
-        ($($arg:ident: $arg_ty:ty),*) keeps ($($kept:ident: $fn_ty:ty),*) as $plain:ident, $async:ident
-    ) => {
-        impl<S: Actor, $($param: 'static,)* F, R> $name<S, $($trait_arg,)* $plain> for F
-        where
-            F: Fn(&mut S, $($fn_ty,)* &mut Ctx<S>) -> R + 'static,
-            R: Outcome<S::Error>,
-        {
-            const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
-            type Reason = <R as Outcome<S::Error>>::Reason;
-
-            fn call<$lt>(
-                &$lt self,
-                actor: &$lt mut S,
-                $($arg: $arg_ty,)*
-                ctx: &$lt mut Ctx<S>,
-            ) -> LocalBoxFuture<$lt, Result<(), S::Error>> {
-                Box::pin(async move { self(actor, $($kept,)* &mut *ctx).finish(ctx) })
-            }
-        }
-
-        impl<S: Actor, $($param: 'static,)* F, R> $name<S, $($trait_arg,)* $async> for F
-        where
-            F: AsyncFn(&mut S, $($fn_ty,)* &mut Ctx<S>) -> R + 'static,
-            R: Outcome<S::Error>,
-        {
-            const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
-            type Reason = <R as Outcome<S::Error>>::Reason;
-
-            fn call<$lt>(
-                &$lt self,
-                actor: &$lt mut S,
-                $($arg: $arg_ty,)*
-                ctx: &$lt mut Ctx<S>,
-            ) -> LocalBoxFuture<$lt, Result<(), S::Error>> {
-                Box::pin(async move { self(actor, $($kept,)* &mut *ctx).await.finish(ctx) })
-            }
-        }
-    };
-}
-
-// a unit-keyed timer's stop, and a timer's tick with unit params
-without_unit!(HookWith[()]<>['a](_unit: &'a ()) keeps () as PlainUnit, AsyncUnit);
-// a keyed held item's start and update without params, or without a key
-without_unit!(KeyedHook[K, ()]<K>['a](key: &'a K, _unit: &'a ()) keeps (key: &K) as PlainUnit, AsyncUnit);
-without_unit!(KeyedHook[(), P]<P>['a](_unit: &'a (), params: &'a P) keeps (params: &P) as PlainUnitKey, AsyncUnitKey);
 
 /// A handler with its action type erased.
 trait Erased<S: Actor> {

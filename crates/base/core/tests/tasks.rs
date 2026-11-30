@@ -10,7 +10,7 @@ mod tests {
     use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Duration;
 
-    use atria_core::actor::{ActorRef, Ctx, Done, Failure, Need, Needs, Service, Surface};
+    use atria_core::actor::{ActorRef, Ctx, Done, Failure, Needs, Service, Surface};
     use atria_core::definition::{
         Action, AttemptKey, AttemptStatus, AttemptValue, Failed, View, failure_reason,
     };
@@ -207,7 +207,6 @@ mod tests {
         type Config = Log;
         type State = ProbeState;
         type Error = Broke;
-        type View = ProbeState;
 
         fn surface(surface: &mut Surface<Self>) {
             surface
@@ -436,14 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn a_view_field_is_needed_as_nothing_shown_or_every_so_often() {
+    fn a_view_field_is_read_shown_or_every_so_often() {
         let none = Needs::<Probe>::default();
-        assert_eq!((none.seen(), none.tick()), (Need::No, Need::No));
-        let shown = none.showing(ProbeState::SEEN);
-        assert_eq!(shown.seen(), Need::Shown);
-        let often = shown.showing_every(ProbeState::TICK, Duration::from_secs(2));
-        assert_eq!(often.tick(), Need::Every(Duration::from_secs(2)));
-        assert!(often.tick().is_wanted() && !Need::No.is_wanted());
+        assert!(!none.reads(ProbeState::SEEN) && none.rate(ProbeState::TICK).is_none());
+        let shown = none.read(ProbeState::SEEN);
+        assert!(shown.reads(ProbeState::SEEN));
+        let often = shown.read_every(ProbeState::TICK, Duration::from_secs(2));
+        assert_eq!(often.rate(ProbeState::TICK), Some(Duration::from_secs(2)));
     }
 
     #[test]
@@ -532,7 +530,6 @@ mod tests {
         type Config = ();
         type State = ProbeState;
         type Error = Infallible;
-        type View = ProbeState;
 
         fn surface(surface: &mut Surface<Self>) {
             surface

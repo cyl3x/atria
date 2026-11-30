@@ -1,7 +1,7 @@
 error[E0277]: this handler fails with `OtherFailureReason`, which isn't the global's failure `ProbeFailureReason`
-  --> tests/compile_fail/surface_handler_fails_with_another_reason.rs:85:78
+  --> tests/compile_fail/surface_handler_fails_with_another_reason.rs:84:78
    |
-85 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::start_it);
+84 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::start_it);
    |                                                                       ------ ^^^^^^^^^^^^^^ `Done<ProbeFailureReason>` is what a handler of this global returns
    |                                                                       |
    |                                                                       required by a bound introduced by this call

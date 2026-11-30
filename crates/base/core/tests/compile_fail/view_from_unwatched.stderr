@@ -1,0 +1,5 @@
+error: `from` names another field of this view that is `watched` or has a `rate`
+  --> tests/compile_fail/view_from_unwatched.rs:10:19
+   |
+10 |     #[view(from = items)]
+   |                   ^^^^^

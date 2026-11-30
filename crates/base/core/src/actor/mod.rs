@@ -54,17 +54,14 @@ pub use attempt::{
 pub use ctx::Ctx;
 pub(crate) use handlers::BoxedAction;
 pub use handlers::{
-    ActionKind, ActionType, Handler, Handlers, Hook, HookWith, KeyedHook, OnceHandler, Outcome,
-    ProcessHandler,
+    ActionKind, ActionType, Handler, Handlers, Hook, HookWith, OnceHandler, Outcome, ProcessHandler,
 };
-pub use needs::{Need, Needs, NoNeeds, ViewNeeds};
+pub use needs::Needs;
 pub use requests::{Asked, Asker, Incoming, NoAnswer, RequestIds, Requests};
 pub use retry::{RetryWhen, WatchError};
 pub use service::{Global, Reason, Service, Surface};
 pub use tasks::ActorRef;
-pub use work::{
-    AddedEvery, AddedEveryWith, AddedHeldWith, PollNext, ProcessEvent, Subscriptions, Work,
-};
+pub use work::{AddedEvery, AddedEveryWith, PollNext, ProcessEvent, Work};
 
 use crate::Recover;
 use crate::definition::Failed;
@@ -142,10 +139,10 @@ pub trait Actor: Sized + 'static {
     /// the clock: a deadline comes from the state ([`Work`]).
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>;
 
-    /// [`work_for`](Self::work_for) for the demand as the runtime holds it, which a service that
-    /// wraps it ([`Needs`]) shares instead of copying.
-    fn work_for_shared(&self, demand: &Arc<DemandOf<Self>>) -> Work<Self> {
-        self.work_for(demand)
+    /// [`work_for`](Self::work_for) for the needs as the runtime holds them, which a service
+    /// that takes them ([`Needs`]) shares instead of copying.
+    fn work_for_needs(&self, needs: &Needs<Self>) -> Work<Self> {
+        self.work_for(needs.raw())
     }
 
     /// When a run that ended as unavailable starts again, if

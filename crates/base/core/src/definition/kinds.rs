@@ -30,9 +30,6 @@ pub trait View: Default + PartialEq + 'static {
     /// default. The global's functions with a context of this type share it.
     type Context: Context;
 
-    /// The accessors of the fields a window can need ([`Needs`](crate::actor::Needs)): derived.
-    type Needs: crate::actor::ViewNeeds;
-
     /// The global's name.
     const GLOBAL: &'static str;
 
@@ -54,20 +51,6 @@ pub trait View: Default + PartialEq + 'static {
     /// Calls `set` with each property whose field differs from `previous`'s, by its index among
     /// the global's properties: all of them without a `previous`.
     fn diff(&self, previous: Option<&Self>, set: &mut dyn FnMut(usize, Value));
-}
-
-/// The view of a service that shows nothing: no global's properties, and nothing to need.
-impl View for () {
-    type Needs = crate::actor::NoNeeds;
-    type Context = ();
-
-    const GLOBAL: &'static str = "";
-    const DOC: &'static str = "";
-    const AVAILABILITY: Option<&'static str> = None;
-
-    fn properties(_properties: &mut Vec<PropertyDef>, _declarations: &mut Declarations) {}
-
-    fn diff(&self, _previous: Option<&Self>, _set: &mut dyn FnMut(usize, Value)) {}
 }
 
 /// How a [`View`] shows a service's state: on the UI thread, at every state it publishes.
@@ -447,6 +430,9 @@ pub struct ReadDef {
     pub property: PropertyId,
     /// The rate, for a rate-driven property; `None` for a watched one.
     pub rate: Option<RateDef>,
+    /// The property is a copy of the one its reads count for (`#[view(from = …)]`), so its doc
+    /// says how it is read, as that one's does.
+    pub copy: bool,
 }
 
 /// A rate-driven property: a read asks for it every `default`, and its rate ask for any other

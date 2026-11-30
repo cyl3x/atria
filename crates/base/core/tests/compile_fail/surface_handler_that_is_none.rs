@@ -79,7 +79,6 @@ impl Service for Probe {
     type Config = ();
     type State = ();
     type Error = Infallible;
-    type View = ProbeView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);

@@ -1,7 +1,7 @@
 error[E0277]: `for<'a> fn(&'a mut Probe, Start, u32) {Probe::handler}` isn't a handler of `_`
-  --> tests/compile_fail/surface_handler_that_is_none.rs:85:78
+  --> tests/compile_fail/surface_handler_that_is_none.rs:84:78
    |
-85 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);
+84 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);
    |                                                                       ------ ^^^^^^^^^^^^^ a handler here is `fn(&mut self, _)` or `fn(&mut self, _, &mut Ctx<Self>)`, or an `async fn`
    |                                                                       |
    |                                                                       required by a bound introduced by this call
@@ -18,9 +18,9 @@ note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
    |            ^^^^^^^^^^^^^^^^ required by this bound in `Global::<'a, S, V, R>::action`
 
 error[E0277]: `for<'a> fn(&'a mut Probe, Start, u32) {Probe::handler}` isn't a handler of `_`
-  --> tests/compile_fail/surface_handler_that_is_none.rs:85:9
+  --> tests/compile_fail/surface_handler_that_is_none.rs:84:9
    |
-85 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);
+84 |         surface.global::<ProbeView>().failure::<ProbeFailureReason>().action(Self::handler);
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a handler here is `fn(&mut self, _)` or `fn(&mut self, _, &mut Ctx<Self>)`, or an `async fn`
    |
    = help: the trait `Handler<Probe, _, _>` is not implemented for fn item `for<'a> fn(&'a mut Probe, Start, u32) {Probe::handler}`

@@ -355,6 +355,9 @@ async fn run<S: Actor>(
         inbox.epoch,
     );
     ctx.declare_events(handlers.events());
+    // `start` sees what the windows need now, and answers to what nobody asks are dropped
+    let needed = Arc::clone(&inbox.demand.borrow());
+    ctx.track(&needed);
     let starting = caught(timed(counters, "start", S::start(config, &mut ctx)));
     let mut actor = match stop.run_until_cancelled(starting).await {
         None => return Ok(()),
@@ -550,7 +553,7 @@ async fn reconcile<S: Actor>(
         // shared, and the borrow let go: the UI thread's next demand mustn't wait for `work_for`
         let demand = Arc::clone(&demand.borrow_and_update());
         ctx.track(&demand);
-        let work = actor.work_for_shared(&demand);
+        let work = actor.work_for_needs(ctx.needs());
         let ran = running.reconcile(work, actor, ctx, counters, stop).await;
         running.publish(counters);
         if !ran? || stop.is_cancelled() {

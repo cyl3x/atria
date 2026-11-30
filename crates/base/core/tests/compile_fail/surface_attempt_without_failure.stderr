@@ -1,7 +1,7 @@
 error[E0277]: this handler fails with `ProbeFailureReason`, which isn't the global's failure `Unreported`
-  --> tests/compile_fail/surface_attempt_without_failure.rs:85:46
+  --> tests/compile_fail/surface_attempt_without_failure.rs:84:46
    |
-85 |         surface.global::<ProbeView>().action(Self::start_it);
+84 |         surface.global::<ProbeView>().action(Self::start_it);
    |                                       ------ ^^^^^^^^^^^^^^ `Done<Unreported>` is what a handler of this global returns
    |                                       |
    |                                       required by a bound introduced by this call
