@@ -1788,7 +1788,7 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
     let watch = shell.window("test-idle");
     expect(watch.id("inhibit-state")).to_have_text("not inhibited");
     // the session has no input: the 2 s row turns idle
-    expect(watch.label("timeout 2")).to_have_text("2 s: idle");
+    expect(watch.id("timeout-2")).to_have_text("2 s: idle");
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1804,14 +1804,14 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
             .deserialize()
             .expect("a cookie");
         expect(watch.id("inhibit-state")).to_have_text("inhibited by mpv");
-        expect(watch.label("timeout 2")).to_have_text("2 s: active");
+        expect(watch.id("timeout-2")).to_have_text("2 s: active");
 
         client
             .call_method(Some(NAME), PATH, Some(NAME), "UnInhibit", &(cookie,))
             .await
             .expect("UnInhibit");
         expect(watch.id("inhibit-state")).to_have_text("not inhibited");
-        expect(watch.label("timeout 2")).to_have_text("2 s: idle");
+        expect(watch.id("timeout-2")).to_have_text("2 s: idle");
 
         client
             .call_method(

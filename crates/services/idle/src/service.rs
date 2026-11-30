@@ -898,26 +898,26 @@ mod tests {
             inhibit.work_for(&Demand::default()).described().is_empty(),
             "nothing runs at rest"
         );
-        let server = "server[()](held, ())".to_owned();
-        let logind_held = "logind[()](held, ())".to_owned();
-        assert_eq!(inhibit.work_for(&serving()).described(), [server.clone()]);
+        let server = "server[()](held, ())";
+        let logind_held = "logind[()](held, ())";
+        assert_eq!(inhibit.work_for(&serving()).described(), [server]);
         for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
             assert_eq!(
                 inhibit
                     .work_for(&Demand::default().read(property))
                     .described(),
-                [logind_held.clone()]
+                [logind_held]
             );
         }
         // a timeout asked about reads logind too: idle-for is false while it blocks
         let asked = Demand::default().query(IdleFor {
             timeout: Duration::from_secs(5),
         });
-        assert_eq!(inhibit.work_for(&asked).described(), [logind_held.clone()]);
+        assert_eq!(inhibit.work_for(&asked).described(), [logind_held]);
         let zero = Demand::default().query(IdleFor {
             timeout: Duration::ZERO,
         });
-        assert!(inhibit.work_for(&zero).described().is_empty());
+        assert_eq!(inhibit.work_for(&zero).described(), Vec::<String>::new());
 
         // once served and followed, their streams are polled
         ctx.set_demand(serving());
@@ -928,11 +928,11 @@ mod tests {
             inhibit.work_for(&both).described(),
             [
                 server,
-                "requests".to_owned(),
-                "owners".to_owned(),
-                "hint".to_owned(),
+                "requests",
+                "owners",
+                "hint",
                 logind_held,
-                "logind-changes".to_owned(),
+                "logind-changes",
             ]
         );
         inhibit.drop_logind(&mut ctx);
@@ -998,7 +998,7 @@ mod tests {
         // the run ends while the element is placed: the demand still names it in the stop
         assert!(ctx.demand().placed::<IdleInhibitorServer>().is_some());
         inhibit.unserve(&mut ctx).await;
-        assert!(ctx.published().inhibitors.is_empty());
+        assert_eq!(ctx.published().inhibitors, Vec::<Inhibitor>::new());
         let (mut inhibit, mut ctx) = started(&config).await;
         assert_eq!(ctx.published().inhibitors.len(), 1);
 
@@ -1006,7 +1006,7 @@ mod tests {
         ctx.set_demand(Demand::default());
         inhibit.unserve(&mut ctx).await;
         let (_inhibit, ctx) = started(&config).await;
-        assert!(ctx.published().inhibitors.is_empty());
+        assert_eq!(ctx.published().inhibitors, Vec::<Inhibitor>::new());
     }
 
     /// Unique names are unique only within one bus: what clients held on another bus belongs to

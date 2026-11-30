@@ -99,14 +99,13 @@ impl Notifier {
                 self.seat = self.globals.bind(&self.handle, 1..=1, ()).ok();
             }
             let notifier = self.globals.bind(&self.handle, 1..=1, ()).ok();
-            match (notifier, &self.seat) {
-                (Some(notifier), Some(_)) => {
-                    self.bound = Some(Bound {
-                        notifier,
-                        notifications: Vec::new(),
-                    });
-                }
-                _ => warn!("the compositor's idle notifier or seat can't be bound"),
+            if let (Some(notifier), Some(_)) = (notifier, &self.seat) {
+                self.bound = Some(Bound {
+                    notifier,
+                    notifications: Vec::new(),
+                });
+            } else {
+                warn!("the compositor's idle notifier or seat can't be bound");
             }
         }
         if let (Some(bound), Some(seat)) = (&mut self.bound, &self.seat) {

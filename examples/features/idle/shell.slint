@@ -62,7 +62,7 @@ export component Watch inherits LayerWindow {
                 for seconds in [2, 5]: Text {
                     text: seconds + " s: " + (Idle.idle-for(seconds * 1s) ? "idle" : "active");
                     accessible-role: text;
-                    accessible-label: "timeout " + seconds;
+                    accessible-id: "timeout-" + seconds;
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;
