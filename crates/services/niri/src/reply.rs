@@ -258,11 +258,9 @@ pub(crate) fn parse_event(line: &str) -> Result<Event, Error> {
         "WorkspacesChanged" => read(payload, |it: Workspaces| {
             Event::WorkspacesChanged(it.workspaces)
         }),
-        "WorkspaceUrgencyChanged" => read(payload, |it: Urgency| {
-            Event::WorkspaceUrgencyChanged {
-                id: it.id,
-                urgent: it.urgent,
-            }
+        "WorkspaceUrgencyChanged" => read(payload, |it: Urgency| Event::WorkspaceUrgencyChanged {
+            id: it.id,
+            urgent: it.urgent,
         }),
         "WorkspaceActivated" => read(payload, |it: Activated| Event::WorkspaceActivated {
             id: it.id,
@@ -274,9 +272,7 @@ pub(crate) fn parse_event(line: &str) -> Result<Event, Error> {
                 window: it.active_window_id,
             }
         }),
-        "WindowsChanged" => read(payload, |it: Windows| {
-            Event::WindowsChanged(it.windows)
-        }),
+        "WindowsChanged" => read(payload, |it: Windows| Event::WindowsChanged(it.windows)),
         "WindowOpenedOrChanged" => read(payload, |it: Opened| {
             Event::WindowOpenedOrChanged(Box::new(it.window))
         }),
@@ -397,7 +393,10 @@ mod tests {
                 "{line}"
             );
         }
-        assert_eq!(parse_event(r#"{"WindowClosed":{}}"#).unwrap(), Event::Ignored);
+        assert_eq!(
+            parse_event(r#"{"WindowClosed":{}}"#).unwrap(),
+            Event::Ignored
+        );
     }
 
     #[test]
