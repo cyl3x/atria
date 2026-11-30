@@ -137,8 +137,8 @@ pub struct TrayMenuIconRow {
 pub struct TrayMenuEntryRow {
     /// What `Tray.menu-clicked` takes; 0 is the menu itself.
     pub id: i32,
-    /// The entry whose submenu it's in; 0 at the top level. dbusmenu's own root id stands for
-    /// none here: it is never an entry's id, so there is no `has-parent`.
+    /// The entry whose submenu it's in; 0 at the top level, where the parent is the menu itself,
+    /// which is never an entry: there is no `has-parent`.
     pub parent_id: i32,
     /// How deep it's nested: 0 at the top level.
     pub depth: u32,
@@ -197,15 +197,16 @@ enum Which {
 }
 
 /// The system tray, from the tray service: the session's status notifier items (KDE's
-/// specification, and libappindicator's items such as nm-applet's) and their menus. The session's tray is
-/// hosted only while a `Logic` window places `TrayWatcher {}`, and the items are empty without one.
+/// specification, and libappindicator's items such as nm-applet's) and their menus. The session's
+/// tray is hosted only while a `Logic` window places `TrayWatcher {}`, and the items are empty
+/// without one.
 ///
 /// Icons: an icon's `name` is a name from the icon theme, which `Icons.icon` finds (a file's
 /// path is no name: `Icons.icon` gives nothing for it); `pixels` is a picture: the one the
 /// application sent, or one the service loaded from the icon file the name names or from the
 /// application's own icon directory, to show when the name is empty or not found. Menus are
-/// read while a counting window reads the items or calls `Tray.menu`: the application is asked to
-/// fill each in (`AboutToShow`) when the reading starts and told nothing when it stops.
+/// read while a counting window reads the items or calls `Tray.menu`: each application is asked
+/// to fill its menu in when the reading starts and told nothing when it stops.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(
     global = "Tray",
@@ -241,8 +242,8 @@ impl Project<TrayState> for TrayView {
 #[activity(logic)]
 pub struct TrayWatcher;
 
-/// A primary click on an item, at a place on the screen; an item that only offers its menu
-/// opens it instead.
+/// A primary click on an item, at a place on the screen. An item that only offers its menu
+/// (`menu-only`) isn't activated: see `tray-menu-requested`.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Activate {
@@ -290,7 +291,7 @@ pub struct ContextMenu {
     pub y: i32,
 }
 
-/// Tells the application an entry's submenu is about to show, so it can fill it in.
+/// Tells the application the submenu of entry `entry-id` is about to show, so it can fill it in.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct MenuAboutToShow {
@@ -321,9 +322,9 @@ pub struct Menu {
     pub item_id: String,
 }
 
-/// A primary click on an item that only offers its menu (`menu-only`), or that refuses
-/// `Activate` (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu`
-/// with the `id`. An item without a menu gets the context-menu call instead. It reaches the
+/// A primary click on an item that only offers its menu (`menu-only`), or that doesn't handle
+/// a click (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu`
+/// with the `item-id`. An item without a menu gets the context-menu call instead. It reaches the
 /// window whose `Tray.activate` caused it, which on a per-output bar is the bar that was
 /// clicked, not the one on the focused output.
 #[derive(Debug, Clone, PartialEq, Event)]

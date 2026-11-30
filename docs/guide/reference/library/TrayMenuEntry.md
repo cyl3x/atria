@@ -14,7 +14,7 @@ import { TrayMenuEntry } from "@atria/tray.slint";
 | Field | Type | Description |
 |---|---|---|
 | `id` | `int` | What `Tray.menu-clicked` takes; 0 is the menu itself. |
-| `parent-id` | `int` | The entry whose submenu it's in; 0 at the top level. dbusmenu's own root id stands for none here: it is never an entry's id, so there is no `has-parent`. |
+| `parent-id` | `int` | The entry whose submenu it's in; 0 at the top level, where the parent is the menu itself, which is never an entry: there is no `has-parent`. |
 | `depth` | `int` | How deep it's nested: 0 at the top level. |
 | `kind` | [`TrayMenuEntryKind`](TrayMenuEntryKind.md) | Whether the entry has a label or is a separator. |
 | `label` | `string` | Its text; empty for a separator. |

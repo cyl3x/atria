@@ -18,7 +18,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// The properties the mirror keeps of an item: every one the tray reads except the pixmaps and the
 /// tooltip, which hold byte arrays that cost about 64 bytes per byte there. They are read typed
-/// ([`read_typed`]).
+/// ([`fetch_typed`]).
 pub(crate) const MIRRORED: &[&str] = &[
     "Id",
     "Category",

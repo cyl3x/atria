@@ -10,8 +10,8 @@ use atria_core::Pixels;
 /// The most entries read from one directory.
 const MAX_ENTRIES: usize = 64;
 
-/// The picture `name` names in `dir`: `<dir>/hicolor/<size>/<context>/<name>.{png,svg}` with the
-/// size closest to `size` first, then `<dir>/<name>.{png,svg}`. `None` when there is none, or
+/// The picture `name` names in `dir`: `<dir>/hicolor/<size>/<context>/<name>.{png,svg}` with
+/// `size` first, then `scalable`, then the closest, and then `<dir>/<name>.{png,svg}`. `None` when there is none, or
 /// `name` isn't a plain file name. Blocks on file I/O: call it from the blocking pool.
 pub(crate) fn find(dir: &Path, name: &str, size: u32) -> Option<Pixels> {
     if name.is_empty() || name.contains(['/', '\0']) || name.starts_with('.') {

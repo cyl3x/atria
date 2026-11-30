@@ -111,8 +111,8 @@ export enum TrayToggleState {
 export struct TrayMenuEntry {
     /// What `Tray.menu-clicked` takes; 0 is the menu itself.
     id: int,
-    /// The entry whose submenu it's in; 0 at the top level. dbusmenu's own root id stands for none
-    /// here: it is never an entry's id, so there is no `has-parent`.
+    /// The entry whose submenu it's in; 0 at the top level, where the parent is the menu itself,
+    /// which is never an entry: there is no `has-parent`.
     parent-id: int,
     /// How deep it's nested: 0 at the top level.
     depth: int,
@@ -149,18 +149,18 @@ export struct TrayMenu {
 /// is no name: `Icons.icon` gives nothing for it); `pixels` is a picture: the one the application
 /// sent, or one the service loaded from the icon file the name names or from the application's own
 /// icon directory, to show when the name is empty or not found. Menus are read while a counting
-/// window reads the items or calls `Tray.menu`: the application is asked to fill each in
-/// (`AboutToShow`) when the reading starts and told nothing when it stops.
+/// window reads the items or calls `Tray.menu`: each application is asked to fill its menu in when
+/// the reading starts and told nothing when it stops.
 ///
 /// A window gets these events by declaring their callbacks:
 ///
 /// - `callback tray-menu-requested(item-id: string);`
 ///
-///   A primary click on an item that only offers its menu (`menu-only`), or that refuses `Activate`
-///   (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu` with the `id`.
-///   An item without a menu gets the context-menu call instead. It reaches the window whose
-///   `Tray.activate` caused it, which on a per-output bar is the bar that was clicked, not the one
-///   on the focused output.
+///   A primary click on an item that only offers its menu (`menu-only`), or that doesn't handle a
+///   click (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu` with the
+///   `item-id`. An item without a menu gets the context-menu call instead. It reaches the window
+///   whose `Tray.activate` caused it, which on a per-output bar is the bar that was clicked, not
+///   the one on the focused output.
 export global Tray {
     /// Whether the service runs; it doesn't while the session bus can't be reached with a
     /// `TrayWatcher` placed. The rest is empty while it doesn't.
@@ -171,8 +171,8 @@ export global Tray {
     ///
     /// Kept current only while a counting window reads it.
     in property <[TrayItem]> items;
-    /// A primary click on an item, at a place on the screen; an item that only offers its menu
-    /// opens it instead.
+    /// A primary click on an item, at a place on the screen. An item that only offers its menu
+    /// (`menu-only`) isn't activated: see `tray-menu-requested`.
     ///
     /// A command.
     callback activate(item-id: string, x: int, y: int);
@@ -188,7 +188,8 @@ export global Tray {
     ///
     /// A command.
     callback context-menu(item-id: string, x: int, y: int);
-    /// Tells the application an entry's submenu is about to show, so it can fill it in.
+    /// Tells the application the submenu of entry `entry-id` is about to show, so it can fill it
+    /// in.
     ///
     /// A command.
     callback menu-about-to-show(item-id: string, entry-id: int);

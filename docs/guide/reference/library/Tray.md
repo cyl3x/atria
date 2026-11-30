@@ -11,8 +11,8 @@ Icons: an icon's `name` is a name from the icon theme, which `Icons.icon` finds 
 is no name: `Icons.icon` gives nothing for it); `pixels` is a picture: the one the application
 sent, or one the service loaded from the icon file the name names or from the application's own
 icon directory, to show when the name is empty or not found. Menus are read while a counting
-window reads the items or calls `Tray.menu`: the application is asked to fill each in
-(`AboutToShow`) when the reading starts and told nothing when it stops.
+window reads the items or calls `Tray.menu`: each application is asked to fill its menu in when
+the reading starts and told nothing when it stops.
 
 ## Properties
 
@@ -32,11 +32,11 @@ window reads the items or calls `Tray.menu`: the application is asked to fill ea
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback activate(item-id: string, x: int, y: int)` | command | A primary click on an item, at a place on the screen; an item that only offers its menu opens it instead. |
+| `callback activate(item-id: string, x: int, y: int)` | command | A primary click on an item, at a place on the screen. An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`. |
 | `callback secondary-activate(item-id: string, x: int, y: int)` | command | A middle click on an item. |
 | `callback scroll(item-id: string, steps: int, orientation: Orientation)` | command | Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them. |
 | `callback context-menu(item-id: string, x: int, y: int)` | command | Asks an item without a menu to show its own context menu. |
-| `callback menu-about-to-show(item-id: string, entry-id: int)` | command | Tells the application an entry's submenu is about to show, so it can fill it in. |
+| `callback menu-about-to-show(item-id: string, entry-id: int)` | command | Tells the application the submenu of entry `entry-id` is about to show, so it can fill it in. |
 | `callback menu-clicked(item-id: string, entry-id: int)` | command | Clicks an entry of an open menu; menus are open while a window reads the items. |
 
 ## Events
@@ -45,7 +45,7 @@ A window gets an event by declaring its handler as a public callback.
 
 | Handler | When |
 |---|---|
-| `tray-menu-requested(item-id: string)` | A primary click on an item that only offers its menu (`menu-only`), or that refuses `Activate` (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu` with the `id`. An item without a menu gets the context-menu call instead. It reaches the window whose `Tray.activate` caused it, which on a per-output bar is the bar that was clicked, not the one on the focused output. |
+| `tray-menu-requested(item-id: string)` | A primary click on an item that only offers its menu (`menu-only`), or that doesn't handle a click (libappindicator's), and has a menu: show it, in a popup that calls `Tray.menu` with the `item-id`. An item without a menu gets the context-menu call instead. It reaches the window whose `Tray.activate` caused it, which on a per-output bar is the bar that was clicked, not the one on the focused output. |
 
 ## Use
 
