@@ -3031,6 +3031,53 @@ async fn a_panic_making_the_handlers_or_dropping_the_actor_is_a_failed_run() {
     .await;
 }
 
+/// An actor whose `start` is a plain `fn` that panics, before it returns its future, on its
+/// first run.
+struct PanicsEarly;
+
+impl Actor for PanicsEarly {
+    const NAME: &'static str = "panics-early";
+    type Config = AtomicU32;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn start(
+        runs: &AtomicU32,
+        _ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Self::Error>> {
+        assert!(
+            runs.fetch_add(1, Ordering::SeqCst) > 0,
+            "a start that panics"
+        );
+        std::future::ready(Ok(Self))
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_panics_before_it_returns_its_future_restarts_the_service() {
+    local(async {
+        let mut early = Local::<PanicsEarly>::start(AtomicU32::new(0));
+        let failed = until_available(&mut early.spawned.availability, unavailable).await;
+        assert_eq!(
+            failed,
+            Availability::Unavailable {
+                reason: UnavailableReason::Restarting,
+                detail: "panicked: a start that panics".to_owned(),
+            }
+        );
+        until_available(&mut early.spawned.availability, available).await;
+        early.shutdown().await;
+    })
+    .await;
+}
+
 /// A stream that is always ready beside actions that wait, and the order they were handled in.
 struct Turns {
     items: mpsc::UnboundedReceiver<()>,

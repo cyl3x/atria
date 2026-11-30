@@ -358,7 +358,10 @@ async fn run<S: Actor>(
     // `start` sees what the windows need now, and answers to what nobody asks are dropped
     let needed = Arc::clone(&inbox.demand.borrow());
     ctx.track(&needed);
-    let starting = caught(timed(counters, "start", S::start(config, &mut ctx)));
+    // `start` may return a future without having run: its body is run inside the guards
+    let starting = caught(timed(counters, "start", async {
+        S::start(config, &mut ctx).await
+    }));
     let mut actor = match stop.run_until_cancelled(starting).await {
         None => return Ok(()),
         Some(Err(message)) => return Err(Failure::Panic(message)),
