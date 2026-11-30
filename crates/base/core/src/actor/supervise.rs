@@ -631,8 +631,6 @@ async fn next_event<S: Actor>(
     .await
 }
 
-/// Runs `future`, catching a panic in any of its polls as its message. The future is dropped
-/// after a panic; what it borrowed is left as the panic left it.
 /// What a run that ended as unavailable waits for before it starts again.
 async fn wait_for_backend<S: Actor>(
     config: &S::Config,
@@ -646,6 +644,8 @@ async fn wait_for_backend<S: Actor>(
     }
 }
 
+/// Runs `future`, catching a panic in any of its polls as its message. The future is dropped
+/// after a panic; what it borrowed is left as the panic left it.
 pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, String> {
     let mut future = pin!(future);
     poll_fn(
