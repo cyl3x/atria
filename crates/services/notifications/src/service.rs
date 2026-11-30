@@ -1,5 +1,5 @@
-//! The [`Notifications`] service, an actor: the notifications the server keeps and do-not-disturb.
-//! It serves `org.freedesktop.Notifications` only while a `Logic` window places
+//! The [`Notifications`] service: the notifications the server keeps and do-not-disturb. It
+//! serves `org.freedesktop.Notifications` only while a `Logic` window places
 //! [`NotificationServer`], follows the banners' deadlines, and who owns the name.
 //!
 //! **What holds the actor up:** the settings and the lease files, read at the start and written on
@@ -14,8 +14,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::Bus;
 use atria_lease::{Lease, Store as LeaseStore};
@@ -94,12 +93,16 @@ impl NotificationsConfig {
     }
 }
 
-/// The notifications service. The actor keeps the notifications, which only this process holds,
-/// and do-not-disturb and the next id in the settings file. While a `Logic` window places
-/// [`NotificationServer`] it serves `org.freedesktop.Notifications` (Desktop Notifications
-/// Specification 1.2, with the inline-reply extension) and requests the name, queueing for it and
-/// allowing replacement: while another server owns it, [`NotificationsState::serving`] is `false`
-/// and the service takes over once that server leaves. Fails with:
+/// The notifications service.
+///
+/// It keeps the notifications, which only this process holds, and do-not-disturb and the next id
+/// in the settings file. While a `Logic` window places [`NotificationServer`] it serves
+/// `org.freedesktop.Notifications` (Desktop Notifications Specification 1.2, with the inline-reply
+/// extension) and requests the name, queueing for it and allowing replacement: while another
+/// server owns it, [`NotificationsState::serving`] is `false` and the service takes over once that
+/// server leaves.
+///
+/// Fails with:
 ///
 /// - [`Error::Connect`], [`Error::RequestName`], [`Error::Disconnected`], [`Error::Emit`]:
 ///   [`Recovery::Retry`](atria_core::Recovery), such as a bus that can't be reached or closes the
@@ -142,12 +145,30 @@ impl std::fmt::Debug for Served {
     }
 }
 
-#[service(
-    state = NotificationsState,
-    view = NotificationsView,
-    activities(NotificationServer, NotificationHold, NotificationLinger)
-)]
-impl Notifications {
+impl Service for Notifications {
+    const NAME: &'static str = "notifications";
+    type Config = NotificationsConfig;
+    type State = NotificationsState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<NotificationsView>()
+            .action(Self::dismiss)
+            .action(Self::dismiss_all)
+            .action(Self::dismiss_group)
+            .action(Self::notify)
+            .action(Self::invoke)
+            .action(Self::reply)
+            .action(Self::mark_seen)
+            .action(Self::set_do_not_disturb)
+            .action(Self::lease_do_not_disturb)
+            .action(Self::release_do_not_disturb)
+            .activity::<NotificationServer>()
+            .activity::<NotificationHold>()
+            .activity::<NotificationLinger>();
+    }
+
     async fn start(config: &NotificationsConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let file = match &config.settings {
             Some(path) => settings::load(path).await,
@@ -185,7 +206,7 @@ impl Notifications {
     /// The deadlines of the banners and the lease's end, always; while a server is placed, the
     /// applications' calls and, once it is served, the bus's news about the name; while a hold or
     /// a linger is placed, what it asks.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         work.at("deadline", self.store.next_deadline(), Self::due)
             .at_wall(
@@ -193,24 +214,25 @@ impl Notifications {
                 self.lease.as_ref().and_then(Lease::ends_at),
                 Self::lease_due,
             );
-        if let Some(server) = demand.placed::<NotificationServer>() {
-            work.held("server", Self::serve, Self::unserve);
+        if let Some(server) = needs.placed::<NotificationServer>() {
+            work.hold("server", Self::serve, Self::unserve);
             work.hold_with("banner-rules", server.clone(), Self::rules, Self::unrule);
             if self.served.is_some() {
-                work.stream("requests", |this| &mut this.requests, Self::request)
-                    .source("name", Self::poll_name, Self::name_moved);
+                work.events("requests", |this| &mut this.requests, Self::request)
+                    .poll("name", Self::poll_name, Self::name_moved);
             }
         }
-        if demand.placed::<NotificationHold>().is_some() {
-            work.held("hold", Self::hold, Self::release);
+        if needs.placed::<NotificationHold>().is_some() {
+            work.hold("hold", Self::hold, Self::release);
         }
-        if let Some(linger) = demand.placed::<NotificationLinger>() {
+        if let Some(linger) = needs.placed::<NotificationLinger>() {
             work.hold_with("linger", linger.clone(), Self::linger, Self::unlinger);
         }
         work
     }
+}
 
-    #[action]
+impl Notifications {
     async fn dismiss(
         &mut self,
         Dismiss {
@@ -223,14 +245,12 @@ impl Notifications {
         self.changed(signals, ctx).await
     }
 
-    #[action]
     async fn dismiss_all(&mut self, _: DismissAll, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         debug!("dismissing all");
         let signals = self.store.dismiss_all(Instant::now());
         self.changed(signals, ctx).await
     }
 
-    #[action]
     async fn dismiss_group(
         &mut self,
         DismissGroup {
@@ -243,7 +263,6 @@ impl Notifications {
         self.changed(signals, ctx).await
     }
 
-    #[action]
     async fn notify(
         &mut self,
         Notify {
@@ -265,7 +284,6 @@ impl Notifications {
         self.changed(overflow, ctx).await
     }
 
-    #[action]
     async fn invoke(
         &mut self,
         Invoke {
@@ -280,7 +298,6 @@ impl Notifications {
         self.changed(signals, ctx).await
     }
 
-    #[action]
     async fn reply(
         &mut self,
         Reply {
@@ -295,14 +312,12 @@ impl Notifications {
         self.changed(signals, ctx).await
     }
 
-    #[action]
     fn mark_seen(&mut self, _: MarkSeen, ctx: &mut Ctx<Self>) {
         debug!("marking banners seen");
         self.store.mark_seen(Instant::now());
         self.publish(ctx);
     }
 
-    #[action]
     async fn set_do_not_disturb(
         &mut self,
         SetDoNotDisturb { enabled }: SetDoNotDisturb,
@@ -318,7 +333,6 @@ impl Notifications {
         self.publish(ctx);
     }
 
-    #[action]
     async fn lease_do_not_disturb(
         &mut self,
         LeaseDoNotDisturb { enabled, duration }: LeaseDoNotDisturb,
@@ -337,15 +351,12 @@ impl Notifications {
         self.publish(ctx);
     }
 
-    #[action]
     async fn release_do_not_disturb(&mut self, _: ReleaseDoNotDisturb, ctx: &mut Ctx<Self>) {
         debug!("releasing the do-not-disturb lease");
         self.end_lease().await;
         self.publish(ctx);
     }
-}
 
-impl Notifications {
     /// Serves the interface, requests the name and follows who owns it.
     async fn serve(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         let connect_failed = |source: zbus::Error| Error::Connect {
@@ -719,8 +730,8 @@ fn request_failed(source: zbus::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::{Demanded, Service as _, Value, Wants};
+    use atria_core::actor::{Demand, Needs};
+    use atria_core::definition::{Demanded, Service as _, Value};
     use atria_test_support::PrivateBus;
     use tempfile::TempDir;
     use tokio::sync::oneshot;
@@ -750,55 +761,46 @@ mod tests {
         }
     }
 
-    fn placing(wants: Wants) -> DemandOf<Notifications> {
-        Demand {
-            wants,
-            queries: Vec::new(),
-        }
-    }
-
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let dir = TempDir::new().unwrap();
         let (mut notifications, mut ctx) = started(&quiet(&dir)).await;
-        let linger = NotificationLinger {
-            duration: Duration::from_millis(300),
-        };
         let rows = [
-            (Wants::default(), vec![]),
+            ("nothing", Needs::default(), vec![]),
             (
-                Wants::default().place(NotificationServer::default()),
+                "server",
+                Needs::default().place(NotificationServer::default()),
                 vec![
                     "server[()](held, ())",
                     "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })",
                 ],
             ),
             (
-                Wants::default().place(NotificationHold),
+                "hold",
+                Needs::default().place(NotificationHold),
                 vec!["hold[()](held, ())"],
             ),
             (
-                Wants::default().place(NotificationLinger::default()),
+                "linger",
+                Needs::default().place(NotificationLinger::default()),
                 vec!["linger[()](held, NotificationLinger { duration: 0ns })"],
             ),
         ];
-        for (wants, expected) in rows {
-            assert_eq!(
-                notifications.work_for(&placing(wants.clone())).described(),
-                expected,
-                "{wants:?}"
-            );
+        for (placed, needs, expected) in rows {
+            assert_eq!(notifications.work(&needs).described(), expected, "{placed}");
         }
-        let wants = Wants::default().place(linger);
+        let needs = Needs::default().place(NotificationLinger {
+            duration: Duration::from_millis(300),
+        });
         assert_eq!(
-            notifications.work_for(&placing(wants)).described(),
+            notifications.work(&needs).described(),
             ["linger[()](held, NotificationLinger { duration: 300ms })"]
         );
 
         // a banner's deadline and a lease's end are timers, whatever the windows do
         notifications.notify(post("Soon"), &mut ctx).await.unwrap();
         assert_eq!(
-            notifications.work_for(&Demand::default()).described(),
+            notifications.work(&Needs::default()).described(),
             ["deadline(at)"]
         );
         // do-not-disturb ends the banner, so its deadline goes
@@ -812,7 +814,7 @@ mod tests {
             )
             .await;
         assert_eq!(
-            notifications.work_for(&Demand::default()).described(),
+            notifications.work(&Needs::default()).described(),
             ["lease(at)"]
         );
     }
@@ -854,9 +856,9 @@ mod tests {
             Some(dir.path().join("notifications.json")),
         );
         let (mut notifications, mut ctx) = started(&config).await;
-        let placed = placing(Wants::default().place(NotificationServer::default()));
+        let placed = Needs::default().place(NotificationServer::default());
         assert_eq!(
-            notifications.work_for(&placed).described(),
+            notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
                 "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })"
@@ -865,7 +867,7 @@ mod tests {
         notifications.serve(&mut ctx).await.unwrap();
         assert!(ctx.published().serving);
         assert_eq!(
-            notifications.work_for(&placed).described(),
+            notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
                 "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })",
@@ -876,7 +878,7 @@ mod tests {
         notifications.unserve(&mut ctx).await;
         assert!(!ctx.published().serving);
         assert_eq!(
-            notifications.work_for(&placed).described(),
+            notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
                 "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })"
