@@ -421,17 +421,16 @@ impl<S: Actor> Tasks<S> {
 /// The error of a `with` closure or of a task's end, which ends the run.
 pub(super) fn drive<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<(), S::Error> {
     if ctx.tasks.is_empty() {
-        return Ok(());
+        // a wake after the last task ended must not keep the loop turning
+        ctx.tasks.hub.any.store(false, Ordering::SeqCst);
+        run_requests(actor, ctx)?;
+        if ctx.tasks.is_empty() {
+            return Ok(());
+        }
     }
     for _ in 0..ROUNDS {
         ctx.tasks.hub.any.store(false, Ordering::SeqCst);
-        let mut moved = false;
-        loop {
-            let request = ctx.tasks.shared.requests.borrow_mut().pop_front();
-            let Some(request) = request else { break };
-            request(actor, ctx)?;
-            moved = true;
-        }
+        let mut moved = run_requests(actor, ctx)?;
         moved |= ctx.tasks.shared.run_checks(actor);
         let (finished, polled) = ctx.tasks.poll_awake();
         moved |= polled;
@@ -443,8 +442,23 @@ pub(super) fn drive<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<(), S::
         }
     }
     warn!(rounds = ROUNDS, "the tasks didn't settle");
-    ctx.tasks.hub.any.store(true, Ordering::SeqCst);
+    // the wake of the last `with` outlives the task it was for
+    let left = !ctx.tasks.is_empty();
+    ctx.tasks.hub.any.store(left, Ordering::SeqCst);
     Ok(())
+}
+
+/// Runs the queued `with` closures; whether any ran.
+fn run_requests<S: Actor>(actor: &mut S, ctx: &mut Ctx<S>) -> Result<bool, S::Error> {
+    let mut ran = false;
+    loop {
+        let request = ctx.tasks.shared.requests.borrow_mut().pop_front();
+        let Some(request) = request else {
+            return Ok(ran);
+        };
+        request(actor, ctx)?;
+        ran = true;
+    }
 }
 
 #[cfg(test)]
@@ -568,5 +582,30 @@ mod tests {
         assert!(ctx.tasks.is_empty());
         drive(&mut probe, &mut ctx).unwrap();
         assert!(ctx.tasks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_task_that_ends_in_the_last_round_leaves_the_loop_idle() {
+        let (mut probe, mut ctx) = (Probe::default(), Ctx::<Probe>::detached());
+        ctx.task(async |actor: ActorRef<Probe>| {
+            for _ in 0..ROUNDS - 1 {
+                actor.with(|_: &mut Probe, _| Ok(())).await;
+            }
+        });
+        drive(&mut probe, &mut ctx).unwrap();
+        assert!(ctx.tasks.is_empty());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(ctx.tasks.poll_ready(&mut cx), Poll::Pending);
+    }
+
+    #[tokio::test]
+    async fn a_wake_after_the_last_task_ended_leaves_the_loop_idle() {
+        let (mut probe, mut ctx) = (Probe::default(), Ctx::<Probe>::detached());
+        ctx.task(async |_: ActorRef<Probe>| {});
+        drive(&mut probe, &mut ctx).unwrap();
+        ctx.tasks.hub.wake();
+        drive(&mut probe, &mut ctx).unwrap();
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(ctx.tasks.poll_ready(&mut cx), Poll::Pending);
     }
 }
