@@ -29,3 +29,5 @@ import { Sway } from "@atria/sway.slint";
 ```
 
 Shown in `examples/features/sway`, `examples/cytria`, `examples/noctria`.
+
+How-to: [Blur behind a window](../../how-to/blur.md).

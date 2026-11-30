@@ -367,6 +367,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Cursor`](Cursor.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
 - [`Appear`](Appear.md): Turns `appeared` true after the first frame that drew it, so a new element fades in without a `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to `appear := Appear { }`.
 - [`Armed`](Armed.md): Says when a consent window may act: `armed` is false while the window is hidden and for `delay` after its first frame is on screen, then true.
+- [`BlurArea`](BlurArea.md): A rectangle behind which the compositor blurs the window's background, in its shape: wherever the element is, however it moves and whatever clips it, with its `border-radius` and the per-corner radii.
 - [`Keyboard`](Keyboard.md): The keyboard's state, the same in every window, set by the runtime, and the keys a config sends to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch button.
 - [`LayerWindow`](LayerWindow.md): A window of the shell: a layer surface the runtime shows.
 - [`Logic`](Logic.md): Logic that belongs to no window: watchers that react to a service (`changed` handlers), IPC handlers (`callback` declarations that `atria msg call` reaches), timers, idle steps.

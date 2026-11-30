@@ -413,6 +413,37 @@ export component Armed {
     }
 }
 
+/// The machinery behind `BlurArea`, set by the runtime: configs use `BlurArea`, and the library
+/// doesn't export this.
+export global BlurAreas {
+    /// Whether the compositor can blur the window's background.
+    in property <bool> active;
+    /// Set by every `BlurArea`: it keeps the global in a window that has one, and the runtime finds
+    /// the window's areas only then.
+    in-out property <bool> used;
+}
+
+/// A rectangle behind which the compositor blurs the window's background, in its shape: wherever
+/// the element is, however it moves and whatever clips it, with its `border-radius` and the
+/// per-corner radii. Draw it, or an element over it, translucent, so that the blur shows.
+/// A compositor that can't blur leaves the background as it is: bind the translucency to `active`
+/// to stay readable there. Blur needs the protocol `ext-background-effect-v1`, which Hyprland,
+/// niri, KWin and COSMIC implement and sway doesn't.
+///
+/// The blur follows the element before every frame: it is cut by the elements that clip it
+/// (`clip: true`, a `Flickable`), left out while the element or an ancestor isn't `visible`, and
+/// clamped to the window. It doesn't follow `opacity`: an element faded out blurs until it is
+/// `visible: false` or removed. A window without a `BlurArea` pays nothing. In a `PopupWindow` the
+/// area asks for blur on the popup's own surface, which not every compositor blurs.
+export component BlurArea inherits Rectangle {
+    /// Whether the compositor can blur the window's background.
+    out property <bool> active: BlurAreas.active;
+
+    init => {
+        BlurAreas.used = true;
+    }
+}
+
 /// The keyboard's state, the same in every window, set by the runtime, and the keys a config sends
 /// to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch
 /// button. The compositor reports the state only to the window that has the keyboard.

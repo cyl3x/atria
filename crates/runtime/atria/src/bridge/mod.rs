@@ -32,7 +32,7 @@ use crate::deferrals::{Deferrals, Scope};
 use crate::navigation::Navigator;
 use crate::services::{References, Services, Use, lists};
 use crate::shared::Shared;
-use crate::{heap, stats};
+use crate::{blur_area, heap, stats};
 pub(crate) use placement::decoded;
 use placement::{CLOSE_RESPONSES, read_placement};
 use settings::{SettingProperty, settings_of};
@@ -62,17 +62,24 @@ pub(crate) struct Kind {
     references: Rc<References>,
     /// The window's public callbacks, sorted: the definition says them once for every window.
     handlers: Rc<[Handler]>,
+    /// Whether the definition has a `BlurArea`.
+    blur_areas: bool,
 }
 
 impl Kind {
     pub(crate) fn new(definition: ComponentDefinition, context: Rc<Context>) -> Self {
         let references = Rc::new(context.services.references(&definition));
         let handlers = callbacks(&definition).into();
+        let blur_areas = definition
+            .referenced_globals()
+            .iter()
+            .any(|global| global == blur_area::GLOBAL);
         Self {
             definition,
             context,
             references,
             handlers,
+            blur_areas,
         }
     }
 
@@ -619,6 +626,40 @@ impl Window {
         }
     }
 
+    /// Keeps `BlurAreas.active` as the platform says the compositor can blur the window, and gives
+    /// the platform the regions of the window's `BlurArea`s, and its popups', before each frame.
+    /// A window whose definition has no `BlurArea` gets neither.
+    pub(crate) fn connect_blur(&self, platform: &atria_wayland::Handle) {
+        if !self.blur_areas {
+            return;
+        }
+        let weak = self.instance.as_weak();
+        let handle = platform.clone();
+        let hooked = platform
+            .on_blur_active(self.instance.window(), move |active| {
+                if let Some(instance) = weak.upgrade() {
+                    set_global(&instance, "BlurAreas", "active", Value::Bool(active));
+                }
+            })
+            .and_then(|()| {
+                platform.before_frame(self.instance.window(), move |window| {
+                    if let Err(error) = handle.set_blur_regions(window, blur_area::regions(window))
+                    {
+                        tracing::debug!(
+                            error = &error as &dyn std::error::Error,
+                            "no blur to set in this window"
+                        );
+                    }
+                })
+            });
+        if let Err(error) = hooked {
+            tracing::debug!(
+                error = &error as &dyn std::error::Error,
+                "no blur to follow in this window"
+            );
+        }
+    }
+
     /// Hides the window when an Escape reaches it and no element accepts it, if it sets
     /// `escape-hides`, which is read now.
     pub(crate) fn connect_escape_hides(
@@ -774,6 +815,8 @@ pub(crate) struct Window {
     uses: Rc<WindowUses>,
     /// The globals its definition references.
     references: Rc<References>,
+    /// Whether its definition has a `BlurArea`.
+    blur_areas: bool,
     /// Whether the runtime has shown the window and not hidden it since.
     shown: Cell<bool>,
     /// Whether the `shown` event ran and the `hidden` event hasn't since.
@@ -848,6 +891,7 @@ impl Window {
             _placement_changes: placement_changes,
             uses,
             references: Rc::clone(&kind.references),
+            blur_areas: kind.blur_areas,
             shown: Cell::new(false),
             mapped: Cell::new(false),
             visibility: Rc::default(),
