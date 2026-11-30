@@ -12,7 +12,6 @@ import { Sources } from "@atria/sources.slint";
 import { Button, Segment, SegmentTrack } from "../lib/controls.slint";
 import { Caption } from "../lib/text.slint";
 import { Hint } from "../lib/hints.slint";
-import { WorkspaceAreas } from "../bar/compositor.slint";
 import { Flare } from "../bar/island.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
@@ -92,8 +91,6 @@ export component Screenshot inherits ThemedWindow {
         root.saving = false;
         root.failure = "";
         root.own = true;
-        // window boxes need the workspaces' areas, which sway reports late after a bar change
-        WorkspaceAreas.refresh();
         // asked before the window is shown, so the picture never holds the overlay
         Capture.capture({ kind: CaptureKind.output, id: Screen.name });
         Shell.show(root.namespace);

@@ -19,7 +19,7 @@ import { System } from "@atria/system.slint";
 import { Tray } from "@atria/tray.slint";
 import { Flare } from "island.slint";
 import { Alert, BarGlyph, BarModule, BarProbe, BarText, IslandsLink } from "module.slint";
-import { LeftDrawer, LeftDrawerLink, ModeSlot, ScratchpadSlot, ZoneRefresh } from "compositor.slint";
+import { LeftDrawer, LeftDrawerLink, ModeSlot, ScratchpadSlot } from "compositor.slint";
 import { BarScrollArea } from "scroll.slint";
 import { Workspaces } from "workspaces.slint";
 import { Fmt } from "../lib/fmt.slint";
@@ -95,7 +95,6 @@ export component Bar inherits ThemedWindow {
     namespace: "atria-bar";
     anchors: { top: true, left: true, right: true };
     exclusive-zone: ExclusiveZone.auto;
-    ZoneRefresh { }
     per-output: true;
     // any bar counts: they stay shown
     inhibit-idle: State.idle-inhibited;
