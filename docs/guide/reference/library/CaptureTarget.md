@@ -13,4 +13,4 @@ import { CaptureTarget } from "@atria/capture.slint";
 | Field | Type | Description |
 |---|---|---|
 | `kind` | [`CaptureKind`](CaptureKind.md) | Whether the target is an output or a window. |
-| `id` | `string` | The output's name, or the window's `Toplevels` id. |
+| `id` | `string` | The output's name, or the window's `id`. |

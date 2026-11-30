@@ -614,6 +614,7 @@ impl Protocols {
             toplevels: demand.reads(ToplevelsView::TOPLEVELS)
                 || previews
                     .iter()
+                    .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
             workspaces: demand.reads(WorkspacesView::WORKSPACES),
             idle: idle.into_iter().collect(),
@@ -1005,6 +1006,30 @@ mod tests {
         let wanted = protocols.wanted(&demand(Wants::default(), vec![]));
         assert!(wanted.wants_still(), "a request is a demand of its own");
         assert_eq!(wanted.still_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn a_still_of_a_window_binds_the_window_list_while_it_is_held() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        let window = CaptureTargetRef {
+            kind: CaptureKind::Toplevel,
+            id: "w".into(),
+        };
+        protocols
+            .capture(capture::Capture { target: window }, &mut ctx)
+            .expect("a request");
+        assert!(
+            protocols
+                .wanted(&demand(Wants::default(), vec![]))
+                .toplevels
+        );
+
+        protocols.still.release();
+        assert!(
+            !protocols
+                .wanted(&demand(Wants::default(), vec![]))
+                .toplevels
+        );
     }
 
     #[tokio::test]

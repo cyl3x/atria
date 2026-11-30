@@ -14,8 +14,8 @@ use crate::state::{CaptureTarget, OutputId, Region, ToplevelId};
 pub enum CaptureKind {
     /// All of an output; the target's `name` is the output's name, such as `DP-1`.
     Output,
-    /// One window; the target's `name` is the `id` of its row in `Toplevels`, which must be read
-    /// for the window to be known.
+    /// One window; the target's `id` is a window's `id`, as `Compositor.windows` and `Toplevels`
+    /// have it.
     Toplevel,
 }
 
@@ -25,7 +25,7 @@ pub enum CaptureKind {
 pub struct CaptureTargetRef {
     /// Whether the target is an output or a window.
     pub kind: CaptureKind,
-    /// The output's name, or the window's `Toplevels` id.
+    /// The output's name, or the window's `id`.
     pub id: String,
 }
 
@@ -124,7 +124,7 @@ impl Project<ProtocolsState> for CaptureView {
 /// fit a box of `width` by `height` (never enlarged), decoded at the pixels of the window that
 /// shows it: the box is in logical pixels, so the picture has that many times the window's scale
 /// of them. Empty until the first frame arrives, and for a target that is gone or can't be
-/// captured. A window target needs `Toplevels` read. Another window that asks for the same target
+/// captured. Another window that asks for the same target
 /// at a larger size makes the picture at least that large.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
@@ -210,7 +210,7 @@ fn pixels(width: Length, height: Length, scale: f32) -> (u32, u32) {
 /// window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when `discard`
 /// dropped it first. Needs no read of `still`, so it works before the window that shows the still
 /// is shown: the still is then held until `discard()`, or until a window that read the still
-/// doesn't any more. A still of a window needs `Toplevels` read.
+/// doesn't any more.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Capture {

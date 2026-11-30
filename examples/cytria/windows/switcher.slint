@@ -8,7 +8,6 @@
 import { ExclusiveZone, PointerInput, Keyboard, KeyboardFocus, Layer, Lists, Shell, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Compositor, CompositorWindow, CompositorWorkspace } from "@atria/compositor.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Calc } from "../lib/calc.slint";
 import { Card, CardFrame, CardHeader } from "../lib/card.slint";
 import { Flare, WorkCorner } from "../bar/island.slint";
@@ -74,9 +73,7 @@ component WindowTile inherits PreviewTile {
 
     // the selected tile is kept live; the others are taken once
     property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
-    // a window is captured once its toplevel is known: reading the list is what makes it so
-    property <bool> known: Toplevels.toplevels.length > 0;
-    image: Capture.windows-supported && root.known ? (root.selected ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px)) : @image-url("");
+    image: Capture.windows-supported ? (root.selected ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px)) : @image-url("");
     has-image: root.image.width > 0;
     title: root.window.title;
     caption: root.window.app-id + (root.window.has-workspace-index ? "  ·  " + root.window.workspace-id : "");

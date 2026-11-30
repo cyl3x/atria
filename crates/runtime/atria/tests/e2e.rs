@@ -4115,6 +4115,9 @@ fn the_full_examples_start_with_fakes_show_every_window_and_log_no_error() {
 #[path = "e2e/attempts.rs"]
 mod attempts;
 
+#[path = "e2e/capture.rs"]
+mod capture;
+
 #[path = "e2e/faults.rs"]
 mod faults;
 
