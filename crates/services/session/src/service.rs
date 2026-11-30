@@ -43,8 +43,7 @@ impl Backends {
 /// - [`Error::Watch`], when following logind fails: [`Recovery::Retry`].
 ///
 /// An action logind refuses is logged; it doesn't end the run. Actions for one
-/// [`SessionActionKind`] run in order, so a call logind hasn't answered holds up only a later one
-/// for the same action.
+/// [`SessionActionKind`] run one at a time, and a newer one replaces one that waits.
 ///
 /// [`Recovery::Unavailable`]: atria_core::Recovery::Unavailable
 /// [`Recovery::Retry`]: atria_core::Recovery::Retry
