@@ -7,12 +7,12 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::future::{Future, ready};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::task::Context;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, DemandOf, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::Bus;
 use tracing::{debug, warn};
@@ -134,29 +134,23 @@ struct Written {
     session: Option<SessionProxy<'static>>,
 }
 
-#[service(
-    state = BacklightState,
-    view = BacklightView,
-    events(ScreenChanged, KeyboardChanged),
-    lane = DeviceName
-)]
-impl Backlight {
-    fn start(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
-        // before the first read, so a change in between isn't missed
-        let monitor = Monitor::open(&config.uevents)?;
-        let mut backlight = Self {
-            system_bus: config.system_bus.clone(),
-            sysfs: config.sysfs.clone(),
-            leds: config.leds.clone(),
-            monitor,
-            devices: Vec::new(),
-            keyboards: Vec::new(),
-            hw: Vec::new(),
-            logind: None,
-            targets: HashMap::new(),
-        };
-        backlight.read(ctx)?;
-        Ok(backlight)
+impl Service for Backlight {
+    const NAME: &'static str = "backlight";
+    type Config = Backends;
+    type State = BacklightState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<BacklightView>()
+            .action(Self::set_brightness)
+            .action(Self::step_brightness)
+            .event::<ScreenChanged>()
+            .event::<KeyboardChanged>();
+    }
+
+    fn start(config: &Backends, ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Error>> {
+        ready(Self::open(config, ctx))
     }
 
     /// The uevent socket, always: its changes are events for the windows that declare the handler,
@@ -180,8 +174,27 @@ impl Backlight {
         }
         work
     }
+}
 
-    #[action]
+impl Backlight {
+    fn open(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+        // before the first read, so a change in between isn't missed
+        let monitor = Monitor::open(&config.uevents)?;
+        let mut backlight = Self {
+            system_bus: config.system_bus.clone(),
+            sysfs: config.sysfs.clone(),
+            leds: config.leds.clone(),
+            monitor,
+            devices: Vec::new(),
+            keyboards: Vec::new(),
+            hw: Vec::new(),
+            logind: None,
+            targets: HashMap::new(),
+        };
+        backlight.read(ctx)?;
+        Ok(backlight)
+    }
+
     fn set_brightness(&mut self, set: SetBrightness, ctx: &mut Ctx<Self>) {
         let SetBrightness {
             device_id,
@@ -199,7 +212,6 @@ impl Backlight {
         self.write(class, device, step, ctx);
     }
 
-    #[action]
     fn step_brightness(&mut self, step: StepBrightness, ctx: &mut Ctx<Self>) {
         let StepBrightness { device_id, steps } = step;
         let device = DeviceName(device_id);
@@ -217,9 +229,7 @@ impl Backlight {
             self.write(class, device, to, ctx);
         }
     }
-}
 
-impl Backlight {
     fn changed(&mut self, changed: Result<(), Error>, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         changed?;
         let (screens, keyboards) = self.read(ctx)?;
@@ -401,7 +411,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Demand;
     use atria_core::definition::{Service as _, check_generated};
     use atria_headless_fakes::backlight::Sysfs;
     use atria_headless_fakes::logind::Logind;
