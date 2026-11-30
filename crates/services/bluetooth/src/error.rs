@@ -8,6 +8,10 @@ type Source = Box<dyn std::error::Error + Send + Sync>;
 /// An action that fails isn't one: its failure ends its attempt, or is logged where it has none,
 /// and the service keeps running. Neither is rfkill that can't be read: the state then has no
 /// block to show.
+///
+/// [`NoBluez`](Self::NoBluez), [`BluezGone`](Self::BluezGone) and [`NoAdapter`](Self::NoAdapter)
+/// leave the service unavailable until BlueZ runs with an adapter; any other error restarts the
+/// run with a backoff.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Nobody owns `org.bluez`: BlueZ isn't running.

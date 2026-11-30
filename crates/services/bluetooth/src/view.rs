@@ -46,7 +46,7 @@ pub struct BluetoothDevice {
     /// What to show: the user's name for it, its own name, or its address.
     pub alias: String,
     /// The name it gives itself; meaningful while `has-name`, else its alias is only its address.
-    #[shape(has_doc = "Whether `name` is known: it is meaningful only while this is true.")]
+    #[shape(has_doc = "Whether the device gave itself a name; `name` is meaningful only then.")]
     pub name: Option<String>,
     /// What kind of device it is, for its icon.
     pub kind: DeviceKind,
@@ -62,10 +62,10 @@ pub struct BluetoothDevice {
     pub blocked: bool,
     /// Its battery's charge, 0 to 1, while it's connected and reports one; meaningful while
     /// `has-battery`.
-    #[shape(has_doc = "Whether `battery` is known: it is meaningful only while this is true.")]
+    #[shape(has_doc = "Whether the device reports a charge; `battery` is meaningful only then.")]
     pub battery: Option<f64>,
     /// Its signal strength in dBm, such as -60, while discovering; meaningful while `has-rssi`.
-    #[shape(has_doc = "Whether `rssi` is known: it is meaningful only while this is true.")]
+    #[shape(has_doc = "Whether an adapter has heard the device; `rssi` is meaningful only then.")]
     pub rssi: Option<i32>,
 }
 
@@ -131,9 +131,9 @@ impl fmt::Debug for BluetoothRequest {
 /// radio is blocked.
 ///
 /// Discovery, finding devices to pair, takes airtime from Bluetooth audio: it runs on every adapter
-/// that's on while a counting window places `BluetoothDiscovery {}`, such as a panel that lists
-/// the devices: placed in the panel, it runs while the panel is shown. Without one, the adapters, devices and
-/// radio blocks are followed only while a counting window reads them, and nothing discovers.
+/// that's on while a counting window places `BluetoothDiscovery {}`, such as the panel that lists
+/// the devices. Without one, the adapters, devices and radio blocks are followed only while a
+/// counting window reads them, and nothing discovers.
 ///
 /// Pairing may ask the user something, which the shell can answer only while a `Logic` window
 /// places `BluetoothPairingAgent {}`: `Bluetooth.request` while `has-request`, answered with
@@ -152,7 +152,7 @@ pub struct BluetoothView {
     /// The first of `adapters`, powered or not: the one to show; meaningful while `has-adapter`.
     #[view(
         watched,
-        has_doc = "Whether `adapter` is known: it is meaningful only while this is true."
+        has_doc = "Whether there is an adapter; `adapter` is meaningful only then."
     )]
     pub adapter: Option<BluetoothAdapter>,
     /// Every adapter's devices, keyed by `id`: connected first, then paired, then those with a
@@ -165,14 +165,14 @@ pub struct BluetoothView {
     /// Whether the radios are blocked; meaningful while `has-rfkill`.
     #[view(
         watched,
-        has_doc = "Whether `rfkill` is known: it is meaningful only while this is true."
+        has_doc = "Whether the radios' block can be read; `rfkill` is meaningful only then."
     )]
     pub rfkill: Option<Rfkill>,
     /// Pairing's question waiting for an answer; meaningful while `has-request`. Empty unless a
     /// `Logic` window places `BluetoothPairingAgent`.
     #[view(
         activity = BluetoothPairingAgent,
-        has_doc = "Whether `request` is known: it is meaningful only while this is true."
+        has_doc = "Whether pairing has a question waiting; `request` is meaningful only then."
     )]
     pub request: Option<BluetoothRequest>,
 }
@@ -190,10 +190,10 @@ impl Project<BluetoothState> for BluetoothView {
     }
 }
 
-/// Turns an adapter on or off; on lifts a soft rfkill block first, where it may. It does nothing
-/// when the adapter is as asked, and a refusal (a radio that is blocked and can't be lifted
-/// included, which `Bluetooth.rfkill` shows) is logged at `warn` with BlueZ's text; the
-/// adapter's `powered` shows the state.
+/// Turns the adapter `adapter-id` on or off (`powered`); on lifts a soft rfkill block first, where
+/// it may. It does nothing when the adapter is as asked, and a refusal (a radio that is blocked
+/// and can't be lifted included, which `Bluetooth.rfkill` shows) is logged at `warn` with BlueZ's
+/// text; the adapter's `powered` shows the state.
 #[derive(Debug, Action)]
 #[action(setter, target = adapter_id)]
 pub struct SetPowered {
@@ -203,11 +203,11 @@ pub struct SetPowered {
     pub powered: bool,
 }
 
-/// Makes an adapter visible to other devices, or hides it. The adapter must be on: BlueZ
-/// refuses otherwise, which is logged at `warn` with BlueZ's text. It does nothing when the
-/// adapter is as asked. Visibility ends by itself after BlueZ's `DiscoverableTimeout` (180
-/// seconds unless the system says otherwise); the adapter's `discoverable` shows what BlueZ
-/// reports.
+/// Makes the adapter `adapter-id` visible to other devices, or hides it (`discoverable`). The
+/// adapter must be on: BlueZ refuses otherwise, which is logged at `warn` with BlueZ's text. It
+/// does nothing when the adapter is as asked. Visibility ends by itself after BlueZ's
+/// `DiscoverableTimeout` (180 seconds unless the system says otherwise); the adapter's
+/// `discoverable` shows what BlueZ reports.
 #[derive(Debug, Action)]
 #[action(setter, target = adapter_id)]
 pub struct SetDiscoverable {
@@ -217,9 +217,9 @@ pub struct SetDiscoverable {
     pub discoverable: bool,
 }
 
-/// Renames an adapter, which BlueZ keeps across restarts. An empty alias restores the system's
-/// name. BlueZ cuts a longer one to 247 bytes and refuses it only when the cut splits a character,
-/// which the log shows.
+/// Renames the adapter `adapter-id` to `alias`, which BlueZ keeps across restarts. An empty
+/// `alias` restores the system's name. BlueZ cuts a longer one to 247 bytes and refuses it only
+/// when the cut splits a character, which the log shows.
 #[derive(Debug, Action)]
 #[action(setter, target = adapter_id)]
 pub struct SetAlias {
@@ -229,8 +229,8 @@ pub struct SetAlias {
     pub alias: String,
 }
 
-/// Refuses a device's connections, or accepts them again. Blocking a connected device
-/// disconnects it.
+/// Refuses the connections of the device `device-id`, or accepts them again (`blocked`). Blocking
+/// a connected device disconnects it.
 #[derive(Debug, Action)]
 #[action(setter, target = device_id)]
 pub struct SetBlocked {
@@ -240,11 +240,10 @@ pub struct SetBlocked {
     pub blocked: bool,
 }
 
-/// Pairs with a device, then trusts and connects it. Its attempt (`pair-attempt`) is `busy` through
-/// the whole pairing, the questions of `Bluetooth.request` included, then `done`, or `failed` with
-/// `authentication-failed` (the codes didn't match), `rejected` (the user or the device refused),
-/// `unreachable` (the device didn't answer) or another reason. A pairing the person cancelled
-/// ends `failed` as `cancelled`, which is not an error to show.
+/// Pairs with the device `device-id`, then trusts and connects it. Its attempt (`pair-attempt`) is
+/// `busy` through the whole pairing, the questions of `Bluetooth.request` included, then `done`,
+/// or `failed` with a `BluetoothFailureReason`. A pairing the person cancelled ends `failed` as
+/// `cancelled`, which is not an error to show.
 #[derive(Debug, Action)]
 #[action(command, target = device_id, attempt)]
 pub struct Pair {
@@ -252,7 +251,7 @@ pub struct Pair {
     pub device_id: String,
 }
 
-/// Trusts a device, so it may connect without asking, or distrusts it.
+/// Trusts the device `device-id`, so it may connect without asking, or distrusts it (`trusted`).
 #[derive(Debug, Action)]
 #[action(setter, target = device_id)]
 pub struct SetTrusted {
@@ -262,9 +261,9 @@ pub struct SetTrusted {
     pub trusted: bool,
 }
 
-/// Connects a paired device, or disconnects a device. A device that is as asked already is done
-/// at once. Its attempt (`set-connected-attempt`) is `busy` while BlueZ connects or disconnects,
-/// then `done`, or `failed` with `unreachable` (the device didn't answer) or another reason.
+/// Connects the paired device `device-id`, or disconnects it (`connected`). A device that is as
+/// asked already is done at once. Its attempt (`set-connected-attempt`) is `busy` while BlueZ
+/// connects or disconnects, then `done`, or `failed` with a `BluetoothFailureReason`.
 #[derive(Debug, Action)]
 #[action(setter, target = device_id, attempt)]
 pub struct SetConnected {
@@ -274,7 +273,7 @@ pub struct SetConnected {
     pub connected: bool,
 }
 
-/// Removes a device and its pairing.
+/// Removes the device `device-id` and its pairing.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Forget {
@@ -282,7 +281,7 @@ pub struct Forget {
     pub device_id: String,
 }
 
-/// Answers yes to pairing's question, or closes a code shown.
+/// Answers yes to the question `request-id`, or closes a code shown.
 #[derive(Debug, Action)]
 #[action(command, no_wait)]
 pub struct Accept {
@@ -290,7 +289,7 @@ pub struct Accept {
     pub request_id: String,
 }
 
-/// Answers no to pairing's question, or cancels the pairing of a code shown.
+/// Answers no to the question `request-id`, or cancels the pairing of a code shown.
 #[derive(Debug, Action)]
 #[action(command, no_wait)]
 pub struct Reject {
@@ -298,8 +297,8 @@ pub struct Reject {
     pub request_id: String,
 }
 
-/// Answers with the passkey the device shows, up to six digits. Anything else is ignored
-/// and the question stays open.
+/// Answers the question `request-id` with `passkey`, the passkey the device shows, up to six
+/// digits. Anything else is ignored and the question stays open.
 #[derive(Debug, Action)]
 #[action(command, no_wait)]
 pub struct EnterPasskey {
@@ -309,8 +308,8 @@ pub struct EnterPasskey {
     pub passkey: Secret,
 }
 
-/// Answers with a PIN code of 1 to 16 ASCII characters. Anything else is ignored and the
-/// question stays open.
+/// Answers the question `request-id` with `pin-code`, 1 to 16 ASCII characters. Anything else is
+/// ignored and the question stays open.
 #[derive(Debug, Action)]
 #[action(command, no_wait)]
 pub struct EnterPinCode {
