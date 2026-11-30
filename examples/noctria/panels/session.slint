@@ -2,6 +2,7 @@
 // after five) or a grid. A logout, reboot or shutdown arms a countdown ring over a scrim: pressing the action again
 // runs it at once, Escape cancels. The keys 1 to 9 press the buttons in order, the arrows and Return work too.
 import { Lists, Surface } from "@atria/lib.slint";
+import { Shapes } from "@atria/shapes.slint";
 import { PanelAlign, Panel } from "../panel.slint";
 import { Settings } from "../settings.slint";
 import { Theme } from "../theme.slint";
@@ -178,11 +179,10 @@ export component SessionPanel inherits Panel {
                 y: 0;
                 width: parent.width;
                 height: parent.height;
-                viewbox-width: 64;
-                viewbox-height: 64;
+                fit: preserve;
                 stroke: Theme.primary;
                 stroke-width: 4px * Settings.scale;
-                commands: "M 32 4 A 28 28 0 \{root.fraction > 0.5 ? 1 : 0} 1 \{32 + 28 * sin(root.sweep)} \{32 - 28 * cos(root.sweep)}";
+                commands: Shapes.arc(self.width / 2, self.height / 2, 26.25px * Settings.scale, -90deg, root.sweep);
             }
             Text {
                 text: "\{ceil(root.left / 1s)}";

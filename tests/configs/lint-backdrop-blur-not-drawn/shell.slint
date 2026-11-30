@@ -1,0 +1,14 @@
+// The lint `backdrop-blur-not-drawn`: the software renderer, the default, draws a rectangle without
+// its `backdrop-blur`. An allow covers a blur that is meant for the GPU renderer.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Blurred inherits LayerWindow {
+    Rectangle {
+        backdrop-blur: 8px;
+    }
+    Rectangle {
+        // atria: allow(backdrop-blur-not-drawn)
+        backdrop-blur: 4px;
+    }
+}

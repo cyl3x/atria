@@ -1,7 +1,7 @@
 // The dock: a floating capsule of the pinned applications and the running ones on every output, at the bottom or
 // the top. Icons grow towards the pointer, a dot marks a running application, and with `dock-auto-hide` it slides
 // out until the pointer reaches the output's edge. `dock = true` turns it on, and it is off by default.
-import { ExclusiveZone, Layer, Lists, PointerInput, Surface } from "@atria/lib.slint";
+import { ExclusiveZone, Layer, Lists, InputRegion, PointerInput, Surface } from "@atria/lib.slint";
 import { Applications } from "@atria/applications.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Icons } from "@atria/icons.slint";
@@ -87,7 +87,6 @@ export component Dock inherits ShellWindow {
     exclusive-size: self.pad-edge + self.cap-h;
     // only the capsule takes the pointer: the room above the icons is for them to grow into
     pointer-input: PointerInput.regions;
-    pointer-regions: [{ x: root.bleed, y: root.top ? root.pad-edge : root.open, width: root.cap-w, height: root.cap-h }];
 
     pure function app-at(index: int) -> string {
         index < root.pins.length ? root.pins[index] : index - root.pins.length < root.running-apps.length ? root.running-apps[index - root.pins.length] : ""
@@ -115,6 +114,7 @@ export component Dock inherits ShellWindow {
             width: root.cap-w;
             height: root.cap-h;
             capsule := Shadowed {
+                InputRegion { width: parent.width; height: parent.height; }
                 y: Surface.visible ? 0px : (root.top ? -1 : 1) * (root.cap-h + root.edge);
                 animate y { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
                 shadow-opacity: 0.88;

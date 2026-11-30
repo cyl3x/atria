@@ -27,6 +27,7 @@ use i_slint_core::properties::ChangeTracker;
 use slint::{ComponentHandle, Model, PlatformError};
 use slint_interpreter::{ComponentDefinition, ComponentInstance, Value};
 
+use crate::areas::{self, Wanted};
 use crate::commands::{self, Commands};
 use crate::deferrals::{Deferrals, Scope};
 use crate::navigation::Navigator;
@@ -34,7 +35,7 @@ use crate::services::{References, Services, Use, lists};
 use crate::shared::Shared;
 use crate::{heap, stats};
 pub(crate) use placement::decoded;
-use placement::{CLOSE_RESPONSES, read_placement};
+use placement::{CLOSE_RESPONSES, POINTER_INPUTS, Pointer, read_placement};
 use settings::{SettingProperty, settings_of};
 pub(crate) use settings::{from_toml, same_name};
 
@@ -62,17 +63,26 @@ pub(crate) struct Kind {
     references: Rc<References>,
     /// The window's public callbacks, sorted: the definition says them once for every window.
     handlers: Rc<[Handler]>,
+    /// Whether the definition has a `BlurArea` or an `InputRegion`.
+    wanted: Wanted,
 }
 
 impl Kind {
     pub(crate) fn new(definition: ComponentDefinition, context: Rc<Context>) -> Self {
         let references = Rc::new(context.services.references(&definition));
         let handlers = callbacks(&definition).into();
+        let globals = definition.referenced_globals();
+        let has = |name: &str| globals.iter().any(|global| global == name);
+        let wanted = Wanted {
+            blur: has(areas::BLUR_GLOBAL),
+            input: has(areas::INPUT_GLOBAL),
+        };
         Self {
             definition,
             context,
             references,
             handlers,
+            wanted,
         }
     }
 
@@ -619,6 +629,62 @@ impl Window {
         }
     }
 
+    /// Keeps `BlurAreas.active` as the platform says the compositor can blur the window, and
+    /// before each frame gives the platform what the window's `BlurArea`s (and its popups') and
+    /// `InputRegion`s are. Nothing for what the window's definition has none of.
+    pub(crate) fn connect_areas(&self, platform: &atria_wayland::Handle) {
+        let wanted = self.wanted;
+        if !wanted.blur && !wanted.input {
+            return;
+        }
+        let weak = self.instance.as_weak();
+        let handle = platform.clone();
+        let followed = if wanted.blur {
+            let weak = weak.clone();
+            platform.on_blur_active(self.instance.window(), move |active| {
+                if let Some(instance) = weak.upgrade() {
+                    set_global(&instance, "BlurAreas", "active", Value::Bool(active));
+                }
+            })
+        } else {
+            Ok(())
+        };
+        let hooked = followed.and_then(|()| {
+            platform.before_frame(self.instance.window(), move |window| {
+                let Some(instance) = weak.upgrade() else {
+                    return;
+                };
+                // a popup has no input region of its own
+                let takes = wanted.input
+                    && std::ptr::eq(instance.window(), window)
+                    && takes_input_regions(&instance);
+                let found = areas::find(
+                    window,
+                    Wanted {
+                        input: takes,
+                        ..wanted
+                    },
+                );
+                let blur = wanted
+                    .blur
+                    .then(|| handle.set_blur_regions(window, found.blur));
+                let input = takes.then(|| handle.set_input_region(window, Some(found.input)));
+                for error in [blur, input].into_iter().flatten().filter_map(Result::err) {
+                    tracing::debug!(
+                        error = &error as &dyn std::error::Error,
+                        "no area to set in this window"
+                    );
+                }
+            })
+        });
+        if let Err(error) = hooked {
+            tracing::debug!(
+                error = &error as &dyn std::error::Error,
+                "no areas to follow in this window"
+            );
+        }
+    }
+
     /// Hides the window when an Escape reaches it and no element accepts it, if it sets
     /// `escape-hides`, which is read now.
     pub(crate) fn connect_escape_hides(
@@ -670,7 +736,7 @@ impl Window {
 /// Whether `value` can be an argument of the Slint type `ty`, as far as its kind says.
 fn fits(ty: &str, value: &Value) -> bool {
     match ty {
-        "int" | "float" | "duration" | "length" => matches!(value, Value::Number(_)),
+        "int" | "float" | "duration" | "length" | "angle" => matches!(value, Value::Number(_)),
         "string" => matches!(value, Value::String(_)),
         "bool" => matches!(value, Value::Bool(_)),
         _ if ty.starts_with('[') => matches!(value, Value::Model(_)),
@@ -750,6 +816,16 @@ fn own_output(instance: &ComponentInstance) -> Option<String> {
     }
 }
 
+/// Whether the window's pointer input is its `InputRegion`s now: it asks for that and is shown and
+/// not fading out.
+fn takes_input_regions(instance: &ComponentInstance) -> bool {
+    let pointer = instance
+        .get_global_property("Placement", "pointer-input")
+        .ok();
+    matches!(decoded(&POINTER_INPUTS, pointer), Some(Pointer::Regions))
+        && global_bool(instance, "Surface", "visible")
+}
+
 /// A window of the config, as the runtime reaches it through [`ShellWindow::as_any`].
 pub(crate) struct Window {
     instance: ComponentInstance,
@@ -774,6 +850,8 @@ pub(crate) struct Window {
     uses: Rc<WindowUses>,
     /// The globals its definition references.
     references: Rc<References>,
+    /// Whether its definition has a `BlurArea` or an `InputRegion`.
+    wanted: Wanted,
     /// Whether the runtime has shown the window and not hidden it since.
     shown: Cell<bool>,
     /// Whether the `shown` event ran and the `hidden` event hasn't since.
@@ -848,6 +926,7 @@ impl Window {
             _placement_changes: placement_changes,
             uses,
             references: Rc::clone(&kind.references),
+            wanted: kind.wanted,
             shown: Cell::new(false),
             mapped: Cell::new(false),
             visibility: Rc::default(),

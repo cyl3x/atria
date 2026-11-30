@@ -21,7 +21,8 @@ use smithay_client_toolkit::reexports::{
 use wayland_client::{Connection, globals::registry_queue_init};
 
 use crate::{
-    Error, FrameStats, InputKind, KeyAction, KeyModifiers, LayerConfig, Presentation, Rect,
+    BlurRegion, Error, FrameStats, InputKind, KeyAction, KeyModifiers, LayerConfig, Presentation,
+    Rect,
     clipboard::Clipboard,
     clock::{self, Start},
     drag::Origins,
@@ -437,6 +438,7 @@ impl Runtime {
             self.shared.notify_lock();
             self.shared.notify_lock_screen();
             self.shared.notify_lock_activity();
+            self.state.run_before_frame_hooks();
             self.state.process_requests();
             self.state.render();
             if self.state.quit {
@@ -984,6 +986,40 @@ impl Handle {
         Ok(())
     }
 
+    /// Sets the parts of `window`, or of a popup of it, whose background the compositor blurs, as
+    /// rounded rectangles in logical pixels from its top-left corner; an empty list removes the blur. A change made by
+    /// a [`before_frame`](Self::before_frame) hook is committed with that frame; the regions stay
+    /// through hiding, showing and scale changes. Without `ext_background_effect_manager_v1`
+    /// they do nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn set_blur_regions(
+        &self,
+        window: &slint::Window,
+        regions: Vec<BlurRegion>,
+    ) -> Result<(), Error> {
+        self.ours_or_popup(window)?.set_blur_regions(regions);
+        Ok(())
+    }
+
+    /// Calls `hook` with `true` when the compositor can blur `window`'s background and with
+    /// `false` when it can't any more, or the window hides. Replaces an earlier hook. UI thread
+    /// only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn on_blur_active(
+        &self,
+        window: &slint::Window,
+        hook: impl Fn(bool) + 'static,
+    ) -> Result<(), Error> {
+        self.ours(window)?.set_on_blur_active(Rc::new(hook));
+        Ok(())
+    }
+
     /// Makes a strip that senses the pointer along the edge of a window placed by `window`, which
     /// isn't shown: a transparent layer surface on the window's layer, anchors and output, on the
     /// output's edge itself (the window's margin from that edge left out, its margins along it
@@ -1176,6 +1212,24 @@ impl Handle {
         hook: impl FnOnce() + 'static,
     ) -> Result<(), Error> {
         self.ours(window)?.set_on_first_frame(Box::new(hook));
+        Ok(())
+    }
+
+    /// Calls `hook` before every frame `window` is about to draw, with the Slint window the
+    /// frame is for: `window` itself or one of its popups. It runs in the event loop ahead of the
+    /// frame's requests and render, so what it sets ([`set_blur_regions`](Self::set_blur_regions))
+    /// is committed with that frame. A window without a hook pays one check per frame. Replaces
+    /// an earlier hook. UI thread only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn before_frame(
+        &self,
+        window: &slint::Window,
+        hook: impl Fn(&slint::Window) + 'static,
+    ) -> Result<(), Error> {
+        self.ours(window)?.set_before_frame(Rc::new(hook));
         Ok(())
     }
 
@@ -1381,12 +1435,21 @@ impl Handle {
     }
 
     fn ours(&self, window: &slint::Window) -> Result<Rc<LayerWindow>, Error> {
+        self.lookup(window, false)
+    }
+
+    /// Like [`ours`](Self::ours), and a popup of a window of this platform too.
+    fn ours_or_popup(&self, window: &slint::Window) -> Result<Rc<LayerWindow>, Error> {
+        self.lookup(window, true)
+    }
+
+    fn lookup(&self, window: &slint::Window, popups: bool) -> Result<Rc<LayerWindow>, Error> {
         self.0
             .windows
             .borrow()
             .iter()
             .filter_map(Weak::upgrade)
-            .find(|ours| ours.popup().is_none() && std::ptr::eq(ours.window(), window))
+            .find(|ours| (popups || ours.popup().is_none()) && std::ptr::eq(ours.window(), window))
             .ok_or(Error::UnknownWindow)
     }
 }

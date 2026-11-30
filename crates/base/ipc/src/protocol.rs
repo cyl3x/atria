@@ -77,6 +77,9 @@ pub enum Request {
         /// The global, as a config names it: `Network`.
         global: String,
     },
+    /// The last warnings and errors the shell logged, oldest first, one per line in `value`. A
+    /// diagnostic, like [`Request::Stats`]: its wording is not promised.
+    Log,
     /// Call a handler: a public callback of the config's windows (see `list`).
     ///
     /// Arguments are text, converted to the handler's parameter types.
@@ -476,7 +479,7 @@ pub enum SurfaceRole {
 
 impl Request {
     /// The `command` of every request, as it goes over the wire.
-    const COMMANDS: [&str; 16] = [
+    const COMMANDS: [&str; 17] = [
         "reload",
         "quit",
         "version",
@@ -487,6 +490,7 @@ impl Request {
         "stats",
         "status",
         "why",
+        "log",
         "call",
         "action",
         "elements",
@@ -731,6 +735,7 @@ mod tests {
             Request::List,
             Request::Stats,
             Request::Status,
+            Request::Log,
             Request::Why {
                 global: "Network".into(),
             },
@@ -1460,6 +1465,7 @@ mod properties {
             Just(Request::List),
             Just(Request::Stats),
             Just(Request::Status),
+            Just(Request::Log),
             text().prop_map(|global| Request::Why { global }),
             (text(), text(), option::of(text())).prop_map(|(namespace, argument, output)| {
                 Request::Show {

@@ -328,6 +328,7 @@ impl State {
             frame_pending: false,
             entered: Vec::new(),
             followed: None,
+            blur: None,
         });
         if grabbing {
             // committed in this turn, before the grab `start_popups` sends a turn later

@@ -15,7 +15,7 @@
 //   chooser_cmd=atria msg call screencast-chooser
 // (NixOS: `programs.atria.screencastChooser.enable`.)
 
-import { Armed, Ipc, KeyboardFocus, Layer, LayerWindow, PointerInput, Surface } from "@atria/lib.slint";
+import { Armed, Ipc, KeyboardFocus, Layer, LayerWindow, InputRegion, PointerInput, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
 import { Toplevels } from "@atria/toplevels.slint";
@@ -76,7 +76,6 @@ export component Chooser inherits LayerWindow {
     escape-hides: true;
     // the transparent rest of the column takes no clicks
     pointer-input: PointerInput.regions;
-    pointer-regions: [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height }];
 
     // the id of the waiting call, 0 while none waits
     property <int> call;
@@ -165,6 +164,7 @@ export component Chooser inherits LayerWindow {
         }
 
         frame := Rectangle {
+            InputRegion { width: parent.width; height: parent.height; }
             y: (root.height - self.height) / 2;
             width: root.frame-width;
             height: root.area-height + root.chrome;

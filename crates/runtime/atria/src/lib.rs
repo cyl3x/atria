@@ -15,6 +15,7 @@
 //! A shell's `main` calls [`run_helper`] first, for the services that start the shell's own
 //! binary as a helper, and installs a log subscriber ([`logging::init`]) before [`Shell::run`].
 
+mod areas;
 mod bridge;
 mod check;
 mod commands;
@@ -29,6 +30,7 @@ mod library;
 mod lints;
 pub mod logging;
 mod navigation;
+mod recent_log;
 mod reference;
 mod registry;
 mod services;

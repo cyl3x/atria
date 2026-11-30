@@ -1193,8 +1193,8 @@ mod tests {
     #[test]
     fn the_entry_file_exports_every_framework_name_but_the_internal_ones() {
         // `Placement` is how `LayerWindow` hands its properties to the runtime, and `FrameClock`
-        // is `Appear`'s machinery: configs never name them
-        const INTERNAL: &[&str] = &["Placement", "FrameClock"];
+        // is `Appear`'s machinery, `BlurAreas` and `InputRegions` the elements': configs never name them
+        const INTERNAL: &[&str] = &["Placement", "FrameClock", "BlurAreas", "InputRegions"];
         let files = files(&library());
         let files = borrowed(&files);
         let exported = entry_exports(&files);
@@ -1210,6 +1210,8 @@ mod tests {
             }
         }
         assert!(!exported.contains("Placement") && !exported.contains("FrameClock"));
+        assert!(exported.contains("BlurArea") && exported.contains("InputRegion"));
+        assert!(!exported.contains("BlurAreas") && !exported.contains("InputRegions"));
     }
 
     #[test]
