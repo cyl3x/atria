@@ -17,7 +17,7 @@ Pick the job:
 
 - **[How-to pages](how-to/README.md).** One page per job, the shortest correct form: a bar per output, a window that fades, an OSD, a dialog, a dropdown, a key binding, a list from a service, a dock. Each with a checked snippet and its traps. Every [`examples/features/<name>/`](../../examples/features/) config is a runnable how-to for its feature.
 - **[Troubleshooting](troubleshooting.md).** A config that will not load, a window that does not appear, a value that stays empty, a service shown as unavailable, a high idle cost.
-- **[Migrating a config](migration.md).** What each release breaks, and the edit to make.
+- **[Migration](../../MIGRATION.md).** What each release breaks, and the edit to make.
 - **[Install and start atria](how-to/install.md)**, and on other systems [Arch Linux and Ubuntu](install-other-distributions.md).
 - **[Previewing a config](previewing.md).** The private headless session: look at a config, a greeter included, without touching your desktop.
 - **[Editor setup](editor-setup.md).** Completion, diagnostics and hover for `.slint` files and `@atria`.

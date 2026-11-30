@@ -22,6 +22,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if ! printf '%s' "$TITLE" | grep -qE '^[a-z]+(\([^)]*\))?!:'; then exit 0; fi
-          if git diff --name-only "$BASE" HEAD | grep -qx 'docs/guide/migration.md'; then exit 0; fi
-          echo "::error::a breaking change (! in the title) adds its entry to docs/guide/migration.md"
+          if git diff --name-only "$BASE" HEAD | grep -qx 'MIGRATION.md'; then exit 0; fi
+          echo "::error::a breaking change (! in the title) adds its entry to MIGRATION.md"
           exit 1
