@@ -648,76 +648,189 @@ mod settings {
     }
 }
 
-mod blur {
+mod blur_areas {
     use atria_wayland::{BlurRegion, Rect};
 
-    use super::*;
+    use slint::ComponentHandle as _;
 
-    const fn region(x: i32, radius: u32) -> BlurRegion {
+    use super::*;
+    use crate::blur_area;
+
+    /// The regions of the `BlurArea`s in `body`, inside a 200x100 window.
+    fn found(body: &str) -> Vec<BlurRegion> {
+        let window = window(&format!(
+            r#"
+            import {{ BlurArea, LayerWindow }} from "@atria/lib.slint";
+            component Card inherits BlurArea {{ width: 20px; height: 10px; }}
+            export component Shown inherits LayerWindow {{
+                in-out property <bool> on: true;
+                {body}
+            }}
+            "#
+        ));
+        window
+            .instance()
+            .window()
+            .set_size(slint::LogicalSize::new(200.0, 100.0));
+        blur_area::regions(window.instance().window())
+    }
+
+    const fn region(x: i32, y: i32, width: u32, height: u32, radii: [u32; 4]) -> BlurRegion {
         BlurRegion {
             rect: Rect {
                 x,
-                y: 4,
-                width: 80,
-                height: 30,
+                y,
+                width,
+                height,
             },
-            radius,
+            radii,
         }
     }
 
     #[test]
-    fn blur_regions_follow_the_elements_they_are_bound_to() {
-        let window = window(
-            r#"
-            import { LayerWindow } from "@atria/lib.slint";
-            export component Shown inherits LayerWindow {
-                in-out property <length> left: 10px;
-                panel := Rectangle { x: root.left; y: 4px; width: 80px; height: 30px; }
-                blur-regions: [{ x: panel.x, y: panel.y, width: panel.width, height: panel.height, radius: 12px }];
-            }
-            "#,
-        );
-        assert_eq!(window.placement().blur, [region(10, 12)]);
-        window
-            .instance()
-            .set_property("left", Value::Number(40.0))
-            .unwrap();
-        assert_eq!(window.placement().blur, [region(40, 12)]);
-    }
-
-    #[test]
-    fn a_window_without_blur_regions_has_none() {
-        let window = window(
-            r#"
-            import { LayerWindow } from "@atria/lib.slint";
-            export component Shown inherits LayerWindow {}
-            "#,
-        );
-        assert_eq!(window.placement().blur, []);
-    }
-
-    #[test]
-    fn a_negative_size_or_radius_is_none() {
-        let window = window(
-            r#"
-            import { LayerWindow } from "@atria/lib.slint";
-            export component Shown inherits LayerWindow {
-                blur-regions: [{ x: 2px, y: 3px, width: -5px, height: 7px, radius: -1px }];
-            }
-            "#,
-        );
+    fn an_area_is_found_with_its_geometry_and_radius() {
         assert_eq!(
-            window.placement().blur,
-            [BlurRegion {
-                rect: Rect {
-                    x: 2,
-                    y: 3,
-                    width: 0,
-                    height: 7
-                },
-                radius: 0
-            }]
+            found("BlurArea { x: 10px; y: 4px; width: 80px; height: 30px; border-radius: 12px; }"),
+            [region(10, 4, 80, 30, [12; 4])]
         );
+    }
+
+    #[test]
+    fn each_corner_has_its_radius() {
+        assert_eq!(
+            found(
+                "BlurArea { x: 0px; y: 0px; width: 80px; height: 30px; border-top-left-radius: 2px; border-top-right-radius: 4px; border-bottom-right-radius: 6px; border-bottom-left-radius: 8px; }"
+            ),
+            [region(0, 0, 80, 30, [2, 4, 6, 8])]
+        );
+    }
+
+    #[test]
+    fn a_nested_area_is_in_window_coordinates() {
+        assert_eq!(
+            found(
+                "Rectangle { x: 30px; y: 20px; width: 100px; height: 60px; Rectangle { x: 5px; y: 6px; width: 50px; height: 40px; BlurArea { x: 1px; y: 2px; width: 10px; height: 10px; } } }"
+            ),
+            [region(36, 28, 10, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn an_element_that_inherits_the_area_is_found_and_a_rectangle_is_not() {
+        assert_eq!(
+            found(
+                "Card { x: 7px; y: 0px; } Rectangle { x: 0px; y: 0px; width: 9px; height: 9px; border-radius: 3px; }"
+            ),
+            [region(7, 0, 20, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn a_clipping_ancestor_cuts_the_area_and_squares_the_corners_it_reached() {
+        assert_eq!(
+            found(
+                "Rectangle { clip: true; x: 0px; y: 0px; width: 50px; height: 20px; BlurArea { x: 0px; y: 0px; width: 80px; height: 30px; border-radius: 8px; } }"
+            ),
+            [region(0, 0, 50, 20, [8, 0, 0, 0])]
+        );
+    }
+
+    #[test]
+    fn a_scrolled_flickable_shows_the_part_in_view() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -30px; BlurArea { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            [region(0, 0, 60, 20, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn an_area_scrolled_out_of_view_is_dropped() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -100px; BlurArea { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            []
+        );
+    }
+
+    #[test]
+    fn an_area_that_is_not_visible_or_in_a_hidden_parent_is_dropped() {
+        assert_eq!(
+            found(
+                "BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; visible: false; } Rectangle { visible: false; BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; } } BlurArea { x: 50px; y: 0px; width: 10px; height: 10px; visible: root.on; }"
+            ),
+            [region(50, 0, 10, 10, [0; 4])]
+        );
+    }
+
+    #[test]
+    fn areas_in_if_and_for_follow_their_condition_and_rows() {
+        assert_eq!(
+            found(
+                "if root.on: BlurArea { x: 0px; y: 0px; width: 10px; height: 10px; } for index in 2: BlurArea { x: 20px + index * 30px; y: 0px; width: 10px; height: 10px; } if !root.on: BlurArea { x: 150px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [
+                region(0, 0, 10, 10, [0; 4]),
+                region(20, 0, 10, 10, [0; 4]),
+                region(50, 0, 10, 10, [0; 4])
+            ]
+        );
+    }
+
+    #[test]
+    fn an_area_beyond_the_window_is_clamped_to_it() {
+        assert_eq!(
+            found(
+                "BlurArea { x: -10px; y: -4px; width: 50px; height: 30px; border-radius: 6px; } BlurArea { x: 180px; y: 90px; width: 50px; height: 30px; border-radius: 6px; } BlurArea { x: 300px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [
+                region(0, 0, 40, 26, [0, 0, 6, 0]),
+                region(180, 90, 20, 10, [6, 0, 0, 0]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_area_is_found_once_whatever_it_draws() {
+        for style in [
+            "",
+            "background: red;",
+            "border-width: 2px; border-color: blue;",
+            "border-radius: 4px; background: red;",
+            "clip: true;",
+            "drop-shadow-blur: 4px; drop-shadow-color: black;",
+            "opacity: 0.5; background: red;",
+        ] {
+            assert_eq!(
+                found(&format!(
+                    "BlurArea {{ x: 3px; y: 4px; width: 20px; height: 10px; {style} }}"
+                ))
+                .len(),
+                1,
+                "{style}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_window_with_an_area_has_the_hook() {
+        let with = |body: &str| {
+            window(&format!(
+                r#"
+                import {{ BlurArea, LayerWindow }} from "@atria/lib.slint";
+                component Card inherits BlurArea {{ }}
+                component Row inherits Rectangle {{ Card {{ }} }}
+                export component Shown inherits LayerWindow {{ in-out property <bool> on: true; {body} }}
+                "#
+            ))
+            .blur_areas
+        };
+        assert!(!with("Rectangle { }"));
+        assert!(with("BlurArea { }"));
+        assert!(with("Row { }"));
+        assert!(with("if root.on: Card { }"));
     }
 }
 

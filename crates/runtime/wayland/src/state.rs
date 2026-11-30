@@ -747,9 +747,11 @@ impl State {
     /// frame, so that a moving panel's blur arrives with the panel.
     pub(super) fn update_blur(&mut self, weak: &Weak<LayerWindow>) {
         let Some(window) = weak.upgrade() else { return };
-        let Some(surface) = self.surfaces.iter_mut().find(|surface| {
-            surface.shows(weak) && matches!(surface.role, Role::Layer(_) | Role::Toplevel(_))
-        }) else {
+        let Some(surface) = self
+            .surfaces
+            .iter_mut()
+            .find(|surface| surface.shows(weak) && !matches!(surface.role, Role::Lock(_)))
+        else {
             return;
         };
         let strips: Vec<Rect> = window
@@ -780,7 +782,7 @@ impl State {
             }
             window.window().request_redraw();
         }
-        window.blur_active_changed(self.blur_capable() && !strips.is_empty());
+        window.blur_active_changed(self.blur_capable());
     }
 
     /// Whether the compositor says it blurs now.
@@ -788,11 +790,29 @@ impl State {
         self.blur_capabilities & Capability::Blur.bits() != 0
     }
 
-    /// Tells every window with blur regions whether the compositor blurs it now.
+    /// Tells every window whether the compositor can blur it now.
     fn blur_capabilities_changed(&self) {
         for surface in &self.surfaces {
-            if let Some(window) = surface.window.upgrade().filter(|_| surface.blur.is_some()) {
-                window.blur_active_changed(self.blur_capable() && window.has_blur_regions());
+            if matches!(surface.role, Role::Lock(_)) {
+                continue;
+            }
+            if let Some(window) = surface.window.upgrade() {
+                window.blur_active_changed(self.blur_capable());
+            }
+        }
+    }
+
+    /// Runs the hooks windows ask to run before their frame, for the windows about to draw one.
+    pub(crate) fn run_before_frame_hooks(&self) {
+        for surface in &self.surfaces {
+            if surface.configured
+                && !surface.frame_pending
+                && !surface.resizing()
+                && let Some(window) = surface.window.upgrade()
+                && window.wants_redraw()
+                && window.can_render()
+            {
+                window.run_before_frame();
             }
         }
     }

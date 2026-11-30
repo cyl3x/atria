@@ -11,13 +11,14 @@ pub const MAX_RADIUS: u32 = 256;
 pub struct BlurRegion {
     /// The rectangle, in logical pixels from the surface's top-left corner.
     pub rect: Rect,
-    /// The radius of its corners; at most half the shorter side and [`MAX_RADIUS`].
-    pub radius: u32,
+    /// The radii of the corners, clockwise from the top left; each at most half the shorter
+    /// side and [`MAX_RADIUS`].
+    pub radii: [u32; 4],
 }
 
 impl BlurRegion {
-    /// The rectangles that fill the region's rounded rectangle: one per pixel row of each
-    /// corner, following the arc, and the straight middle. Every rectangle lies inside the
+    /// The rectangles that fill the region's rounded rectangle: one per pixel row of its
+    /// corners, following the arcs, and the straight middle. Every rectangle lies inside the
     /// rounded rectangle, they don't overlap, and a pixel that lies wholly inside it is covered.
     /// Empty for a region without area.
     pub fn strips(&self) -> Vec<Rect> {
@@ -30,38 +31,54 @@ impl BlurRegion {
         if width == 0 || height == 0 {
             return Vec::new();
         }
-        let radius = self.radius.min(width / 2).min(height / 2).min(MAX_RADIUS);
-        let mut strips = Vec::with_capacity(2 * radius as usize + 1);
-        for row in 0..radius {
-            let inset = inset(radius, row);
-            let across = width - 2 * inset;
+        let [top_left, top_right, bottom_right, bottom_left] = self.clamped_radii();
+        let top = top_left.max(top_right);
+        let bottom = bottom_left.max(bottom_right);
+        let mut strips = Vec::with_capacity((top + bottom) as usize + 1);
+        let mut push = |row: u32, left: u32, right: u32| {
             strips.push(Rect {
-                x: x.saturating_add_unsigned(inset),
+                x: x.saturating_add_unsigned(left),
                 y: y.saturating_add_unsigned(row),
-                width: across,
+                width: width.saturating_sub(left + right),
                 height: 1,
             });
-            strips.push(Rect {
-                x: x.saturating_add_unsigned(inset),
-                y: y.saturating_add_unsigned(height - 1 - row),
-                width: across,
-                height: 1,
-            });
+        };
+        for row in 0..top {
+            push(row, inset(top_left, row), inset(top_right, row));
+        }
+        for row in 0..bottom {
+            let from_bottom = row;
+            push(
+                height - 1 - from_bottom,
+                inset(bottom_left, from_bottom),
+                inset(bottom_right, from_bottom),
+            );
         }
         strips.push(Rect {
             x,
-            y: y.saturating_add_unsigned(radius),
+            y: y.saturating_add_unsigned(top),
             width,
-            height: height - 2 * radius,
+            height: height - top - bottom,
         });
         strips.retain(|strip| strip.width > 0 && strip.height > 0);
         strips
+    }
+
+    /// `radii` cut to what the shape allows.
+    fn clamped_radii(&self) -> [u32; 4] {
+        let most = (self.rect.width / 2)
+            .min(self.rect.height / 2)
+            .min(MAX_RADIUS);
+        self.radii.map(|radius| radius.min(most))
     }
 }
 
 /// How far the arc of a corner of `radius` is from the side at pixel `row` (counted from the
 /// side): the least whole inset from where the row's outer edge is inside the circle.
 fn inset(radius: u32, row: u32) -> u32 {
+    if row >= radius {
+        return 0;
+    }
     let reach = u64::from(row) * u64::from(2 * radius - row);
     radius - u32::try_from(reach.isqrt()).unwrap_or(radius).min(radius)
 }
@@ -80,7 +97,7 @@ mod tests {
                 width,
                 height,
             },
-            radius,
+            radii: [radius; 4],
         }
     }
 
@@ -88,21 +105,46 @@ mod tests {
     /// that the arcs' centres are whole.
     fn inside(region: &BlurRegion, px: i64, py: i64) -> bool {
         let r = &region.rect;
-        let radius = i64::from(
-            region
-                .radius
-                .min(r.width / 2)
-                .min(r.height / 2)
-                .min(MAX_RADIUS),
-        );
+        let [top_left, top_right, bottom_right, bottom_left] =
+            region.clamped_radii().map(i64::from);
         let (left, top) = (i64::from(r.x) * 2, i64::from(r.y) * 2);
         let (right, bottom) = (left + i64::from(r.width) * 2, top + i64::from(r.height) * 2);
         if px < left || px > right || py < top || py > bottom {
             return false;
         }
-        let cx = px.clamp(left + 2 * radius, right - 2 * radius);
-        let cy = py.clamp(top + 2 * radius, bottom - 2 * radius);
-        (px - cx).pow(2) + (py - cy).pow(2) <= (2 * radius).pow(2)
+        // the centre of the arc a point in a corner's square belongs to
+        let corner = |radius: i64, cx: i64, cy: i64, in_square: bool| {
+            in_square.then(|| (px - cx).pow(2) + (py - cy).pow(2) <= (2 * radius).pow(2))
+        };
+        [
+            corner(
+                top_left,
+                left + 2 * top_left,
+                top + 2 * top_left,
+                px < left + 2 * top_left && py < top + 2 * top_left,
+            ),
+            corner(
+                top_right,
+                right - 2 * top_right,
+                top + 2 * top_right,
+                px > right - 2 * top_right && py < top + 2 * top_right,
+            ),
+            corner(
+                bottom_right,
+                right - 2 * bottom_right,
+                bottom - 2 * bottom_right,
+                px > right - 2 * bottom_right && py > bottom - 2 * bottom_right,
+            ),
+            corner(
+                bottom_left,
+                left + 2 * bottom_left,
+                bottom - 2 * bottom_left,
+                px < left + 2 * bottom_left && py > bottom - 2 * bottom_left,
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .all(|within| within)
     }
 
     fn corners(rect: &Rect) -> [(i64, i64); 4] {
@@ -116,9 +158,9 @@ mod tests {
         fn the_strips_are_disjoint_inside_the_shape_and_cover_every_whole_pixel_in_it(
             width in 0u32..70,
             height in 0u32..70,
-            radius in 0u32..90,
+            radii in proptest::array::uniform4(0u32..90),
         ) {
-            let region = region(width, height, radius);
+            let region = BlurRegion { radii, ..region(width, height, 0) };
             let strips = region.strips();
             for strip in &strips {
                 prop_assert!(strip.width > 0 && strip.height > 0);
@@ -150,9 +192,9 @@ mod tests {
             y in any::<i32>(),
             width in any::<u32>(),
             height in any::<u32>(),
-            radius in any::<u32>(),
+            radii in proptest::array::uniform4(any::<u32>()),
         ) {
-            let strips = BlurRegion { rect: Rect { x, y, width, height }, radius }.strips();
+            let strips = BlurRegion { rect: Rect { x, y, width, height }, radii }.strips();
             prop_assert!(strips.len() <= 2 * MAX_RADIUS as usize + 1);
         }
     }
@@ -178,5 +220,19 @@ mod tests {
         let strips = region(40, 10, 100).strips();
         assert_eq!(strips.len(), 10);
         assert_eq!(strips.first().map(|top| top.width), Some(30));
+    }
+
+    #[test]
+    fn each_corner_keeps_its_own_radius() {
+        let region = BlurRegion {
+            radii: [0, 4, 0, 8],
+            ..region(40, 30, 0)
+        };
+        let strips = region.strips();
+        let row = |y: i32| strips.iter().find(|strip| strip.y == y).copied();
+        // the sharp top left starts at the left edge, the rounded top right is cut in
+        assert_eq!(row(20).map(|strip| (strip.x, strip.width)), Some((10, 36)));
+        // the rounded bottom left is cut in, the sharp bottom right reaches the right edge
+        assert_eq!(row(49).map(|strip| (strip.x, strip.width)), Some((18, 32)));
     }
 }

@@ -1,7 +1,7 @@
-// A translucent panel with the background behind it blurred. `blur-regions` names the rounded
-// rectangle to blur, bound to the panel so it follows it; `blur-active` says whether the
-// compositor blurs it (niri 26.04, Hyprland 0.56 and later do, sway does not), and the panel
-// is translucent only then, so that it stays readable where blur is missing.
+// A translucent panel with the background behind it blurred. `BlurArea` is the rectangle the
+// compositor blurs, wherever it is and with its radius; `active` says whether the compositor
+// blurs (niri 26.04, Hyprland 0.56 and later do, sway does not), and the panel is translucent
+// only then, so that it stays readable where blur is missing.
 //
 // Run: `atria --config examples/features/blur` on a compositor with blur. In the headless session,
 // which keeps it off your desktop (docs/testing.md): `headless -n demo start --hyprland`, then
@@ -12,7 +12,7 @@
 // Test hooks: the `test-…` namespace and the accessible id are what the tests find elements by
 // (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
-import { Layer, LayerWindow } from "@atria/lib.slint";
+import { BlurArea, Layer, LayerWindow } from "@atria/lib.slint";
 import { Palette } from "std-widgets.slint";
 
 export component Panel inherits LayerWindow {
@@ -23,17 +23,16 @@ export component Panel inherits LayerWindow {
     width: 360px;
     height: 120px;
     background: transparent;
-    blur-regions: [{ x: panel.x, y: panel.y, width: panel.width, height: panel.height, radius: panel.border-radius }];
 
-    panel := Rectangle {
+    BlurArea {
         x: 12px;
         y: 12px;
         width: root.width - 24px;
         height: root.height - 24px;
         border-radius: 16px;
-        background: Palette.alternate-background.transparentize(root.blur-active ? 0.4 : 0);
+        background: Palette.alternate-background.transparentize(self.active ? 0.4 : 0);
         Text {
-            text: root.blur-active ? "blurred" : "opaque";
+            text: parent.active ? "blurred" : "opaque";
             color: Palette.foreground;
             accessible-role: text;
             accessible-id: "state";

@@ -1,4 +1,4 @@
-//! `LayerWindow.blur-regions` and `blur-active` (`examples/features/blur`): a compositor that
+//! `BlurArea` (`examples/features/blur`): a compositor that
 //! implements `ext-background-effect-v1` blurs the panel, sway does not (docs/testing.md,
 //! "Hyprland").
 

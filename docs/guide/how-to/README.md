@@ -10,7 +10,7 @@ One page per task a config author has. Each follows [the how-to template](../../
 
 - [A bar on every output](bar-per-output.md): one bar per output, or on chosen ones, and a panel on the clicked bar's output.
 - [A window that fades in and out](fade-window.md): `linger` with `Surface.visible`, and `Appear`.
-- [Blur behind a window](blur.md): `blur-regions` and `blur-active`, and which compositors blur.
+- [Blur behind a window](blur.md): `BlurArea`, and which compositors blur.
 - [A dropdown and a context menu](popup-menu.md): a `PopupWindow` under a button and at the pointer.
 - [Reserving space for data that arrives late](reserve-space.md): a dropdown that does not jump.
 - [A panel the bar opens](panel-window.md): a window of its own, closed on Escape.

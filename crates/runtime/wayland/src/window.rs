@@ -141,8 +141,11 @@ type EscapeHook = dyn Fn();
 /// Told whether the pointer is over the window or one of its popups.
 type PointerOverHook = dyn Fn(bool);
 
-/// Told whether the compositor blurs the window's background.
+/// Told whether the compositor can blur the window's background.
 type BlurHook = dyn Fn(bool);
+
+/// Run before each frame of the window or one of its popups, with the Slint window it is for.
+type BeforeFrameHook = dyn Fn(&slint::Window);
 
 /// Told the output the window is on.
 type OutputHook = dyn Fn(Option<Output>);
@@ -255,6 +258,7 @@ pub(crate) struct LayerWindow {
     /// `None` for the whole window.
     input_region: RefCell<Option<Vec<Rect>>>,
     blur_regions: RefCell<Vec<BlurRegion>>,
+    before_frame: RefCell<Option<Rc<BeforeFrameHook>>>,
     on_blur_active: RefCell<Option<Rc<BlurHook>>>,
     /// What `on_blur_active` was last told.
     blur_active: Cell<bool>,
@@ -399,6 +403,7 @@ impl LayerWindow {
             properties: RefCell::default(),
             input_region: RefCell::new(None),
             blur_regions: RefCell::new(Vec::new()),
+            before_frame: RefCell::new(None),
             on_blur_active: RefCell::new(None),
             blur_active: Cell::new(false),
             idle_inhibit: Cell::new(false),
@@ -507,10 +512,6 @@ impl LayerWindow {
         self.blur_regions.borrow().clone()
     }
 
-    pub(crate) fn has_blur_regions(&self) -> bool {
-        !self.blur_regions.borrow().is_empty()
-    }
-
     pub(crate) fn set_blur_regions(&self, regions: Vec<BlurRegion>) {
         if *self.blur_regions.borrow() != regions {
             *self.blur_regions.borrow_mut() = regions;
@@ -518,11 +519,23 @@ impl LayerWindow {
         }
     }
 
+    pub(crate) fn set_before_frame(&self, hook: Rc<BeforeFrameHook>) {
+        *self.before_frame.borrow_mut() = Some(hook);
+    }
+
+    /// Runs the hook of the window this one is, or a popup of, with this window.
+    pub(crate) fn run_before_frame(self: &Rc<Self>) {
+        let hook = self.root().before_frame.borrow().clone();
+        if let Some(hook) = hook {
+            hook(self.window());
+        }
+    }
+
     pub(crate) fn set_on_blur_active(&self, hook: Rc<BlurHook>) {
         *self.on_blur_active.borrow_mut() = Some(hook);
     }
 
-    /// Tells the hook, if there is one, whether the compositor blurs the window now, unless it
+    /// Tells the hook, if there is one, whether the compositor can blur the window now, unless it
     /// already knows.
     pub(crate) fn blur_active_changed(&self, active: bool) {
         if self.blur_active.replace(active) == active {

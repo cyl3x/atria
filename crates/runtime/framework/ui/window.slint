@@ -76,21 +76,6 @@ export struct PointerRegion {
     height: length,
 }
 
-/// A rounded rectangle of a window whose background the compositor blurs, relative to its top left
-/// corner.
-export struct BlurRegion {
-    /// The distance from the window's left edge.
-    x: length,
-    /// The distance from the window's top edge.
-    y: length,
-    /// The rectangle's width.
-    width: length,
-    /// The rectangle's height.
-    height: length,
-    /// The radius of its corners; at most half the shorter side, and 256px.
-    radius: length,
-}
-
 /// Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`,
 /// as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
 export enum KeyboardFocus {
@@ -146,8 +131,6 @@ export global Placement {
     in-out property <PointerInput> pointer-input;
     /// `LayerWindow.pointer-regions`.
     in-out property <[PointerRegion]> pointer-regions;
-    /// `LayerWindow.blur-regions`.
-    in-out property <[BlurRegion]> blur-regions;
     /// `LayerWindow.inhibit-idle`.
     in-out property <bool> inhibit-idle;
     /// `LayerWindow.per-output`.
@@ -299,8 +282,6 @@ export global Surface {
     /// pointer. It changes on enter and leave only.
     /// Bind it to what should stay while the pointer is on the window.
     in property <bool> pointer-over;
-    /// `LayerWindow.blur-active`.
-    in property <bool> blur-active;
     /// What the last show passed: the `argument` of `Shell.show-with`, or of `atria msg show
     /// NAMESPACE ARGUMENT`; empty after any other show (`Shell.show`, `Shell.toggle`,
     /// `shown-while`, `atria msg show NAMESPACE`) and before the first. It is set before the
@@ -432,6 +413,37 @@ export component Armed {
     }
 }
 
+/// The machinery behind `BlurArea`, set by the runtime: configs use `BlurArea`, and the library
+/// doesn't export this.
+export global BlurAreas {
+    /// Whether the compositor can blur the window's background.
+    in property <bool> active;
+    /// Set by every `BlurArea`: it keeps the global in a window that has one, and the runtime finds
+    /// the window's areas only then.
+    in-out property <bool> used;
+}
+
+/// A rectangle behind which the compositor blurs the window's background, in its shape: wherever
+/// the element is, however it moves and whatever clips it, with its `border-radius` and the
+/// per-corner radii. Draw it, or an element over it, translucent, so that the blur shows.
+/// A compositor that can't blur leaves the background as it is: bind the translucency to `active`
+/// to stay readable there. Blur needs the protocol `ext-background-effect-v1`, which Hyprland,
+/// niri, KWin and COSMIC implement and sway doesn't.
+///
+/// The blur follows the element before every frame: it is cut by the elements that clip it
+/// (`clip: true`, a `Flickable`), left out while the element or an ancestor isn't `visible`, and
+/// clamped to the window. It doesn't follow `opacity`: an element faded out blurs until it is
+/// `visible: false` or removed. A window without a `BlurArea` pays nothing. In a `PopupWindow` the
+/// area asks for blur on the popup's own surface, which not every compositor blurs.
+export component BlurArea inherits Rectangle {
+    /// Whether the compositor can blur the window's background.
+    out property <bool> active: BlurAreas.active;
+
+    init => {
+        BlurAreas.used = true;
+    }
+}
+
 /// The keyboard's state, the same in every window, set by the runtime, and the keys a config sends
 /// to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch
 /// button. The compositor reports the state only to the window that has the keyboard.
@@ -537,14 +549,6 @@ export component LayerWindow inherits Window {
     in property <PointerInput> pointer-input;
     /// The rectangles that take pointer input when `pointer-input` is `PointerInput.regions`.
     in property <[PointerRegion]> pointer-regions;
-    /// The rectangles whose background the compositor blurs, typically bound to the geometry of
-    /// the panels so they follow them. Draw the panel translucent there. Empty (the default) blurs
-    /// nothing; a compositor that can't blur (`blur-active` stays false) ignores them.
-    in property <[BlurRegion]> blur-regions;
-    /// Whether the compositor blurs the window's background now: it can, and `blur-regions` isn't
-    /// empty. Bind a panel's opacity to it to draw it translucent where blur works and opaque
-    /// where it doesn't. False while the window is hidden.
-    out property <bool> blur-active: Surface.blur-active;
     /// Keeps the screen from blanking or locking while the window is shown.
     in property <bool> inhibit-idle;
     /// Moves a keyboard cursor over the window's elements with the arrow keys (the controller's
@@ -645,7 +649,6 @@ export component LayerWindow inherits Window {
         Placement.keyboard-focus = root.keyboard-focus;
         Placement.pointer-input = root.pointer-input;
         Placement.pointer-regions = root.pointer-regions;
-        Placement.blur-regions = root.blur-regions;
         Placement.inhibit-idle = root.inhibit-idle;
         Placement.per-output = root.per-output;
         Placement.starts-hidden = root.starts-hidden;
@@ -670,7 +673,6 @@ export component LayerWindow inherits Window {
     changed keyboard-focus => { Placement.keyboard-focus = root.keyboard-focus; }
     changed pointer-input => { Placement.pointer-input = root.pointer-input; }
     changed pointer-regions => { Placement.pointer-regions = root.pointer-regions; }
-    changed blur-regions => { Placement.blur-regions = root.blur-regions; }
     changed inhibit-idle => { Placement.inhibit-idle = root.inhibit-idle; }
     changed shown-while => { Placement.shown-while = root.shown-while; }
     changed per-output => { Placement.per-output = root.per-output; }

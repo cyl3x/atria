@@ -1,7 +1,7 @@
 // The two questions the system asks the user: polkit's authentication and Bluetooth's pairing. Each is a card in
 // the middle of the output over the other windows, holding the keyboard while it asks; the agents that take the
 // requests live in `Agents`.
-import { Armed, Keyboard, KeyboardFocus, Layer, SecretField, Surface } from "@atria/lib.slint";
+import { Armed, BlurArea, Keyboard, KeyboardFocus, Layer, SecretField, Surface } from "@atria/lib.slint";
 import { Bluetooth, BluetoothRequestKind } from "@atria/bluetooth.slint";
 import { Polkit, PolkitPhase } from "@atria/polkit.slint";
 import { Settings } from "settings.slint";
@@ -52,7 +52,6 @@ component Detail inherits Rectangle {
 
 export component PolkitDialog inherits ShellWindow {
     namespace: "noctria-polkit";
-    blur-regions: Settings.transparency != "solid" ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }] : [];
     layer: Layer.overlay;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
@@ -92,12 +91,19 @@ export component PolkitDialog inherits ShellWindow {
             padding: Theme.shadow-bleed;
             opacity: Surface.visible ? 1 : 0;
             animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
-            frame := PanelFrame {
+            PanelFrame {
                 width: 440px * Settings.scale;
                 height: col.preferred-height;
                 accessible-role: tab-panel;
                 accessible-label: @tr("Authentication required");
                 accessible-id: "polkit";
+
+                BlurArea {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-xl;
+                    visible: Settings.transparency != "solid";
+                }
 
                 col := VerticalLayout {
                     padding: 20px * Settings.scale;
@@ -179,7 +185,6 @@ export component PolkitDialog inherits ShellWindow {
 
 export component PairingDialog inherits ShellWindow {
     namespace: "noctria-pairing";
-    blur-regions: Settings.transparency != "solid" ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }] : [];
     layer: Layer.overlay;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
@@ -221,12 +226,19 @@ export component PairingDialog inherits ShellWindow {
             padding: Theme.shadow-bleed;
             opacity: Surface.visible ? 1 : 0;
             animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
-            frame := PanelFrame {
+            PanelFrame {
                 width: 400px * Settings.scale;
                 height: col.preferred-height;
                 accessible-role: tab-panel;
                 accessible-label: @tr("Bluetooth pairing");
                 accessible-id: "pairing";
+
+                BlurArea {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-xl;
+                    visible: Settings.transparency != "solid";
+                }
 
                 col := VerticalLayout {
                     padding: 20px * Settings.scale;

@@ -14,7 +14,7 @@
 // ease-in-out-quad out), clipped by the window, so it grows out of the bar. A floating one fades and rises 12 px.
 // Both take the keyboard while shown, close on Escape and when the keyboard goes elsewhere, and hide each other
 // (the `group`). Open one with `Shell.toggle("noctria-my")`, which a widget does through `Actions`.
-import { ExclusiveZone, KeyboardFocus, Layer, Shell, Surface } from "@atria/lib.slint";
+import { BlurArea, ExclusiveZone, KeyboardFocus, Layer, Shell, Surface } from "@atria/lib.slint";
 import { Pref, Settings } from "settings.slint";
 import { Theme } from "theme.slint";
 import { ShellWindow } from "widgets/base.slint";
@@ -51,12 +51,6 @@ export component Panel inherits ShellWindow {
             right: self.align == PanelAlign.right ? self.ends - self.bleed : 0px }
         : { };
 
-    // a translucent frame is blurred where the compositor can; a floating one only while it is asked to show,
-    // since it fades out
-    blur-regions: Settings.transparency != "solid" && (root.attached || root.slid)
-        ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }]
-        : [];
-
     property <bool> focused: Surface.keyboard-focused;
     changed focused => { if !root.focused { Surface.hide(); } }
 
@@ -71,6 +65,15 @@ export component Panel inherits ShellWindow {
                 y: root.home;
                 width: root.panel-width;
                 height: root.panel-height;
+
+                // a translucent frame is blurred where the compositor can; a floating one only while it is asked
+                // to show, since it fades out
+                BlurArea {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-xl;
+                    visible: Settings.transparency != "solid" && (root.attached || root.slid);
+                }
                 @children
             }
         }
