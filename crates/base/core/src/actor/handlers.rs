@@ -245,16 +245,60 @@ macro_rules! handler {
 
 handler! {
     /// A handler that takes a value: an action, a call's result or a source's item. A method of
-    /// the actor, `fn(&mut self, T, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
+    /// the actor, `fn(&mut self, T, &mut Ctx<Self>)` (the `ctx` may be left out) or an `async fn`, that returns nothing or
     /// `Result<(), Self::Error>`. A closure names its parameters' types, so that it takes any
     /// borrow: `|actor: &mut Self, value: T, ctx: &mut Ctx<Self>|`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `{T}`",
-        label = "a handler here is `fn(&mut self, {T}, &mut Ctx<Self>)`, or an `async fn`",
+        label = "a handler here is `fn(&mut self, {T})` or `fn(&mut self, {T}, &mut Ctx<Self>)`, or an `async fn`",
         note = "it takes the value by value and returns nothing or `Result<(), <Error>>`; a \
                 closure names its parameters' types"
     )]
     Handler<T>['a](value: T => T)
+}
+
+/// The marker of a [`Handler`] that is a plain `fn` without the `ctx` argument.
+#[derive(Debug)]
+pub enum PlainNoCtx {}
+
+/// The marker of a [`Handler`] that is an `async fn` without the `ctx` argument.
+#[derive(Debug)]
+pub enum AsyncNoCtx {}
+
+impl<S: Actor, T: 'static, F, R> Handler<S, T, PlainNoCtx> for F
+where
+    F: Fn(&mut S, T) -> R + 'static,
+    R: Outcome<S::Error>,
+{
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
+    fn call<'a>(
+        &'a self,
+        actor: &'a mut S,
+        value: T,
+        ctx: &'a mut Ctx<S>,
+    ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
+        Box::pin(async move { self(actor, value).finish(ctx) })
+    }
+}
+
+impl<S: Actor, T: 'static, F, R> Handler<S, T, AsyncNoCtx> for F
+where
+    F: AsyncFn(&mut S, T) -> R + 'static,
+    R: Outcome<S::Error>,
+{
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
+    fn call<'a>(
+        &'a self,
+        actor: &'a mut S,
+        value: T,
+        ctx: &'a mut Ctx<S>,
+    ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
+        Box::pin(async move { self(actor, value).await.finish(ctx) })
+    }
 }
 
 handler! {
