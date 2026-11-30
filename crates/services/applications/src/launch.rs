@@ -439,10 +439,8 @@ mod tests {
         );
     }
 
-    /// A rough timing, printed with `--nocapture`: the assertion only guards against a search that
-    /// is far off the budget of a binding.
-    #[test]
-    fn five_hundred_applications_and_a_hundred_items_are_ranked_quickly() {
+    /// 500 applications: the load of the timing tests.
+    fn timed_applications() -> Vec<Application> {
         let words = [
             "Firefox",
             "Terminal",
@@ -451,7 +449,7 @@ mod tests {
             "Browser",
             "Player",
         ];
-        let applications: Vec<Application> = (0..500)
+        (0..500)
             .map(|number| {
                 let first = words[number % words.len()];
                 let second = words[(number / words.len()) % words.len()];
@@ -463,7 +461,14 @@ mod tests {
                 app.comment = format!("Does {first} things with {second} for everyone");
                 app.indexed(&[format!("{first}-keyword")])
             })
-            .collect();
+            .collect()
+    }
+
+    /// A rough timing, printed with `--nocapture`: the assertion only guards against a search that
+    /// is far off the budget of a binding.
+    #[test]
+    fn five_hundred_applications_and_a_hundred_items_are_ranked_quickly() {
+        let applications = timed_applications();
         let items: Vec<LaunchSearchItem> = (0..100)
             .map(|number| LaunchSearchItem {
                 detail: format!("/home/user/projects/work/project_{number}"),
@@ -497,5 +502,60 @@ mod tests {
         // the order of growth is far over either budget
         let budget_ms = if cfg!(debug_assertions) { 15 } else { 5 };
         assert!(each.as_millis() < budget_ms, "{each:?}");
+    }
+
+    /// As noctria's `/emo` and a launcher with `limit` 0 call it: 500 applications and 448 items,
+    /// every match returned, then the answer as the values a config sees. Printed with
+    /// `--nocapture`; the assertion guards the order of magnitude, a frame being 16 ms.
+    #[test]
+    fn every_match_of_five_hundred_applications_and_448_items_is_answered_quickly() {
+        let items: Vec<LaunchSearchItem> = (0..448)
+            .map(|number| LaunchSearchItem {
+                keywords: format!("smile happy face {number}"),
+                ..item(
+                    "emoji",
+                    &format!("e{number}"),
+                    &format!("grinning face {number}"),
+                )
+            })
+            .collect();
+        let state = state(timed_applications());
+        let mut ranker = Ranker::default();
+        let mut answers = 0;
+        let mut time = |label: &str, work: &mut dyn FnMut() -> usize| {
+            work();
+            let rounds: u32 = 20;
+            let fastest = (0..rounds)
+                .map(|_round| {
+                    let started = Instant::now();
+                    answers = work();
+                    started.elapsed()
+                })
+                .min()
+                .unwrap_or_default();
+            eprintln!("{label}: {fastest:?}, {answers} rows");
+            fastest
+        };
+        let texts = ["f", "fir", "face 4", "xyz", ""];
+        let mut worst = std::time::Duration::ZERO;
+        for text in texts {
+            let listed = time(&format!("rank {text:?}, limit 0"), &mut || {
+                ranker.rank(&state, &items, text, 0, NOW).len()
+            });
+            let converted = time(&format!("rank and convert {text:?}, limit 0"), &mut || {
+                let rows = ranker.rank(&state, &items, text, 0, NOW);
+                rows.iter().map(Shape::to_value).collect::<Vec<_>>().len()
+            });
+            worst = worst.max(listed).max(converted);
+        }
+        let arguments = time("the items as a call's arguments, 448", &mut || {
+            items
+                .iter()
+                .filter_map(|row| LaunchSearchItem::from_value(&row.to_value()))
+                .count()
+        });
+        // a debug build is several times slower than a release one
+        let budget_ms = if cfg!(debug_assertions) { 40 } else { 8 };
+        assert!(worst.max(arguments).as_millis() < budget_ms, "{worst:?}");
     }
 }
