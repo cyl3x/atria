@@ -364,6 +364,12 @@ fn window_row(
     }
 }
 
+/// The number a name starts with: `2` for `2: web`, none for `web`.
+fn leading_number(name: &str) -> Option<i32> {
+    let digits = name.len() - name.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    name.get(..digits)?.parse().ok()
+}
+
 /// `on_it` are the workspace's windows, the most recently focused first.
 fn workspace_row(state: &State, workspace: &WorkspaceReply, on_it: &[&WindowReply]) -> Workspace {
     // tiled windows by column and row, then floating ones by focus
@@ -381,17 +387,22 @@ fn workspace_row(state: &State, workspace: &WorkspaceReply, on_it: &[&WindowRepl
         .and_then(|output| state.outputs.get(output))
         .copied()
         .unwrap_or_default();
+    let name = workspace.name.clone().map_or_else(
+        || workspace.idx.to_string(),
+        |name| bounded_line(name, MAX_NAME_CHARS),
+    );
     Workspace {
         id: workspace_id(workspace.id),
-        name: workspace.name.clone().map_or_else(
-            || workspace.idx.to_string(),
-            |name| bounded_line(name, MAX_NAME_CHARS),
-        ),
-        number: Some(i32::from(workspace.idx)),
+        number: leading_number(&name),
+        name,
         output: workspace.output.clone().unwrap_or_default(),
         focused: workspace.is_focused,
         visible: workspace.is_active,
-        urgent: workspace.is_urgent || on_it.iter().any(|window| window.is_urgent),
+        urgent: workspace.is_urgent
+            || state
+                .windows
+                .iter()
+                .any(|window| window.workspace_id == Some(workspace.id) && window.is_urgent),
         front: workspace
             .active_window_id
             .filter(|id| on_it.iter().any(|window| window.id == *id))
@@ -408,17 +419,20 @@ fn workspace_row(state: &State, workspace: &WorkspaceReply, on_it: &[&WindowRepl
     }
 }
 
-/// The state as `Compositor` shows it.
-pub(crate) fn project(state: &State, registry: &Registry) -> CompositorState {
+/// The state as `Compositor` shows it. Without `with_windows` no window is listed, and the
+/// workspaces hold none and have no `front`: only what a window's urgency says of its workspace
+/// stays.
+pub(crate) fn project(state: &State, registry: &Registry, with_windows: bool) -> CompositorState {
     // the most recently focused first, and only the windows on a workspace niri lists
     let listed: Vec<&WindowReply> = state
         .focus_order
         .iter()
         .filter_map(|id| state.window(*id))
         .filter(|window| {
-            window
-                .workspace_id
-                .is_some_and(|id| state.has_workspace(id))
+            with_windows
+                && window
+                    .workspace_id
+                    .is_some_and(|id| state.has_workspace(id))
         })
         .collect();
     let (members, levels) = stack(state, &listed);
@@ -510,6 +524,43 @@ mod tests {
     }
 
     #[test]
+    fn the_number_is_what_the_name_starts_with_and_the_position_for_an_unnamed_workspace() {
+        let number = |name: Option<&str>, idx: u8| {
+            let mut state = State::default();
+            state.apply(Event::WorkspacesChanged(vec![WorkspaceReply {
+                id: 1,
+                idx,
+                name: name.map(str::to_owned),
+                output: Some("DP-1".into()),
+                ..WorkspaceReply::default()
+            }]));
+            project(&state, &Registry::default(), true).workspaces[0].number
+        };
+        assert_eq!(number(None, 3), Some(3));
+        assert_eq!(number(Some("web"), 2), None);
+        assert_eq!(number(Some("2: web"), 5), Some(2));
+        assert_eq!(number(Some("007"), 5), Some(7));
+        assert_eq!(number(Some("99999999999999"), 5), None);
+    }
+
+    #[test]
+    fn without_a_reader_no_window_is_listed_and_urgency_stays() {
+        let mut state = State::default();
+        state.apply(Event::WorkspacesChanged(vec![workspace(1)]));
+        let mut urgent = window(1, 1, false, true);
+        urgent.is_urgent = true;
+        state.apply(Event::WindowOpenedOrChanged(Box::new(urgent)));
+        let unread = project(&state, &Registry::default(), false);
+        assert!(unread.windows.is_empty());
+        assert!(unread.workspaces[0].windows.is_empty());
+        assert_eq!(unread.workspaces[0].front, None);
+        assert!(unread.workspaces[0].urgent);
+        let read = project(&state, &Registry::default(), true);
+        assert_eq!(read.windows.len(), 1);
+        assert_eq!(read.workspaces[0].windows.len(), 1);
+    }
+
+    #[test]
     fn a_focus_event_before_its_window_opens_still_puts_the_window_first_and_once() {
         let mut state = State::default();
         state.apply(Event::WorkspacesChanged(vec![workspace(1)]));
@@ -520,7 +571,7 @@ mod tests {
         state.apply(Event::WindowOpenedOrChanged(Box::new(window(
             2, 1, false, false,
         ))));
-        let projected = project(&state, &Registry::default());
+        let projected = project(&state, &Registry::default(), true);
         let ids: Vec<&str> = projected.windows.iter().map(|w| w.id.0.as_str()).collect();
         assert_eq!(ids, ["niri:2", "niri:1"]);
         assert!(projected.windows[0].focused);
@@ -535,7 +586,7 @@ mod tests {
             for event in events {
                 state.apply(event);
             }
-            let projected = project(&state, &Registry::default());
+            let projected = project(&state, &Registry::default(), true);
             let ids: HashSet<&WindowId> = projected.windows.iter().map(|w| &w.id).collect();
             prop_assert_eq!(ids.len(), projected.windows.len(), "a window twice");
             prop_assert!(projected.windows.iter().filter(|w| w.focused).count() <= 1);

@@ -24,19 +24,23 @@
 //!   keeps the variable ([`socket_from_environment`]).
 //! - **State:** workspaces, windows, their layouts, the keyboard layouts and the overview come from
 //!   the events alone, and are projected to [`CompositorState`](atria_compositor::CompositorState),
-//!   which wakes nobody while it is equal. Nothing is polled and no event is followed by a read,
+//!   which wakes nobody while it is equal. The state is kept whatever reads it, but the windows
+//!   are published only while a window reads them or calls `windows-of` or `front-of`; the
+//!   workspaces then hold no windows. Nothing is polled and no event is followed by a read,
 //!   except for the outputs: niri has no event for them, so `Outputs` is read again on
 //!   `WorkspacesChanged` and `ConfigLoaded`, and a scale change shows with the next of those.
 //! - **Window ids:** `niri:<id>`. The IPC doesn't give the `ext-foreign-toplevel-list` identifier,
 //!   so `Compositor.windows` and `Toplevels` don't meet by id on niri. A window without a workspace
 //!   (one that is being opened) isn't listed.
 //! - **Workspace ids:** niri's workspace id as text, which stays when workspaces are reordered. The
-//!   `number` is `idx`, the position on its output, and the name is niri's name, else `idx`. The
-//!   workspaces are listed by output, then `idx`; niri sends them in no order.
+//!   name is niri's name, else `idx`, the position on its output, and the `number` is what the
+//!   name starts with (`idx` for an unnamed one). The workspaces are listed by output, then
+//!   `idx`; niri sends them in no order.
 //! - **Focus order:** the windows by `WindowFocusChanged` in the order it arrived, as sway's. A
 //!   window that opens with the focus gets none, so its own flag moves the focus; closing the last
 //!   window of a workspace sends `WindowFocusChanged` without a window. The first state is ordered
-//!   by the focus timestamps.
+//!   by the focus timestamps on niri 25.11 and later; 25.08 has none, and its first state keeps
+//!   the order niri sends.
 //! - **Geometry:** a window's `x` and `y` are its position in the workspace view, relative to its
 //!   output, and `width` and `height` its tile's size. niri 26.04 gives a position only for
 //!   floating windows. A tiled one has its size, `x` and `y` 0 and `visible: false`, so that
