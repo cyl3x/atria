@@ -1,7 +1,5 @@
-//! The [`Power`] service, an actor: it follows the bus names of UPower and the power profiles
-//! daemon, mirrors the objects it reads, publishes the state made of what the mirror holds, sets
-//! the profile, and keeps the lease on it. What the windows place ([`PowerBatteryAlert`]) is
-//! declared by [`work_for`](atria_core::actor::Actor::work_for).
+//! The [`Power`] service: follows UPower and the power profiles daemon, publishes what they report
+//! as [`PowerState`], sets the profile and keeps a lease on it.
 //!
 //! **What holds the actor up:** a profile write goes to the daemon on a call of its own, so
 //! UPower's signals and the actions go on meanwhile; the writes queue in the actor, one in
@@ -14,10 +12,9 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::error_chain;
-use atria_dbus::{Bus, Changes, Mirror, Name, Owners, activate, wait_any};
+use atria_dbus::{Bus, Changes, Mirror, Name, Owners, activate, any_bus_name};
 use atria_lease::{Lease, Store};
 use tracing::{debug, warn};
 use zbus::OwnedObjectPath;
@@ -98,12 +95,15 @@ struct Written {
     then: After,
 }
 
-/// The power service. A run connects to the system bus, subscribes to the bus's news about the
-/// daemons' names, starts UPower through D-Bus activation where it's installed but not running,
-/// and reads every daemon that's on the bus. Then it reads again what each daemon's signals name,
-/// follows a daemon that leaves, restarts, or appears, and sets the profile. The power profiles
-/// daemon is never started: it conflicts with other power managers (TLP, auto-cpufreq), so one the
-/// user stopped stays stopped. Fails with:
+/// The power service.
+///
+/// A run connects to the system bus, follows the owners of the daemons' names, starts UPower
+/// through D-Bus activation where it's installed but not running, and reads every daemon that's on
+/// the bus. Then it reads again what each daemon's signals name, follows a daemon that leaves,
+/// restarts, or appears, and sets the profile. The power profiles daemon is never started: it
+/// conflicts with other power managers (TLP, auto-cpufreq), so one the user stopped stays stopped.
+///
+/// Fails with:
 ///
 /// - [`Error::NotRunning`] when neither daemon is on the bus at the start, and [`Error::Left`]
 ///   when the last of them leaves: [`Recovery::Unavailable`](atria_core::Recovery), until
@@ -134,13 +134,22 @@ impl std::fmt::Debug for Power {
     }
 }
 
-#[service(
-    state = PowerState,
-    view = PowerView,
-    activities(PowerBatteryAlert),
-    events(BatteryLow)
-)]
-impl Power {
+impl Service for Power {
+    const NAME: &'static str = "power";
+    type Config = Backends;
+    type State = PowerState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<PowerView>()
+            .action(Self::set_profile)
+            .action(Self::lease_profile)
+            .action(Self::release_profile)
+            .activity::<PowerBatteryAlert>()
+            .event::<BatteryLow>();
+    }
+
     async fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let bus = Bus::connect(&backends.system_bus)
             .await
@@ -181,12 +190,12 @@ impl Power {
 
     /// The owners of the daemons' names and the mirror, always; the lease's end while one is
     /// due; the battery alert while an element is placed.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("owners", |power| &mut power.owners, Self::owners_moved)
-            .stream("mirror", |power| &mut power.mirror, Self::mirror_changed)
+        work.events("owners", |power| &mut power.owners, Self::owners_moved)
+            .events("mirror", |power| &mut power.mirror, Self::mirror_changed)
             .at_wall("lease", self.lease_end(), Self::lease_due);
-        if let Some(alert) = demand.placed::<PowerBatteryAlert>() {
+        if let Some(alert) = needs.placed::<PowerBatteryAlert>() {
             work.hold_with(
                 "battery-alert",
                 alert.clone(),
@@ -197,15 +206,14 @@ impl Power {
         work
     }
 
-    async fn wait_for_backend(backends: &Backends, _cause: &Error) -> Result<(), Error> {
-        wait_any(&backends.system_bus, &NAMES)
-            .await
-            .map_err(Error::Bus)
+    fn retry_when(backends: &Backends, _cause: &Error) -> RetryWhen {
+        any_bus_name(&backends.system_bus, &NAMES)
     }
+}
 
+impl Power {
     /// A newer `SetProfile` replaces one that waits for the write in flight, so the profile ends
     /// at the last value.
-    #[action]
     async fn set_profile(&mut self, SetProfile { profile }: SetProfile, ctx: &mut Ctx<Self>) {
         if matches!(self.queued.back(), Some(Queued::Set(_))) {
             self.queued.pop_back();
@@ -215,7 +223,6 @@ impl Power {
         self.publish(ctx);
     }
 
-    #[action]
     async fn lease_profile(
         &mut self,
         LeaseProfile { profile, duration }: LeaseProfile,
@@ -229,15 +236,12 @@ impl Power {
         self.publish(ctx);
     }
 
-    #[action]
     async fn release_profile(&mut self, _: ReleaseProfile, ctx: &mut Ctx<Self>) {
         self.queued.push_back(Queued::Release);
         self.advance(ctx).await;
         self.publish(ctx);
     }
-}
 
-impl Power {
     /// Publishes the state, then warns when the battery fell below a wanted level.
     fn publish(&mut self, ctx: &mut Ctx<Self>) {
         ctx.publish(state(&self.mirror, &self.followed, self.lease.as_ref()));
@@ -247,7 +251,7 @@ impl Power {
     /// Emits the lowest level the placed elements want that the published battery fell below,
     /// if it did.
     fn warn(&mut self, ctx: &mut Ctx<Self>) {
-        let Some(alert) = ctx.demand().placed::<PowerBatteryAlert>() else {
+        let Some(alert) = ctx.needs().placed::<PowerBatteryAlert>() else {
             return;
         };
         let battery = ctx
@@ -273,7 +277,7 @@ impl Power {
 
     /// When the lease's end is to be waited for: while a daemon is there and no write is out,
     /// since `settle_lease` leaves an end that has come until then, and an end that stays due
-    /// would wake the actor at once, again and again. From the state alone: `work_for` reads no
+    /// would wake the actor at once, again and again. From the state alone: `work` reads no
     /// clock.
     fn lease_end(&self) -> Option<SystemTime> {
         if self.writing || self.lease.is_none() {
@@ -645,8 +649,7 @@ mod tests {
     use std::io;
     use std::sync::Arc;
 
-    use atria_core::actor::{Actor as _, Demand};
-
+    use atria_core::actor::Needs;
     use atria_headless_fakes::power::{Names, PowerProfiles};
     use atria_test_support::PrivateBus;
 
@@ -732,8 +735,8 @@ mod tests {
         let alert = PowerBatteryAlert {
             levels: vec![0.2, 0.1],
         };
-        // the hooks read the levels from the demand, as every handler can
-        ctx.set_demand(Demand::default().place(alert.clone()));
+        // the hooks read the levels from the needs, as every handler can
+        ctx.set_needs(&Needs::default().place(alert.clone()));
         power.alert_placed(&alert, &mut ctx);
         let lows: Vec<f64> = ctx.emitted::<BatteryLow>().map(|low| low.level).collect();
         assert_eq!(lows, [0.2]);
@@ -744,14 +747,14 @@ mod tests {
         power.alert_placed(&alert, &mut ctx);
         assert_eq!(ctx.emitted::<BatteryLow>().count(), 2);
         // without a placed element, a publish warns about nothing
-        ctx.set_demand(Demand::default());
+        ctx.set_needs(&Needs::default());
         power.alert_gone(&mut ctx);
         power.publish(&mut ctx);
         assert_eq!(ctx.emitted::<BatteryLow>().count(), 2);
     }
 
     #[tokio::test]
-    async fn work_for_waits_for_the_lease_end_the_state_holds_without_a_clock() {
+    async fn work_waits_for_the_lease_end_the_state_holds_without_a_clock() {
         let bus = PrivateBus::start();
         let (_daemon, _sets) = PowerProfiles::start(&bus.address, Names::Both, "balanced")
             .await
@@ -767,7 +770,7 @@ mod tests {
             Some(end),
         ));
         assert_eq!(
-            power.work_for(&Demand::default()).described(),
+            power.work(&Needs::default()).described(),
             ["owners", "mirror", "lease(at)"]
         );
         assert_eq!(power.lease_end(), Some(end));
@@ -776,30 +779,30 @@ mod tests {
         power.writing = false;
         power.lease = None;
         assert_eq!(
-            power.work_for(&Demand::default()).described(),
+            power.work(&Needs::default()).described(),
             ["owners", "mirror"]
         );
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let bus = PrivateBus::start();
         let (_daemon, _sets) = PowerProfiles::start(&bus.address, Names::Both, "balanced")
             .await
             .unwrap();
         let (mut power, mut ctx) = started(&bus).await;
         let alerting = |levels: &[f64]| {
-            Demand::default().place(PowerBatteryAlert {
+            Needs::default().place(PowerBatteryAlert {
                 levels: levels.to_vec(),
             })
         };
         // at rest: only what follows the backends
         assert_eq!(
-            power.work_for(&Demand::default()).described(),
+            power.work(&Needs::default()).described(),
             ["owners", "mirror"]
         );
         assert_eq!(
-            power.work_for(&alerting(&[0.2])).described(),
+            power.work(&alerting(&[0.2])).described(),
             [
                 "owners",
                 "mirror",
@@ -818,13 +821,13 @@ mod tests {
             .await;
         Ctx::settle(&mut power, &mut ctx).await.unwrap();
         assert_eq!(
-            power.work_for(&Demand::default()).described(),
+            power.work(&Needs::default()).described(),
             ["owners", "mirror", "lease(at)"]
         );
         power.release_profile(ReleaseProfile, &mut ctx).await;
         Ctx::settle(&mut power, &mut ctx).await.unwrap();
         assert_eq!(
-            power.work_for(&Demand::default()).described(),
+            power.work(&Needs::default()).described(),
             ["owners", "mirror"]
         );
     }
