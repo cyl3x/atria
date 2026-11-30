@@ -4131,6 +4131,9 @@ mod attempts;
 #[path = "e2e/blur.rs"]
 mod blur;
 
+#[path = "e2e/capture.rs"]
+mod capture;
+
 #[path = "e2e/faults.rs"]
 mod faults;
 

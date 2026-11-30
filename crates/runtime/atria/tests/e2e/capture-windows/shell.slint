@@ -1,0 +1,33 @@
+// A window's preview taken from `Compositor.windows` alone, for the test in tests/e2e/capture.rs:
+// nothing here reads `Toplevels`. Each window's row says the width of its picture, 0 while there is
+// none.
+// Test hooks: the `test-capture-windows` namespace and the `accessible-id`s.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Capture, CaptureKind } from "@atria/capture.slint";
+import { Compositor } from "@atria/compositor.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-capture-windows";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        Text {
+            text: Compositor.windows.length + " windows";
+            accessible-role: text;
+            accessible-id: "count";
+        }
+        for window in Compositor.windows: HorizontalLayout {
+            picture := Image {
+                source: Capture.preview({ kind: CaptureKind.toplevel, id: window.id }, 200px, 120px);
+                width: 50px;
+                height: 30px;
+            }
+            Text {
+                text: picture.source.width;
+                accessible-role: text;
+                accessible-id: "preview-" + window.title;
+            }
+        }
+    }
+}

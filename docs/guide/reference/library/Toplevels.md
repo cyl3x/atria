@@ -27,6 +27,6 @@ The windows the compositor lists, on any compositor with `ext-foreign-toplevel-l
 import { Toplevels } from "@atria/toplevels.slint";
 ```
 
-Shown in `examples/features/toplevels`, `examples/cytria`, `examples/gnotria`, `examples/noctria` and 4 more.
+Shown in `examples/features/toplevels`, `examples/cytria`, `examples/features/capture`, `examples/features/chooser` and 2 more.
 
 How-to: [A screen-share chooser](../../how-to/screen-share-chooser.md), [A taskbar](../../how-to/window-list.md).
