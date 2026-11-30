@@ -1,9 +1,9 @@
 //! The clock service: the time, published at every tick of `now`'s rate while a window reads it.
 
 use std::convert::Infallible;
+use std::future::{Future, ready};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 
 use crate::view::{ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, Parts};
 
@@ -12,22 +12,32 @@ use crate::view::{ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, Pa
 #[derive(Debug)]
 pub struct Clock;
 
-#[service(
-    state = ClockState,
-    view = ClockView,
-    functions(Format, Parts, FormatIn, Date, DaysInMonth)
-)]
-impl Clock {
-    fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Clock {
+    const NAME: &'static str = "clock";
+    type Config = ();
+    type State = ClockState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ClockView>()
+            .function::<Format, _>()
+            .function::<Parts, _>()
+            .function::<FormatIn, _>()
+            .function::<Date, _>()
+            .function::<DaysInMonth, _>();
+    }
+
+    fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(ClockState::current());
-        Ok(Self)
+        ready(Ok(Self))
     }
 
     /// A timer at the rate the windows read `now` at, on the wall clock's multiples of it; none
     /// while nothing reads it.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if let Some(rate) = demand.rate(ClockView::NOW) {
+        if let Some(rate) = needs.rate(ClockView::NOW) {
             work.every("tick", rate, Self::tick);
         }
         work
@@ -45,7 +55,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Demand;
     use atria_core::definition::{Callable, Demanded, Service as _, Value, check_generated};
     use atria_core::until_next;
     use atria_test_support::{Running, until};
@@ -54,9 +64,9 @@ mod tests {
 
     use super::*;
 
-    fn reading(rate: Option<Duration>) -> DemandOf<Clock> {
-        rate.map_or_else(Demand::default, |rate| {
-            Demand::default().read_every(ClockView::NOW, rate)
+    fn reading(rate: Option<Duration>) -> Needs<Clock> {
+        rate.map_or_else(Needs::default, |rate| {
+            Needs::default().read_every(ClockView::NOW, rate)
         })
     }
 
@@ -83,13 +93,13 @@ mod tests {
     }
 
     #[test]
-    fn work_for_is_a_table_of_demand() {
+    fn work_is_a_table_of_needs() {
         for (rate, expected) in [
             (None, vec![]),
             (Some(Duration::from_secs(60)), vec!["tick[()](60s, ())"]),
             (Some(Duration::from_secs(1)), vec!["tick[()](1s, ())"]),
         ] {
-            assert_eq!(Clock.work_for(&reading(rate)).described(), expected);
+            assert_eq!(Clock.work(&reading(rate)).described(), expected);
         }
     }
 
@@ -160,7 +170,7 @@ mod tests {
                 let mut running = Running::<Clock>::start(());
                 running
                     .mailbox
-                    .demand(reading(Some(Duration::from_secs(60))));
+                    .demand(reading(Some(Duration::from_secs(60))).raw().clone());
                 running.until_available().await;
                 let first = running.snapshot.borrow_and_update().now;
                 assert!(
@@ -172,13 +182,13 @@ mod tests {
 
                 running
                     .mailbox
-                    .demand(reading(Some(Duration::from_secs(1))));
+                    .demand(reading(Some(Duration::from_secs(1))).raw().clone());
                 let second = until(&mut running.snapshot, |clock| clock.now > first).await;
                 until(&mut running.snapshot, |clock| clock.now > second.now).await;
 
                 running
                     .mailbox
-                    .demand(reading(Some(Duration::from_secs(60))));
+                    .demand(reading(Some(Duration::from_secs(60))).raw().clone());
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 running.snapshot.borrow_and_update();
                 assert!(
