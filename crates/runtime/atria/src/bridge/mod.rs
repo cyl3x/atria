@@ -670,7 +670,7 @@ impl Window {
 /// Whether `value` can be an argument of the Slint type `ty`, as far as its kind says.
 fn fits(ty: &str, value: &Value) -> bool {
     match ty {
-        "int" | "float" | "duration" | "length" => matches!(value, Value::Number(_)),
+        "int" | "float" | "duration" | "length" | "angle" => matches!(value, Value::Number(_)),
         "string" => matches!(value, Value::String(_)),
         "bool" => matches!(value, Value::Bool(_)),
         _ if ty.starts_with('[') => matches!(value, Value::Model(_)),

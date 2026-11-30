@@ -297,6 +297,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SessionAction`](SessionAction.md): An action and whether the machine lets the user take it.
 - [`Session`](Session.md): The machine's power actions.
 
+## shapes.slint
+
+- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, so that a config draws gauges, rings and graphs with a `Path` of its own and keeps the stroke, fill and animation itself.
+
 ## sources.slint
 
 - [`SourceUserDirs`](SourceUserDirs.md): The user's well-known directories, as absolute paths.
