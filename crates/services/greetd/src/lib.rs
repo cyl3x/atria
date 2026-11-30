@@ -40,7 +40,7 @@
 //!   runtime exits, so greetd starts the session at once. The service remembers the choice
 //!   before it publishes `started`.
 //! - **Recovery:** no `$GREETD_SOCK`, or a socket that doesn't exist, is `Unavailable` for good
-//!   (`wait_for_backend` never resolves): greetd creates its socket before it starts the greeter.
+//!   (`retry_when` is `never`): greetd creates its socket before it starts the greeter.
 //!   Everything else is `Retry`; a login under way is lost, as greetd cancels it when the
 //!   connection closes, and the next run starts `idle`. While the service is unavailable the
 //!   global shows nothing, the users and sessions included.
