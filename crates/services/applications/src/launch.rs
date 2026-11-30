@@ -45,6 +45,9 @@ pub struct LaunchSearchItem {
 /// applications: one that calls `search` does, as one that reads `Applications.applications` or
 /// calls `Applications.search` does (the two together are one read).
 ///
+/// `search-items` ranks `items` alone and doesn't want the applications read: a launcher view of
+/// the config's own kinds, such as emoji or session actions, doesn't pay for the desktop entries.
+///
 /// `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
 /// is answered at once, from the applications as last read, and ranks them together with `items`
 /// by the title first (an exact match, then a prefix, then the start of a word) and then by the
@@ -89,6 +92,19 @@ pub(crate) struct Search {
     pub limit: i32,
 }
 
+/// `items` alone, ranked for `text` as `search` ranks them: best first, at most `limit` of them
+/// (0 for all). The applications aren't in the list, and a call of this doesn't want them read.
+#[derive(Debug, Clone, PartialEq, Eq, Query)]
+#[query(answer = Vec<LaunchSearchItem>)]
+pub(crate) struct SearchItems {
+    /// What the user typed.
+    pub text: String,
+    /// The config's own items.
+    pub items: Vec<LaunchSearchItem>,
+    /// How many to return at most; 0 for all.
+    pub limit: i32,
+}
+
 /// What `LaunchSearch.search` keeps between calls: the matcher's buffers.
 #[derive(Debug, Default)]
 pub struct LaunchContext {
@@ -113,6 +129,23 @@ impl FunctionOver<ApplicationsState, LaunchContext> for Search {
     }
 }
 
+impl FunctionOver<ApplicationsState, LaunchContext> for SearchItems {
+    fn answer_over(
+        &self,
+        state: &ApplicationsState,
+        context: &LaunchContext,
+    ) -> Vec<LaunchSearchItem> {
+        let limit = usize::try_from(self.limit).unwrap_or_default();
+        context.ranker.borrow_mut().rank_items(
+            state,
+            &self.items,
+            &self.text,
+            limit,
+            history::now(),
+        )
+    }
+}
+
 /// Something to rank, by reference to where it lives.
 enum Candidate<'a> {
     Application(&'a Application),
@@ -134,9 +167,33 @@ impl Ranker {
         limit: usize,
         now: i64,
     ) -> Vec<LaunchSearchItem> {
+        self.rank_over(state, &state.applications, items, text, limit, now)
+    }
+
+    /// `items` alone, ranked as [`Self::rank`] ranks them with the applications.
+    fn rank_items(
+        &mut self,
+        state: &ApplicationsState,
+        items: &[LaunchSearchItem],
+        text: &str,
+        limit: usize,
+        now: i64,
+    ) -> Vec<LaunchSearchItem> {
+        self.rank_over(state, &[], items, text, limit, now)
+    }
+
+    fn rank_over(
+        &mut self,
+        state: &ApplicationsState,
+        applications: &[Application],
+        items: &[LaunchSearchItem],
+        text: &str,
+        limit: usize,
+        now: i64,
+    ) -> Vec<LaunchSearchItem> {
         let text = text.trim();
         let pattern = fuzzy::pattern(text);
-        let applications = state.applications.iter().map(Candidate::Application);
+        let applications = applications.iter().map(Candidate::Application);
         let own = items.iter().map(Candidate::Item);
         let mut ranked: Vec<(Tier, f64, Candidate<'_>)> = applications
             .chain(own)
@@ -405,6 +462,37 @@ mod tests {
         assert_eq!(ranked(&state, &items, "work plat", 0), ["code:/p"]);
         assert_eq!(ranked(&state, &items, "vis code", 0), ["applications:code"]);
         assert_eq!(ranked(&state, &items, "zzzz", 0), Vec::<String>::new());
+    }
+
+    #[test]
+    fn items_alone_rank_as_they_do_with_the_applications() {
+        let mut counted = state(vec![application("fox", "Firefox Tools")]);
+        counted
+            .items
+            .record(&history::item_key("code", "b"), NOW - DAY);
+        let items = [
+            item("code", "a", "Firefox Alpha"),
+            item("code", "b", "Firefox Beta"),
+            item("code", "c", "Other"),
+        ];
+        let alone = Ranker::default().rank_items(&counted, &items, "firefox", 0, NOW);
+        let with = Ranker::default().rank(&counted, &items, "firefox", 0, NOW);
+        assert_eq!(
+            alone.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert_eq!(
+            with.into_iter()
+                .filter(|row| row.source != APPLICATIONS_SOURCE)
+                .collect::<Vec<_>>(),
+            alone
+        );
+        assert_eq!(
+            Ranker::default()
+                .rank_items(&counted, &items, "", 1, NOW)
+                .len(),
+            1
+        );
     }
 
     #[test]
