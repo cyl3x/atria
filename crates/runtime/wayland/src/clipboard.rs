@@ -137,8 +137,8 @@ impl Clipboard {
         self.device.is_some() && self.manager.data_device_manager().version() >= 3
     }
 
-    /// Starts a drag of `types` for `serial` from `origin`, with `icon` under the pointer; the
-    /// source it made. `None` without a data device.
+    /// Starts a drag of `types` for `serial` from `origin`, with `icon` under the pointer, and
+    /// returns its source. `None` without a data device.
     ///
     /// The source gets its actions where it is made: sctk's `DragSource::set_actions` sends the
     /// request twice, which a compositor answers by ending the connection.

@@ -86,7 +86,8 @@ impl ShmTarget {
         }
     }
 
-    /// Whether the buffer for the next frame is free. The first frame's buffers don't exist yet.
+    /// Whether the buffer for the next frame is free; before the first frame, which makes the
+    /// buffers, it is.
     pub(crate) fn is_free(&self) -> bool {
         self.buffers
             .borrow_mut()
@@ -97,7 +98,8 @@ impl ShmTarget {
             })
     }
 
-    /// Drops the buffers when `size` is new: the next frame makes ones of that size.
+    /// Whether `size` is new, in which case it drops the buffers: the next frame makes ones of
+    /// that size.
     pub(crate) fn resize(&self, size: PhysicalSize) -> bool {
         if self.size.replace(size) == size {
             return false;
@@ -111,8 +113,13 @@ impl ShmTarget {
         self.next.set(0);
     }
 
-    /// Draws what changed into the next buffer and commits it with its damage. `false` when
-    /// there's nothing to draw into: a size of 0, or buffers that couldn't be made.
+    /// Draws what changed into the next buffer and commits it with its damage. `Ok(false)` when
+    /// nothing was drawn: the size is 0, the compositor still holds the buffer, or it can't be
+    /// attached.
+    ///
+    /// # Errors
+    ///
+    /// When the buffers can't be made.
     pub(crate) fn present(
         &self,
         shm: &Shm,

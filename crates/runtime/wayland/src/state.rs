@@ -131,7 +131,7 @@ struct Surface {
     /// The number of the frame whose callback tells a waiter it was presented, where the
     /// compositor has no `wp_presentation`.
     followed: Option<u64>,
-    /// Made with the first non-empty blur region of the window; layer surfaces and toplevels only.
+    /// Made with the first non-empty blur region of the window; none for a lock surface.
     blur: Option<ExtBackgroundEffectSurfaceV1>,
 }
 
@@ -196,19 +196,20 @@ impl Surface {
         matches!(&self.role, Role::Popup(role) if role.popup == *popup)
     }
 
-    /// Whether this is a popup of `parent` that takes keys: not a tooltip.
     /// Whether a configure for the size last asked for is awaited: drawing now would commit a
     /// buffer of the old size, and the configure draws again.
     fn resizing(&self) -> bool {
         matches!(&self.role, Role::Layer(role) if role.resize_until.is_some())
     }
 
+    /// Whether this is a popup of `parent` that takes keys: not a tooltip.
     fn takes_keys_over(&self, parent: &Self) -> bool {
         matches!(&self.role, Role::Popup(role) if !role.tooltip && role.parent == *parent.wl_surface())
     }
 
-    /// Size and scale to Slint, the EGL window, and the viewport or buffer scale. Whether the
-    /// exclusive zone sent with them differs from the last one sent.
+    /// Applies the size and scale to Slint, the renderer's target and the viewport or buffer
+    /// scale, and sends a layer surface's exclusive zone. Whether that zone differs from the last
+    /// one sent.
     fn apply_geometry(&self, window: &LayerWindow) -> bool {
         let (width, height) = self.size;
         let physical = PhysicalSize::new(
@@ -858,7 +859,8 @@ impl State {
         }
     }
 
-    /// Asks for the size the content wants now; the next configure applies it.
+    /// Asks for what the content wants now: a layer surface its size, which the next configure
+    /// applies; a toplevel its title and size limits; a popup its place.
     fn fit(&mut self, weak: &Weak<LayerWindow>) {
         let Some(window) = weak.upgrade() else { return };
         let Some(surface) = self.surfaces.iter_mut().find(|surface| surface.shows(weak)) else {

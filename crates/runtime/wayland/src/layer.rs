@@ -144,11 +144,10 @@ pub enum ExclusiveZone {
 }
 
 impl ExclusiveZone {
-    /// The protocol value for a surface of `size` (logical) with `anchor`: -1 for [`Ignore`],
-    /// 0 for [`Respect`].
-    ///
-    /// [`Ignore`]: Self::Ignore
-    /// [`Respect`]: Self::Respect
+    /// The protocol value for a surface of `size` (logical) with `anchor`: -1 for
+    /// [`Ignore`](Self::Ignore), 0 for [`Respect`](Self::Respect), the zone for
+    /// [`Reserve`](Self::Reserve), and for [`Auto`](Self::Auto) the depth along the anchored edge,
+    /// 0 where that edge is ambiguous.
     #[must_use]
     pub fn value(self, anchor: Anchor, size: (u32, u32)) -> i32 {
         match self {

@@ -52,8 +52,8 @@ impl<W: PartialEq> TouchTyping<W> {
     }
 
     /// A finger lifted on `window`, after Slint handled the touch. `takes_keyboard` is false for a
-    /// window whose keyboard focus is `none` (an on-screen keyboard's own), whose taps change
-    /// nothing; `field` is the kind of the text field that has the window's focus, if any.
+    /// window whose keyboard interactivity is `none` (an on-screen keyboard's own), whose taps
+    /// change nothing; `field` is the kind of the text field that has the window's focus, if any.
     pub(crate) fn touch_ended(
         &mut self,
         window: W,

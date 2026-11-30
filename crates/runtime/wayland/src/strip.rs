@@ -116,7 +116,8 @@ pub(crate) fn strip_size(anchor: Anchor, edge: Edge, extent: u32, thickness: u32
     anchor.requested_size(preferred)
 }
 
-/// A strip while it exists: dropping it removes the surface. UI thread only.
+/// A strip while it exists: dropping it queues the removal of its surface, which the event loop
+/// carries out. UI thread only.
 #[must_use = "the strip goes when this is dropped"]
 pub struct RevealStrip {
     pub(crate) id: u64,
