@@ -4,10 +4,11 @@
 //! an `async fn`.
 
 use std::any::{Any, TypeId, type_name};
+use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
-use super::Reports;
 use super::{Actor, Ctx, LocalBoxFuture, ProcessEvent, short_name};
 use crate::definition::Call;
 
@@ -159,25 +160,6 @@ pub enum Plain {}
 #[derive(Debug)]
 pub enum Async {}
 
-/// The marker of a plain `fn` that leaves out an argument of type `()`: the hook of a keyed item
-/// whose key or params are `()` takes nothing for them, rather than a `&()` that clippy's
-/// `trivially_copy_pass_by_ref` refuses.
-#[derive(Debug)]
-pub enum PlainUnit {}
-
-/// The marker of an `async fn` that leaves out an argument of type `()` ([`PlainUnit`]).
-#[derive(Debug)]
-pub enum AsyncUnit {}
-
-/// The marker of a plain `fn` of a held item whose key is `()`: it takes the params alone. Apart
-/// from [`PlainUnit`], which leaves out unit params, so the two never overlap.
-#[derive(Debug)]
-pub enum PlainUnitKey {}
-
-/// The marker of an `async fn` of a held item whose key is `()` ([`PlainUnitKey`]).
-#[derive(Debug)]
-pub enum AsyncUnitKey {}
-
 /// Declares a handler trait for one shape of arguments, with its two implementations: a plain
 /// `Fn` ([`Plain`]) and an `AsyncFn` ([`Async`]). The marker keeps them apart, so one method takes
 /// both kinds.
@@ -243,17 +225,64 @@ macro_rules! handler {
 }
 
 handler! {
-    /// A handler that takes a value: an action, a call's result or a source's item. A method of
-    /// the actor, `fn(&mut self, T, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
-    /// `Result<(), Self::Error>`. A closure names its parameters' types, so that it takes any
-    /// borrow: `|actor: &mut Self, value: T, ctx: &mut Ctx<Self>|`.
+    /// A handler that takes a value: an action, a call's result or an event source's item.
+    ///
+    /// A method of the actor, `fn(&mut self, T, &mut Ctx<Self>)` (the `ctx` may be left out) or an
+    /// `async fn`, that returns nothing or `Result<(), Self::Error>`. It runs on the actor, one at a
+    /// time, when its value arrives; an `async fn` holds the actor until it returns, so no other
+    /// action, item or call result is handled meanwhile. A closure names its parameters' types, so
+    /// that it takes any borrow: `|actor: &mut Self, value: T, ctx: &mut Ctx<Self>|`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `{T}`",
-        label = "a handler here is `fn(&mut self, {T}, &mut Ctx<Self>)`, or an `async fn`",
+        label = "a handler here is `fn(&mut self, {T})` or `fn(&mut self, {T}, &mut Ctx<Self>)`, or an `async fn`",
         note = "it takes the value by value and returns nothing or `Result<(), <Error>>`; a \
                 closure names its parameters' types"
     )]
     Handler<T>['a](value: T => T)
+}
+
+/// The marker of a [`Handler`] that is a plain `fn` without the `ctx` argument.
+#[derive(Debug)]
+pub enum PlainNoCtx {}
+
+/// The marker of a [`Handler`] that is an `async fn` without the `ctx` argument.
+#[derive(Debug)]
+pub enum AsyncNoCtx {}
+
+impl<S: Actor, T: 'static, F, R> Handler<S, T, PlainNoCtx> for F
+where
+    F: Fn(&mut S, T) -> R + 'static,
+    R: Outcome<S::Error>,
+{
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
+    fn call<'a>(
+        &'a self,
+        actor: &'a mut S,
+        value: T,
+        ctx: &'a mut Ctx<S>,
+    ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
+        Box::pin(async move { self(actor, value).finish(ctx) })
+    }
+}
+
+impl<S: Actor, T: 'static, F, R> Handler<S, T, AsyncNoCtx> for F
+where
+    F: AsyncFn(&mut S, T) -> R + 'static,
+    R: Outcome<S::Error>,
+{
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
+    fn call<'a>(
+        &'a self,
+        actor: &'a mut S,
+        value: T,
+        ctx: &'a mut Ctx<S>,
+    ) -> LocalBoxFuture<'a, Result<(), S::Error>> {
+        Box::pin(async move { self(actor, value).await.finish(ctx) })
+    }
 }
 
 handler! {
@@ -269,8 +298,8 @@ handler! {
 }
 
 handler! {
-    /// A handler that takes a reference: a keyed timer's tick with its params, or a keyed item's
-    /// stop with its key. `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns
+    /// A handler that takes a reference: a timer's tick with its params or its key, or a held
+    /// item's start with its params or its key, or its stop with its key. `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns
     /// nothing or `Result<(), Self::Error>`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `&{X}`",
@@ -278,18 +307,6 @@ handler! {
         note = "it returns nothing or `Result<(), <Error>>`"
     )]
     HookWith<X>['a](value: &'a X => &X)
-}
-
-handler! {
-    /// A handler that takes a key and params: a keyed held item's start or update.
-    /// `fn(&mut self, &K, &P, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
-    /// `Result<(), Self::Error>`.
-    #[diagnostic::on_unimplemented(
-        message = "`{Self}` isn't a handler of `&{K}` and `&{P}`",
-        label = "a handler here is `fn(&mut self, &{K}, &{P}, &mut Ctx<Self>)`, or an `async fn`",
-        note = "it returns nothing or `Result<(), <Error>>`"
-    )]
-    KeyedHook<K, P>['a](key: &'a K => &K, params: &'a P => &P)
 }
 
 handler! {
@@ -315,6 +332,13 @@ handler! {
             names its parameters' types"
 )]
 pub trait OnceHandler<S: Actor, T, M>: 'static {
+    /// Whether it reports its action's attempt ([`Outcome::REPORTS`]): a call whose result it
+    /// handles then carries the attempt of the action that made the call.
+    const REPORTS: bool = false;
+
+    /// The reason its attempts fail with ([`Outcome::Reason`]).
+    type Reason: 'static;
+
     /// Calls the handler.
     fn call<'a>(
         self,
@@ -329,6 +353,9 @@ where
     F: FnOnce(&mut S, T, &mut Ctx<S>) -> R + 'static,
     R: Outcome<S::Error>,
 {
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
     fn call<'a>(
         self,
         actor: &'a mut S,
@@ -345,6 +372,9 @@ where
     F: AsyncFnOnce(&mut S, T, &mut Ctx<S>) -> R + 'static,
     R: Outcome<S::Error>,
 {
+    const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
+    type Reason = <R as Outcome<S::Error>>::Reason;
+
     fn call<'a>(
         self,
         actor: &'a mut S,
@@ -354,58 +384,6 @@ where
         Box::pin(async move { self(actor, value, &mut *ctx).await.finish(ctx) })
     }
 }
-
-/// Implements a handler trait whose argument of type `()` a function leaves out (`$plain` and
-/// `$async`, the markers): `$trait_args` are the trait's arguments after the actor, `$kept` what
-/// the function takes besides the actor and the context.
-macro_rules! without_unit {
-    (
-        $name:ident[$($trait_arg:ty),*]<$($param:ident),*>[$lt:lifetime]
-        ($($arg:ident: $arg_ty:ty),*) keeps ($($kept:ident: $fn_ty:ty),*) as $plain:ident, $async:ident
-    ) => {
-        impl<S: Actor, $($param: 'static,)* F, R> $name<S, $($trait_arg,)* $plain> for F
-        where
-            F: Fn(&mut S, $($fn_ty,)* &mut Ctx<S>) -> R + 'static,
-            R: Outcome<S::Error>,
-        {
-            const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
-            type Reason = <R as Outcome<S::Error>>::Reason;
-
-            fn call<$lt>(
-                &$lt self,
-                actor: &$lt mut S,
-                $($arg: $arg_ty,)*
-                ctx: &$lt mut Ctx<S>,
-            ) -> LocalBoxFuture<$lt, Result<(), S::Error>> {
-                Box::pin(async move { self(actor, $($kept,)* &mut *ctx).finish(ctx) })
-            }
-        }
-
-        impl<S: Actor, $($param: 'static,)* F, R> $name<S, $($trait_arg,)* $async> for F
-        where
-            F: AsyncFn(&mut S, $($fn_ty,)* &mut Ctx<S>) -> R + 'static,
-            R: Outcome<S::Error>,
-        {
-            const REPORTS: bool = <R as Outcome<S::Error>>::REPORTS;
-            type Reason = <R as Outcome<S::Error>>::Reason;
-
-            fn call<$lt>(
-                &$lt self,
-                actor: &$lt mut S,
-                $($arg: $arg_ty,)*
-                ctx: &$lt mut Ctx<S>,
-            ) -> LocalBoxFuture<$lt, Result<(), S::Error>> {
-                Box::pin(async move { self(actor, $($kept,)* &mut *ctx).await.finish(ctx) })
-            }
-        }
-    };
-}
-
-// a unit-keyed timer's stop, and a timer's tick with unit params
-without_unit!(HookWith[()]<>['a](_unit: &'a ()) keeps () as PlainUnit, AsyncUnit);
-// a keyed held item's start and update without params, or without a key
-without_unit!(KeyedHook[K, ()]<K>['a](key: &'a K, _unit: &'a ()) keeps (key: &K) as PlainUnit, AsyncUnit);
-without_unit!(KeyedHook[(), P]<P>['a](_unit: &'a (), params: &'a P) keeps (params: &P) as PlainUnitKey, AsyncUnitKey);
 
 /// A handler with its action type erased.
 trait Erased<S: Actor> {
@@ -452,11 +430,14 @@ impl<S: Actor> Entry<S> {
     }
 }
 
-/// The action handlers of an actor, by action type: what [`Actor::handlers`] fills. The
-/// `#[service]` macro writes the calls; a service without it calls the methods itself. A second
-/// handler for one action type replaces the first.
+/// The action handlers of an actor, by action type: what [`Actor::handlers`] fills. A service
+/// fills it through its [`Surface`](super::Surface); an actor without a surface calls the
+/// methods itself. A second handler for one action type replaces the first.
 pub struct Handlers<S: Actor> {
     actions: Vec<Entry<S>>,
+    /// The events a surface declares: what [`Ctx::emit`] checks against. `None` for a table
+    /// without a surface.
+    events: Option<Arc<HashSet<TypeId>>>,
 }
 
 impl<S: Actor> fmt::Debug for Handlers<S> {
@@ -470,11 +451,26 @@ impl<S: Actor> fmt::Debug for Handlers<S> {
 impl<S: Actor> Handlers<S> {
     /// The table of `S`.
     pub(crate) fn of() -> Self {
-        let mut handlers = Self {
-            actions: Vec::new(),
-        };
+        let mut handlers = Self::empty();
         S::handlers(&mut handlers);
         handlers
+    }
+
+    pub(super) const fn empty() -> Self {
+        Self {
+            actions: Vec::new(),
+            events: None,
+        }
+    }
+
+    /// Takes the events the surface declares.
+    pub(super) fn declare_events(&mut self, events: HashSet<TypeId>) {
+        self.events = Some(Arc::new(events));
+    }
+
+    /// The events the surface declares, when there is one.
+    pub(super) fn events(&self) -> Option<Arc<HashSet<TypeId>>> {
+        self.events.clone()
     }
 
     /// Handles actions of type `A` with `handler`, a method `fn(&mut self, A, &mut Ctx<Self>)`
@@ -485,19 +481,6 @@ impl<S: Actor> Handlers<S> {
         handler: H,
     ) -> &mut Self {
         self.insert::<A>(Box::new(Typed::<A, H, M>(handler, PhantomData)))
-    }
-
-    /// As [`action`](Self::action), for an action of a global whose attempts fail with `F`: what
-    /// `#[service]` registers. A handler that reports an attempt fails with `F`, or the service
-    /// doesn't compile.
-    pub fn reporting<A: ActionType, F, H: Handler<S, A, M>, M: 'static>(
-        &mut self,
-        handler: H,
-    ) -> &mut Self
-    where
-        <H as Handler<S, A, M>>::Reason: Reports<F>,
-    {
-        self.action::<A, H, M>(handler)
     }
 
     fn insert<A: ActionType>(&mut self, handler: Box<dyn Erased<S>>) -> &mut Self {

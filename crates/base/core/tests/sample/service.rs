@@ -496,7 +496,6 @@ impl Sample {
         if let Some(hold) = demand.placed::<SampleHold>() {
             work.every_with(
                 "hold",
-                (),
                 hold.linger.max(Duration::from_secs(1)),
                 hold.clone(),
                 Self::hold,
@@ -506,8 +505,7 @@ impl Sample {
             work.held("server", Self::serve, Self::unserve);
         }
         for lookup in demand.queries::<Lookup>() {
-            // without params, its start leaves them out
-            work.held_with("lookup", lookup.clone(), (), Self::look_up, Self::forget);
+            work.hold_for("lookup", lookup.clone(), Self::look_up, Self::forget);
         }
         work
     }

@@ -349,10 +349,9 @@ impl Bluetooth {
             work.held("discovery", Self::start_discovery, Self::stop_discovery);
         }
         if demand.placed::<BluetoothPairingAgent>().is_some() {
-            work.held_with(
+            work.hold_for(
                 "agent",
                 self.bluez.clone(),
-                (),
                 Self::register_agent,
                 Self::unregister_agent,
             );

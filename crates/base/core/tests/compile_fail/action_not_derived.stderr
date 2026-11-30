@@ -15,37 +15,28 @@ help: the trait `Callback` is implemented for `Rescan`
    |
 23 | #[derive(Action)]
    |          ^^^^^^
-   = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: `Plain` isn't an action
-  --> tests/compile_fail/action_not_derived.rs:43:28
+note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
+  --> src/actor/service.rs
    |
-43 |     fn plain(&mut self, _: Plain) {}
-   |                            ^^^^^ an action handler takes its action by value
-   |
-help: the trait `ActionType` is not implemented for `Plain`
-  --> tests/compile_fail/action_not_derived.rs:28:1
-   |
-28 | struct Plain;
-   | ^^^^^^^^^^^^
-   = note: an action is a type of its own that implements `ActionType` (`#[derive(Action)]`)
-help: the trait `ActionType` is implemented for `Rescan`
-  --> tests/compile_fail/action_not_derived.rs:23:10
-   |
-23 | #[derive(Action)]
-   |          ^^^^^^
-note: required by a bound in `Handlers::<S>::action`
-  --> src/actor/handlers.rs
-   |
-   |     pub fn action<A: ActionType, H: Handler<S, A, M>, M: 'static>(
-   |                      ^^^^^^^^^^ required by this bound in `Handlers::<S>::action`
+   |     pub fn action<A, H, M>(mut self, handler: H) -> Self
+   |            ------ required by a bound in this associated function
+   |     where
+   |         A: Callback,
+   |            ^^^^^^^^ required by this bound in `Global::<'a, S, V, R>::action`
    = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Plain` isn't an action with a callback
-  --> tests/compile_fail/action_not_derived.rs:43:28
+  --> tests/compile_fail/action_not_derived.rs:32:30
    |
-43 |     fn plain(&mut self, _: Plain) {}
-   |                            ^^^^^ unsatisfied trait bound
+32 |   #[service(state = (), view = ProbeView)]
+   |  ______________________________^
+33 | | impl Probe {
+34 | |     async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+35 | |         Ok(Self)
+...  |
+42 | |     #[action]
+43 | |     fn plain(&mut self, _: Plain) {}
+   | |________________________________^ unsatisfied trait bound
    |
 help: the trait `Callback` is not implemented for `Plain`
   --> tests/compile_fail/action_not_derived.rs:28:1
@@ -58,9 +49,4 @@ help: the trait `Callback` is implemented for `Rescan`
    |
 23 | #[derive(Action)]
    |          ^^^^^^
-note: required by a bound in `GlobalDef::action`
-  --> src/definition/mod.rs
-   |
-   |     pub fn action<A: Callback>(mut self) -> Self {
-   |                      ^^^^^^^^ required by this bound in `GlobalDef::action`
    = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -272,8 +272,7 @@ impl Protocols {
         );
         let wanted = self.wanted(demand);
         if !wanted.is_empty() {
-            work.held_with("protocols", (), wanted, Self::bind, Self::release)
-                .on_update(Self::bind);
+            work.hold_with("protocols", wanted, Self::bind, Self::release);
         }
         work
     }

@@ -1,0 +1,26 @@
+error[E0277]: an action or a query with an attempt needs its global to name a failure
+  --> tests/compile_fail/surface_query_attempt_without_failure.rs:84:39
+   |
+84 |         surface.global::<ProbeView>().query::<Look>();
+   |                                       ^^^^^ this global has no failure
+   |
+   = help: the trait `Failing` is not implemented for `Unreported`
+   = note: name the reason of the global's attempts with `.failure::<…>()`; an internal action has no callback, so no attempt
+help: the following other types implement trait `Failing`
+  --> tests/compile_fail/surface_query_attempt_without_failure.rs:24:57
+   |
+24 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
+   |                                                         ^^^^^^^^^^^^^ `ProbeFailureReason`
+...
+42 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
+   |                                                         ^^^^^^^^^^^^^ `OtherFailureReason`
+   = note: required for `HasAttempt` to implement `Allowed<Unreported>`
+note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::query`
+  --> src/actor/service.rs
+   |
+   |     pub fn query<Q: Query>(mut self) -> Self
+   |            ----- required by a bound in this associated function
+   |     where
+   |         Q::Attempt: Allowed<R>,
+   |                     ^^^^^^^^^^ required by this bound in `Global::<'a, S, V, R>::query`
+   = note: this error originates in the derive macro `FailureReason` (in Nightly builds, run with -Z macro-backtrace for more info)

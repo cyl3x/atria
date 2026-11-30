@@ -159,13 +159,14 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Makes an actor's impl block into its `Actor` and `Service` impls.
+/// Makes an actor's impl block into its `Service` impl, with a `surface` that declares what the
+/// attributes list.
 ///
 /// `#[service(state = <State>, view = <View>)]` is required; `functions(…)` (queries the UI
 /// thread answers, each a `Function` or a `FunctionOver<State>`), `queries(…)` (the ones the
 /// actor answers), `activities(…)`, `events(…)`, `failure = <Reason>` (the reason type of the
-/// global's attempts, required by one that has an attempt), `lane = <Lane>` (`()` by
-/// default, what `Ctx::spawn_in` orders calls by), `name = "…"` (the type's name in kebab case by default), `queue = <n>` (how many
+/// global's attempts, required by one that has an attempt), `lane = <Lane>` (accepted and
+/// ignored: any hashable value is a lane), `name = "…"` (the type's name in kebab case by default), `queue = <n>` (how many
 /// actions may wait) and `wait = "5s"` (how long a call waits for an unavailable service)
 /// are optional. A service with several globals over one actor declares each in a
 /// `global(view = <View>, failure = <Reason>, functions(…), queries(…), activities(…),
@@ -174,7 +175,7 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
 /// - `async fn start(config: &<Config>, ctx: &mut Ctx<Self>) -> Result<Self, <Error>>`, which
 ///   names the config and error types, or a plain `fn` for a start that awaits nothing;
 /// - `fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>`;
-/// - optionally `wait_for_backend`, as `Actor` declares it;
+/// - optionally `wait_for_backend`, as `Service` declares it;
 /// - the handlers, each an `fn` or `async fn` marked `#[action]` that takes
 ///   `(&mut self, <Action>, &mut Ctx<Self>)` or `(&mut self, <Action>)` and returns nothing or
 ///   `Result<(), <Error>>`, or `Done<<Reason>>` (or `Done<<Reason>, <Error>>`) for an action with
@@ -185,7 +186,7 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
 ///   whose type derives `Action` too;
 /// - any other method, which stays where it is.
 ///
-/// `start`, `work_for` and `wait_for_backend` move into the `Actor` impl, so a lint attribute
+/// `start`, `work_for` and `wait_for_backend` move into the `Service` impl, so a lint attribute
 /// for them goes on the function, not the block.
 #[proc_macro_attribute]
 pub fn service(attribute: TokenStream, item: TokenStream) -> TokenStream {

@@ -84,7 +84,6 @@ impl Global {
 #[derive(Default)]
 struct Arguments {
     state: Option<Type>,
-    lane: Option<Type>,
     name: Option<LitStr>,
     queue: Option<Expr>,
     /// How long a setter waits for an unavailable service.
@@ -102,7 +101,8 @@ impl Arguments {
             if meta.path.is_ident("state") {
                 arguments.state = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("lane") {
-                arguments.lane = Some(meta.value()?.parse()?);
+                // accepted for the services that name one: any hashable value is a lane
+                meta.value()?.parse::<Type>()?;
             } else if meta.path.is_ident("name") {
                 arguments.name = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("queue") {
@@ -241,73 +241,32 @@ pub(crate) fn expand(attribute: TokenStream, item: ItemImpl) -> syn::Result<Toke
             })
         })
         .transpose()?;
-    let lane = arguments
-        .lane
-        .as_ref()
-        .map_or_else(|| quote! { () }, ToTokens::to_token_stream);
-    let handlers_fn = handlers_fn(&handlers, &globals);
-    let definitions = definitions(&globals, &handlers, &state)?;
-    let internal = handlers
-        .iter()
-        .filter(|handler| matches!(handler.callback, Callback::Internal))
-        .map(|handler| {
-            let action = &handler.action;
-            quote_spanned! {action.span()=> .internal::<#action>() }
-        });
-    let attempt_checks = attempt_checks(&globals, &handlers, self_ty);
+    check_views(&globals, &handlers)?;
+    let surface = surface_body(&globals, &handlers);
     let attributes = &item.attrs;
     Ok(quote! {
-        #attempt_checks
-
         #(#attributes)*
         impl #self_ty {
             #(#kept)*
         }
 
-        impl ::atria_core::actor::Actor for #self_ty {
+        impl ::atria_core::actor::Service for #self_ty {
             const NAME: &'static str = #name;
             #queue
             #wait
             type Config = #config;
             type State = #state;
-            type Wants = ::atria_core::definition::Wants;
-            type Query = ::atria_core::definition::AnyQuery;
-            type Answer = ::atria_core::definition::Answer;
-            type Lane = #lane;
             type Error = #error;
 
-            #handlers_fn
+            fn surface(surface: &mut ::atria_core::actor::Surface<Self>) {
+                #surface
+            }
 
             #start
 
             #work_for
 
             #wait_for_backend
-        }
-
-        impl ::atria_core::definition::Service for #self_ty {
-            fn definition() -> ::atria_core::definition::Definition {
-                ::atria_core::definition::Definition::new(
-                    <Self as ::atria_core::actor::Actor>::NAME,
-                )
-                .waiting(<Self as ::atria_core::actor::Actor>::WAIT)
-                #(.global(#definitions))*
-                #(#internal)*
-            }
-        }
-    })
-}
-
-/// The actor's `handlers` function, which registers each action handler, when it has any.
-fn handlers_fn(handlers: &[Handler], globals: &[Global]) -> Option<TokenStream> {
-    let registrations = handlers
-        .iter()
-        .map(|handler| registration(handler, &quote! { Self }, failure_of(globals, handler)));
-    (!handlers.is_empty()).then(|| {
-        quote! {
-            fn handlers(handlers: &mut ::atria_core::actor::Handlers<Self>) {
-                #(#registrations)*
-            }
         }
     })
 }
@@ -380,110 +339,8 @@ fn default_name(self_ty: &Type) -> String {
     ident.map_or_else(String::new, attrs::kebab_ident)
 }
 
-/// The failure reason of the global whose callback `handler`'s action is, when it declares one.
-fn failure_of<'a>(globals: &'a [Global], handler: &Handler) -> Option<&'a Type> {
-    match &handler.callback {
-        Callback::Default => globals.first(),
-        Callback::Of(view) => {
-            let name = view.to_token_stream().to_string();
-            globals.iter().find(|global| global.view_name() == name)
-        }
-        Callback::Internal => None,
-    }?
-    .failure
-    .as_ref()
-}
-
-/// A check that the handler of an action with an attempt reports it.
-fn reported(handler: &Handler, self_ty: &Type) -> TokenStream {
-    let action = &handler.action;
-    let function = registration_handler(handler, &quote! { #self_ty });
-    quote_spanned! {action.span()=>
-        const _: () = assert!(
-            (<#action as ::atria_core::definition::Callback>::ATTEMPT.is_none()
-                && <#action as ::atria_core::definition::Callback>::FEEDS.is_none())
-                || ::atria_core::definition::__private::reports::<#self_ty, #action, _, _>(
-                    &#function
-                ),
-            "the handler of an action with an attempt reports it: it returns `Done<…>`"
-        );
-    }
-}
-
-/// A compile-time check that `ty`, an action or a query, has no attempt: `reason` says why not.
-fn no_attempt(ty: &impl Spanned, none: &TokenStream, reason: &str) -> TokenStream {
-    quote_spanned! {ty.span()=>
-        const _: () = assert!(#none, #reason);
-    }
-}
-
-/// The checks that an attempt has what it needs, as constants, so `cargo check` reports them: a
-/// global without `failure` has no action or query with an attempt, an action no config calls has
-/// none, and the handler of an action with an attempt reports it.
-fn attempt_checks(globals: &[Global], handlers: &[Handler], self_ty: &Type) -> TokenStream {
-    let mut checks = TokenStream::new();
-    for (index, global) in globals.iter().enumerate() {
-        let name = global.view_name();
-        if global.failure.is_some() {
-            for handler in handlers {
-                let ours = match &handler.callback {
-                    Callback::Default => index == 0,
-                    Callback::Of(view) => view.to_token_stream().to_string() == name,
-                    Callback::Internal => false,
-                };
-                if ours {
-                    checks.extend(reported(handler, self_ty));
-                }
-            }
-            continue;
-        }
-        let reason = format!(
-            "`{name}` has an attempt but its `#[service]` has no `failure`: add \
-             `failure = <Global>FailureReason`, the reason type of its attempts"
-        );
-        for handler in handlers {
-            let ours = match &handler.callback {
-                Callback::Default => index == 0,
-                Callback::Of(view) => view.to_token_stream().to_string() == name,
-                Callback::Internal => false,
-            };
-            if ours {
-                let action = &handler.action;
-                let none = quote! {
-                    <#action as ::atria_core::definition::Callback>::ATTEMPT.is_none()
-                        && <#action as ::atria_core::definition::Callback>::FEEDS.is_none()
-                };
-                checks.extend(no_attempt(action, &none, &reason));
-            }
-        }
-        for query in global.queries.iter().chain(&global.functions) {
-            let none = quote! { <#query as ::atria_core::definition::Query>::ATTEMPT.is_none() };
-            checks.extend(no_attempt(query, &none, &reason));
-        }
-    }
-    for handler in handlers {
-        if matches!(handler.callback, Callback::Internal) {
-            let action = &handler.action;
-            let none = quote! {
-                <#action as ::atria_core::definition::Callback>::ATTEMPT.is_none()
-                    && <#action as ::atria_core::definition::Callback>::FEEDS.is_none()
-            };
-            checks.extend(no_attempt(
-                action,
-                &none,
-                "an internal action has no callback, so no attempt",
-            ));
-        }
-    }
-    checks
-}
-
-/// Each global's definition: the view's, with its actions, queries, activities and events.
-fn definitions(
-    globals: &[Global],
-    handlers: &[Handler],
-    state: &Type,
-) -> syn::Result<Vec<TokenStream>> {
+/// That every `#[action(global = …)]` names a view the service declares.
+fn check_views(globals: &[Global], handlers: &[Handler]) -> syn::Result<()> {
     let names: Vec<String> = globals.iter().map(Global::view_name).collect();
     for handler in handlers {
         if let Callback::Of(view) = &handler.callback {
@@ -499,29 +356,39 @@ fn definitions(
             }
         }
     }
-    let definitions = globals.iter().enumerate().map(|(index, global)| {
+    Ok(())
+}
+
+/// Whether `handler` is a callback of the global at `index`, named `name`.
+fn is_of(handler: &Handler, index: usize, name: &str) -> bool {
+    match &handler.callback {
+        Callback::Default => index == 0,
+        Callback::Of(view) => view.to_token_stream().to_string() == name,
+        Callback::Internal => false,
+    }
+}
+
+/// The body of `surface`: each global with its handlers, functions, queries, activities and
+/// events, then the internal actions.
+fn surface_body(globals: &[Global], handlers: &[Handler]) -> TokenStream {
+    let declared = globals.iter().enumerate().map(|(index, global)| {
         let name = global.view_name();
+        let view = global.view.as_ref();
+        let failure = global.failure.as_ref().map(|failure| {
+            quote_spanned! {failure.span()=> .failure::<#failure>() }
+        });
         let actions = handlers
             .iter()
-            .filter(|handler| match &handler.callback {
-                Callback::Default => index == 0,
-                Callback::Of(view) => view.to_token_stream().to_string() == name,
-                Callback::Internal => false,
-            })
+            .filter(|handler| is_of(handler, index, &name))
             .map(|handler| {
                 let action = &handler.action;
-                quote_spanned! {action.span()=> .action::<#action>() }
+                let handler = registration_handler(handler, &quote! { Self });
+                quote_spanned! {action.span()=> .action(#handler) }
             });
-        let functions = global.functions.iter().map(|function| {
-            global.failure.as_ref().map_or_else(
-                || quote_spanned! {function.span()=> .function::<#function, #state, _>() },
-                |failure| {
-                    quote_spanned! {function.span()=>
-                        .function_failing::<#function, #state, _, #failure>()
-                    }
-                },
-            )
-        });
+        let functions = global
+            .functions
+            .iter()
+            .map(|function| quote_spanned! {function.span()=> .function::<#function, _>() });
         let queries = global
             .queries
             .iter()
@@ -534,23 +401,19 @@ fn definitions(
             .events
             .iter()
             .map(|event| quote_spanned! {event.span()=> .event::<#event>() });
-        let new = global.view.as_ref().map(|view| {
-            quote_spanned! {view.span()=>
-                ::atria_core::definition::GlobalDef::new::<#view, #state>()
-            }
-        });
-        let attempts = global
-            .failure
-            .as_ref()
-            .zip(global.view.as_ref())
-            .map(|(failure, view)| {
-                quote_spanned! {failure.span()=>
-                    .attempts::<#view, #failure>()
-                }
-            });
-        quote! { #new #(#actions)* #(#functions)* #(#queries)* #(#activities)* #(#events)* #attempts }
+        quote_spanned! {view.span()=>
+            surface.global::<#view>() #failure #(#actions)* #(#functions)* #(#queries)* #(#activities)* #(#events)*;
+        }
     });
-    Ok(definitions.collect())
+    let internal = handlers
+        .iter()
+        .filter(|handler| matches!(handler.callback, Callback::Internal))
+        .map(|handler| {
+            let action = &handler.action;
+            let handler = registration_handler(handler, &quote! { Self });
+            quote_spanned! {action.span()=> surface.internal(#handler); }
+        });
+    quote! { #(#declared)* #(#internal)* }
 }
 
 /// Removes `#[action]` from `function`: `None` when it wasn't there, else whose callback it is.
@@ -689,33 +552,23 @@ fn registration_handler(handler: &Handler, me: &TokenStream) -> TokenStream {
         is_async,
         ..
     } = handler;
+    // at the action's type, where an error about the handler's signature is read
+    let span = action.span();
     match (has_ctx, is_async) {
-        (true, _) => quote! { #me::#method },
-        (false, true) => quote! {
+        (true, _) => quote_spanned! {span=> #me::#method },
+        (false, true) => quote_spanned! {span=>
             async |actor: &mut #me,
                    action: #action,
                    _ctx: &mut ::atria_core::actor::Ctx<#me>| {
                 #me::#method(actor, action).await
             }
         },
-        (false, false) => quote! {
+        (false, false) => quote_spanned! {span=>
             |actor: &mut #me, action: #action, _ctx: &mut ::atria_core::actor::Ctx<#me>| {
                 #me::#method(actor, action)
             }
         },
     }
-}
-
-/// The handler's registration in the actor's table. An action of a global with a `failure` is
-/// registered with it, which the handler's reason is checked against.
-fn registration(handler: &Handler, me: &TokenStream, failure: Option<&Type>) -> TokenStream {
-    let action = &handler.action;
-    let register = failure.map_or_else(
-        || quote_spanned! {action.span()=> action::<#action, _, _> },
-        |failure| quote_spanned! {action.span()=> reporting::<#action, #failure, _, _> },
-    );
-    let handler = registration_handler(handler, me);
-    quote! { handlers.#register(#handler); }
 }
 
 /// The config and error types `start`'s signature names, or why it isn't the one a service has.

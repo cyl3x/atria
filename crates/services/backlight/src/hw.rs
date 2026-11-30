@@ -7,6 +7,7 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::task::{Context, Poll};
 
+use atria_core::actor::PollNext;
 use rustix::fs::{Mode, OFlags, SeekFrom, open, seek};
 use rustix::io::read;
 use tokio::io::Interest;
@@ -18,6 +19,18 @@ use crate::state::DeviceName;
 
 /// The file a hardware change is announced on, in the LED's directory.
 const FILE: &str = "brightness_hw_changed";
+
+/// The keyboards' `brightness_hw_changed` files, as the items of one source.
+#[derive(Debug, Default)]
+pub(crate) struct Watches(pub(crate) Vec<Watch>);
+
+impl PollNext for Watches {
+    type Item = Result<(), Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        poll_changed(&mut self.0, cx).map(Some)
+    }
+}
 
 /// One keyboard's `brightness_hw_changed`; `None` where the LED has none (nothing notifies
 /// there), or where it can't be polled.

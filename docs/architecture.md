@@ -167,7 +167,7 @@ The bridge connects the windows' globals to the services. Its vocabulary is the 
 | **place** | a window contains a generated element | an activity with joined parameters |
 | **handle** | a window declares a callback named `<global>-<event>` | the event is delivered to it |
 
-A pure callback that the UI thread answers from its arguments alone is a **function** (`Clock.format`): it needs no actor and is never pending. A **query** is answered by the actor: the binding sees the answer type's default until the answer arrives, and runs again when it does. An **ask** is one argument set of a query in a window's demand (`demand.asks::<Q>()` in the code).
+A pure callback that the UI thread answers from its arguments alone is a **function** (`Clock.format`): it needs no actor and is never pending. A **query** is answered by the actor: the binding sees the answer type's default until the answer arrives, and runs again when it does. An **ask** is one argument set of a query in a window's demand (`needs.queries::<Q>()` in the code).
 
 ### Lifetime by reference
 

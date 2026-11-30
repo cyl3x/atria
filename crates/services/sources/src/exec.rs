@@ -137,7 +137,7 @@ impl Exec {
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
         for ask in demand.queries::<ResultOf>() {
-            work.held_with("result", ask.id.clone(), (), Self::asked, Self::dropped);
+            work.hold_for("result", ask.id.clone(), Self::asked, Self::dropped);
         }
         work
     }

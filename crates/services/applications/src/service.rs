@@ -168,7 +168,7 @@ impl Applications {
         }
         for ask in demand.queries::<EntryFor>() {
             if !ask.app_id.is_empty() {
-                work.held_with("entry", ask.clone(), (), Self::look_up, Self::forget);
+                work.hold_for("entry", ask.clone(), Self::look_up, Self::forget);
             }
         }
         work
