@@ -69,7 +69,7 @@ The dock from the screen's edge, the launcher, the control center, then three pa
 
 ## What differs from Noctalia
 
-- Noctalia blurs what is behind its surfaces; atria can't, so the `soft` and `glass` transparencies and the lock screen tint only.
+- Noctalia blurs what is behind its surfaces. Panels and dialogs blur through `blur-regions` under the `soft` and `glass` transparencies, but only on a compositor with the protocol (niri 26.04, Hyprland 0.56); elsewhere, sway included, they tint only, and so does the lock screen.
 - Palettes come from the ten built-in ones. A palette derived from the wallpaper needs an external generator and is not here.
 - The font is the system's (`font`), and the icons are Tabler's SVG files in `icons/`, recoloured, instead of an icon font.
 - The wallpaper changes by cross-fade only: atria has no shader hook for Noctalia's wipe, disc, honeycomb and the other transitions.

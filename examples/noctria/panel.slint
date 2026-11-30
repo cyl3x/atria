@@ -51,6 +51,12 @@ export component Panel inherits ShellWindow {
             right: self.align == PanelAlign.right ? self.ends - self.bleed : 0px }
         : { };
 
+    // a translucent frame is blurred where the compositor can; a floating one only while it is asked to show,
+    // since it fades out
+    blur-regions: Settings.transparency != "solid" && (root.attached || root.slid)
+        ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }]
+        : [];
+
     property <bool> focused: Surface.keyboard-focused;
     changed focused => { if !root.focused { Surface.hide(); } }
 

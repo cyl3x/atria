@@ -52,6 +52,7 @@ component Detail inherits Rectangle {
 
 export component PolkitDialog inherits ShellWindow {
     namespace: "noctria-polkit";
+    blur-regions: Settings.transparency != "solid" ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }] : [];
     layer: Layer.overlay;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
@@ -91,7 +92,7 @@ export component PolkitDialog inherits ShellWindow {
             padding: Theme.shadow-bleed;
             opacity: Surface.visible ? 1 : 0;
             animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
-            PanelFrame {
+            frame := PanelFrame {
                 width: 440px * Settings.scale;
                 height: col.preferred-height;
                 accessible-role: tab-panel;
@@ -178,6 +179,7 @@ export component PolkitDialog inherits ShellWindow {
 
 export component PairingDialog inherits ShellWindow {
     namespace: "noctria-pairing";
+    blur-regions: Settings.transparency != "solid" ? [{ x: frame.x, y: frame.y, width: frame.width, height: frame.height, radius: Theme.radius-xl }] : [];
     layer: Layer.overlay;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
@@ -219,7 +221,7 @@ export component PairingDialog inherits ShellWindow {
             padding: Theme.shadow-bleed;
             opacity: Surface.visible ? 1 : 0;
             animate opacity { duration: Theme.normal; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
-            PanelFrame {
+            frame := PanelFrame {
                 width: 400px * Settings.scale;
                 height: col.preferred-height;
                 accessible-role: tab-panel;
