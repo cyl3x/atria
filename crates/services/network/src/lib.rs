@@ -107,7 +107,7 @@ mod traffic;
 mod view;
 
 pub use error::Error;
-pub use service::{Backends, Lane, Network, NetworkConfig};
+pub use service::{Backends, Network, NetworkConfig};
 pub use state::{
     AccessPoint, ActiveConnection, ActiveState, Address, Band, ConnectionKind, ConnectionRef,
     ConnectionUuid, Connectivity, Device, DeviceKind, DeviceState, GlobalState, InterfaceName,
