@@ -230,7 +230,7 @@ export component Launcher inherits Panel {
             : Lists.sort-launch-search-item(self.found, [Lists.equals("source", "applications"), self.by-view, self.pinned-settings, self.pinned-saved, self.by-category], "title", false);
     // /win: the windows whose title or application holds the text
     property <[int]> windows: self.provider == 4 && !self.choosing
-        ? Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.either(1, Lists.contains("title", self.needle)), Lists.either(1, Lists.contains("app-id", self.needle))])
+        ? Lists.filter-compositor-window(Compositor.windows, [Lists.equals("own", "false"), Lists.either(1, Lists.contains-words("title", self.needle)), Lists.either(1, Lists.contains-words("app-id", self.needle))])
         : [];
     // dmenu: the lines the text matches, as the launcher matches
     property <[string]> choices: self.choosing ? Strings.filter(Strings.split(self.lines, "\n"), self.text) : [];
