@@ -11,7 +11,7 @@ use atria_core::definition::{
 use crate::ApplicationsState;
 use crate::application::{Action as EntryAction, Application};
 use crate::history;
-use crate::search::Searcher;
+use crate::launch::Ranker;
 
 /// An installed application, from its desktop entry.
 #[derive(Debug, Clone, Default, PartialEq, Shape)]
@@ -58,7 +58,8 @@ pub struct ApplicationAction {
 ///
 /// `search` is for a binding over a text field, `Applications.search(field.text, 8)`: it is
 /// answered at once from the list as last read, and asks again when the list changes. It ranks by
-/// how well the text matches and by how often and how lately the user launched an application.
+/// how well the text matches and by how often and how lately the user launched an application,
+/// as `LaunchSearch.search` does.
 ///
 /// `entry-for` and `launch` don't need the list: a dock that shows its windows' applications
 /// always asks `Applications.entry-for(window.app-id)` and calls `launch` without wanting every
@@ -101,10 +102,11 @@ pub struct Launch {
     pub token: Option<String>,
 }
 
-/// The applications that match `text`, best first. Every word of `text` has to match a name,
-/// generic name, keyword, program name or comment (fuzzily: `ffx` finds Firefox), the name
-/// counting most and the comment least; what was launched often and lately ranks higher. An
-/// empty `text` lists all, the most launched first.
+/// The applications that match `text`, best first. By the title first (an exact match, then a
+/// prefix, then the start of a word), then by the match and the launches, then by the title. Every
+/// word of `text` has to match a name, generic name, keyword, program name or comment (fuzzily:
+/// `ffx` finds Firefox), the name counting most and the comment least; what was launched often and
+/// lately ranks higher. An empty `text` lists all, the most launched first.
 #[derive(Debug, Clone, PartialEq, Eq, Query)]
 #[query(answer = Vec<ApplicationEntry>)]
 pub(crate) struct Search {
@@ -130,7 +132,7 @@ pub struct EntryFor {
 /// What `Applications.search` keeps between calls: the matcher's buffers.
 #[derive(Debug, Default)]
 pub struct SearchContext {
-    searcher: RefCell<Searcher>,
+    ranker: RefCell<Ranker>,
 }
 
 impl Context for SearchContext {}
@@ -145,9 +147,9 @@ impl FunctionOver<ApplicationsState, SearchContext> for Search {
     ) -> Vec<ApplicationEntry> {
         let limit = usize::try_from(self.limit).unwrap_or_default();
         context
-            .searcher
+            .ranker
             .borrow_mut()
-            .search(&state.applications, &self.text, limit, history::now())
+            .applications(state, &self.text, limit, history::now())
             .into_iter()
             .map(entry)
             .collect()
