@@ -654,7 +654,7 @@ mod blur_areas {
     use slint::ComponentHandle as _;
 
     use super::*;
-    use crate::blur_area;
+    use crate::areas::{self, Wanted};
 
     /// The regions of the `BlurArea`s in `body`, inside a 200x100 window.
     fn found(body: &str) -> Vec<BlurRegion> {
@@ -672,7 +672,14 @@ mod blur_areas {
             .instance()
             .window()
             .set_size(slint::LogicalSize::new(200.0, 100.0));
-        blur_area::regions(window.instance().window())
+        areas::find(
+            window.instance().window(),
+            Wanted {
+                blur: true,
+                input: false,
+            },
+        )
+        .blur
     }
 
     const fn region(x: i32, y: i32, width: u32, height: u32, radii: [u32; 4]) -> BlurRegion {
@@ -825,12 +832,126 @@ mod blur_areas {
                 export component Shown inherits LayerWindow {{ in-out property <bool> on: true; {body} }}
                 "#
             ))
-            .blur_areas
+            .wanted
+            .blur
         };
         assert!(!with("Rectangle { }"));
         assert!(with("BlurArea { }"));
         assert!(with("Row { }"));
         assert!(with("if root.on: Card { }"));
+    }
+}
+
+mod input_regions {
+    use atria_wayland::Rect;
+    use slint::ComponentHandle as _;
+
+    use super::*;
+    use crate::areas::{self, Wanted};
+    use atria_framework::Input;
+
+    use crate::bridge::{set_global, takes_input_regions};
+
+    fn window_of(body: &str, pointer: &str) -> Window {
+        let window = window(&format!(
+            r#"
+            import {{ InputRegion, BlurArea, LayerWindow, PointerInput }} from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {{
+                pointer-input: PointerInput.{pointer};
+                {body}
+            }}
+            "#
+        ));
+        window
+            .instance()
+            .window()
+            .set_size(slint::LogicalSize::new(200.0, 100.0));
+        window
+    }
+
+    fn found(body: &str) -> Vec<Rect> {
+        areas::find(
+            window_of(body, "regions").instance().window(),
+            Wanted {
+                blur: false,
+                input: true,
+            },
+        )
+        .input
+    }
+
+    const fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_nested_region_is_in_window_coordinates_and_a_blur_area_is_not_one() {
+        assert_eq!(
+            found(
+                "Rectangle { x: 30px; y: 20px; width: 100px; height: 60px; InputRegion { x: 5px; y: 6px; width: 10px; height: 12px; } BlurArea { width: 3px; height: 3px; } }"
+            ),
+            [rect(35, 26, 10, 12)]
+        );
+    }
+
+    #[test]
+    fn a_region_follows_its_clips_visibility_and_the_window() {
+        assert_eq!(
+            found(
+                "Rectangle { clip: true; x: 0px; y: 0px; width: 50px; height: 20px; InputRegion { x: 10px; y: 0px; width: 80px; height: 30px; } } InputRegion { x: 0px; y: 40px; width: 10px; height: 10px; visible: false; } InputRegion { x: 190px; y: 90px; width: 40px; height: 40px; } InputRegion { x: 400px; y: 0px; width: 10px; height: 10px; }"
+            ),
+            [rect(10, 0, 40, 20), rect(190, 90, 10, 10)]
+        );
+    }
+
+    #[test]
+    fn a_region_in_a_scrolled_flickable_is_the_part_in_view() {
+        assert_eq!(
+            found(
+                "Flickable { x: 0px; y: 0px; width: 100px; height: 40px; viewport-height: 200px; viewport-y: -30px; InputRegion { x: 0px; y: 20px; width: 60px; height: 30px; } }"
+            ),
+            [rect(0, 0, 60, 20)]
+        );
+    }
+
+    #[test]
+    fn the_window_asks_for_its_regions_only_with_pointer_input_regions() {
+        for (pointer, input) in [
+            ("all", Input::All),
+            ("none", Input::None),
+            ("regions", Input::Elements),
+        ] {
+            let window = window_of("InputRegion { }", pointer);
+            assert_eq!(window.placement().input, input);
+        }
+    }
+
+    #[test]
+    fn the_window_takes_regions_while_it_is_visible_only() {
+        let regions = window_of("InputRegion { }", "regions");
+        assert!(!takes_input_regions(regions.instance()));
+        set_global(regions.instance(), "Surface", "visible", Value::Bool(true));
+        assert!(takes_input_regions(regions.instance()));
+        let none = window_of("InputRegion { }", "none");
+        set_global(none.instance(), "Surface", "visible", Value::Bool(true));
+        assert!(!takes_input_regions(none.instance()));
+    }
+
+    #[test]
+    fn a_window_has_a_hook_for_what_its_definition_has() {
+        let wanted = |body: &str| {
+            let wanted = window_of(body, "all").wanted;
+            (wanted.blur, wanted.input)
+        };
+        assert_eq!(wanted("Rectangle { }"), (false, false));
+        assert_eq!(wanted("InputRegion { }"), (false, true));
+        assert_eq!(wanted("BlurArea { }"), (true, false));
+        assert_eq!(wanted("BlurArea { } InputRegion { }"), (true, true));
     }
 }
 

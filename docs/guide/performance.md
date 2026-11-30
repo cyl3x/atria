@@ -49,7 +49,7 @@ A dropdown that opens empty and fills in later jumps: [reserve its space](how-to
 
 Every window instance is a Wayland surface with its own renderer state and its own copy of every global. A hidden window gives its GPU state back and keeps its tree, so several windows are fine: give each thing you show its own window, and do not multiplex panels in one host window to save memory. A `per-output` window multiplies by the number of outputs, and a window that starts hidden costs its tree from the start whether or not it is ever shown. `atria check --stats` reports the number for each window of a config.
 
-- Use `pointer-regions` to let clicks through a large transparent window.
+- Use `pointer-input: PointerInput.regions` with `InputRegion` elements to let clicks through a large transparent window.
 - Make a rarely used panel `starts-hidden: true` rather than always shown, and think twice about a window that exists only for a rare feature.
 - Watch what a hidden window's `changed` handlers do. A service update is applied once, however many windows there are, so a hidden window costs nothing to feed; but its `changed` handlers and bindings run on every update, shown or not. Guard one that does work with `Surface.shown` ([hidden windows](window-behaviour.md#hidden-windows)).
 - A window with `key-navigation` costs nothing while no key is pressed. A press walks the window's elements once.

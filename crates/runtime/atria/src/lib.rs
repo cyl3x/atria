@@ -15,7 +15,7 @@
 //! A shell's `main` calls [`run_helper`] first, for the services that start the shell's own
 //! binary as a helper, and installs a log subscriber ([`logging::init`]) before [`Shell::run`].
 
-mod blur_area;
+mod areas;
 mod bridge;
 mod check;
 mod commands;

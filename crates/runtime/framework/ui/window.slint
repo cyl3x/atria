@@ -54,26 +54,14 @@ export enum ExclusiveZone {
 }
 
 /// Which parts of a window take pointer input: all of it (the default), none (clicks reach what's
-/// under it), or the `pointer-regions` only.
+/// under it), or the window's `InputRegion` elements only.
 export enum PointerInput {
     /// Every part of the window takes pointer input (the default).
     all,
     /// No part does: clicks reach what is under the window.
     none,
-    /// Only the `pointer-regions` do.
+    /// Only the window's `InputRegion` elements do.
     regions,
-}
-
-/// A rectangle of a window, relative to its top left corner.
-export struct PointerRegion {
-    /// The distance from the window's left edge.
-    x: length,
-    /// The distance from the window's top edge.
-    y: length,
-    /// The rectangle's width.
-    width: length,
-    /// The rectangle's height.
-    height: length,
 }
 
 /// Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`,
@@ -129,8 +117,6 @@ export global Placement {
     in-out property <KeyboardFocus> keyboard-focus;
     /// `LayerWindow.pointer-input`.
     in-out property <PointerInput> pointer-input;
-    /// `LayerWindow.pointer-regions`.
-    in-out property <[PointerRegion]> pointer-regions;
     /// `LayerWindow.inhibit-idle`.
     in-out property <bool> inhibit-idle;
     /// `LayerWindow.per-output`.
@@ -423,6 +409,29 @@ export global BlurAreas {
     in-out property <bool> used;
 }
 
+/// The machinery behind `InputRegion`, set by the runtime: configs use `InputRegion`, and the
+/// library doesn't export this.
+export global InputRegions {
+    /// Set by every `InputRegion`: it keeps the global in a window that has one, and the runtime
+    /// finds the window's regions only then.
+    in-out property <bool> used;
+}
+
+/// A rectangle of the window that takes pointer input when the window has
+/// `pointer-input: PointerInput.regions`; it draws nothing and does nothing otherwise. Clicks
+/// inside the regions reach the window, clicks outside reach what is under it.
+///
+/// The regions are read before every frame, so they follow their elements: one cut by a clipping
+/// ancestor (`clip: true`, a `Flickable`) takes only the part in view, one that isn't `visible`
+/// takes none, and the window cuts them all. The window takes no pointer until its first frame
+/// after it is shown, nor while it fades out (`linger`). A window without an `InputRegion` pays
+/// nothing.
+export component InputRegion inherits Rectangle {
+    init => {
+        InputRegions.used = true;
+    }
+}
+
 /// A rectangle behind which the compositor blurs the window's background, in its shape: wherever
 /// the element is, however it moves and whatever clips it, with its `border-radius` and the
 /// per-corner radii. Draw it, or an element over it, translucent, so that the blur shows.
@@ -544,11 +553,9 @@ export component LayerWindow inherits Window {
     in property <length> exclusive-size;
     /// Which keyboard input it takes; `KeyboardFocus.none` unless set.
     in property <KeyboardFocus> keyboard-focus;
-    /// Which parts take pointer input; with `PointerInput.regions`, the rectangles of
-    /// `pointer-regions`, typically bound to elements' geometry so they follow it.
+    /// Which parts take pointer input; with `PointerInput.regions`, the window's `InputRegion`
+    /// elements.
     in property <PointerInput> pointer-input;
-    /// The rectangles that take pointer input when `pointer-input` is `PointerInput.regions`.
-    in property <[PointerRegion]> pointer-regions;
     /// Keeps the screen from blanking or locking while the window is shown.
     in property <bool> inhibit-idle;
     /// Moves a keyboard cursor over the window's elements with the arrow keys (the controller's
@@ -648,7 +655,6 @@ export component LayerWindow inherits Window {
         Placement.exclusive-size = root.exclusive-size;
         Placement.keyboard-focus = root.keyboard-focus;
         Placement.pointer-input = root.pointer-input;
-        Placement.pointer-regions = root.pointer-regions;
         Placement.inhibit-idle = root.inhibit-idle;
         Placement.per-output = root.per-output;
         Placement.starts-hidden = root.starts-hidden;
@@ -672,7 +678,6 @@ export component LayerWindow inherits Window {
     changed exclusive-size => { Placement.exclusive-size = root.exclusive-size; }
     changed keyboard-focus => { Placement.keyboard-focus = root.keyboard-focus; }
     changed pointer-input => { Placement.pointer-input = root.pointer-input; }
-    changed pointer-regions => { Placement.pointer-regions = root.pointer-regions; }
     changed inhibit-idle => { Placement.inhibit-idle = root.inhibit-idle; }
     changed shown-while => { Placement.shown-while = root.shown-while; }
     changed per-output => { Placement.per-output = root.per-output; }

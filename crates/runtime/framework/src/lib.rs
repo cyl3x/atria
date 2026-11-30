@@ -28,6 +28,7 @@ pub use error::Error;
 pub use problem::{Position, Problem};
 pub use settings::{RUNTIME_KEY, RUNTIME_TABLES, Setting, Settings};
 pub use surfaces::{
-    Answer, Costs, Deliver, Placement, ShellWindow, Surfaces, WindowId, WindowKind, WindowRole,
+    Answer, Costs, Deliver, Input, Placement, ShellWindow, Surfaces, WindowId, WindowKind,
+    WindowRole,
 };
 pub use watch::{Changes, WatchPaths, Watcher};

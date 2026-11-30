@@ -2,7 +2,7 @@
 // the popup window, a drawer in the same place. An application's others fold under its newest as
 // peeking sheets; the chip in the card's head unfolds them.
 
-import { Appear, ClickArea, Cursor, Layer, Lists, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { Appear, ClickArea, Cursor, Layer, Lists, InputRegion, PointerInput, Screen, Surface } from "@atria/lib.slint";
 import { Clock } from "@atria/clock.slint";
 import { Icons } from "@atria/icons.slint";
 import { Notification, NotificationUrgency, Notifications } from "@atria/notifications.slint";
@@ -655,7 +655,6 @@ export component NotificationPopups inherits ThemedWindow {
     per-output: true;
     starts-hidden: true;
     pointer-input: PointerInput.regions;
-    pointer-regions: [{ x: body.x, y: body.y, width: body.width, height: body.height }];
 
     shown-while: Notifications.banners.length > 0 && State.panel == "";
     // mapped while the last popup leaves, or while the drawer folds for a dropdown
@@ -680,6 +679,7 @@ export component NotificationPopups inherits ThemedWindow {
 
     // deeper as popups come, shallower as they go
     body := Rectangle {
+        InputRegion { width: parent.width; height: parent.height; }
         x: root.width - self.width;
         y: 0;
         width: root.drawer-width;

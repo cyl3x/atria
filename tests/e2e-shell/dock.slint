@@ -12,7 +12,7 @@
 // At rest it costs its frame: no timer, and no list of applications is read (`entry-for` looks one
 // entry up for an icon's name). Windows come from `Compositor` (sway and Hyprland).
 
-import { ExclusiveZone, Layer, Lists, PointerInput, Screen, ClickArea, Shell, Surface } from "@atria/lib.slint";
+import { ExclusiveZone, Layer, Lists, InputRegion, PointerInput, Screen, ClickArea, Shell, Surface } from "@atria/lib.slint";
 import { ApplicationEntry, Applications } from "@atria/applications.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Icons } from "@atria/icons.slint";
@@ -163,7 +163,6 @@ export component Dock inherits ShellWindow {
     background: transparent;
     // only the dock itself takes the pointer: what is around its rounded corners is the desktop's
     pointer-input: PointerInput.regions;
-    pointer-regions: [{ x: content.x, y: content.y, width: content.width, height: root.height - content.y }];
 
     // the workspace this output shows
     property <int> shown-workspace: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name), Lists.equals("visible", "true")]);
@@ -180,6 +179,7 @@ export component Dock inherits ShellWindow {
 
     HorizontalLayout {
         content := Rectangle {
+            InputRegion { width: parent.width; height: parent.height; }
             // a cell the layout stretches would let `y` move it past the edge, which 1.19 warns about
             height: items.preferred-height;
             y: root.hidden ? root.height - 2px : 0;

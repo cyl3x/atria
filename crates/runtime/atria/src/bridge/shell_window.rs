@@ -68,6 +68,7 @@ impl ShellWindow for Window {
         let weak = self.instance.as_weak();
         let current = Rc::clone(&self.visibility);
         let uses = Rc::clone(&self.uses);
+        let takes_input = self.wanted.input;
         let redraw = self.redraw.borrow().clone();
         let turn_true: Box<dyn FnOnce()> = Box::new(move || {
             if current.get() != epoch {
@@ -77,8 +78,9 @@ impl ShellWindow for Window {
                 return;
             };
             set_global(&instance, "Surface", "visible", Value::Bool(true));
-            // what a hold counted waits for a frame drawn with `visible` true
-            if uses.handing_over()
+            // what a hold counted waits for a frame drawn with `visible` true, and the input
+            // regions of a window wait for it too
+            if (uses.handing_over() || takes_input)
                 && let Some(redraw) = &redraw
             {
                 redraw(instance.window());

@@ -4134,6 +4134,9 @@ mod blur;
 #[path = "e2e/faults.rs"]
 mod faults;
 
+#[path = "e2e/input_region.rs"]
+mod input_region;
+
 #[path = "e2e/frames.rs"]
 mod frames;
 
