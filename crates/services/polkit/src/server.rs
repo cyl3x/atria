@@ -2,18 +2,7 @@
 //! may call. Calls are read into plain data here and handed to the actor, which owns the requests
 //! and answers them.
 //!
-//! # Notes
-//!
-//! - **D-Bus:** on the system bus (`$DBUS_SYSTEM_BUS_ADDRESS`), the service serves
-//!   `org.freedesktop.PolicyKit1.AuthenticationAgent` at
-//!   `/org/atria/PolicyKit1/AuthenticationAgent` (`BeginAuthentication(action_id, message,
-//!   icon_name, details, cookie, identities)`, answered when the request ends;
-//!   `CancelAuthentication(cookie)`) and calls `RegisterAuthenticationAgent(("unix-session",
-//!   {"session-id": …}), locale, path)` on `org.freedesktop.PolicyKit1.Authority`;
-//!   `UnregisterAuthenticationAgent` once no window places the agent. The session id is logind's
-//!   for this process (`GetSessionByPID`, or `GetSession("auto")` for a shell run as a systemd
-//!   user service, which is in no session; then `Id`), or `Backends::session`. Only the owner of
-//!   `org.freedesktop.PolicyKit1` may call the agent.
+//! The object is served on the system bus (`$DBUS_SYSTEM_BUS_ADDRESS`) at [`PATH`].
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

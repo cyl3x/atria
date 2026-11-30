@@ -15,9 +15,8 @@ const AUTHORITY_PATH: &str = "/org/freedesktop/PolicyKit1/Authority";
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1.Authority";
 pub(crate) const LOGIND: &str = "org.freedesktop.login1";
 
-/// The id of the logind session this process belongs to, the subject polkit knows agents by. A
-/// shell started as a systemd user service belongs to none, so logind's `auto` stands in for it:
-/// the user's graphical session, which polkit's own tools fall back to as well.
+/// The id of the logind session this process belongs to ([`own_session`]), the subject polkit
+/// knows agents by.
 pub(crate) async fn session_id(connection: &Connection) -> Result<String, zbus::Error> {
     let path = own_session(&Bus::from_connection(connection.clone())).await?;
     Proxy::new(connection, LOGIND, path, "org.freedesktop.login1.Session")

@@ -34,8 +34,8 @@ pub enum PolkitPhase {
 pub enum PolkitFailureReason {
     /// PAM refused the answer. The helper asks again, and `failures` counts it.
     WrongSecret,
-    /// The helper ended without a verdict (a locked account, or a helper that broke): only
-    /// `cancel` or another identity ends the request. `detail` is what it reported.
+    /// The helper ended without a verdict, as `phase` `failed` says. `detail` is what it
+    /// reported.
     Ended,
 }
 
@@ -77,8 +77,8 @@ pub struct PolkitRequest {
     pub phase: PolkitPhase,
     /// What polkit asks to authorize, such as `org.freedesktop.policykit.exec`.
     pub action_id: String,
-    /// The text polkit gives for the action, such as `Authentication is needed to run `/bin/true`
-    /// as the super user`.
+    /// The text polkit gives for the action, such as "Authentication is needed to run /bin/true
+    /// as the super user".
     pub message: String,
     /// The action's icon name, for `Icons.icon`; empty when it has none.
     pub icon_name: String,
@@ -99,25 +99,25 @@ pub struct PolkitRequest {
     pub notices: Vec<PolkitNotice>,
     /// How many answers PAM refused since this identity was chosen; 0 again after another
     /// identity is picked or the session was locked. The helper asks again after each refusal.
-    /// The wrong-password notice is the config's: polkit's helper sends no message for a
-    /// refusal, as GNOME's and `pkttyagent`'s agents write their own. Show one, translated,
-    /// while `failures` is above 0 and `phase` isn't `checking`; `answer-attempt` of this request
+    ///
+    /// Polkit's helper sends no message for a refusal, so the config shows its own, translated,
+    /// while `failures` is above 0 and `phase` isn't `checking`. `answer-attempt` of this request
     /// is `failed` as `wrong-secret` meanwhile.
     pub failures: u32,
 }
 
-/// The session's Polkit authentication agent: polkit asks to authorize an action, the user
-/// answers PAM's questions here, and polkit's own helper checks the answers. The shell is the
-/// session's agent only while a `Logic` window places `PolkitAgent {}`; without one another agent
-/// (polkit-gnome) may serve the session. Requests are answered one at a time; show the dialog
-/// while `Polkit.has-request`, which reads the request from `Polkit.request`.
+/// The session's authentication agent: polkit asks to authorize an action, and the user answers
+/// PAM's questions in the config's dialog.
 ///
-/// `request` is meaningful while `has-request`. The helper that asks PAM starts once a window
-/// that shows the global has presented a frame on an output, so `request.phase` is `starting`
-/// while the dialog is out of sight, an output that is off included; a dialog needs nothing for
-/// it. A request that no window shows within five seconds is cancelled. Show the request's
-/// `details` (the program and command line of a `pkexec`) next to the `message`, since the user
-/// decides on them.
+/// The shell is the session's agent only while a `Logic` window places `PolkitAgent {}`; without
+/// one another agent (polkit-gnome) may serve the session. Requests are answered one at a time:
+/// show the dialog while `Polkit.has-request`, from `Polkit.request`.
+///
+/// PAM is asked once a window that shows the global has presented a frame on an output, so
+/// `request.phase` is `starting` while the dialog is out of sight, an output that is off included.
+/// A request that no window shows within five seconds is cancelled. Show the request's `details`
+/// (the program and command line of a `pkexec`) next to the `message`, since the user decides on
+/// them.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(
     global = "Polkit",
@@ -142,12 +142,12 @@ pub struct PolkitView {
 #[activity(logic)]
 pub struct PolkitAgent;
 
-/// Answers `prompt` of the request `request-id` names. Its attempt (`answer-attempt(request-id)`)
-/// is `busy` while PAM checks, then `done` once PAM accepted, or `failed`: `wrong-secret` for a
-/// refusal, `ended` where the helper gave up, `not-found` for another request than the one being
-/// answered, `not-allowed` unless its `phase` is `prompt`, `invalid` for an answer with a line
-/// break or over 510 bytes. The text isn't kept, logged, or put in any state: clear the field that
-/// held it.
+/// Answers `prompt` of the request `request-id` names. The text isn't kept, logged, or put in any
+/// state: clear the field that held it.
+///
+/// Its attempt (`answer-attempt(request-id)`) is `busy` while PAM checks and `done` once PAM
+/// accepted. Otherwise it is `failed` with a `PolkitFailureReason`; `failed` itself says the
+/// request moved on, because another identity was picked or the session was locked.
 #[derive(Debug, Action)]
 #[action(command, no_wait, target = request_id, attempt)]
 pub struct Answer {

@@ -3,25 +3,9 @@
 //! The helper does the authentication (PAM, in a setuid or socket-activated process) and tells
 //! polkitd itself when it succeeded; this side only relays what PAM asks and what the user
 //! answers. The protocol is polkit's own (`polkitagentsession.c`, `polkitagenthelper-pam.c`):
-//! the helper writes one escaped line per event, `PAM_PROMPT_ECHO_OFF <text>`,
-//! `PAM_PROMPT_ECHO_ON <text>`, `PAM_ERROR_MSG <text>`, `PAM_TEXT_INFO <text>`, and finally
-//! `SUCCESS` or `FAILURE`; the agent writes the cookie first, then one line per answer.
-//!
-//! # Notes
-//!
-//! - **The helper** (`helper.rs`): polkit's socket-activated helper at
-//!   `/run/polkit/agent-helper.socket` where it exists (write the user's name and the cookie, one
-//!   line each), else the setuid `polkit-agent-helper-1` (argument: the user; write the cookie on
-//!   standard input), then one line per answer. The setuid helper runs with a cleared environment
-//!   but `LANG`, `LANGUAGE` and `LC_MESSAGES`, which keep PAM's messages in the user's language. It
-//!   writes `PAM_PROMPT_ECHO_OFF <text>`, `PAM_PROMPT_ECHO_ON <text>`, `PAM_ERROR_MSG <text>`,
-//!   `PAM_TEXT_INFO <text>`, and `SUCCESS` or `FAILURE`, each escaped with `g_strescape` (backslash
-//!   sequences and octal bytes), which the parser undoes. It reports success to polkitd itself. The
-//!   setuid helper's places: `/run/wrappers/bin/polkit-agent-helper-1` (NixOS before polkit 127;
-//!   with 127 `security.polkit.enable` installs the socket unit and no wrapper),
-//!   `/usr/lib/polkit-1/`, `/usr/libexec/`, `/usr/lib/policykit-1/`; a file counts only if root
-//!   owns it with the setuid bit. The protocol is read from polkit's `polkitagentsession.c` and
-//!   `polkitagenthelper-pam.c` (127).
+//! the helper writes one line per event, `PAM_PROMPT_ECHO_OFF <text>`, `PAM_PROMPT_ECHO_ON <text>`,
+//! `PAM_ERROR_MSG <text>`, `PAM_TEXT_INFO <text>`, and finally `SUCCESS` or `FAILURE`, each
+//! escaped with `g_strescape`; the agent writes the cookie first, then one line per answer.
 
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt as _;
@@ -58,11 +42,16 @@ impl std::fmt::Debug for Cookie {
 }
 
 /// How the service reaches polkit's helper. Explicit, so that a test can't reach the real one.
+///
+/// The setuid helper runs with a cleared environment but `LANG`, `LANGUAGE` and `LC_MESSAGES`,
+/// which keep PAM's messages in the user's language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Helper {
     /// The machine's own: polkit's socket-activated helper where its socket exists (polkit 126
     /// and later with systemd), else the setuid `polkit-agent-helper-1` of the first location that
-    /// has one owned by root with the setuid bit.
+    /// has one owned by root with the setuid bit. The socket takes the user's name and the cookie,
+    /// one line each; the setuid helper takes the user as its argument and the cookie on standard
+    /// input.
     Polkit {
         /// The socket a systemd unit runs the helper behind.
         socket: PathBuf,
@@ -93,7 +82,7 @@ impl Helper {
         }
     }
 
-    /// Whether a helper can be reached at all.
+    /// Checks that a helper can be reached.
     ///
     /// # Errors
     ///
@@ -121,8 +110,7 @@ impl Helper {
         }
     }
 
-    /// The directories the helper appears in: where a missing one is created, or an existing one
-    /// changes.
+    /// The parent directories of the places the helper may appear in, to watch for it.
     pub(crate) fn watched_directories(&self) -> Vec<PathBuf> {
         let parents = |paths: &[&PathBuf]| {
             paths
@@ -138,7 +126,7 @@ impl Helper {
         }
     }
 
-    /// Starts an authentication of `user` for the request with `cookie`.
+    /// Starts an authentication of `user` for the request with `cookie`, giving up after 5 s.
     pub(crate) async fn launch(
         &self,
         user: &UserName,
