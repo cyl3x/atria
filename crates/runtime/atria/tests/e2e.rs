@@ -4160,6 +4160,9 @@ mod rates;
 #[path = "e2e/reveal.rs"]
 mod reveal;
 
+#[path = "e2e/restart.rs"]
+mod restart;
+
 #[path = "e2e/scripts.rs"]
 mod scripts;
 
