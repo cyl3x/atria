@@ -12,7 +12,7 @@ that calls `search` does, as one that reads `Applications.applications` or calls
 `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
 is answered at once, from the applications as last read, and ranks them together with `items` by
 the title first (an exact match, then a prefix, then the start of a word) and then by the fuzzy
-match, as walker does.
+match; `Applications.search` ranks the applications the same way.
 
 ## Queries
 
