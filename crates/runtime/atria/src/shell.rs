@@ -282,6 +282,7 @@ impl Shell {
             .service::<atria_power::Power>(atria_power::Backends::system())
             .service::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::system())
             .service::<atria_session::Session>(atria_session::Backends::system())
+            .service::<atria_shapes::Shapes>(())
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
             .service::<atria_sources::Sources>(())
             .service::<atria_strings::Strings>(())
