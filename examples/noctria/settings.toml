@@ -116,7 +116,7 @@ launcher-grid = false
 launcher-compact = false
 # desktop file ids
 launcher-pinned = []
-# the Recent view and the order of a list follow how often applications were started
+# the Recent view and the order of what is browsed follow how often applications were started; typed results always do
 track-usage = true
 
 # --- clipboard ---
