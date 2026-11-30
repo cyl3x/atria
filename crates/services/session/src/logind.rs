@@ -3,6 +3,7 @@
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use atria_core::actor::PollNext;
 use atria_core::bounded_line;
 use atria_dbus::{Bus, own_session};
 use futures_core::Stream;
@@ -85,6 +86,14 @@ impl Events {
                 Poll::Pending => return Poll::Pending,
             }
         }
+    }
+}
+
+impl PollNext for Events {
+    type Item = Result<(), Source>;
+
+    fn poll_next(&mut self, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_changed(context).map(Some)
     }
 }
 
