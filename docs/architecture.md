@@ -94,6 +94,7 @@ flowchart TD
     atria_lock_pam["atria-lock-pam"]
     atria_media["atria-media"]
     atria_network["atria-network"]
+    atria_niri["atria-niri"]
     atria_notifications["atria-notifications"]
     atria_pad["atria-pad"]
     atria_pinentry["atria-pinentry"]
@@ -122,7 +123,7 @@ flowchart TD
     lock_shell["lock-shell"]
   end
 
-  atria --> atria_appearance & atria_applications & atria_audio & atria_backlight & atria_bluetooth & atria_calculator & atria_clock & atria_core & atria_framework & atria_greetd & atria_hyprland & atria_icons & atria_inhibit & atria_ipc & atria_lock & atria_lock_pam & atria_media & atria_network & atria_notifications & atria_pad & atria_pinentry & atria_polkit & atria_power & atria_protocols & atria_session & atria_sources & atria_strings & atria_sway & atria_system & atria_tray & atria_wayland
+  atria --> atria_appearance & atria_applications & atria_audio & atria_backlight & atria_bluetooth & atria_calculator & atria_clock & atria_core & atria_framework & atria_greetd & atria_hyprland & atria_icons & atria_inhibit & atria_ipc & atria_lock & atria_lock_pam & atria_media & atria_network & atria_niri & atria_notifications & atria_pad & atria_pinentry & atria_polkit & atria_power & atria_protocols & atria_session & atria_sources & atria_strings & atria_sway & atria_system & atria_tray & atria_wayland
   atria_appearance & atria_audio & atria_backlight & atria_bluetooth & atria_inhibit & atria_lock & atria_network & atria_pinentry & atria_polkit & atria_session & atria_sources --> atria_core & atria_dbus
   atria_applications & atria_media & atria_tray --> atria_core & atria_dbus & atria_pictures
   atria_calculator & atria_clock & atria_compositor & atria_dbus & atria_greetd & atria_ipc & atria_lease & atria_pad & atria_pictures & atria_protocols & atria_strings & atria_system & atria_test_support --> atria_core
@@ -130,7 +131,7 @@ flowchart TD
   atria_e2e --> atria_headless & atria_headless_input & atria_ipc
   atria_e2e_runner --> atria_headless
   atria_framework --> atria_core & atria_ipc & atria_wayland
-  atria_hyprland & atria_sway --> atria_compositor & atria_core
+  atria_hyprland & atria_niri & atria_sway --> atria_compositor & atria_core
   atria_icons --> atria_core & atria_pictures
   atria_lock_pam --> atria_core & atria_lock
   atria_notifications & atria_power --> atria_core & atria_dbus & atria_lease

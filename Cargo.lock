@@ -283,6 +283,7 @@ dependencies = [
  "atria-lock-pam",
  "atria-media",
  "atria-network",
+ "atria-niri",
  "atria-notifications",
  "atria-pad",
  "atria-pinentry",

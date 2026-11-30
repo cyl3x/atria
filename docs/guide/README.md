@@ -49,6 +49,6 @@ Every public interface has a page. The generated pages come from their source, a
 | [windows in detail](window-behaviour.md) | the runtime's rules for hidden windows, `shown-while`, events, the lifecycle, arguments, groups and fades |
 | [`Lists`](lists.md) | counting, filtering and sorting a list from a service |
 | [script services](script-services.md) | a global filled by a program, with the line protocol |
-| [compositors](compositors.md) | what each backend gives, and the `Hyprland` global |
+| [compositors](compositors.md) | what each backend gives, and the `Hyprland` and `Niri` globals |
 
 `atria docs --out DIR` writes the library and command line pages anywhere, and with `--examples DIR` each global's page also names the examples that import it. In an editor, the comments the library pages come from are what `slint-lsp` shows on hover ([editor setup](editor-setup.md#what-you-see-on-hover)). The [`examples/`](../../examples/) directory has complete configs to read and run, and [`examples/gnotria`](../../examples/gnotria/) is a whole shell.

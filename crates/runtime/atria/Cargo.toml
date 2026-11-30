@@ -31,6 +31,7 @@ atria-lock.workspace = true
 atria-lock-pam.workspace = true
 atria-media.workspace = true
 atria-network.workspace = true
+atria-niri.workspace = true
 atria-notifications.workspace = true
 atria-pad.workspace = true
 atria-pinentry.workspace = true

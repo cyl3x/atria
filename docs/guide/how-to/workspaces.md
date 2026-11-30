@@ -37,7 +37,7 @@ export component Workspaces inherits LayerWindow {
 }
 ```
 
-- **Which global.** `Compositor.workspaces` is one shape on every compositor with an IPC backend (sway, Hyprland): `id`, `name`, `number` while `has-number`, `output`, `focused`, `visible` (shown on its output), `urgent`, and the area size. `Workspaces.workspaces` is the protocol's own (`ext-workspace-v1`): `id`, `name`, `output` while `has-output`, `active`, `urgent`, `hidden`; use it on a compositor with no `Compositor` backend.
+- **Which global.** `Compositor.workspaces` is one shape on every compositor with an IPC backend (sway, Hyprland, niri): `id`, `name`, `number` while `has-number`, `output`, `focused`, `visible` (shown on its output), `urgent`, and the area size. `Workspaces.workspaces` is the protocol's own (`ext-workspace-v1`): `id`, `name`, `output` while `has-output`, `active`, `urgent`, `hidden`; use it on a compositor with no `Compositor` backend.
 - **Switching** is `Compositor.activate-workspace(workspace-id)` or `Workspaces.activate(workspace-id)`.
 - **The windows of a workspace** are `Compositor.windows-of(workspace-id)`, in tree order with the tiled ones first, and `Compositor.front-of(workspace-id)` is the id of the window that gets the focus when switching to it (empty while it has none): `Compositor.activate(Compositor.front-of(ws.id))`. Both are queries answered at once from the service's latest state, and each reads `windows` too, so the compositor service follows the windows while the window counts.
 - **Filtering by output** is a comparison of `output` with `Screen.name`; a short list can hide the other rows as above; for a long one iterate the indices [`Lists`](../lists.md) returns.
