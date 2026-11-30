@@ -31,7 +31,7 @@ The global for what only Hyprland has. It compiles on every session; on sway its
 The global for what only niri has. It compiles on every session; elsewhere its `availability` is `not-configured`.
 
 - **`overview-open`** is whether the overview is open; `set-overview-open(open)` opens or closes it.
-- **`action(json)`** runs a niri action as `niri msg --json action` does: one JSON object whose key is the action, such as `{"FocusWindowPrevious": {}}`. Text that isn't one object, and an action niri refuses, are logged.
+- **`action(json)`** runs a niri action given as the JSON niri's IPC takes (`niri msg action` takes names, not JSON): one object whose key is the action, such as `{"FocusWindowPrevious": {}}`. Text that isn't one object, and an action niri refuses, are logged.
 - **Keys:** a niri binding can only start a process, so it runs `atria msg` ([a key binding](how-to/key-binding.md)).
 
 Another compositor with layer shell shows the windows of a config; it has no workspaces or window list through `Compositor`, and its own bindings call `atria msg` from a process.

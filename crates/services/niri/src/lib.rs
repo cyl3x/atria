@@ -14,7 +14,8 @@
 //! - **Versions:** 25.08 and later, the first with window positions and sizes. An older niri is
 //!   unavailable with the reason `not supported`. niri adds fields and variants between releases
 //!   and asks clients to ignore them: the crate reads the name of each event first and skips one it
-//!   doesn't know, and every field has a default.
+//!   doesn't know, and every field has a default. An event it knows with a payload it can't read
+//!   restarts the run, which takes niri's whole state again.
 //! - **Socket:** `$NIRI_SOCKET`, one JSON value per line. The service keeps two connections on
 //!   tokio, no thread of its own: one runs `EventStream`, which sends the whole state first and
 //!   every change after it, and one takes the requests (`Version`, `Outputs`, the commands). The

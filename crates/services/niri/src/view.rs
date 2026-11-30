@@ -21,8 +21,8 @@ pub struct SetOverviewOpen {
     pub open: bool,
 }
 
-/// Runs a niri action as JSON, as `niri msg action` does with `--json`: one object whose key is
-/// the action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`. Text
+/// Runs a niri action given as JSON, the form niri's IPC takes: one object whose key is the
+/// action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`. Text
 /// that isn't one JSON object, and an action niri refuses, are logged.
 #[derive(Debug, Clone, PartialEq, Eq, atria_core::definition::Action)]
 #[action(command)]

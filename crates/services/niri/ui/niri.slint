@@ -21,9 +21,9 @@ export global Niri {
     ///
     /// A setter.
     callback set-overview-open(open: bool);
-    /// Runs a niri action as JSON, as `niri msg action` does with `--json`: one object whose key is
-    /// the action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`.
-    /// Text that isn't one JSON object, and an action niri refuses, are logged.
+    /// Runs a niri action given as JSON, the form niri's IPC takes: one object whose key is the
+    /// action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`. Text
+    /// that isn't one JSON object, and an action niri refuses, are logged.
     ///
     /// A command.
     callback action(json: string);

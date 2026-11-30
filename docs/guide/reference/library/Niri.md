@@ -18,7 +18,7 @@ windows and workspaces are `Compositor`'s.
 | Signature | Kind | Description |
 |---|---|---|
 | `callback set-overview-open(open: bool)` | setter | Opens the overview, or closes it. |
-| `callback action(json: string)` | command | Runs a niri action as JSON, as `niri msg action` does with `--json`: one object whose key is the action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`. Text that isn't one JSON object, and an action niri refuses, are logged. |
+| `callback action(json: string)` | command | Runs a niri action given as JSON, the form niri's IPC takes: one object whose key is the action, such as `{"FocusWindowPrevious": {}}` or `{"Spawn": {"command": ["foot"]}}`. Text that isn't one JSON object, and an action niri refuses, are logged. |
 
 ## Use
 

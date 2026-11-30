@@ -187,7 +187,7 @@ impl Niri {
         self.send(&command::set_overview_open(open)).await
     }
 
-    /// Runs an action as JSON, as `niri msg --json action` does.
+    /// Runs an action given as JSON, the form niri's IPC takes.
     #[action]
     async fn action(&mut self, Action { json }: Action) -> Result<(), Error> {
         let Some(request) = command::config_action(&json) else {
