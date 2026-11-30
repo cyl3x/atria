@@ -62,7 +62,9 @@ impl RetryWhen {
         })
     }
 
-    /// Once something listens at the socket `path`. A directory that is missing never comes back.
+    /// Once something listens at the socket `path`. A directory that is missing never comes back;
+    /// `from_future(wait_for_socket(path))` ends in an error there instead, which retries after a
+    /// backoff.
     pub fn socket(path: impl Into<PathBuf>) -> Self {
         Self::sockets([path.into()])
     }
