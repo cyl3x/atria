@@ -943,8 +943,6 @@ async fn unknown_variants_fields_and_garbage_change_nothing_and_do_not_end_the_s
             "[1, 2]",
             "not json at all",
             "{}",
-            r#"{"WindowClosed":{"id":"two"}}"#,
-            r#"{"WorkspacesChanged":{"workspaces":"none"}}"#,
             &future,
         ]);
         // the same state: nothing is published
@@ -1333,6 +1331,28 @@ async fn a_closed_event_connection_is_retried() {
         running.until_unavailable().await;
         running.until_available().await;
         fake.wait_for_events(2).await;
+        assert_eq!(fake.event_connections.load(Ordering::SeqCst), 2);
+        running.shutdown().await;
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_that_cannot_be_read_restarts_the_run_from_the_whole_state() {
+    local!(async {
+        let fake = FakeNiri::listening();
+        let mut running = started(&fake).await;
+        fake.edit_windows(|windows| windows.truncate(2));
+        fake.push(&[r#"{"WorkspacesChanged":{"workspaces":"none"}}"#]);
+        let Availability::Unavailable { reason, detail } = running.until_unavailable().await else {
+            panic!("available");
+        };
+        assert_eq!(reason, UnavailableReason::Restarting);
+        assert!(
+            detail.contains("parsing niri's reply to `EventStream`"),
+            "{detail}"
+        );
+        running.until_available().await;
+        running.until(|state| state.windows.len() == 2).await;
         assert_eq!(fake.event_connections.load(Ordering::SeqCst), 2);
         running.shutdown().await;
     });

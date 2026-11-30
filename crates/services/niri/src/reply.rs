@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tracing::warn;
 
 use crate::Error;
 
@@ -245,74 +244,77 @@ struct Overview {
 }
 
 /// Reads one line of the event stream. The variant is read by its name first, so one this crate
-/// doesn't know is skipped and one it knows with a payload it can't read is logged and skipped,
-/// where either would end a stream read as a whole.
-pub(crate) fn parse_event(line: &str) -> Event {
+/// doesn't know is skipped, where it would end a stream read as a whole. A known variant with a
+/// payload this crate can't read is an error: skipping it would leave the state stale, so the run
+/// starts again from niri's whole state.
+pub(crate) fn parse_event(line: &str) -> Result<Event, Error> {
     let Ok(Value::Object(variants)) = serde_json::from_str(line) else {
-        return Event::Ignored;
+        return Ok(Event::Ignored);
     };
     let Some((name, payload)) = variants.into_iter().next() else {
-        return Event::Ignored;
+        return Ok(Event::Ignored);
     };
     match name.as_str() {
-        "WorkspacesChanged" => read(&name, payload, |it: Workspaces| {
+        "WorkspacesChanged" => read(payload, |it: Workspaces| {
             Event::WorkspacesChanged(it.workspaces)
         }),
-        "WorkspaceUrgencyChanged" => read(&name, payload, |it: Urgency| {
+        "WorkspaceUrgencyChanged" => read(payload, |it: Urgency| {
             Event::WorkspaceUrgencyChanged {
                 id: it.id,
                 urgent: it.urgent,
             }
         }),
-        "WorkspaceActivated" => read(&name, payload, |it: Activated| Event::WorkspaceActivated {
+        "WorkspaceActivated" => read(payload, |it: Activated| Event::WorkspaceActivated {
             id: it.id,
             focused: it.focused,
         }),
-        "WorkspaceActiveWindowChanged" => read(&name, payload, |it: ActiveWindow| {
+        "WorkspaceActiveWindowChanged" => read(payload, |it: ActiveWindow| {
             Event::WorkspaceActiveWindowChanged {
                 id: it.workspace_id,
                 window: it.active_window_id,
             }
         }),
-        "WindowsChanged" => read(&name, payload, |it: Windows| {
+        "WindowsChanged" => read(payload, |it: Windows| {
             Event::WindowsChanged(it.windows)
         }),
-        "WindowOpenedOrChanged" => read(&name, payload, |it: Opened| {
+        "WindowOpenedOrChanged" => read(payload, |it: Opened| {
             Event::WindowOpenedOrChanged(Box::new(it.window))
         }),
-        "WindowClosed" => read(&name, payload, |it: Id| {
+        "WindowClosed" => read(payload, |it: Id| {
             it.id.map_or(Event::Ignored, Event::WindowClosed)
         }),
-        "WindowFocusChanged" => read(&name, payload, |it: Id| Event::WindowFocusChanged(it.id)),
-        "WindowUrgencyChanged" => read(&name, payload, |it: Urgency| Event::WindowUrgencyChanged {
+        "WindowFocusChanged" => read(payload, |it: Id| Event::WindowFocusChanged(it.id)),
+        "WindowUrgencyChanged" => read(payload, |it: Urgency| Event::WindowUrgencyChanged {
             id: it.id,
             urgent: it.urgent,
         }),
-        "WindowLayoutsChanged" => read(&name, payload, |it: Layouts| {
+        "WindowLayoutsChanged" => read(payload, |it: Layouts| {
             Event::WindowLayoutsChanged(it.changes)
         }),
-        "KeyboardLayoutsChanged" => read(&name, payload, |it: Keyboards| {
+        "KeyboardLayoutsChanged" => read(payload, |it: Keyboards| {
             Event::KeyboardLayoutsChanged(it.keyboard_layouts)
         }),
-        "KeyboardLayoutSwitched" => read(&name, payload, |it: Switched| {
+        "KeyboardLayoutSwitched" => read(payload, |it: Switched| {
             Event::KeyboardLayoutSwitched(it.idx)
         }),
-        "OverviewOpenedOrClosed" => read(&name, payload, |it: Overview| {
+        "OverviewOpenedOrClosed" => read(payload, |it: Overview| {
             Event::OverviewOpenedOrClosed(it.is_open)
         }),
-        "ConfigLoaded" => Event::ConfigLoaded,
-        _ => Event::Ignored,
+        "ConfigLoaded" => Ok(Event::ConfigLoaded),
+        _ => Ok(Event::Ignored),
     }
 }
 
-fn read<T: DeserializeOwned>(name: &str, payload: Value, event: impl FnOnce(T) -> Event) -> Event {
-    match serde_json::from_value(payload) {
-        Ok(payload) => event(payload),
-        Err(error) => {
-            warn!(event = name, %error, "an event niri sent doesn't have the shape this version reads");
-            Event::Ignored
-        }
-    }
+fn read<T: DeserializeOwned>(
+    payload: Value,
+    event: impl FnOnce(T) -> Event,
+) -> Result<Event, Error> {
+    serde_json::from_value(payload)
+        .map(event)
+        .map_err(|source| Error::Parse {
+            request: "EventStream",
+            source,
+        })
 }
 
 #[cfg(test)]
@@ -374,26 +376,33 @@ mod tests {
             "not json",
             "",
         ] {
-            assert_eq!(parse_event(line), Event::Ignored, "{line}");
+            assert_eq!(parse_event(line).unwrap(), Event::Ignored, "{line}");
         }
     }
 
     #[test]
-    fn a_known_variant_with_a_payload_of_the_wrong_shape_is_ignored() {
-        assert_eq!(
-            parse_event(r#"{"WindowClosed":{"id":"two"}}"#),
-            Event::Ignored
-        );
-        assert_eq!(
-            parse_event(r#"{"WorkspacesChanged":{"workspaces":3}}"#),
-            Event::Ignored
-        );
-        assert_eq!(parse_event(r#"{"WindowClosed":{}}"#), Event::Ignored);
+    fn a_known_variant_with_a_payload_of_the_wrong_shape_is_an_error() {
+        for line in [
+            r#"{"WindowClosed":{"id":"two"}}"#,
+            r#"{"WorkspacesChanged":{"workspaces":3}}"#,
+        ] {
+            assert!(
+                matches!(
+                    parse_event(line),
+                    Err(Error::Parse {
+                        request: "EventStream",
+                        ..
+                    })
+                ),
+                "{line}"
+            );
+        }
+        assert_eq!(parse_event(r#"{"WindowClosed":{}}"#).unwrap(), Event::Ignored);
     }
 
     #[test]
     fn unknown_fields_are_ignored_and_missing_ones_default() {
-        let Event::WindowOpenedOrChanged(window) = parse_event(
+        let Ok(Event::WindowOpenedOrChanged(window)) = parse_event(
             r#"{"WindowOpenedOrChanged":{"window":{"id":7,"future":[1],"layout":{"tile_size":[1.5,2.0],"later":true}}}}"#,
         ) else {
             panic!("not a window");

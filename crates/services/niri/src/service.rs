@@ -83,8 +83,8 @@ impl NiriConfig {
 ///   unavailable until the socket is created again;
 /// - [`Error::NotSupported`] for a niri before 25.08: unavailable with the reason `not supported`;
 /// - every other error, such as a socket that refuses connections, a broken or closed connection,
-///   a request that isn't answered in time, or a reply that doesn't parse: a restart after a
-///   backoff.
+///   a request that isn't answered in time, or a reply or an event that doesn't parse: a restart
+///   after a backoff.
 ///
 /// A command niri refuses is logged; it doesn't end the run.
 pub struct Niri {
@@ -124,7 +124,7 @@ impl Niri {
         timeout(REQUEST_TIMEOUT, async {
             while !state.is_started() {
                 for line in std::future::poll_fn(|cx| events.poll_batch(cx)).await? {
-                    state.apply(reply::parse_event(&line));
+                    state.apply(reply::parse_event(&line)?);
                 }
             }
             Ok(())
@@ -252,7 +252,7 @@ impl Niri {
     ) -> Result<(), Error> {
         let mut change = state::Change::default();
         for line in batch? {
-            change = change.and(self.state.apply(reply::parse_event(&line)));
+            change = change.and(self.state.apply(reply::parse_event(&line)?));
         }
         if change.outputs {
             let outputs = read_outputs(&mut self.requests).await?;
