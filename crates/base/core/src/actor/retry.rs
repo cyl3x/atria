@@ -18,8 +18,8 @@ pub type WatchError = Box<dyn StdError>;
 /// The event after which a run that ended as unavailable starts again. The runtime restarts the
 /// service when it happens, so it holds at once when the backend is already back.
 ///
-/// A wait that can't tell ([`backoff`](Self::backoff), the default) tries again after 500 ms,
-/// doubling up to 30 s.
+/// A wait that can't tell ([`backoff`](Self::backoff), the default) tries again at once, then
+/// after 500 ms, doubling up to 30 s.
 #[must_use]
 pub struct RetryWhen {
     wait: Wait,

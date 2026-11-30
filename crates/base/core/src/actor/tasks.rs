@@ -4,8 +4,8 @@
 //!
 //! A task reaches the actor through its [`ActorRef`]: [`with`](ActorRef::with) runs a closure on
 //! the actor, and [`until`](ActorRef::until) waits for what the actor's state says. Both are
-//! answered in the turn, one handler's worth at a time, so a task never holds up an action: the
-//! runtime serves the queue between turns.
+//! answered in the turn, in at most eight rounds, so a task never holds up an action: the
+//! rest waits for the next turn, after the actions that came meanwhile.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
