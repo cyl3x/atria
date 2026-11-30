@@ -50,9 +50,9 @@ pub(crate) struct Request {
     pub(crate) expression: String,
 }
 
-/// What the helper prints: `ready` once, when the prelude is loaded, then one answer per request.
-/// An answer with neither `value` nor `error` is a statement that has no value, such as a
-/// definition.
+/// What the helper prints: `ready` once, when the prelude is loaded (with a `failure` when it
+/// didn't load), then one answer per request. An answer with neither `value` nor `failure` is a
+/// statement that has no value, such as a definition.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Reply {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
