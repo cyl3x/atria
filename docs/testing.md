@@ -38,6 +38,8 @@ A service's `ui/<name>.slint` has a `check_generated` test, and a failing check 
 | `end-to-end`, `e2e`, `bench` | The end-to-end shell and the end-to-end binaries in headless sessions, and the benchmark's gates ([below](#end-to-end-tests), [Benchmark](#benchmark)). |
 | `greeter-vm`, `lock-vm`, `polkit-vm` | The greeter, the lock and the Polkit agent with real PAM, logind and polkitd in a VM. |
 
+On `main`, CI runs every check through Nix. A pull request runs `clippy`, `tests`, `e2e` and `docs` with cargo in `nix develop .#ci` (`tools/ci-cargo.sh`) on the target `main` cached, so only what the change reaches is compiled; the rest run through Nix.
+
 `just update` rewrites the generated files that `tests` and `docs` compare ([generated files](#generated-files)); a failing check names it.
 
 A failed `e2e` ends its log with one line per failed run; CI uploads its report and evidence as the `e2e-evidence-e2e` artefact (7 days).
