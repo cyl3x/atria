@@ -1031,4 +1031,96 @@ mod tests {
         polkit.stop();
         assert!(polkit.helper.is_none());
     }
+    fn config(bus: &PrivateBus, helper: Helper) -> PolkitConfig {
+        PolkitConfig::new(
+            Backends {
+                system_bus: bus.address.clone(),
+                session: Some("c7".into()),
+                helper,
+            },
+            Script::ui([]),
+        )
+    }
+
+    fn waiting_for(
+        retry: RetryWhen,
+    ) -> impl Future<Output = Result<(), atria_core::actor::WatchError>> {
+        retry.into_wait().expect("it waits for something")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_agent_is_looked_for_again_after_the_recheck_period() {
+        let bus = PrivateBus::start();
+        let config = config(&bus, Helper::Program(PathBuf::from("/nonexistent/helper")));
+        let wait = waiting_for(Polkit::retry_when(&config, &Error::AgentExists));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_secs(29), wait.as_mut())
+                .await
+                .is_err()
+        );
+        timeout(Duration::from_secs(2), wait)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn any_other_cause_waits_for_polkitd_and_then_for_logind() {
+        let bus = PrivateBus::start();
+        let config = config(&bus, Helper::Program(PathBuf::from("/nonexistent/helper")));
+        let cause = Error::Session {
+            source: Box::new(zbus::Error::Failure("x".into())),
+        };
+        let wait = waiting_for(Polkit::retry_when(&config, &cause));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err(),
+            "neither is there"
+        );
+        let _polkitd = Polkitd::start(&bus.address).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err(),
+            "logind is missing still"
+        );
+        let _logind = atria_headless_fakes::logind::Logind::start(
+            &bus.address,
+            atria_headless_fakes::logind::Logind::permissive(),
+        )
+        .await
+        .unwrap();
+        timeout(Duration::from_secs(5), wait)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_missing_helper_is_waited_for_in_the_directories_it_could_appear_in() {
+        let bus = PrivateBus::start();
+        let root = TempDir::new().unwrap();
+        let directory = root.path().join("libexec");
+        let program = directory.join("helper");
+        let config = config(&bus, Helper::Program(program.clone()));
+        let cause = Error::NoHelper {
+            reason: "none".into(),
+        };
+        let wait = waiting_for(Polkit::retry_when(&config, &cause));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err()
+        );
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(&program, "").unwrap();
+        timeout(Duration::from_secs(5), wait)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
