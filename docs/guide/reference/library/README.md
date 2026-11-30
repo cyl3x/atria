@@ -289,14 +289,14 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## session.slint
 
 - [`SessionActionKind`](SessionActionKind.md): A power action of the machine.
-- [`SessionPermission`](SessionPermission.md): Whether the machine lets the user take an action, from logind's answer to its `Can…` call: `yes` is `yes`; `challenge` (polkit would ask), and the answers of an action a lock blocks (`inhibitor-blocked`, `challenge-inhibitor-blocked`), are `authenticate`; `no`, `na` (the hardware doesn't support it) and any other word are `no`.
+- [`SessionPermission`](SessionPermission.md): Whether the machine lets the user take an action.
 - [`SessionInhibitor`](SessionInhibitor.md): A program that holds a block lock on an action, as the confirm step of a power menu names it.
 - [`SessionAction`](SessionAction.md): An action and whether the machine lets the user take it.
 - [`Session`](Session.md): The machine's power actions.
 
 ## shapes.slint
 
-- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, so that a config draws gauges, rings and graphs with a `Path` of its own and keeps the stroke, fill and animation itself.
+- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, for gauges, rings and graphs whose stroke, fill and animation the config keeps.
 
 ## sources.slint
 
