@@ -282,10 +282,11 @@ impl<S: Actor> Ctx<S> {
         &self.needs.demand
     }
 
-    /// What the windows need now, joined over every counting window: what was read, asked and
-    /// placed when the work was last reconciled, which is before every handler's turn and, in
-    /// `start`, the needs of the run's start. A handler reads a placed element's parameters here
-    /// (`ctx.needs().placed::<A>()`) instead of keeping a copy.
+    /// What the windows need now, joined over every counting window.
+    ///
+    /// As of the last reconcile, which is before each handler's turn; in `start`, as of the run's
+    /// start. A handler reads a placed element's parameters here (`ctx.needs().placed::<A>()`)
+    /// instead of keeping a copy.
     pub fn needs(&self) -> &Needs<S> {
         &self.needs
     }
@@ -436,10 +437,14 @@ impl<S: Actor> Ctx<S> {
         self.snapshot.answers.get(ask)
     }
 
-    /// Runs `call` on a task of its own and hands its result to `on_done` on the actor, a
-    /// [`OnceHandler`] of the result: a slow peer never holds the actor up. Calls of the same run end
-    /// with it. A call that panics fails the run like a handler that panics: the runtime
-    /// restarts it from fresh state.
+    /// Starts `call` beside the actor and hands its result to `on_done`, a [`OnceHandler`], once it
+    /// ends.
+    ///
+    /// `call` runs on the services thread's one current-thread runtime, apart from the actor's
+    /// turn: awaiting a slow peer holds nothing up, but blocking code in it stalls every service
+    /// (use [`spawn_blocking`](Self::spawn_blocking)). `on_done` runs on the actor, in its own
+    /// turn. Calls of the same run end with it. A call that panics fails the run like a handler
+    /// that panics: the runtime restarts it from fresh state.
     ///
     /// `on_done` counts in `msg stats` under its name when it is a function, under the handler that
     /// made the call when it is a closure.
@@ -480,7 +485,7 @@ impl<S: Actor> Ctx<S> {
         );
     }
 
-    /// Runs `call` on a task of its own, for a call whose end needs no handler.
+    /// Starts `call` as [`spawn`](Self::spawn) does, for a call whose end needs no handler.
     pub fn detach(&mut self, call: impl Future<Output = ()> + Send + 'static) {
         let key = self.once();
         self.submit(key, async move {
@@ -501,12 +506,14 @@ impl<S: Actor> Ctx<S> {
         });
     }
 
-    /// Runs the flow `flow` beside the actor, on the actor's thread: a local future, polled in the
-    /// actor's turn, that reaches the actor through its [`ActorRef`]. What it returns is what a
-    /// handler returns: nothing, a `Result` whose error ends the run, or `Done<…>`, which ends the
-    /// attempt of the action that started it.
+    /// Starts the flow `flow`, a local future that reaches the actor through its [`ActorRef`].
     ///
-    /// A task ends with the run; `msg stats` lists it under the handler that started it.
+    /// `flow` is polled inside the actor's turn, on the services thread's one current-thread
+    /// runtime: blocking code in it stalls every service, and what waits for the actor's state
+    /// (`until`, `with`) resumes at the end of a turn. What it returns is what a handler returns:
+    /// nothing, a `Result` whose error ends the run, or `Done<…>`, which ends the attempt of the
+    /// action that started it. A task ends with the run; `msg stats` lists it under the handler
+    /// that started it.
     pub fn task<O, F>(&mut self, flow: F)
     where
         O: Outcome<S::Error>,
@@ -515,8 +522,9 @@ impl<S: Actor> Ctx<S> {
         self.start_task(None, None, flow);
     }
 
-    /// Like [`task`](Self::task), ordered by `lane`: one task per lane runs at a time, and a newer
-    /// one replaces the one that waits (an attempt it carries fails).
+    /// Like [`task`](Self::task), ordered by `lane`, with the same thread and blocking rules: one
+    /// task per lane runs at a time, and a newer one replaces the one that waits (an attempt it
+    /// carries fails).
     pub fn task_in<L, O, F>(&mut self, lane: L, flow: F)
     where
         L: Hash + Eq + fmt::Debug + 'static,
@@ -526,8 +534,9 @@ impl<S: Actor> Ctx<S> {
         self.start_task(Some(Lane::of(lane)), None, flow);
     }
 
-    /// Like [`task`](Self::task), unless a task started with `key` still runs or waits: then
-    /// `flow` is dropped unrun, and the attempt of the action that runs now stays with it.
+    /// Like [`task`](Self::task), with the same thread and blocking rules, unless a task started
+    /// with `key` still runs or waits: then `flow` is dropped unrun, and the attempt of the action
+    /// that runs now stays with it.
     pub fn task_once<K, O, F>(&mut self, key: K, flow: F)
     where
         K: Hash + Eq + fmt::Debug + 'static,

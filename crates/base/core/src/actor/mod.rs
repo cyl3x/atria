@@ -87,9 +87,11 @@ pub trait Actor: Sized + 'static {
     /// newest action, logged.
     const QUEUE: usize = 16;
 
-    /// How long an action waits for a service that isn't available (a setter, or a command with
-    /// an attempt) before it is dropped, and a call with an attempt fails as `unavailable`: ten
-    /// seconds cover a start and a quick restart of a daemon.
+    /// How long an action waits while the service isn't available, before it is refused and its
+    /// attempt fails as `unavailable`.
+    ///
+    /// Every action waits except a `no_wait` command, which is refused at once. Ten seconds cover
+    /// a start and a quick restart of a daemon.
     const WAIT: Duration = Duration::from_secs(10);
 
     /// Where the service finds its backends, kept across restarts.

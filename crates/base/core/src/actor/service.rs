@@ -36,9 +36,11 @@ pub trait Service: Sized + 'static {
     /// newest action, logged.
     const QUEUE: usize = 16;
 
-    /// How long an action waits for a service that isn't available (a setter, or a command with
-    /// an attempt) before it is dropped, and a call with an attempt fails as `unavailable`: ten
-    /// seconds cover a start and a quick restart of a daemon.
+    /// How long an action waits while the service isn't available, before it is refused and its
+    /// attempt fails as `unavailable`.
+    ///
+    /// Every action waits except a `no_wait` command, which is refused at once. Ten seconds cover
+    /// a start and a quick restart of a daemon.
     const WAIT: Duration = Duration::from_secs(10);
 
     /// Where the service finds its backends, kept across restarts.
@@ -52,7 +54,7 @@ pub trait Service: Sized + 'static {
     type Error: StdError + Recover + 'static;
 
     /// Declares the globals and the handlers of their callbacks. A plain function, walked once per
-    /// start of the service and for its [`definition`](Self::definition).
+    /// start of the service and for its `definition`.
     fn surface(surface: &mut Surface<Self>);
 
     /// Connects to the backends and reads the first state into `ctx`. The runtime publishes what
@@ -294,8 +296,11 @@ impl<'a, S: Service, V: View, R: Reason> Global<'a, S, V, R> {
         }
     }
 
-    /// Declares the callback of action `A` and registers its `handler`; `A` is the type of the
-    /// handler's second parameter. An action with an attempt has a handler that returns
+    /// Declares the callback of action `A` and registers its `handler`.
+    ///
+    /// `A` is the type of the handler's second parameter. The handler runs on the actor when the
+    /// action reaches it; an `async fn` holds the actor until it returns, so no other action, item
+    /// or call result is handled meanwhile. An action with an attempt has a handler that returns
     /// `Done<…>` with this global's [`failure`](Self::failure).
     pub fn action<A, H, M>(mut self, handler: H) -> Self
     where

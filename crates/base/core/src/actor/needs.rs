@@ -8,11 +8,12 @@ use std::time::Duration;
 use super::{Actor, Demand, DemandOf};
 use crate::definition::{Activity, AnyQuery, PropertyId, Query, Wants};
 
-/// What the windows need of the service `S` now, over every global it has: the fields they show,
-/// the live arguments of its queries and the activities placed. A hidden window needs nothing,
-/// and an event is no need.
+/// What the windows need of the service `S` now, over every global it has.
 ///
-/// Needs decide what runs, never what a service sends.
+/// The fields they show, the live arguments of its queries and the activities placed, as of the
+/// last reconcile: [`Service::work`](super::Service::work) is given them, and a handler or `start`
+/// reads them with [`Ctx::needs`](super::Ctx::needs). A hidden window needs nothing, and an event
+/// is no need. Needs decide what runs, never what a service sends.
 pub struct Needs<S: Actor> {
     pub(super) demand: Arc<DemandOf<S>>,
 }

@@ -225,10 +225,13 @@ macro_rules! handler {
 }
 
 handler! {
-    /// A handler that takes a value: an action, a call's result or a source's item. A method of
-    /// the actor, `fn(&mut self, T, &mut Ctx<Self>)` (the `ctx` may be left out) or an `async fn`, that returns nothing or
-    /// `Result<(), Self::Error>`. A closure names its parameters' types, so that it takes any
-    /// borrow: `|actor: &mut Self, value: T, ctx: &mut Ctx<Self>|`.
+    /// A handler that takes a value: an action, a call's result or an event source's item.
+    ///
+    /// A method of the actor, `fn(&mut self, T, &mut Ctx<Self>)` (the `ctx` may be left out) or an
+    /// `async fn`, that returns nothing or `Result<(), Self::Error>`. It runs on the actor, one at a
+    /// time, when its value arrives; an `async fn` holds the actor until it returns, so no other
+    /// action, item or call result is handled meanwhile. A closure names its parameters' types, so
+    /// that it takes any borrow: `|actor: &mut Self, value: T, ctx: &mut Ctx<Self>|`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `{T}`",
         label = "a handler here is `fn(&mut self, {T})` or `fn(&mut self, {T}, &mut Ctx<Self>)`, or an `async fn`",

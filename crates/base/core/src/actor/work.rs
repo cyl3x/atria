@@ -172,10 +172,11 @@ impl<S: Actor> Work<S> {
         self
     }
 
-    /// The items of a [`PollNext`] in the actor's state, such as a channel from another thread, a
-    /// [`JoinSet`] or an `Option` of one: `field` finds it, and `handler` takes each item. A
-    /// channel whose senders are all gone ends the run, which starts again after a backoff:
-    /// nothing would come.
+    /// Follows the [`PollNext`] that `field` finds in the actor: `handler` takes each item.
+    ///
+    /// A channel from another thread, a [`JoinSet`] or an `Option` of one. `handler` runs on the
+    /// actor when an item comes. A channel whose senders are all gone ends the run, which starts
+    /// again after a backoff: nothing would come.
     pub fn events<C, H, M>(
         &mut self,
         name: &'static str,
@@ -220,9 +221,10 @@ impl<S: Actor> Work<S> {
         AddedEvery { work: self, index }
     }
 
-    /// Like [`every`](Self::every), handed `params`. New params take effect in place, at the next
-    /// tick, without a restart: one item whose params are a set serves many targets with one
-    /// read.
+    /// Like [`every`](Self::every), handed `params`.
+    ///
+    /// New params take effect in place, at the next tick, without a restart: one item whose
+    /// params are a set serves many targets with one read.
     pub fn every_with<P, H, M>(
         &mut self,
         name: &'static str,
@@ -239,8 +241,9 @@ impl<S: Actor> Work<S> {
         AddedEvery { work: self, index }
     }
 
-    /// Like [`every`](Self::every), one per `key`, handed the key: a new key is a new item, which
-    /// ticks at once.
+    /// Like [`every`](Self::every), one per `key`, handed the key.
+    ///
+    /// A new key is a new item, which ticks at once.
     pub fn every_for<K, H, M>(
         &mut self,
         name: &'static str,
@@ -366,10 +369,12 @@ impl<S: Actor> Work<S> {
         self
     }
 
-    /// Like [`hold`](Self::hold), with `params`. New params run `start` again, in place and
-    /// without a stop, so a start has to take what it holds already: a gamma ramp that follows a
-    /// slider at its rate. A [`Recovery::Backoff`](crate::Recovery::Backoff) error backs off the
-    /// item, which then starts again (stop, start) with the params of then.
+    /// Like [`hold`](Self::hold), handed `params`.
+    ///
+    /// New params run `start` again on the actor, in place and without a stop, so a start has to
+    /// take what it holds already: a gamma ramp that follows a slider at its rate. A
+    /// [`Recovery::Backoff`](crate::Recovery::Backoff) error backs off the item, which then starts
+    /// again (stop, start) with the params of then.
     pub fn hold_with<P, St, Sp, M1, M2>(
         &mut self,
         name: &'static str,
@@ -397,8 +402,9 @@ impl<S: Actor> Work<S> {
         self
     }
 
-    /// Like [`hold`](Self::hold), one per `key`, handed to both hooks. A new key is a new item: the
-    /// old one stops before the new one starts.
+    /// Like [`hold`](Self::hold), one per `key`, handed to both hooks.
+    ///
+    /// A new key is a new item: the old one stops before the new one starts.
     pub fn hold_for<K, St, Sp, M1, M2>(
         &mut self,
         name: &'static str,
