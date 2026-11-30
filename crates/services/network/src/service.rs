@@ -11,7 +11,7 @@
 //! followed (the mirror's, the access points') and the agent's registration run on the actor,
 //! each call bounded by the 5 s timeout: actions and signals wait for them meanwhile.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
@@ -110,6 +110,12 @@ pub struct Network {
     store: Store,
     /// Saved connections a signal named since they were last read.
     dirty: BTreeSet<Object>,
+    /// How the active connections that came up or went down since the last batch ended, with
+    /// the failure of their devices: the manager's list may drop them in the same batch, and a
+    /// join still needs the outcome. Cleared when the next batch starts.
+    ended: BTreeMap<Path, (ActiveState, Option<NetworkFailureReason>)>,
+    /// The activations NetworkManager started on its own that no window watches, until they end.
+    unwatched: BTreeSet<Path>,
     meter: Meter,
     /// The devices a traffic ask named that the manager doesn't list, logged once while asked.
     unlisted: BTreeSet<InterfaceName>,
@@ -173,6 +179,8 @@ impl Service for Network {
             owner,
             store: Store::default(),
             dirty: BTreeSet::new(),
+            ended: BTreeMap::new(),
+            unwatched: BTreeSet::new(),
             meter: Meter::new(config.backends.traffic.clone()),
             unlisted: BTreeSet::new(),
             scans: Scans::default(),
@@ -510,8 +518,11 @@ impl Network {
     /// Follows the activations NetworkManager started on its own, for the attempts a window
     /// watches, until they are up or down.
     fn follow_own_activations(&mut self, ctx: &mut Ctx<Self>) {
-        for (path, uuid) in self.store.activating() {
-            if ctx.has_task(path.clone()) {
+        let activating = self.store.activating();
+        self.unwatched
+            .retain(|path| activating.iter().any(|(activating, _)| activating == path));
+        for (path, uuid) in activating {
+            if ctx.has_task(path.clone()) || self.unwatched.contains(&path) {
                 continue;
             }
             let own = SetActive {
@@ -519,6 +530,7 @@ impl Network {
                 active: true,
             };
             let Some(attempt) = ctx.begin_attempt::<NetworkView, _, _>(&own) else {
+                self.unwatched.insert(path);
                 continue;
             };
             let owner = self.owner.clone();
@@ -635,6 +647,7 @@ impl Network {
         self.mirror.forget(old.inner());
         self.store = Store::default();
         self.dirty.clear();
+        self.ended.clear();
         // what the old one asked is moot
         self.secrets.refuse_all(Refusal::AgentCanceled);
         self.read(access_points).await
@@ -645,6 +658,7 @@ impl Network {
         changes: Result<Changes, atria_dbus::Error>,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
+        self.ended.clear();
         self.apply(&changes.map_err(Error::Bus)?);
         self.sync(Self::reads_access_points(ctx)).await?;
         self.publish(ctx);
@@ -686,15 +700,22 @@ impl Network {
     /// signals that name a saved connection mark it to be read. Whether anything came of it.
     fn apply(&mut self, changes: &Changes) -> bool {
         let mut moved = false;
+        let mut actives = Vec::new();
         for key in &changes.objects {
             if let Some(object) = Object::from_key(key) {
                 match objects::mirrored(&self.mirror, self.owner.inner(), &object) {
-                    Some(read) => self.store.insert(object, read),
+                    Some(read) => {
+                        if let Object::Active(path) = &object {
+                            actives.push(path.clone());
+                        }
+                        self.store.insert(object, read);
+                    }
                     None => self.store.remove(&object),
                 }
                 moved = true;
             }
         }
+        self.note_ended(actives);
         for message in &changes.signals {
             if let Some(object) = objects::saved_changed(message) {
                 self.dirty.insert(object);
@@ -702,6 +723,18 @@ impl Network {
             }
         }
         moved
+    }
+
+    /// Records how the active connections `read` ended, once their devices are read too.
+    fn note_ended(&mut self, read: impl IntoIterator<Item = Path>) {
+        for path in read {
+            if let Some(state @ (ActiveState::Activated | ActiveState::Deactivated)) =
+                self.store.active_state(&path)
+            {
+                let failure = self.store.failure_of(&path);
+                self.ended.insert(path, (state, failure));
+            }
+        }
     }
 
     /// Reads the wanted saved connections' list and settings that are dirty or haven't been read,
@@ -1049,13 +1082,21 @@ fn ended(
                 "NetworkManager restarted",
             )));
         }
-        let state = network.store.active_state(&path);
+        let recorded = network.ended.get(&path);
+        let state = network
+            .store
+            .active_state(&path)
+            .or_else(|| recorded.map(|&(state, _)| state));
         seen |= state.is_some();
         match (up, state) {
             (true, Some(ActiveState::Activated))
             | (false, Some(ActiveState::Deactivated) | None) => Some(Ok(())),
             (true, Some(ActiveState::Deactivated)) => {
-                Some(Err(activation_failed(network.store.failure_of(&path))))
+                let failure = network
+                    .store
+                    .failure_of(&path)
+                    .or_else(|| recorded.and_then(|&(_, failure)| failure));
+                Some(Err(activation_failed(failure)))
             }
             (true, None) if seen => Some(Err(activation_failed(None))),
             _ => None,
@@ -1239,6 +1280,71 @@ mod tests {
         ));
         // gone from the manager's list after it was read
         assert!(matches!(at(holding(None)), (Some(Err(_)), Some(Ok(())))));
+    }
+
+    /// One batch in which `/a` ended as `state`, its device failed with reason 7, and the
+    /// manager's list no longer names it.
+    fn batch_that_drops(network: &mut Network, state: ActiveState) {
+        network.store = Store::default();
+        network.store.insert(
+            Object::Manager,
+            objects::Read::Manager(objects::Manager {
+                state: crate::state::GlobalState::Disconnected,
+                connectivity: crate::state::Connectivity::None,
+                networking_enabled: true,
+                wireless_enabled: true,
+                wireless_hardware_enabled: true,
+                primary: None,
+                devices: vec![path("/d")],
+                active: Vec::new(),
+            }),
+        );
+        network.store.insert(
+            Object::Device(path("/d")),
+            objects::Read::Device(objects::Device {
+                interface: "wlan0".into(),
+                hw_address: String::new(),
+                ip_interface: String::new(),
+                kind: Some(crate::state::DeviceKind::Wifi),
+                state: crate::state::DeviceState::Failed,
+                ip4: None,
+                ip6: None,
+                active: None,
+                failure: Some(NetworkFailureReason::NoSecrets),
+            }),
+        );
+        network.store.insert(
+            Object::Active(path("/a")),
+            objects::Read::Active(objects::Active {
+                id: "office".into(),
+                uuid: "uuid-office".into(),
+                kind: Some(crate::state::ConnectionKind::Wifi),
+                state,
+                default_route: false,
+                external: false,
+                devices: vec![path("/d")],
+            }),
+        );
+        network.ended.clear();
+        network.note_ended([path("/a")]);
+        // what `sync` does next: the manager doesn't list `/a`
+        let wanted = network.store.wanted(false);
+        network.store.retain(&wanted);
+    }
+
+    #[tokio::test]
+    async fn a_join_keeps_how_its_activation_ended_in_the_batch_that_drops_it() {
+        let bus = PrivateBus::start();
+        let (_nm, _calls) = NetworkManager::start(&bus.address, ONE_WIFI).await.unwrap();
+        let (mut network, _ctx) = started(&bus).await;
+        let mut join = ended(network.owner.clone(), path("/a"), true);
+        batch_that_drops(&mut network, ActiveState::Deactivated);
+        let failure = join(&network).unwrap().unwrap_err();
+        assert_eq!(failure.reason, NetworkFailureReason::NoSecrets);
+
+        let mut join = ended(network.owner.clone(), path("/a"), true);
+        batch_that_drops(&mut network, ActiveState::Activated);
+        assert_eq!(join(&network), Some(Ok(())));
     }
 
     #[tokio::test]

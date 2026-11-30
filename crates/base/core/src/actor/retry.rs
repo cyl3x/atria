@@ -18,8 +18,8 @@ pub type WatchError = Box<dyn StdError>;
 /// The event after which a run that ended as unavailable starts again. The runtime restarts the
 /// service when it happens, so it holds at once when the backend is already back.
 ///
-/// A wait that can't tell ([`backoff`](Self::backoff), the default) tries again after 500 ms,
-/// doubling up to 30 s.
+/// A wait that can't tell ([`backoff`](Self::backoff), the default) tries again at once, then
+/// after 500 ms, doubling up to 30 s.
 #[must_use]
 pub struct RetryWhen {
     wait: Wait,
@@ -299,11 +299,16 @@ mod tests {
                     .then_some(())
                     .ok_or_else(|| "no file".to_owned())
             });
-            resolves_after(retry, move || {
-                std::fs::create_dir(&made).unwrap();
-                std::fs::write(&file, "").unwrap();
-            })
-            .await;
+            let waiting = tokio::task::spawn_local(retry.into_wait().unwrap());
+            sleep(SOON).await;
+            assert!(!waiting.is_finished(), "resolved before its backend came");
+            // the directory first: watched anew, and still not usable
+            std::fs::create_dir(&made).unwrap();
+            sleep(SOON).await;
+            assert!(!waiting.is_finished(), "resolved with only the directory");
+            std::fs::write(&file, "").unwrap();
+            timeout(PATIENCE, waiting).await.unwrap().unwrap().unwrap();
+            assert!(resolves(RetryWhen::usable([made], || Ok(()))).await);
         })
         .await;
     }

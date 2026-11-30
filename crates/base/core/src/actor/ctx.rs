@@ -513,7 +513,7 @@ impl<S: Actor> Ctx<S> {
     /// (`until`, `with`) resumes at the end of a turn. What it returns is what a handler returns:
     /// nothing, a `Result` whose error ends the run, or `Done<…>`, which ends the attempt of the
     /// action that started it. A task ends with the run; `msg stats` lists it under the handler
-    /// that started it.
+    /// that started it, or under the service's name when a `with` did.
     pub fn task<O, F>(&mut self, flow: F)
     where
         O: Outcome<S::Error>,
