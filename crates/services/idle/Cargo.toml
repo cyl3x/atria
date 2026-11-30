@@ -1,5 +1,5 @@
 [package]
-name = "atria-inhibit"
+name = "atria-idle"
 description = "The idle service: the compositor's idle notifications, org.freedesktop.ScreenSaver and logind's idle blocks"
 version.workspace = true
 edition.workspace = true

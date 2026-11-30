@@ -16,8 +16,8 @@ use std::thread;
 use atria_core::actor::{Demand, DemandOf};
 
 use atria_headless_fakes::logind::Logind;
-use atria_inhibit::{
-    Backends, IdleInhibitorServer, IdleView, Inhibit, InhibitConfig, InhibitState, Inhibitor,
+use atria_idle::{
+    Backends, Idle, IdleConfig, IdleInhibitorServer, IdleState, IdleView, Inhibitor,
     InhibitorSource,
 };
 use atria_test_support::{PrivateBus, until};
@@ -29,7 +29,7 @@ const NAME: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
 const OTHER_PATH: &str = "/ScreenSaver";
 
-type Running = atria_test_support::Running<Inhibit>;
+type Running = atria_test_support::Running<Idle>;
 
 /// The account the tests run as, for the fake logind's holders.
 const USER: u32 = 1000;
@@ -44,12 +44,12 @@ fn backends(session: &str, system: &PrivateBus) -> Backends {
 }
 
 /// What a `Logic` window that places the server wants.
-fn serving() -> DemandOf<Inhibit> {
+fn serving() -> DemandOf<Idle> {
     Demand::default().place(IdleInhibitorServer)
 }
 
 fn start(session: &PrivateBus, system: &PrivateBus) -> Running {
-    let running = Running::start(InhibitConfig::new(backends(&session.address, system)));
+    let running = Running::start(IdleConfig::new(backends(&session.address, system)));
     running.mailbox.demand(serving());
     running
 }
@@ -60,12 +60,12 @@ async fn local(test: impl Future<Output = ()>) {
 }
 
 /// The state the service published last.
-fn published(running: &Running) -> InhibitState {
+fn published(running: &Running) -> IdleState {
     (*running.snapshot.borrow().value).clone()
 }
 
 /// What a window that shows the inhibitors wants: logind's locks followed.
-fn reading() -> DemandOf<Inhibit> {
+fn reading() -> DemandOf<Idle> {
     serving().read(IdleView::INHIBITORS)
 }
 
@@ -113,15 +113,15 @@ fn screen_saver(application: &str, reason: &str) -> Inhibitor {
 }
 
 /// What a service that owns the name shows while nothing inhibits.
-fn nothing_held() -> InhibitState {
-    InhibitState {
+fn nothing_held() -> IdleState {
+    IdleState {
         serving: true,
         inhibitors_available: true,
-        ..InhibitState::default()
+        ..IdleState::default()
     }
 }
 
-fn rows(state: &InhibitState) -> Vec<(&str, &str)> {
+fn rows(state: &IdleState) -> Vec<(&str, &str)> {
     state
         .inhibitors
         .iter()
@@ -675,7 +675,7 @@ async fn inhibitors_survive_a_restart_of_the_run() {
     local(async {
         let (session, system) = (PrivateBus::start(), no_logind());
         let front = Cuttable::in_front_of(&session);
-        let mut running = Running::start(InhibitConfig::new(backends(&front.address, &system)));
+        let mut running = Running::start(IdleConfig::new(backends(&front.address, &system)));
         running.mailbox.demand(serving());
         running.until_available().await;
 

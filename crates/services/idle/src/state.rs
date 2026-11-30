@@ -35,7 +35,7 @@ pub struct Inhibitor {
 
 /// The service's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct InhibitState {
+pub struct IdleState {
     /// Whether the compositor has `ext-idle-notify-v1` and a seat to watch.
     pub idle_supported: bool,
     /// Whether the inhibitors can be listed: the service serves or follows
@@ -80,8 +80,8 @@ pub struct IdleView {
     pub inhibitors: Vec<Inhibitor>,
 }
 
-impl Project<InhibitState> for IdleView {
-    fn project(state: &InhibitState, (): &()) -> Self {
+impl Project<IdleState> for IdleView {
+    fn project(state: &IdleState, (): &()) -> Self {
         Self {
             inhibitors_available: state.inhibitors_available,
             serving: state.serving,
@@ -90,7 +90,7 @@ impl Project<InhibitState> for IdleView {
         }
     }
 
-    fn unavailable(state: &InhibitState) -> Option<UnavailableReason> {
+    fn unavailable(state: &IdleState) -> Option<UnavailableReason> {
         (!state.idle_supported).then_some(UnavailableReason::NotSupported)
     }
 }
@@ -119,17 +119,17 @@ mod tests {
 
     #[test]
     fn inhibited_while_any_inhibitor_is_listed() {
-        let none = InhibitState::default();
+        let none = IdleState::default();
         assert!(!IdleView::project(&none, &()).inhibited);
 
-        let one = InhibitState {
+        let one = IdleState {
             serving: true,
             inhibitors: vec![Inhibitor {
                 application: "mpv".into(),
                 reason: "playing".into(),
                 source: InhibitorSource::ScreenSaver,
             }],
-            ..InhibitState::default()
+            ..IdleState::default()
         };
         let view = IdleView::project(&one, &());
         assert!(view.inhibited && view.serving);
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn the_protocol_decides_the_availability() {
-        let mut state = InhibitState::default();
+        let mut state = IdleState::default();
         assert_eq!(
             IdleView::unavailable(&state),
             Some(UnavailableReason::NotSupported)

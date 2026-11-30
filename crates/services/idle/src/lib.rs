@@ -1,7 +1,7 @@
 //! The idle service: whether the user has been idle, and who keeps the session from idling. It
 //! backs the `Idle` global of the `@atria` library.
 //!
-//! [`Inhibit`] is an actor on atria-core's runtime and publishes one [`InhibitState`]. It reads
+//! [`Idle`] is an actor on atria-core's runtime and publishes one [`IdleState`]. It reads
 //! the compositor's idle notifications (`ext-idle-notify-v1`) on a connection of its own, serves
 //! `org.freedesktop.ScreenSaver` on the session bus while a window places
 //! [`IdleInhibitorServer`] (zbus on the services runtime), and reads logind's `BlockInhibited` and
@@ -76,7 +76,5 @@ mod service;
 mod state;
 
 pub use error::Error;
-pub use service::{Backends, Inhibit, InhibitConfig};
-pub use state::{
-    IdleFor, IdleInhibitorServer, IdleView, InhibitState, Inhibitor, InhibitorSource,
-};
+pub use service::{Backends, Idle, IdleConfig};
+pub use state::{IdleFor, IdleInhibitorServer, IdleState, IdleView, Inhibitor, InhibitorSource};

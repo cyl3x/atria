@@ -277,7 +277,7 @@ dependencies = [
  "atria-headless-fakes",
  "atria-hyprland",
  "atria-icons",
- "atria-inhibit",
+ "atria-idle",
  "atria-ipc",
  "atria-lock",
  "atria-lock-pam",
@@ -633,7 +633,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "atria-inhibit"
+name = "atria-idle"
 version = "0.1.0"
 dependencies = [
  "atria-core",

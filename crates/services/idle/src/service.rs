@@ -1,4 +1,4 @@
-//! The [`Inhibit`] service, an actor behind the `Idle` global: the compositor's idle
+//! The [`Idle`] service, an actor behind the `Idle` global: the compositor's idle
 //! notifications, and who keeps the session from idling.
 //!
 //! **What runs when:** the connection to the compositor reads its registry from the start; a
@@ -36,7 +36,7 @@ use crate::held::HeldSet;
 use crate::logind::{LockedHint, Logind};
 use crate::notify::Notifier;
 use crate::server::{NAME, PATHS, Request, Server};
-use crate::state::{IdleFor, IdleInhibitorServer, IdleView, InhibitState, Inhibitor};
+use crate::state::{IdleFor, IdleInhibitorServer, IdleState, IdleView, Inhibitor};
 
 /// How many calls wait for the actor; the handlers wait when it's full.
 const REQUEST_QUEUE: usize = 16;
@@ -76,12 +76,12 @@ impl Backends {
 /// outlive a restart of the run, and their names are followed again when the next one starts. A
 /// clone shares what is held.
 #[derive(Debug, Clone)]
-pub struct InhibitConfig {
+pub struct IdleConfig {
     backends: Backends,
     kept: Arc<Mutex<Kept>>,
 }
 
-impl InhibitConfig {
+impl IdleConfig {
     /// The config for `backends`, usually [`Backends::system`].
     #[must_use]
     pub fn new(backends: Backends) -> Self {
@@ -114,7 +114,7 @@ struct Kept {
 /// A compositor that can't be reached at the start, or a logind that can't be reached, isn't an
 /// error: `Idle` is unavailable, or the service goes on without logind's locks.
 #[derive(Debug)]
-pub struct Inhibit {
+pub struct Idle {
     backends: Backends,
     kept: Arc<Mutex<Kept>>,
     /// The connection to the compositor; `None` when it couldn't be made.
@@ -161,13 +161,13 @@ impl Drop for Served {
 }
 
 #[service(
-    state = InhibitState,
+    state = IdleState,
     view = IdleView,
     queries(IdleFor),
     activities(IdleInhibitorServer)
 )]
-impl Inhibit {
-    async fn start(config: &InhibitConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+impl Idle {
+    async fn start(config: &IdleConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let notifier = match &config.backends.compositor {
             Some(socket) => match Notifier::connect(socket).await {
                 Ok(notifier) => Some(notifier),
@@ -231,11 +231,7 @@ impl Inhibit {
         {
             work.held("logind", Self::follow_logind, Self::drop_logind);
             if self.logind.is_some() {
-                work.source(
-                    "logind-changes",
-                    Self::poll_logind,
-                    Self::logind_moved,
-                );
+                work.source("logind-changes", Self::poll_logind, Self::logind_moved);
             }
         }
         work
@@ -249,7 +245,7 @@ fn is_idle(inhibited: bool, timeout: Duration, idle: &BTreeSet<Duration>) -> boo
 }
 
 /// The timeouts the bindings ask about, each once; a timeout of 0 is none.
-fn timeouts_asked(demand: &DemandOf<Inhibit>) -> BTreeSet<Duration> {
+fn timeouts_asked(demand: &DemandOf<Idle>) -> BTreeSet<Duration> {
     demand
         .queries::<IdleFor>()
         .map(|ask| ask.timeout)
@@ -257,7 +253,7 @@ fn timeouts_asked(demand: &DemandOf<Inhibit>) -> BTreeSet<Duration> {
         .collect()
 }
 
-impl Inhibit {
+impl Idle {
     fn poll_compositor(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
         match self.notifier.as_mut() {
             Some(notifier) => notifier.poll(cx),
@@ -608,7 +604,7 @@ impl Inhibit {
             .chain(self.logind_rows.iter().cloned())
             .collect();
         let inhibited = !inhibitors.is_empty();
-        ctx.publish(InhibitState {
+        ctx.publish(IdleState {
             idle_supported: self.notifier.as_ref().is_some_and(Notifier::supported),
             inhibitors_available: self.served.is_some() || self.logind.is_some(),
             serving: self.served.as_ref().is_some_and(|served| served.serving),
@@ -802,8 +798,6 @@ async fn describe_owner(connection: &zbus::Connection) -> String {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -819,8 +813,8 @@ mod tests {
 
     const USER: u32 = 1000;
 
-    fn config(session: &PrivateBus, system: &PrivateBus) -> InhibitConfig {
-        InhibitConfig::new(Backends {
+    fn config(session: &PrivateBus, system: &PrivateBus) -> IdleConfig {
+        IdleConfig::new(Backends {
             session_bus: session.address.clone(),
             system_bus: system.address.clone(),
             uid: USER,
@@ -828,13 +822,13 @@ mod tests {
         })
     }
 
-    fn serving() -> DemandOf<Inhibit> {
+    fn serving() -> DemandOf<Idle> {
         Demand::default().place(IdleInhibitorServer)
     }
 
-    async fn started(config: &InhibitConfig) -> (Inhibit, Ctx<Inhibit>) {
+    async fn started(config: &IdleConfig) -> (Idle, Ctx<Idle>) {
         let mut ctx = Ctx::detached();
-        let mut inhibit = Inhibit::start(config, &mut ctx).await.unwrap();
+        let mut inhibit = Idle::start(config, &mut ctx).await.unwrap();
         ctx.set_demand(serving());
         inhibit.serve(&mut ctx).await.unwrap();
         (inhibit, ctx)
@@ -852,8 +846,8 @@ mod tests {
     }
 
     async fn inhibit_for(
-        inhibit: &mut Inhibit,
-        ctx: &mut Ctx<Inhibit>,
+        inhibit: &mut Idle,
+        ctx: &mut Ctx<Idle>,
         sender: &str,
         application: &str,
     ) -> Option<u32> {
@@ -871,12 +865,12 @@ mod tests {
     #[test]
     fn the_generated_file_is_the_committed_one() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-        check_generated(&Inhibit::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
+        check_generated(&Idle::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
     }
 
     #[test]
     fn a_read_of_either_property_asks_for_logind() {
-        let definition = Inhibit::definition();
+        let definition = Idle::definition();
         for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
             let mut demanded = Demanded::default();
             demanded.read(property);
@@ -896,7 +890,7 @@ mod tests {
             .await
             .unwrap();
         let mut ctx = Ctx::detached();
-        let mut inhibit = Inhibit::start(&config(&session, &system), &mut ctx)
+        let mut inhibit = Idle::start(&config(&session, &system), &mut ctx)
             .await
             .unwrap();
 
@@ -906,13 +900,12 @@ mod tests {
         );
         let server = "server[()](held, ())".to_owned();
         let logind_held = "logind[()](held, ())".to_owned();
-        assert_eq!(
-            inhibit.work_for(&serving()).described(),
-            [server.clone()]
-        );
+        assert_eq!(inhibit.work_for(&serving()).described(), [server.clone()]);
         for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
             assert_eq!(
-                inhibit.work_for(&Demand::default().read(property)).described(),
+                inhibit
+                    .work_for(&Demand::default().read(property))
+                    .described(),
                 [logind_held.clone()]
             );
         }
@@ -984,7 +977,11 @@ mod tests {
         assert!(is_idle(false, five, &idle));
         assert!(!is_idle(true, five, &idle));
         assert!(!is_idle(false, Duration::from_secs(6), &idle));
-        assert!(!is_idle(false, Duration::ZERO, &BTreeSet::from([Duration::ZERO])));
+        assert!(!is_idle(
+            false,
+            Duration::ZERO,
+            &BTreeSet::from([Duration::ZERO])
+        ));
     }
 
     /// What clients hold is kept for the next run while the element is placed, and forgotten when
@@ -1034,7 +1031,7 @@ mod tests {
         drop((inhibit, ctx));
 
         // a bus that gives a connection the holder's name
-        let on_second = InhibitConfig {
+        let on_second = IdleConfig {
             backends: Backends {
                 session_bus: second.address.clone(),
                 ..config.backends.clone()

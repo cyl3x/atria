@@ -3,7 +3,7 @@ use atria_core::{Recover, Recovery};
 /// A boxed error from a library, which keeps its type out of the public interface.
 pub(crate) type Source = Box<dyn std::error::Error + Send + Sync>;
 
-/// Errors of atria-inhibit.
+/// Errors of atria-idle.
 ///
 /// logind being absent or failing isn't one: the service keeps serving
 /// `org.freedesktop.ScreenSaver` without it, and a compositor that can't be reached at the start

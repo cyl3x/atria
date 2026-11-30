@@ -265,9 +265,9 @@ impl Shell {
             .service::<atria_clock::Clock>(())
             .service::<atria_greetd::Greetd>(atria_greetd::GreetdConfig::system(ui.clone()))
             .service::<atria_icons::Icons>(atria_icons::IconsConfig::system())
-            .service::<atria_inhibit::Inhibit>(atria_inhibit::InhibitConfig::new(
-                atria_inhibit::Backends::system(),
-            ))
+            .service::<atria_idle::Idle>(
+                atria_idle::IdleConfig::new(atria_idle::Backends::system()),
+            )
             .lock(ui.clone(), started)
             .service::<atria_media::Media>(atria_media::Backends::session())
             .service::<atria_network::Network>(atria_network::NetworkConfig::new(
