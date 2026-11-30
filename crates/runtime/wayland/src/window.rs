@@ -30,7 +30,7 @@ use smithay_client_toolkit::shm::Shm;
 use wayland_client::protocol::{wl_data_device_manager::DndAction, wl_surface::WlSurface};
 
 use crate::{
-    Error, FrameStats, InputKind, LayerConfig, Rect,
+    BlurRegion, Error, FrameStats, InputKind, LayerConfig, Rect,
     clipboard::Clipboard,
     cursor::Cursor,
     drag::{Origin, Refusal},
@@ -57,6 +57,8 @@ pub(crate) enum Request {
     Cursor(Weak<LayerWindow>),
     /// The parts of the window that take pointer input changed.
     InputRegion(Weak<LayerWindow>),
+    /// The regions whose background is blurred changed.
+    Blur(Weak<LayerWindow>),
     /// Whether the window keeps the session from going idle changed.
     IdleInhibit(Weak<LayerWindow>),
     /// The window wants an xdg-activation token; `done` gets it, or `None`.
@@ -138,6 +140,9 @@ type EscapeHook = dyn Fn();
 
 /// Told whether the pointer is over the window or one of its popups.
 type PointerOverHook = dyn Fn(bool);
+
+/// Told whether the compositor blurs the window's background.
+type BlurHook = dyn Fn(bool);
 
 /// Told the output the window is on.
 type OutputHook = dyn Fn(Option<Output>);
@@ -249,6 +254,10 @@ pub(crate) struct LayerWindow {
     properties: RefCell<toplevel::Properties>,
     /// `None` for the whole window.
     input_region: RefCell<Option<Vec<Rect>>>,
+    blur_regions: RefCell<Vec<BlurRegion>>,
+    on_blur_active: RefCell<Option<Rc<BlurHook>>>,
+    /// What `on_blur_active` was last told.
+    blur_active: Cell<bool>,
     idle_inhibit: Cell<bool>,
     /// The output whose lock surface this window is, for a lock window; `None` for the others.
     lock_output: RefCell<Option<String>>,
@@ -389,6 +398,9 @@ impl LayerWindow {
             toplevel: RefCell::new(None),
             properties: RefCell::default(),
             input_region: RefCell::new(None),
+            blur_regions: RefCell::new(Vec::new()),
+            on_blur_active: RefCell::new(None),
+            blur_active: Cell::new(false),
             idle_inhibit: Cell::new(false),
             lock_output: RefCell::new(None),
             cursor: Cell::new(Cursor::default()),
@@ -491,6 +503,37 @@ impl LayerWindow {
         self.request(Request::InputRegion);
     }
 
+    pub(crate) fn blur_regions(&self) -> Vec<BlurRegion> {
+        self.blur_regions.borrow().clone()
+    }
+
+    pub(crate) fn has_blur_regions(&self) -> bool {
+        !self.blur_regions.borrow().is_empty()
+    }
+
+    pub(crate) fn set_blur_regions(&self, regions: Vec<BlurRegion>) {
+        if *self.blur_regions.borrow() != regions {
+            *self.blur_regions.borrow_mut() = regions;
+            self.request(Request::Blur);
+        }
+    }
+
+    pub(crate) fn set_on_blur_active(&self, hook: Rc<BlurHook>) {
+        *self.on_blur_active.borrow_mut() = Some(hook);
+    }
+
+    /// Tells the hook, if there is one, whether the compositor blurs the window now, unless it
+    /// already knows.
+    pub(crate) fn blur_active_changed(&self, active: bool) {
+        if self.blur_active.replace(active) == active {
+            return;
+        }
+        let hook = self.on_blur_active.borrow().clone();
+        if let Some(hook) = hook {
+            hook(active);
+        }
+    }
+
     pub(crate) fn idle_inhibit(&self) -> bool {
         self.idle_inhibit.get()
     }
@@ -567,6 +610,7 @@ impl LayerWindow {
         self.shown_frame_ns.set(None);
         self.touched.set(false);
         self.pointer_over_changed(false);
+        self.blur_active_changed(false);
         let hooks = self.presentation.borrow_mut().discarded();
         for hook in hooks {
             hook(Presentation::Discarded);

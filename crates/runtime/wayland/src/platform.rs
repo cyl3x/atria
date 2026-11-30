@@ -21,7 +21,8 @@ use smithay_client_toolkit::reexports::{
 use wayland_client::{Connection, globals::registry_queue_init};
 
 use crate::{
-    Error, FrameStats, InputKind, KeyAction, KeyModifiers, LayerConfig, Presentation, Rect,
+    BlurRegion, Error, FrameStats, InputKind, KeyAction, KeyModifiers, LayerConfig, Presentation,
+    Rect,
     clipboard::Clipboard,
     clock::{self, Start},
     drag::Origins,
@@ -981,6 +982,40 @@ impl Handle {
         region: Option<Vec<Rect>>,
     ) -> Result<(), Error> {
         self.ours(window)?.set_input_region(region);
+        Ok(())
+    }
+
+    /// Sets the parts of `window` whose background the compositor blurs, as rounded rectangles in
+    /// logical pixels from its top-left corner; an empty list removes the blur. A shown window
+    /// changes with its next frame, so a region bound to a moving element moves with it; the
+    /// regions stay through hiding, showing and scale changes. Without
+    /// `ext_background_effect_manager_v1` they do nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn set_blur_regions(
+        &self,
+        window: &slint::Window,
+        regions: Vec<BlurRegion>,
+    ) -> Result<(), Error> {
+        self.ours(window)?.set_blur_regions(regions);
+        Ok(())
+    }
+
+    /// Calls `hook` with `true` when the compositor blurs `window`'s background (it can, and the
+    /// window has a region) and with `false` when it stops, or the window hides. Replaces an
+    /// earlier hook. UI thread only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn on_blur_active(
+        &self,
+        window: &slint::Window,
+        hook: impl Fn(bool) + 'static,
+    ) -> Result<(), Error> {
+        self.ours(window)?.set_on_blur_active(Rc::new(hook));
         Ok(())
     }
 

@@ -16,6 +16,7 @@
     reason = "EGL takes raw pointers to Wayland objects; the shm canvas is reinterpreted as pixels"
 )]
 
+mod blur;
 mod clipboard;
 mod clock;
 mod cursor;
@@ -43,6 +44,7 @@ mod touch_typing;
 mod transfer;
 mod window;
 
+pub use blur::{BlurRegion, MAX_RADIUS};
 pub use error::Error;
 pub use frames::FrameStats;
 pub use gpu_memory::{GpuMemory, gpu_memory};

@@ -73,6 +73,10 @@ use wayland_client::{
         wl_touch::WlTouch,
     },
 };
+use wayland_protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1::{Capability, ExtBackgroundEffectManagerV1},
+    ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+};
 use wayland_protocols::wp::{
     fractional_scale::v1::client::{
         wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
@@ -89,7 +93,7 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActiva
 use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1;
 
 use crate::{
-    Error, KeyboardInteractivity, Rect,
+    BlurRegion, Error, KeyboardInteractivity, Rect,
     clipboard::Clipboard,
     clock::{self, Clock},
     keys::{Focus, LockKeyboard},
@@ -127,6 +131,8 @@ struct Surface {
     /// The number of the frame whose callback tells a waiter it was presented, where the
     /// compositor has no `wp_presentation`.
     followed: Option<u64>,
+    /// Made with the first non-empty blur region of the window; layer surfaces and toplevels only.
+    blur: Option<ExtBackgroundEffectSurfaceV1>,
 }
 
 enum Role {
@@ -260,6 +266,9 @@ impl Drop for Surface {
         if let Some(inhibitor) = self.inhibitor_mut().and_then(Option::take) {
             inhibitor.destroy();
         }
+        if let Some(blur) = self.blur.take() {
+            blur.destroy();
+        }
     }
 }
 
@@ -279,6 +288,10 @@ pub(crate) struct State {
     fractional: Option<(WpFractionalScaleManagerV1, WpViewporter)>,
     cursor_shapes: Option<CursorShapeManager>,
     idle_inhibit: Option<ZwpIdleInhibitManagerV1>,
+    /// Without it no window is blurred.
+    blur_manager: Option<ExtBackgroundEffectManagerV1>,
+    /// The flags `blur_manager` last sent; 0 before it sends any.
+    blur_capabilities: u32,
     /// Without it a request for a token is answered with none.
     activation: Option<XdgActivationV1>,
     tokens: Vec<PendingToken>,
@@ -379,6 +392,7 @@ impl State {
             );
         let cursor_shapes = CursorShapeManager::bind(globals, &qh).ok();
         let idle_inhibit = globals.bind(&qh, 1..=1, NoEvents).ok();
+        let blur_manager = globals.bind(&qh, 1..=1, BlurCapabilities).ok();
         let activation = globals.bind(&qh, 1..=1, NoEvents).ok();
         let power_manager = globals.bind(&qh, 1..=1, NoEvents).ok();
         let presentation = globals.bind(&qh, 1..=1, NoEvents).ok();
@@ -405,6 +419,8 @@ impl State {
             fractional,
             cursor_shapes,
             idle_inhibit,
+            blur_manager,
+            blur_capabilities: 0,
             activation,
             tokens: Vec::new(),
             next_token: 0,
@@ -454,6 +470,7 @@ impl State {
                 Request::Fit(window) => self.fit(&window),
                 Request::Cursor(window) => self.show_cursor(&window),
                 Request::InputRegion(window) => self.update_input_region(&window),
+                Request::Blur(window) => self.update_blur(&window),
                 Request::IdleInhibit(window) => self.update_idle_inhibit(&window),
                 Request::ActivationToken { window, done } => self.request_token(&window, done),
                 Request::Reconfigure(window) => self.reconfigure(&window),
@@ -724,6 +741,60 @@ impl State {
         let wl_surface = surface.wl_surface();
         self.set_input_region(wl_surface, window.input_region().as_deref());
         wl_surface.commit();
+    }
+
+    /// Gives the surface of `weak` the blur regions it has now, to be committed with its next
+    /// frame, so that a moving panel's blur arrives with the panel.
+    pub(super) fn update_blur(&mut self, weak: &Weak<LayerWindow>) {
+        let Some(window) = weak.upgrade() else { return };
+        let Some(surface) = self.surfaces.iter_mut().find(|surface| {
+            surface.shows(weak) && matches!(surface.role, Role::Layer(_) | Role::Toplevel(_))
+        }) else {
+            return;
+        };
+        let strips: Vec<Rect> = window
+            .blur_regions()
+            .iter()
+            .flat_map(BlurRegion::strips)
+            .collect();
+        let Some(manager) = &self.blur_manager else {
+            return;
+        };
+        if surface.blur.is_none() && !strips.is_empty() {
+            surface.blur =
+                Some(manager.get_background_effect(surface.wl_surface(), &self.qh, NoEvents));
+        }
+        if let Some(blur) = &surface.blur {
+            match (strips.is_empty(), Region::new(&self.compositor)) {
+                (true, _) => blur.set_blur_region(None),
+                (false, Ok(region)) => {
+                    for rect in &strips {
+                        region.add(rect.x, rect.y, to_i32(rect.width), to_i32(rect.height));
+                    }
+                    blur.set_blur_region(Some(region.wl_region()));
+                }
+                (false, Err(error)) => tracing::error!(
+                    error = &error as &dyn std::error::Error,
+                    "creating a blur region"
+                ),
+            }
+            window.window().request_redraw();
+        }
+        window.blur_active_changed(self.blur_capable() && !strips.is_empty());
+    }
+
+    /// Whether the compositor says it blurs now.
+    const fn blur_capable(&self) -> bool {
+        self.blur_capabilities & Capability::Blur.bits() != 0
+    }
+
+    /// Tells every window with blur regions whether the compositor blurs it now.
+    fn blur_capabilities_changed(&self) {
+        for surface in &self.surfaces {
+            if let Some(window) = surface.window.upgrade().filter(|_| surface.blur.is_some()) {
+                window.blur_active_changed(self.blur_capable() && window.has_blur_regions());
+            }
+        }
     }
 
     fn update_idle_inhibit(&mut self, weak: &Weak<LayerWindow>) {
@@ -1018,3 +1089,29 @@ impl<I: Proxy> Dispatch2<I, State> for NoEvents {
 
 delegate_registry!(State);
 delegate_dispatch2!(State);
+
+/// User data of the blur manager: its `capabilities` event.
+struct BlurCapabilities;
+
+impl Dispatch2<ExtBackgroundEffectManagerV1, State> for BlurCapabilities {
+    fn event(
+        &self,
+        state: &mut State,
+        _: &ExtBackgroundEffectManagerV1,
+        event: <ExtBackgroundEffectManagerV1 as Proxy>::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_manager_v1::Event;
+        let Event::Capabilities { flags } = event else {
+            return;
+        };
+        let raw = match flags {
+            wayland_client::WEnum::Value(flags) => flags.bits(),
+            wayland_client::WEnum::Unknown(raw) => raw,
+        };
+        tracing::debug!(raw, "blur capabilities");
+        state.blur_capabilities = raw;
+        state.blur_capabilities_changed();
+    }
+}

@@ -355,6 +355,7 @@ impl State {
             frame_pending: false,
             entered: Vec::new(),
             followed: None,
+            blur: None,
         });
     }
 
