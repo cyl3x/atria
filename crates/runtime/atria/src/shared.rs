@@ -218,20 +218,8 @@ fn load(file: &Path) -> HashMap<String, serde_json::Value> {
     }
 }
 
-/// Replaces `file` with `contents` atomically: a new file in the same directory, renamed over it.
 fn write(file: &Path, contents: &str) {
-    let written = file
-        .parent()
-        .ok_or_else(|| std::io::Error::other("no directory"))
-        .and_then(|dir| {
-            std::fs::create_dir_all(dir)?;
-            let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
-            std::io::Write::write_all(&mut temporary, contents.as_bytes())?;
-            temporary.as_file().sync_all()?;
-            temporary.persist(file).map_err(|error| error.error)?;
-            Ok(())
-        });
-    if let Err(error) = written {
+    if let Err(error) = atria_core::write_file_atomically(file, contents.as_bytes()) {
         tracing::error!(file = %file.display(), %error, "Saved not written");
     }
 }
