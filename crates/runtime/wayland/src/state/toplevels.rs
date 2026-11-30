@@ -154,7 +154,9 @@ impl State {
             frame_pending: false,
             entered: Vec::new(),
             followed: None,
+            blur: None,
         });
+        self.update_blur(weak);
     }
 
     /// Moves a shown toplevel to the app id, decoration mode and floating it has now.

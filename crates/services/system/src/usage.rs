@@ -9,9 +9,9 @@
 //!   after it is first read. Memory from `/proc/meminfo`: `MemTotal`, `MemAvailable` (used is
 //!   total minus available), `SwapTotal`, `SwapFree`, and `Cached` (the page cache, part of what's
 //!   available), in bytes. The load from `/proc/loadavg`, the uptime from `/proc/uptime`. `CpuUsage::history`
-//!   keeps the total of the last 60 samples (`HISTORY`), oldest first: it builds while usage is
-//!   read and ends with the reading, so a graph is only full once usage has been read for a
-//!   while. A file that can't be read leaves its value out.
+//!   keeps the total of the last 60 samples (`HISTORY`) and `Memory::history` the used share, oldest
+//!   first: they build while usage is read and end with the reading, so a graph is only full once
+//!   usage has been read for a while. A file that can't be read leaves its value out.
 
 use std::fs;
 use std::path::Path;
@@ -158,6 +158,7 @@ pub(crate) fn parse_meminfo(text: &str) -> Option<Memory> {
         cached,
         swap_total,
         swap_free,
+        history: Vec::new(),
     })
 }
 
@@ -272,6 +273,7 @@ HugePages_Total:       0
                 cached: 4_000_000 * 1024,
                 swap_total: 8_388_604 * 1024,
                 swap_free: 8_388_000 * 1024,
+                history: Vec::new(),
             })
         );
     }
@@ -286,6 +288,7 @@ HugePages_Total:       0
                 cached: 0,
                 swap_total: 0,
                 swap_free: 0,
+                history: Vec::new(),
             })
         );
         assert_eq!(parse_meminfo("MemTotal: 1000 kB\nMemFree: 500 kB\n"), None);

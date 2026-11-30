@@ -1,0 +1,110 @@
+// Shows `Shapes`: a ring and a gauge drawn with `Shapes.arc`, and a graph with a filled area
+// drawn with `Shapes.sparkline` and `Shapes.sparkline-area`. A `Path` that sets `fit: preserve`
+// takes the numbers as its own logical pixels from its top left; its stroke, fill and animation
+// stay the config's.
+//
+// Run: `atria --config examples/features/shapes`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/shapes` and `headless -n demo shot out.png`.
+// Try: Click "advance": the ring fills a quarter further, the gauge follows and the graph takes a new value.
+// Test hooks: the `test-…` namespaces and the accessible ids and labels are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Shapes } from "@atria/shapes.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Drawing inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-shapes";
+    anchors: { top: true, left: true };
+
+    in-out property <int> step: 1;
+    property <float> fraction: Math.mod(root.step, 5) / 4;
+    property <[float]> values: [0.2, 0.6, 0.4, 0.9, root.fraction];
+    property <string> ring: Shapes.arc(40px, 40px, 32px, -90deg, root.fraction * 360deg);
+    property <string> gauge: Shapes.arc(40px, 40px, 32px, 135deg, root.fraction * 270deg);
+    property <string> line: Shapes.sparkline(root.values, 160px, 48px, 0, 1);
+    property <string> area: Shapes.sparkline-area(root.values, 160px, 48px, 0, 1);
+
+    VerticalLayout {
+        padding: 9pt;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 9pt;
+            VerticalLayout {
+                padding: 9pt;
+                spacing: 6pt;
+                HorizontalLayout {
+                    spacing: 12pt;
+                    alignment: start;
+                    Rectangle {
+                        width: 80px;
+                        height: 80px;
+                        Path {
+                            fit: preserve;
+                            commands: Shapes.arc(40px, 40px, 32px, 0deg, 360deg);
+                            stroke: Palette.border;
+                            stroke-width: 8px;
+                        }
+                        Path {
+                            fit: preserve;
+                            commands: root.ring;
+                            stroke: Palette.accent-background;
+                            stroke-width: 8px;
+                            stroke-line-cap: round;
+                        }
+                    }
+                    Rectangle {
+                        width: 80px;
+                        height: 80px;
+                        Path {
+                            fit: preserve;
+                            commands: Shapes.arc(40px, 40px, 32px, 135deg, 270deg);
+                            stroke: Palette.border;
+                            stroke-width: 8px;
+                            stroke-line-cap: round;
+                        }
+                        if root.fraction > 0: Path {
+                            fit: preserve;
+                            commands: root.gauge;
+                            stroke: Palette.accent-background;
+                            stroke-width: 8px;
+                            stroke-line-cap: round;
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 160px;
+                    height: 48px;
+                    Path {
+                        fit: preserve;
+                        commands: root.area;
+                        fill: Palette.accent-background.transparentize(0.7);
+                    }
+                    Path {
+                        fit: preserve;
+                        commands: root.line;
+                        stroke: Palette.accent-background;
+                        stroke-width: 2px;
+                        stroke-line-join: round;
+                    }
+                }
+                Text { text: root.ring; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; accessible-id: "ring"; }
+                Text { text: root.line; color: Palette.foreground.transparentize(0.4); font-size: 7.5pt; accessible-id: "line"; }
+                Rectangle {
+                    background: Palette.accent-background;
+                    border-radius: 4pt;
+                    height: 20pt;
+                    accessible-role: button;
+                    accessible-label: "advance";
+                    accessible-action-default => { root.step += 1; }
+                    Text { text: "advance"; color: Palette.accent-foreground; vertical-alignment: center; horizontal-alignment: center; }
+                    TouchArea { clicked => { root.step += 1; } }
+                }
+            }
+        }
+    }
+}

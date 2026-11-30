@@ -1,0 +1,55 @@
+// What a shell keeps across restarts, for the tests in tests/e2e/restart.rs: a `Saved` global
+// (a string, a number, a list), do-not-disturb and its lease. Handlers set them; the texts show
+// them. Test hook: the `accessible-id`s.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+import { NotificationServer, Notifications } from "@atria/notifications.slint";
+
+export global Saved {
+    in-out property <string> name;
+    in-out property <int> count;
+    in-out property <[string]> tags;
+}
+
+export component Panel inherits LayerWindow {
+    namespace: "test-restart";
+    anchors: { top: true, left: true };
+    background: #202020;
+
+    callback save(name: string, count: int, first: string, second: string);
+    save(name, count, first, second) => {
+        Saved.name = name;
+        Saved.count = count;
+        Saved.tags = [first, second];
+    }
+    callback set-dnd(on: bool);
+    set-dnd(on) => { Notifications.set-do-not-disturb(on); }
+    callback lease-dnd(seconds: int);
+    lease-dnd(seconds) => { Notifications.lease-do-not-disturb(true, seconds * 1s); }
+    callback release-dnd();
+    release-dnd() => { Notifications.release-do-not-disturb(); }
+
+    VerticalLayout {
+        Text { text: "name " + Saved.name; accessible-role: text; accessible-id: "name"; }
+        Text { text: "count " + Saved.count; accessible-role: text; accessible-id: "count"; }
+        Text {
+            text: "tags " + (Saved.tags.length > 0 ? Saved.tags[0] : "") + "," + (Saved.tags.length > 1 ? Saved.tags[1] : "");
+            accessible-role: text;
+            accessible-id: "tags";
+        }
+        Text {
+            text: "dnd " + (Notifications.do-not-disturb ? "on" : "off");
+            accessible-role: text;
+            accessible-id: "dnd";
+        }
+        Text {
+            text: "lease " + (Notifications.do-not-disturb-leased ? "held" : "none");
+            accessible-role: text;
+            accessible-id: "lease";
+        }
+    }
+}
+
+export component Server inherits Logic {
+    NotificationServer { }
+}

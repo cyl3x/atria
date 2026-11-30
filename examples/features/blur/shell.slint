@@ -1,0 +1,41 @@
+// A translucent panel with the background behind it blurred. `BlurArea` is the rectangle the
+// compositor blurs, wherever it is and with its radius; `active` says whether the compositor
+// blurs (niri 26.04, Hyprland 0.56 and later do, sway does not), and the panel is translucent
+// only then, so that it stays readable where blur is missing.
+//
+// Run: `atria --config examples/features/blur` on a compositor with blur. In the headless session,
+// which keeps it off your desktop (docs/testing.md): `headless -n demo start --hyprland`, then
+// `headless -n demo spawn target/debug/atria --config examples/features/blur` and
+// `headless -n demo shot out.png`.
+// Try: put a window with text under the panel; the text behind it is blurred. On sway the panel
+// reads "opaque" and is not translucent.
+// Test hooks: the `test-…` namespace and the accessible id are what the tests find elements by
+// (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { BlurArea, Layer, LayerWindow } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-blur-panel";
+    layer: Layer.top;
+    anchors: { top: true };
+    margins: { top: 40px };
+    width: 360px;
+    height: 120px;
+    background: transparent;
+
+    BlurArea {
+        x: 12px;
+        y: 12px;
+        width: root.width - 24px;
+        height: root.height - 24px;
+        border-radius: 16px;
+        background: Palette.alternate-background.transparentize(self.active ? 0.4 : 0);
+        Text {
+            text: parent.active ? "blurred" : "opaque";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "state";
+        }
+    }
+}

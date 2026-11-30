@@ -1,7 +1,7 @@
 // The two questions the system asks the user: polkit's authentication and Bluetooth's pairing. Each is a card in
 // the middle of the output over the other windows, holding the keyboard while it asks; the agents that take the
 // requests live in `Agents`.
-import { Armed, Keyboard, KeyboardFocus, Layer, SecretField, Surface } from "@atria/lib.slint";
+import { Armed, BlurArea, Keyboard, KeyboardFocus, Layer, SecretField, Surface } from "@atria/lib.slint";
 import { Bluetooth, BluetoothRequestKind } from "@atria/bluetooth.slint";
 import { Polkit, PolkitPhase } from "@atria/polkit.slint";
 import { Settings } from "settings.slint";
@@ -97,6 +97,13 @@ export component PolkitDialog inherits ShellWindow {
                 accessible-role: tab-panel;
                 accessible-label: @tr("Authentication required");
                 accessible-id: "polkit";
+
+                BlurArea {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-xl;
+                    visible: Settings.transparency != "solid";
+                }
 
                 col := VerticalLayout {
                     padding: 20px * Settings.scale;
@@ -225,6 +232,13 @@ export component PairingDialog inherits ShellWindow {
                 accessible-role: tab-panel;
                 accessible-label: @tr("Bluetooth pairing");
                 accessible-id: "pairing";
+
+                BlurArea {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-xl;
+                    visible: Settings.transparency != "solid";
+                }
 
                 col := VerticalLayout {
                     padding: 20px * Settings.scale;

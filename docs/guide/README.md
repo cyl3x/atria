@@ -38,7 +38,7 @@ Every public interface has a page. The generated pages come from their source, a
 |---|---|
 | [library/](reference/library/README.md) | every global, struct, enum and window type of `@atria`: properties, callbacks, fields, values (generated) |
 | [library/events.md](reference/library/events.md) | every handler a window may declare, with the global that sends it (generated) |
-| [cli.md](reference/cli.md) | `atria`, `msg`, `check`, `docs`, `completions` and `pinentry-atria` (generated) |
+| [cli.md](reference/cli.md) | `atria`, `msg`, `check`, `report`, `docs`, `completions` and `pinentry-atria` (generated) |
 | [lints.md](reference/lints.md) | the lint names, in one table |
 | [lints in detail](lints.md) | every `atria check` lint, what it catches and how to fix it |
 | [settings.md](reference/settings.md) | `settings.toml`: the conversion of values and the runtime's keys |

@@ -1,11 +1,10 @@
 //! The window's placement as the config declares it: the `Placement` global the library's window
 //! types fill, decoded into the framework's [`Placement`].
 
-use atria_framework::{Placement, WindowRole};
+use atria_framework::{Input, Placement, WindowRole};
 use atria_wayland::{
-    Anchor, Decorations, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins, Rect,
+    Anchor, Decorations, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins,
 };
-use slint::Model;
 use slint_interpreter::{ComponentInstance, Value};
 
 use std::time::Duration;
@@ -62,24 +61,11 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
     };
     let per_output = matches!(get("per-output"), Some(Value::Bool(true)));
     let starts_hidden = matches!(get("starts-hidden"), Some(Value::Bool(true)));
-    let input = match decoded(&POINTER_INPUTS, get("pointer-input")).unwrap_or(Pointer::All) {
-        Pointer::All => None,
-        Pointer::None => Some(Vec::new()),
-        Pointer::Regions => Some(match get("pointer-regions") {
-            Some(Value::Model(regions)) => regions
-                .iter()
-                .map(|region| {
-                    let side = |name| pixels(field(&region, name));
-                    Rect {
-                        x: side("x"),
-                        y: side("y"),
-                        width: side("width").try_into().unwrap_or(0),
-                        height: side("height").try_into().unwrap_or(0),
-                    }
-                })
-                .collect(),
-            _ => Vec::new(),
-        }),
+    let pointer = decoded(&POINTER_INPUTS, get("pointer-input")).unwrap_or(Pointer::All);
+    let input = match pointer {
+        Pointer::All => Input::All,
+        Pointer::None => Input::None,
+        Pointer::Regions => Input::Elements,
     };
     let role = if matches!(get("logic"), Some(Value::Bool(true))) {
         WindowRole::Logic

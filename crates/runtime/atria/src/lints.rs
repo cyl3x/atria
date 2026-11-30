@@ -93,6 +93,7 @@ const SECRET_FIELD_HANDLER_REPLACED: &str = "secret-field-handler-replaced";
 const CLICK_AREA_HANDLER_REPLACED: &str = "click-area-handler-replaced";
 const RATE_OVERRIDDEN: &str = "rate-overridden";
 const TRANSFORM_NOT_DRAWN: &str = "transform-not-drawn";
+const BACKDROP_BLUR_NOT_DRAWN: &str = "backdrop-blur-not-drawn";
 
 /// Every rule's name, as `// atria: allow(<rule>)` takes it.
 #[cfg(test)]
@@ -117,6 +118,7 @@ pub(crate) const RULES: &[&str] = &[
     CLICK_AREA_HANDLER_REPLACED,
     RATE_OVERRIDDEN,
     TRANSFORM_NOT_DRAWN,
+    BACKDROP_BLUR_NOT_DRAWN,
 ];
 
 /// The lints of the config in `dir` against the services `definitions`, whose names `tables`
@@ -230,6 +232,7 @@ impl<'a> Linter<'a> {
                 self.animated_sizes(&element);
                 if !self.gpu {
                     self.undrawn_transforms(&element);
+                    self.undrawn_backdrop_blur(&element);
                 }
                 self.long_for(&element);
                 self.unknown_list_fields(&element);
@@ -595,6 +598,27 @@ impl<'a> Linter<'a> {
                 ),
                 Some(
                     "animate the size, the position or the opacity instead, or draw the shape with a `Path`"
+                        .to_owned(),
+                ),
+            );
+        }
+    }
+
+    /// A binding of `backdrop-blur`, which the software renderer leaves out.
+    fn undrawn_backdrop_blur(&mut self, element: &ElementRc) {
+        let mut bound = Vec::new();
+        each_binding(element, |_, name, at| {
+            if name == "backdrop-blur" {
+                bound.push(at.clone());
+            }
+        });
+        for at in bound {
+            self.report(
+                &at,
+                BACKDROP_BLUR_NOT_DRAWN,
+                "`backdrop-blur` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the rectangle draws without the blur. With `ATRIA_RENDERER=gpu` it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
+                Some(
+                    "draw a translucent `background` without the blur, or set `ATRIA_RENDERER=gpu` and allow the lint where the blur is meant"
                         .to_owned(),
                 ),
             );
@@ -2256,6 +2280,37 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_backdrop_blur_is_flagged_and_an_allowed_one_is_not() {
+        assert_eq!(
+            found("backdrop-blur-not-drawn"),
+            ["backdrop-blur-not-drawn 8:24"]
+        );
+        let text = printed("backdrop-blur-not-drawn");
+        assert!(
+            text.contains(
+                "`backdrop-blur` is not drawn by the software renderer this check assumes"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("help: "), "{text}");
+    }
+
+    #[test]
+    fn the_gpu_renderer_draws_a_backdrop_blur_so_the_lint_is_silent() {
+        let dir = fixtures().join("lint-backdrop-blur-not-drawn");
+        let lints = |gpu| {
+            shell(&dir)
+                .lint_for(gpu)
+                .unwrap()
+                .iter()
+                .filter(|lint| lint.rule == "backdrop-blur-not-drawn")
+                .count()
+        };
+        assert_eq!(lints(false), 1);
+        assert_eq!(lints(true), 0);
     }
 
     #[test]
