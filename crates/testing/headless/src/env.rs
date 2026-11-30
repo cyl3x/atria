@@ -276,6 +276,23 @@ mod tests {
     }
 
     #[test]
+    fn niri_says_so_and_runs_in_a_short_runtime_directory() {
+        let env = Environment::services(
+            Path::new("/r/t"),
+            Compositor::Niri,
+            Some(Path::new("/tmp/ahy.abc123")),
+        );
+        assert_eq!(
+            text(env.get("XDG_CURRENT_DESKTOP")).as_deref(),
+            Some("niri")
+        );
+        assert_eq!(
+            text(env.get("XDG_RUNTIME_DIR")).as_deref(),
+            Some("/tmp/ahy.abc123")
+        );
+    }
+
+    #[test]
     fn a_command_gets_the_sets_and_the_unsets() {
         let env = Environment::services(Path::new("/r/t"), Compositor::Sway, None);
         let mut command = Command::new("true");

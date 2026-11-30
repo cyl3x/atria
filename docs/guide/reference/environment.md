@@ -42,4 +42,4 @@ The environment variables the shell reads and the files it keeps. A test checks 
 
 ## Test hooks
 
-The `ATRIA_TEST_…` variables, and `ATRIA_HYPRLAND` and `ATRIA_LABWC`, are for the tests and the private headless session only: [testing](../../testing.md#test-hooks) lists them.
+The `ATRIA_TEST_…` variables, and `ATRIA_HYPRLAND`, `ATRIA_NIRI` and `ATRIA_LABWC`, are for the tests and the private headless session only: [testing](../../testing.md#test-hooks) lists them.
