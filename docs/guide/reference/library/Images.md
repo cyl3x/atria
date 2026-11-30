@@ -24,4 +24,4 @@ import { Images } from "@atria/images.slint";
 
 Shown in `examples/gnotria`, `examples/greeter`, `examples/noctria`, `examples/features/greetd` and 1 more.
 
-How-to: [A wallpaper](../../how-to/wallpaper.md).
+How-to: [A wallpaper](../../how-to/wallpaper.md), [Data from the web](../../how-to/web-data.md).
