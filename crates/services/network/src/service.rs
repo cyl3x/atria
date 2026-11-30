@@ -2,7 +2,7 @@
 //! the property mirror, which applies the values a signal carries as they come, reads the saved
 //! connections again on the settings signals, and publishes the state made of what it holds. What
 //! costs work (the access points and their scans, the traffic samples, the secret agent) is
-//! declared by [`work_for`](atria_core::actor::Service::work_for) from what the windows read, ask
+//! declared by [`subscriptions`](atria_core::actor::Service::subscriptions) from what the windows read, ask
 //! and place.
 //!
 //! **What holds the actor up:** the user's actions go to NetworkManager in tasks of their own,
@@ -17,12 +17,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 
 use atria_core::actor::{
-    ActorRef, Attempt, Ctx, DemandOf, Done, Failure, Incoming, RequestIds, Requests, Service,
-    Surface, Work,
+    ActorRef, Attempt, Ctx, Done, Failure, Incoming, Needs, RequestIds, Requests, RetryWhen,
+    Service, Subscriptions, Surface,
 };
 use atria_core::{Secret, error_chain};
 use atria_dbus::{
-    Bus, Changes, Mirror, Name, Owners, absent, answered, broken, error_name, wait_any,
+    Bus, Changes, Mirror, Name, Owners, absent, answered, any_bus_name, broken, error_name,
 };
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -133,6 +133,7 @@ impl Service for Network {
     type Config = NetworkConfig;
     type State = NetworkState;
     type Error = Error;
+    type View = NetworkView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface
@@ -188,38 +189,39 @@ impl Service for Network {
     /// when one is due; the access points while a window reads them; one sampling of the
     /// counters for every device asked; and the agent while one is placed, keyed by
     /// NetworkManager's owner, since a new one doesn't know it.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
-        let mut work = Work::new();
-        work.stream("owners", |network| &mut network.owners, Self::owner_moved)
-            .stream(
+    fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
+        let mut subscriptions = Subscriptions::new();
+        subscriptions
+            .listen("owners", |network| &mut network.owners, Self::owner_moved)
+            .listen(
                 "mirror",
                 |network| &mut network.mirror,
                 Self::mirror_changed,
             )
-            .stream(
+            .listen(
                 "agent",
                 |network| &mut network.secrets,
                 Self::secrets_incoming,
             )
-            .at("scan", self.scans.next(), Self::scan);
-        if demand.reads(NetworkView::ACCESS_POINTS) {
-            work.held(
+            .at("scan", self.scans.next(), Self::scan)
+            .keep_if(
+                needs.access_points().is_wanted(),
                 "access-points",
                 Self::follow_access_points,
                 Self::drop_access_points,
             );
-        }
-        let devices: BTreeSet<InterfaceName> = demand
-            .queries::<Traffic>()
+        let devices: BTreeSet<InterfaceName> = needs
+            .asked::<Traffic>()
             .map(|traffic| InterfaceName(traffic.device_id.clone()))
             .collect();
         if !devices.is_empty() {
             // one item for every device: one read of the counters serves them all
-            work.every_with("traffic", (), traffic::PERIOD, devices, Self::sample)
+            subscriptions
+                .every_with("traffic", (), traffic::PERIOD, devices, Self::sample)
                 .on_stop(Self::stop_sampling);
         }
-        if demand.placed::<NetworkSecretAgent>().is_some() {
-            work.held_with(
+        if needs.placed::<NetworkSecretAgent>().is_some() {
+            subscriptions.keep_with(
                 "agent",
                 self.owner.clone(),
                 (),
@@ -227,13 +229,11 @@ impl Service for Network {
                 Self::unregister,
             );
         }
-        work
+        subscriptions
     }
 
-    async fn wait_for_backend(config: &NetworkConfig, _cause: &Error) -> Result<(), Error> {
-        wait_any(&config.backends.system_bus, &NAMES)
-            .await
-            .map_err(Error::Bus)
+    fn retry_when(config: &NetworkConfig, _cause: &Error) -> RetryWhen {
+        any_bus_name(&config.backends.system_bus, &NAMES)
     }
 }
 
@@ -459,7 +459,7 @@ impl Network {
     }
 
     /// A scan as soon as the gap since the last one allows: the scan timer follows.
-    fn rescan(&mut self, _: Rescan, _: &mut Ctx<Self>) {
+    fn rescan(&mut self, _: Rescan) {
         self.scans.request(Instant::now());
     }
 
@@ -1108,8 +1108,6 @@ async fn refused<T>(action: &str, call: impl Future<Output = zbus::Result<T>>) {
 mod tests {
     use std::future::poll_fn;
 
-    use atria_core::actor::Demand;
-
     use atria_headless_fakes::network::{ClientCall, NetworkManager};
     use atria_test_support::PrivateBus;
 
@@ -1149,34 +1147,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn subscriptions_are_a_table_of_needs_and_state() {
         let bus = PrivateBus::start();
         let (_nm, _calls) = NetworkManager::start(&bus.address, ONE_WIFI).await.unwrap();
         let (mut network, _ctx) = started(&bus).await;
         let owner = format!("{:?}", network.owner);
-        let demand = |access_points: bool, agent: bool, traffic: &[&str]| {
-            let mut demand = Demand::default();
+        let needs = |access_points: bool, agent: bool, traffic: &[&str]| {
+            let mut needs = Needs::<Network>::default();
             if access_points {
-                demand = demand.read(NetworkView::ACCESS_POINTS);
+                needs = needs.showing(NetworkView::ACCESS_POINTS);
             }
             if agent {
-                demand = demand.place(NetworkSecretAgent);
+                needs = needs.placing(NetworkSecretAgent);
             }
-            traffic.iter().fold(demand, |demand, device| {
-                demand.query(Traffic {
+            traffic.iter().fold(needs, |needs, device| {
+                needs.asking(Traffic {
                     device_id: (*device).into(),
                 })
             })
         };
         let always = ["owners", "mirror", "agent"];
         let cases = [
-            (demand(false, false, &[]), vec![]),
+            (needs(false, false, &[]), vec![]),
             (
-                demand(true, false, &[]),
+                needs(true, false, &[]),
                 vec!["access-points[()](held, ())".to_owned()],
             ),
             (
-                demand(false, true, &["wlan0", "eth0", "wlan0"]),
+                needs(false, true, &["wlan0", "eth0", "wlan0"]),
                 vec![
                     "traffic[()](1s, {InterfaceName(\"eth0\"), InterfaceName(\"wlan0\")})"
                         .to_owned(),
@@ -1184,16 +1182,16 @@ mod tests {
                 ],
             ),
         ];
-        for (demand, extra) in cases {
+        for (needs, extra) in cases {
             let mut expected: Vec<String> = always.map(str::to_owned).to_vec();
             expected.extend(extra);
-            assert_eq!(network.work_for(&demand).described(), expected);
+            assert_eq!(network.subscriptions(&needs).described(), expected);
         }
         // a rescan is state: the scan timer follows it
-        network.rescan(Rescan, &mut Ctx::detached());
+        network.rescan(Rescan);
         assert!(
             network
-                .work_for(&demand(false, false, &[]))
+                .subscriptions(&needs(false, false, &[]))
                 .described()
                 .contains(&"scan(at)".to_owned())
         );
