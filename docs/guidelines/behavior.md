@@ -108,7 +108,7 @@ Rustdoc on public items follows [the coding guidelines](coding.md#documentation)
 ## 7. Communication
 
 - **Call out public interface changes.** The public interface is the `@atria` library and its globals, the IPC requests and the CLI, the settings conversion, the lint names, and the NixOS and home-manager options. Say so whenever a change touches it. The Rust crates are unstable ([ADR 0006](../decisions/0006-public-interface-promise.md)).
-- **No compatibility shims in 0.x.** A change to public interface breaks directly, without aliases or a deprecation period; it is still called out and marked `!`.
+- **No compatibility shims in 0.x.** A change to public interface breaks directly, without aliases or a deprecation period; it is still called out, marked `!`, and adds its entry to the [migration guide](../guide/migration.md) in the same pull request.
 - **Commits are working, tested increments:** each one builds and passes clippy and its tests.
 - **Conventional commits, the crate as scope:** `type(scope): subject`, imperative and lowercase. The scope is the crate's name without the `atria-` prefix (`core`, `wayland`, `framework`, `sway`, `audio`, …); the `atria` crate itself is `runtime`. A change outside the crates, or across several, has no scope. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `chore`. A breaking change to public interface gets `!` (`feat(framework)!: …`).
 - **Subject only;** a body when the subject cannot carry what a reader needs. No trailers.
