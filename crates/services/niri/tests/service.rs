@@ -21,7 +21,7 @@ use atria_compositor::{
     Activate, ActivateWorkspace, Close, Command, CompositorState, KeyboardLayout, MoveToWorkspace,
     SetFloating, SetFullscreen, SetKeyboardLayout, Window, WindowId, WorkspaceId,
 };
-use atria_core::actor::Actor as _;
+use atria_core::actor::{Actor as _, Demand, DemandOf};
 use atria_core::definition::{Service as _, Value};
 use atria_core::{Availability, UnavailableReason};
 use atria_niri::{Action, Niri, NiriConfig, NiriView, SetOverviewOpen};
@@ -307,6 +307,12 @@ struct Started {
 }
 
 impl Started {
+    /// A window reads the windows and the workspaces; returns once the service took that in.
+    async fn read_windows(&mut self) {
+        self.running.mailbox.demand(reading());
+        self.running.mailbox.settled().await;
+    }
+
     async fn shutdown(self) {
         self.running.shutdown().await;
     }
@@ -377,8 +383,24 @@ fn xkb_registry() -> Registry {
     )
 }
 
-/// The service, available and connected to the stream, with its first state read.
+/// What a window that shows the windows reads.
+fn reading() -> DemandOf<Niri> {
+    Demand::default()
+        .read(compositor::CompositorView::WINDOWS)
+        .read(compositor::CompositorView::WORKSPACES)
+}
+
+/// The service, available and connected to the stream, with a window reading the windows and the
+/// first state read.
 async fn started(fake: &FakeNiri) -> Started {
+    let mut running = started_unread(fake).await;
+    running.read_windows().await;
+    running.snapshot.borrow_and_update();
+    running
+}
+
+/// As [`started`], with no window reading the windows.
+async fn started_unread(fake: &FakeNiri) -> Started {
     let mut running = Started {
         running: Running::start(config(fake)),
     };
@@ -572,7 +594,7 @@ async fn workspaces_are_ordered_by_output_then_idx_whatever_niri_sends() {
         // by output name, an unplaced workspace first; idx within an output
         assert_eq!(workspace_ids(&state), ["7", "9", "1", "2", "3"]);
         let named = workspace(&state, "9");
-        assert_eq!((named.name.as_str(), named.number), ("web", Some(1)));
+        assert_eq!((named.name.as_str(), named.number), ("web", None));
         assert_eq!(named.output, "HDMI-A-1");
         assert_eq!(workspace(&state, "7").output, "");
         running.shutdown().await;
@@ -957,6 +979,27 @@ async fn unknown_variants_fields_and_garbage_change_nothing_and_do_not_end_the_s
 }
 
 #[tokio::test(start_paused = true)]
+async fn window_changes_publish_nothing_while_no_window_reads_the_windows() {
+    local!(async {
+        let fake = FakeNiri::listening();
+        let mut running = started_unread(&fake).await;
+        assert!(running.snapshot.borrow().value.compositor.windows.is_empty());
+        fake.push(&[
+            opened(&{
+                let mut window = window_json(4, 2, false, None);
+                window["title"] = json!("renamed");
+                window
+            })
+            .as_str(),
+            r#"{"WindowClosed":{"id":2}}"#,
+            r#"{"WindowFocusChanged":{"id":3}}"#,
+        ]);
+        running.stays_quiet().await;
+        running.shutdown().await;
+    });
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_state_is_published_only_when_it_changed() {
     local!(async {
         let fake = FakeNiri::listening();
@@ -1037,6 +1080,7 @@ async fn a_stream_that_starts_in_pieces_is_available_once_it_has_the_workspaces_
         );
         fake.push_all(&state[2..]);
         running.until_available().await;
+        running.read_windows().await;
         assert_eq!(window_ids(&running.state()).len(), 3);
         running.shutdown().await;
     });
@@ -1297,6 +1341,7 @@ async fn a_missing_socket_is_unavailable_until_niri_is_there() {
         assert_eq!(reason, UnavailableReason::NotRunning);
         fake.listen();
         running.until_available().await;
+        running.read_windows().await;
         assert_eq!(window_ids(&running.state()).len(), 3);
         running.shutdown().await;
     });

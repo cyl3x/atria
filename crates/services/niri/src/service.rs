@@ -2,8 +2,9 @@
 //! requests, the state built from the events, and commands as actions.
 //!
 //! **What it follows:** everything niri says, always: its first state and every change after it
-//! arrive on the stream, which the service has to read to keep niri from dropping it. An event
-//! that changes nothing the projection reads publishes nothing.
+//! arrive on the stream, which the service has to read to keep niri from dropping it. The windows
+//! are published only while a window reads them or calls `windows-of` or `front-of`; an event that
+//! changes nothing the projection reads publishes nothing.
 //!
 //! **What holds the actor up:** a read of the outputs and a command are requests over niri's
 //! local socket, bounded by a 5 s timeout; events and actions wait for them. Both end with the run
@@ -92,6 +93,8 @@ pub struct Niri {
     events: Events,
     state: State,
     registry: Arc<Registry>,
+    /// Whether the windows are published: a window reads them.
+    followed: bool,
 }
 
 impl std::fmt::Debug for Niri {
@@ -143,19 +146,24 @@ impl Niri {
             events,
             state,
             registry,
+            followed: false,
         };
         ctx.publish(niri.published());
         Ok(niri)
     }
 
-    /// The events, always.
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+    /// The events, always: the state is kept whatever a window reads. The windows are published
+    /// while a window reads them or calls `windows-of` or `front-of`.
+    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
         work.source(
             "events",
             |niri: &mut Self, cx: &mut Context<'_>| niri.events.poll_batch(cx),
             Self::events,
         );
+        if demand.reads(CompositorView::WINDOWS) {
+            work.held("windows", Self::follow_windows, Self::unfollow_windows);
+        }
         work
     }
 
@@ -234,13 +242,25 @@ impl Niri {
 }
 
 impl Niri {
+    /// A window reads the windows: they are published from now on.
+    async fn follow_windows(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.followed = true;
+        ctx.publish(self.published());
+        Ok(())
+    }
+
+    /// No window reads them any more, or the run ends: the next publish leaves them out.
+    fn unfollow_windows(&mut self, _ctx: &mut Ctx<Self>) {
+        self.followed = false;
+    }
+
     /// What both globals show.
     fn published(&self) -> NiriState {
         NiriState {
             niri: NiriView {
                 overview_open: self.state.overview_open,
             },
-            compositor: state::project(&self.state, &self.registry),
+            compositor: state::project(&self.state, &self.registry, self.followed),
         }
     }
 
@@ -334,4 +354,57 @@ async fn read_outputs(
             Some((name, (logical.width, logical.height)))
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::definition::PropertyId;
+    use tokio::net::UnixStream;
+
+    use super::*;
+
+    fn idle() -> Niri {
+        let (requests, _) = UnixStream::pair().unwrap();
+        let (events, _) = UnixStream::pair().unwrap();
+        Niri {
+            requests: Requests::over(requests),
+            events: Events::over(events),
+            state: State::default(),
+            registry: Arc::default(),
+            followed: false,
+        }
+    }
+
+    fn reading(properties: &[PropertyId]) -> DemandOf<Niri> {
+        let mut demand = Demand::default();
+        for property in properties {
+            demand = demand.read(*property);
+        }
+        demand
+    }
+
+    #[tokio::test]
+    async fn work_for_is_a_table_of_demand() {
+        let niri = idle();
+        let events = "events".to_owned();
+        let windows = "windows[()](held, ())".to_owned();
+        let cases = [
+            // the events follow the backend: the same with nothing read, asked or placed
+            (reading(&[]), vec![events.clone()]),
+            (
+                reading(&[CompositorView::WINDOWS]),
+                vec![events.clone(), windows.clone()],
+            ),
+            // the workspace rows hold nothing of the windows
+            (reading(&[CompositorView::WORKSPACES]), vec![events.clone()]),
+            (
+                reading(&[CompositorView::WINDOWS, CompositorView::WORKSPACES]),
+                vec![events, windows],
+            ),
+        ];
+        for (demand, expected) in cases {
+            assert_eq!(niri.work_for(&demand).described(), expected);
+        }
+    }
 }
