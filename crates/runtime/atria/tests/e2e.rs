@@ -1825,8 +1825,8 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
     expect(watch.id("inhibit-state")).to_have_text("not inhibited");
 }
 
-/// `User` is the account of the shell's uid, as `/etc/passwd` names it, and `System.host-name` the
-/// kernel's hostname.
+/// `User` is the account of the shell's uid (the test machine's is in `/etc/passwd`), and
+/// `System.host-name` the kernel's hostname.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn user_and_the_host_name_are_the_accounts_and_the_kernels() {

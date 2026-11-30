@@ -1,6 +1,6 @@
 //! The `User` global and its service: who runs the shell, and where their folders are.
 //!
-//! The account is the one of the process's uid, read from `passwd` once when the service starts.
+//! The account is the one of the process's uid, from the name service once when the service starts.
 //! The picture is `AccountsService`'s file in its icons directory named like the user, else
 //! `~/.face`. The folders are `user-dirs.dirs`, read and watched while a counting window reads
 //! them. Nothing here can be absent, so the global has no `available`.
@@ -62,8 +62,8 @@ impl Project<UserState> for UserView {
 /// Where the service finds the account and its files.
 #[derive(Debug, Clone)]
 pub struct UserConfig {
-    /// The account database, `/etc/passwd`.
-    pub passwd: PathBuf,
+    /// Finds an account's login and comment (GECOS) field by uid.
+    pub lookup: fn(u32) -> Option<(String, String)>,
     /// `AccountsService`'s icons directory, where a file named like a user is their picture.
     pub avatars: PathBuf,
     /// The home directory; empty when it isn't known.
@@ -75,12 +75,12 @@ pub struct UserConfig {
 }
 
 impl UserConfig {
-    /// The machine's own: `/etc/passwd`, `/var/lib/AccountsService/icons`, `$HOME`,
+    /// The machine's own: the name service, `/var/lib/AccountsService/icons`, `$HOME`,
     /// `$XDG_CONFIG_HOME` and this process's user.
     #[must_use]
     pub fn system() -> Self {
         Self {
-            passwd: PathBuf::from("/etc/passwd"),
+            lookup: name_service,
             avatars: PathBuf::from("/var/lib/AccountsService/icons"),
             home: std::env::var("HOME").unwrap_or_default(),
             config_home: std::env::var("XDG_CONFIG_HOME").ok(),
@@ -209,13 +209,14 @@ impl User {
     }
 }
 
-/// The login, the name to show and the picture of the account `config.uid`; empty where `passwd`
-/// has none.
+/// The login, the name to show and the picture of the account `config.uid`; empty where the
+/// lookup finds none.
 fn account(config: &UserConfig) -> (String, String, Option<String>) {
-    let text = read_file(&config.passwd).unwrap_or_default();
-    let Some((id, name)) = find(&text, config.uid) else {
+    let Some((id, comment)) = (config.lookup)(config.uid).filter(|(login, _)| !login.is_empty())
+    else {
         return Default::default();
     };
+    let name = shown_name(&comment, &id);
     let avatar = avatar(&config.avatars, &id)
         .or_else(|| {
             let face = Path::new(&config.home).join(".face");
@@ -225,24 +226,26 @@ fn account(config: &UserConfig) -> (String, String, Option<String>) {
     (id, name, avatar)
 }
 
-/// The login name and the name to show of the account with `uid` in `passwd`'s `text`: the first
-/// field of the comment, else the login.
-fn find(text: &str, uid: u32) -> Option<(String, String)> {
-    text.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        let login = fields.next().filter(|login| !login.is_empty())?;
-        let line_uid: u32 = fields.nth(1)?.parse().ok()?;
-        if line_uid != uid {
-            return None;
+/// The account `uid` as `getpwuid_r` gives it, so that accounts outside `/etc/passwd` (homed,
+/// LDAP, SSSD) are found too.
+fn name_service(uid: u32) -> Option<(String, String)> {
+    match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid)) {
+        Ok(user) => user.map(|user| (user.name, user.gecos.to_string_lossy().into_owned())),
+        Err(error) => {
+            warn!(%error, uid, "can't look up the account");
+            None
         }
-        let comment = fields.nth(1).unwrap_or_default();
-        let name = comment
-            .split(',')
-            .next()
-            .filter(|name| !name.is_empty())
-            .unwrap_or(login);
-        Some((login.to_owned(), name.to_owned()))
-    })
+    }
+}
+
+/// The name to show: the comment's first field, else the login.
+fn shown_name(comment: &str, login: &str) -> String {
+    comment
+        .split(',')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(login)
+        .to_owned()
 }
 
 /// `AccountsService`'s picture of the user, a file named like them.
@@ -265,16 +268,13 @@ mod tests {
 
     use super::*;
 
-    const PASSWD: &str = "\
-root:x:0:0:System administrator:/root:/bin/bash
-alice:x:1000:100:Alice Liddell,Room 1,,:/home/alice:/bin/fish
-bob:x:1001:100::/home/bob:/bin/zsh
-broken:x
-";
+    fn alice(uid: u32) -> Option<(String, String)> {
+        (uid == 1000).then(|| ("alice".into(), "Alice Liddell,Room 1,,".into()))
+    }
 
     fn config(dir: &Path) -> UserConfig {
         UserConfig {
-            passwd: dir.join("passwd"),
+            lookup: alice,
             avatars: dir.join("icons"),
             home: dir.join("home").to_str().unwrap().to_owned(),
             config_home: None,
@@ -295,21 +295,30 @@ broken:x
     }
 
     #[test]
-    fn the_account_is_the_uid_s_and_its_name_the_first_comment_field_or_the_login() {
+    fn the_name_is_the_first_comment_field_or_the_login() {
         assert_eq!(
-            find(PASSWD, 1000),
-            Some(("alice".into(), "Alice Liddell".into()))
+            shown_name("Alice Liddell,Room 1,,", "alice"),
+            "Alice Liddell"
         );
-        assert_eq!(find(PASSWD, 1001), Some(("bob".into(), "bob".into())));
-        assert_eq!(find("broken:x", 0), None, "a line without a uid is none");
-        assert_eq!(find(PASSWD, 4242), None);
-        assert_eq!(find("", 0), None);
+        assert_eq!(shown_name("", "bob"), "bob");
+        assert_eq!(shown_name(",Room 2", "carol"), "carol");
+    }
+
+    #[test]
+    fn the_name_service_finds_the_shell_s_own_account() {
+        let uid = rustix::process::getuid().as_raw();
+        let expected = nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid));
+        if let Ok(Some(expected)) = expected {
+            assert_eq!(
+                name_service(uid).map(|(login, _)| login),
+                Some(expected.name)
+            );
+        }
     }
 
     #[tokio::test]
     async fn the_picture_is_accountsservices_else_face_else_none() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("passwd"), PASSWD).unwrap();
         fs::create_dir_all(dir.path().join("home")).unwrap();
         let config = config(dir.path());
 
@@ -331,9 +340,11 @@ broken:x
     }
 
     #[tokio::test]
-    async fn a_missing_passwd_leaves_the_user_empty() {
+    async fn an_unknown_account_leaves_the_user_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let (_user, ctx) = started(&config(dir.path())).await;
+        let mut config = config(dir.path());
+        config.uid = 4242;
+        let (_user, ctx) = started(&config).await;
         assert_eq!(ctx.published(), &UserState::default());
     }
 
