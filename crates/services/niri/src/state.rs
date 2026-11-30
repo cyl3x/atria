@@ -551,8 +551,8 @@ mod tests {
         urgent.is_urgent = true;
         state.apply(Event::WindowOpenedOrChanged(Box::new(urgent)));
         let unread = project(&state, &Registry::default(), false);
-        assert!(unread.windows.is_empty());
-        assert!(unread.workspaces[0].windows.is_empty());
+        assert_eq!(unread.windows.len(), 0);
+        assert_eq!(unread.workspaces[0].windows.len(), 0);
         assert_eq!(unread.workspaces[0].front, None);
         assert!(unread.workspaces[0].urgent);
         let read = project(&state, &Registry::default(), true);

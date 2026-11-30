@@ -243,10 +243,9 @@ impl Niri {
 
 impl Niri {
     /// A window reads the windows: they are published from now on.
-    async fn follow_windows(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+    fn follow_windows(&mut self, ctx: &mut Ctx<Self>) {
         self.followed = true;
         ctx.publish(self.published());
-        Ok(())
     }
 
     /// No window reads them any more, or the run ends: the next publish leaves them out.

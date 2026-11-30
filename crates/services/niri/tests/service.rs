@@ -983,7 +983,7 @@ async fn window_changes_publish_nothing_while_no_window_reads_the_windows() {
     local!(async {
         let fake = FakeNiri::listening();
         let mut running = started_unread(&fake).await;
-        assert!(running.snapshot.borrow().value.compositor.windows.is_empty());
+        assert_eq!(window_ids(&running.state()), Vec::<&str>::new());
         fake.push(&[
             opened(&{
                 let mut window = window_json(4, 2, false, None);
