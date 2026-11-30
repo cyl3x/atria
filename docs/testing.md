@@ -168,9 +168,11 @@ Each keeps the session off the live desktop:
 
 ### niri
 
-`headless start --niri` makes niri 26.04 the compositor, nested in the same sandboxed labwc as Hyprland; buses, PipeWire, fakes, `input` and `shot` are as for sway. `ATRIA_NIRI` and `ATRIA_LABWC` name the binaries, else `PATH`. niri nested has one output (`winit`, the size of its parent's window), so `--outputs` must be 1; `--scale` sets that output's scale. `Session::compositor()` says `Niri` from the session's `NIRI_SOCKET`; the kit's `Compositor` has `Niri` too, and its sway helpers do not serve it.
+`headless start --niri` makes niri 26.04 the compositor, nested in the same sandboxed labwc as Hyprland; buses, PipeWire, fakes, `input` and `shot` are as for sway. `ATRIA_NIRI` and `ATRIA_LABWC` name the binaries, else `PATH`. niri nested has one output (`winit`, the size of its parent's window), so `--outputs` must be 1; `--scale` sets that output's scale. `Session::compositor()` says `Niri` from the session's `NIRI_SOCKET`; the kit's `Compositor` has `Niri` too. `Session::niri(args)` runs `niri msg`; the kit reads outputs, workspaces and windows from it, and `bind`, `create_output`, `unplug_output`, `swaymsg` and `freeze_compositor` fail with a message there. The tests are `niri::` in the runtime's suite (`just test niri`), skipped in another session: windows, workspaces, every action, keyboard layouts, the overview, `Niri.action` and a stale `NIRI_SOCKET`.
 
 - **Backend:** niri picks the winit backend when `WAYLAND_DISPLAY`, `WAYLAND_SOCKET` or `DISPLAY` is set and the TTY backend (libseat, DRM) otherwise; there is no fallback from one to the other. The stack script never passes `--session`, which removes those variables. It runs inside the Hyprland sandbox all the same.
+- **Tiled windows** have no position in niri 26.04, so the kit places a tiled one at 0,0; only a floating window's geometry is checked.
+- **Layout ids** (`us`, `de`) need the xkb registry on the machine: `XKB_CONFIG_ROOT` names one where the machine has none.
 - **Config:** `niri.kdl` in the session: `us,de` layouts, no animations, no hot corners, no startup overlay.
 - **Recordings:** `crates/services/niri/tests/fixtures/` has niri 26.04's replies and event lines from a nested session (three windows on two workspaces, one floating), which the service's tests replay: `reply-*.json` are raw replies, `events-*.jsonl` the lines of an `EventStream` connection after each action. `crates/testing/headless/fixtures/niri/reply-outputs.json` is the one the kit reads.
 

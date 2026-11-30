@@ -4136,6 +4136,9 @@ mod lifecycle;
 #[path = "e2e/lazy_programs.rs"]
 mod lazy_programs;
 
+#[path = "e2e/niri.rs"]
+mod niri;
+
 #[path = "e2e/outputs.rs"]
 mod outputs;
 
