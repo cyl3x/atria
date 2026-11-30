@@ -23,22 +23,22 @@
 //!     Nix's build users. The label is the GECOS field's first part, else the login name; the
 //!     avatar a file named like the user in AccountsService's icons directory. By uid. `login`
 //!     takes any name, so hidden accounts log in too.
-//!   - **Sessions:** `wayland-sessions/*.desktop` in each directory of `$XDG_DATA_DIRS`, then
-//!     `/usr/share`. The first file of an id wins, a `Hidden` one included; `Hidden`, `NoDisplay`,
-//!     and files without `Name` or `Exec` are left out. `Name` (not localized), `Exec` without
-//!     field codes (`%U`, `%f`, …), `DesktopNames`. By name. `TryExec` isn't checked; X11 sessions
-//!     aren't offered, since greetd starts no X server.
-//! - **Remembered choice:** the file `Backends::memory` names
-//!   (`$XDG_STATE_HOME/atria/greetd.json`) holds the last user and the last session of each user
-//!   (the 16 most recent) whose login started a session; a `start` with `remember` false leaves
-//!   it alone. It's read when a run starts, published only for the users and sessions still
-//!   listed, and written once greetd accepted the session: atomically, synced, before `started`
-//!   is published, since the greeter exits right after. The greeter user has no home, so its
-//!   wrapper sets `XDG_STATE_HOME` to a directory it may write.
+//!   - **Sessions:** `wayland-sessions/*.desktop` in each directory of `$XDG_DATA_DIRS`
+//!     (`/usr/local/share:/usr/share` when unset), then `/usr/share` if it isn't among them. The
+//!     first file of an id wins, a `Hidden` one included; `Hidden`, `NoDisplay`, and files without
+//!     `Name` or `Exec` are left out. `Name` (not
+//!     localized), `Exec` without field codes (`%U`, `%f`, …), `DesktopNames`. By name. `TryExec`
+//!     isn't checked; X11 sessions aren't offered, since greetd starts no X server.
+//! - **Remembered choice:** the file `Backends::memory` names (`atria/greetd.json` in
+//!   `$XDG_STATE_HOME`, else in `$HOME/.local/state`) holds the last user and the last session of
+//!   each user (the 16 most recent) whose login started a session; a `start` with `remember` false
+//!   leaves it alone. It's read when a run starts, published only for the users and sessions
+//!   still listed, and written once greetd accepted the session: atomically, synced, before
+//!   `started` is published, since the greeter exits right after. The greeter user has no home, so
+//!   its wrapper sets `XDG_STATE_HOME` to a directory it may write.
 //! - **The way out:** once greetd accepted a session, the service asks the runtime to quit, as
 //!   `atria msg quit` does, and the compositor's last command ends the compositor when the
-//!   runtime exits, so greetd starts the session at once. The service remembers the choice
-//!   before it publishes `started`.
+//!   runtime exits, so greetd starts the session at once.
 //! - **Recovery:** no `$GREETD_SOCK`, or a socket that doesn't exist, is `Unavailable` for good
 //!   (`wait_for_backend` never resolves): greetd creates its socket before it starts the greeter.
 //!   Everything else is `Retry`; a login under way is lost, as greetd cancels it when the

@@ -4,15 +4,11 @@
 //!
 //! # Notes
 //!
-//! - **Protocol:** greetd's IPC on the socket in `$GREETD_SOCK`, with the crate's own client on
-//!   tokio: JSON tagged by `type`, each message preceded by its length as a u32 in the host's byte
-//!   order, as `greetd_ipc` frames it. Requests `create_session`, `post_auth_message_response`,
-//!   `start_session` (`cmd`, `env`), `cancel_session`; answers `success`, `error` (`auth_error` or
-//!   `error`), and `auth_message` (`visible`, `secret`, `info`, `error`). greetd answers a
-//!   connection's requests in order and reads the next only after answering, so one request is in
-//!   flight at a time. Reading is cancel-safe: bytes collect in a decoder until a message is whole.
-//!   The framing is a length and JSON, fewer lines than wrapping `greetd_ipc`'s types to keep them
-//!   private.
+//! - **Protocol:** requests `create_session`, `post_auth_message_response`, `start_session`
+//!   (`cmd`, `env`), `cancel_session`; answers `success`, `error` (`auth_error` or `error`), and
+//!   `auth_message` (`visible`, `secret`, `info`, `error`). greetd reads the next request only
+//!   after answering, so one request is in flight at a time. Reading is cancel-safe: bytes collect
+//!   in a decoder until a message is whole.
 
 use std::io;
 use std::path::Path;

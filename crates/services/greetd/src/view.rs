@@ -14,9 +14,9 @@ use crate::{
 /// `login-attempt`, which says why a login failed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Shape)]
 pub enum GreetdPhase {
-    /// PAM asks nothing and has accepted nobody: before a login, while greetd works on one (`user-id`
-    /// names whom, and `notices` say what PAM said), and after it failed or was cancelled (a new
-    /// `login` tries again).
+    /// PAM asks nothing and has accepted nobody: before a login, while greetd works on one
+    /// (`user-id` names whom, and `notices` say what PAM said), and after it failed or was
+    /// cancelled (a new `login` tries again).
     #[default]
     Idle,
     /// PAM asks `prompt`; `answer` answers it.
@@ -78,8 +78,9 @@ pub struct GreetdNotice {
     pub text: String,
 }
 
-/// Logging in through greetd, for a greeter config: the users and sessions to choose from, the
+/// Logging in through greetd, for a greeter config: the users and sessions to choose from, and the
 /// login as PAM asks its questions.
+///
 /// The shell quits once greetd accepted a session, so greetd can start it.
 ///
 /// `user-id` and `prompt` are empty outside the phases that give them meaning, and `phase` says
