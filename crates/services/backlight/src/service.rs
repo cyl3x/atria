@@ -7,12 +7,10 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::future::{Future, ready};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::task::Context;
 
-use atria_core::actor::{Ctx, DemandOf, Service, Surface, Work};
+use atria_core::actor::{Ctx, Needs, Service, Subscriptions, Surface};
 use atria_core::error_chain;
 use atria_dbus::Bus;
 use tracing::{debug, warn};
@@ -139,6 +137,7 @@ impl Service for Backlight {
     type Config = Backends;
     type State = BacklightState;
     type Error = Error;
+    type View = BacklightView;
 
     fn surface(surface: &mut Surface<Self>) {
         surface
@@ -149,35 +148,8 @@ impl Service for Backlight {
             .event::<KeyboardChanged>();
     }
 
-    fn start(config: &Backends, ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Error>> {
-        ready(Self::open(config, ctx))
-    }
-
-    /// The uevent socket, always: its changes are events for the windows that declare the handler,
-    /// which no read of a property shows. The keyboards' hardware changes while a window reads
-    /// them.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
-        let mut work = Work::new();
-        work.source(
-            "uevents",
-            |backlight: &mut Self, cx: &mut Context<'_>| backlight.monitor.poll_changed(cx),
-            Self::changed,
-        );
-        if demand.reads(BacklightView::KEYBOARDS) || demand.reads(BacklightView::KEYBOARD) {
-            work.source(
-                "keyboard-hw",
-                |backlight: &mut Self, cx: &mut Context<'_>| {
-                    hw::poll_changed(&mut backlight.hw, cx)
-                },
-                Self::changed,
-            );
-        }
-        work
-    }
-}
-
-impl Backlight {
-    fn open(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
+    async fn start(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         // before the first read, so a change in between isn't missed
         let monitor = Monitor::open(&config.uevents)?;
         let mut backlight = Self {
@@ -195,6 +167,24 @@ impl Backlight {
         Ok(backlight)
     }
 
+    /// The uevent socket, always: its changes are events for the windows that declare the handler,
+    /// which no read of a property shows. The keyboards' hardware changes while a window reads
+    /// them.
+    fn subscriptions(&self, needs: &Needs<Self>) -> Subscriptions<Self> {
+        let mut subscriptions = Subscriptions::new();
+        subscriptions
+            .watch("uevents", |b, cx| b.monitor.poll_changed(cx), Self::changed)
+            .watch_if(
+                needs.keyboards().is_wanted() || needs.keyboard().is_wanted(),
+                "keyboard-hw",
+                |b, cx| hw::poll_changed(&mut b.hw, cx),
+                Self::changed,
+            );
+        subscriptions
+    }
+}
+
+impl Backlight {
     fn set_brightness(&mut self, set: SetBrightness, ctx: &mut Ctx<Self>) {
         let SetBrightness {
             device_id,
@@ -411,7 +401,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::Demand;
+    use atria_core::actor::Needs;
     use atria_core::definition::{Service as _, check_generated};
     use atria_headless_fakes::backlight::Sysfs;
     use atria_headless_fakes::logind::Logind;
@@ -557,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn work_for_follows_the_uevents_whatever_the_windows_want() {
+    fn subscriptions_follow_the_uevents_whatever_the_windows_need() {
         let dir = TempDir::new().unwrap();
         let config = Backends {
             sysfs: dir.path().to_owned(),
@@ -575,14 +565,14 @@ mod tests {
             let mut ctx = Ctx::detached();
             let backlight = Backlight::start(&config, &mut ctx).await.unwrap();
             assert_eq!(
-                backlight.work_for(&Demand::default()).described(),
+                backlight.subscriptions(&Needs::default()).described(),
                 ["uevents"]
             );
         });
     }
 
     #[test]
-    fn work_for_follows_the_keyboards_hardware_changes_only_while_a_window_reads_them() {
+    fn subscriptions_follow_the_keyboards_hardware_changes_only_while_a_window_shows_them() {
         let dir = TempDir::new().unwrap();
         let config = Backends {
             sysfs: dir.path().to_owned(),
@@ -599,15 +589,15 @@ mod tests {
         runtime.block_on(async {
             let mut ctx = Ctx::detached();
             let backlight = Backlight::start(&config, &mut ctx).await.unwrap();
-            let reading = |property| Demand::default().read(property);
+            let reading = |property| Needs::<Backlight>::default().showing(property);
             for property in [BacklightView::KEYBOARDS, BacklightView::KEYBOARD] {
                 assert_eq!(
-                    backlight.work_for(&reading(property)).described(),
+                    backlight.subscriptions(&reading(property)).described(),
                     ["uevents", "keyboard-hw"]
                 );
             }
-            let nothing = Demand::default();
-            assert_eq!(backlight.work_for(&nothing).described(), ["uevents"]);
+            let nothing = Needs::default();
+            assert_eq!(backlight.subscriptions(&nothing).described(), ["uevents"]);
         });
     }
 
