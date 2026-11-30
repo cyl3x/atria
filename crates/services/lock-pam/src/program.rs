@@ -5,10 +5,10 @@
 //! PAM's messages leave as lines on standard output (`info TEXT`, `error TEXT`) and its questions
 //! as `prompt hidden TEXT` and `prompt visible TEXT`; the answer to a question is one line on
 //! standard input, never in the environment or on a command line. A passive method fails every
-//! question at once. The program protects its memory first (not dumpable, locked against swap),
-//! reads an answer into a wiped buffer, finds the user of its own uid in `/etc/passwd` (never
-//! `$USER`), and asks PAM's `authenticate` with the conversation rules of the lock. Plain blocking
-//! code without a runtime or a thread: PAM's modules may block for as long as they like, and the
+//! question at once. The program protects its memory first (not dumpable), reads an answer into a
+//! wiped buffer whose pages stay out of swap, looks up the user of its own uid through the name
+//! service (never `$USER`), and asks PAM's `authenticate` with the conversation rules of the lock.
+//! The code blocks and has no runtime: PAM's modules may block for as long as they like, and the
 //! service stops the process at its deadline.
 //!
 //! The process ends when the shell does, so a shell that is killed leaves no PAM module holding a
@@ -156,6 +156,7 @@ fn wait_for_the_parent(pidfd: Option<&OwnedFd>, stdout: Option<&OwnedFd>) {
 /// lock service starts the helper as a group leader): a module's programs (`pam_exec`'s, howdy's)
 /// end with it. `pam_exec` puts its program in a session of its own, so the group alone misses it,
 /// and the tree under this process finds it.
+///
 /// SIGKILL: nothing of a helper under way is worth a clean end, and a module may ignore the rest.
 fn end_with_the_children() {
     for descendant in descendants() {
