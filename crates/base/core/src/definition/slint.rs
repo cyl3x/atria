@@ -526,11 +526,8 @@ fn attempts(out: &mut String, global: &GlobalDef) {
             .map(|argument| (argument.name, argument.slint_type.as_ref()))
             .collect();
         let doc = format!(
-            "How the latest `{}` {} went, as any window, key binding and `atria msg` made it: \
-             `idle` while nothing was called or after it ended and nothing watched it, `waiting` \
-             while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. \
-             It holds nothing in the config, so rows made again lose nothing. A call that asks for \
-             what is already under way joins it.",
+            "How the latest `{}` {} went: its `AttemptStatus` and, while it has `failed`, the \
+             `failure`.",
             action.name,
             if target.is_empty() {
                 "call".to_owned()
@@ -560,9 +557,9 @@ fn attempts(out: &mut String, global: &GlobalDef) {
             continue;
         };
         let doc = format!(
-            "How the answer of `{}` with the same arguments is, worked out from the state in the \
-             frame that asks: `busy` while the state doesn't hold what it needs yet, `done`, or \
-             `failed` with the `failure`. A binding that calls this runs again at every new state.",
+            "How the answer of `{}` with the same arguments is, as an `AttemptStatus`, worked out \
+             from the state in the frame that asks: `busy` while the state doesn't hold what it \
+             needs yet. A binding that calls this runs again at every new state.",
             function.name
         );
         member(
@@ -580,9 +577,8 @@ fn attempts(out: &mut String, global: &GlobalDef) {
             continue;
         };
         let doc = format!(
-            "How the answer of `{}` with the same arguments is: `waiting` while the service is \
-             unavailable, `busy` until it is answered, then `done`, or `failed` with the \
-             `failure`. Calling this asks the query too.",
+            "How the answer of `{}` with the same arguments is, as an `AttemptStatus`: `busy` until \
+             it is answered. Calling this asks the query too.",
             query.name
         );
         member(

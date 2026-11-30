@@ -157,19 +157,15 @@ export global Sample {
     /// or `?:` skips asks nothing then: write it before what may skip it, as
     /// `Global.query(…) && !other` does.
     pure callback magnified(id: string) -> string;
-    /// How the latest `set-level` call on this id went, as any window, key binding and `atria msg`
-    /// made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting`
-    /// while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It
-    /// holds nothing in the config, so rows made again lose nothing. A call that asks for what is
-    /// already under way joins it.
+    /// How the latest `set-level` call on this id went: its `AttemptStatus` and, while it has
+    /// `failed`, the `failure`.
     pure callback set-level-attempt(id: string) -> SampleAttempt;
-    /// How the answer of `search` with the same arguments is, worked out from the state in the
-    /// frame that asks: `busy` while the state doesn't hold what it needs yet, `done`, or `failed`
-    /// with the `failure`. A binding that calls this runs again at every new state.
+    /// How the answer of `search` with the same arguments is, as an `AttemptStatus`, worked out
+    /// from the state in the frame that asks: `busy` while the state doesn't hold what it needs
+    /// yet. A binding that calls this runs again at every new state.
     pure callback search-attempt(text: string) -> SampleAttempt;
-    /// How the answer of `lookup` with the same arguments is: `waiting` while the service is
-    /// unavailable, `busy` until it is answered, then `done`, or `failed` with the `failure`.
-    /// Calling this asks the query too.
+    /// How the answer of `lookup` with the same arguments is, as an `AttemptStatus`: `busy` until
+    /// it is answered. Calling this asks the query too.
     pure callback lookup-attempt(text: string) -> SampleAttempt;
     /// Used by `SampleHold`; not for configs.
     pure callback activity-sample-hold(

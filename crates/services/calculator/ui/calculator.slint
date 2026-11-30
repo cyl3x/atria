@@ -78,8 +78,7 @@ export global Calculator {
     /// answer changes. A call that an `||`, `&&` or `?:` skips asks nothing then: write it before
     /// what may skip it, as `Global.query(…) && !other` does.
     pure callback result(expression: string) -> CalculatorResult;
-    /// How the answer of `result` with the same arguments is: `waiting` while the service is
-    /// unavailable, `busy` until it is answered, then `done`, or `failed` with the `failure`.
-    /// Calling this asks the query too.
+    /// How the answer of `result` with the same arguments is, as an `AttemptStatus`: `busy` until
+    /// it is answered. Calling this asks the query too.
     pure callback result-attempt(expression: string) -> CalculatorAttempt;
 }

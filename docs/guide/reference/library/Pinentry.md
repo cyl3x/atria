@@ -25,7 +25,7 @@ the small program that forwards its questions to the shell. Show the dialog whil
 
 | Signature | Description |
 |---|---|
-| `pure callback answer-attempt(request-id: string) -> PinentryAttempt` | How the latest `answer` call on this request-id went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
+| `pure callback answer-attempt(request-id: string) -> PinentryAttempt` | How the latest `answer` call on this request-id went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
 
 ## Actions
 

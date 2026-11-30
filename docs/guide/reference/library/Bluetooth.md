@@ -36,8 +36,8 @@ has no agent from this shell, and a pairing that needs a question fails.
 
 | Signature | Description |
 |---|---|
-| `pure callback pair-attempt(device-id: string) -> BluetoothAttempt` | How the latest `pair` call on this device-id went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
-| `pure callback set-connected-attempt(device-id: string) -> BluetoothAttempt` | How the latest `set-connected` call on this device-id went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
+| `pure callback pair-attempt(device-id: string) -> BluetoothAttempt` | How the latest `pair` call on this device-id went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
+| `pure callback set-connected-attempt(device-id: string) -> BluetoothAttempt` | How the latest `set-connected` call on this device-id went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
 
 ## Actions
 
