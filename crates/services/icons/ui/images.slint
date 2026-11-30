@@ -14,8 +14,8 @@
 /// The sizes are lengths: the picture has that many times the window's scale in pixels.
 export global Images {
     /// The picture at `path` scaled to cover a box of `width` by `height`, its centre kept, for
-    /// wallpapers. Empty while it loads, and when there's none (no such file, not a PNG or JPEG,
-    /// too large to decode, a URL or relative path, or a size that is not between 1 and 16384).
+    /// wallpapers. Empty when there's none (no such file, not a PNG or JPEG, too large to decode, a
+    /// URL or relative path, or a size that is not between 1 and 16384).
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call
@@ -23,8 +23,8 @@ export global Images {
     /// `Global.query(…) && !other` does.
     pure callback cover(path: string, width: length, height: length) -> image;
     /// The picture at `path` scaled down to fit inside a box of `width` by `height`, its aspect
-    /// kept; a picture that fits already stays as it is. For avatars and album art. Empty while it
-    /// loads, and when there's none, as `cover`.
+    /// kept; a picture that fits already stays as it is. For avatars and album art. Empty when
+    /// there's none, as `cover`.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call

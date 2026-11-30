@@ -12,8 +12,8 @@
 /// Icons are loaded off the UI thread while a counting window asks for them.
 export global Icons {
     /// An icon by name from the theme named `theme` (empty for GTK's), at `size` logical pixels,
-    /// decoded at the pixels of the window that shows it; empty while it loads, and when there's
-    /// none. A path or URL is no icon name: files are `Images`'s.
+    /// decoded at the pixels of the window that shows it; empty when there's none. A path or URL is
+    /// no icon name: files are `Images`'s.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call
@@ -21,9 +21,8 @@ export global Icons {
     /// `Global.query(…) && !other` does.
     pure callback themed-icon(name: string, theme: string, size: length) -> image;
     /// An icon from the desktop's icon theme by name (`firefox`, `audio-volume-high-symbolic`), at
-    /// `size` logical pixels, decoded at the pixels of the window that shows it; empty while it
-    /// loads, and when there's none. A path or URL is no icon name: files are `Images`'s.
-    /// `Icons.icon(name, 16px)`.
+    /// `size` logical pixels, decoded at the pixels of the window that shows it; empty when there's
+    /// none. A path or URL is no icon name: files are `Images`'s. `Icons.icon(name, 16px)`.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call
@@ -32,11 +31,13 @@ export global Icons {
     pure callback icon(name: string, size: length) -> image;
     /// An application's icon from its id, such as a window's `app-id`, a notification's
     /// `desktop-entry` or an application entry's `id` (`firefox.desktop`), at `size` logical
-    /// pixels, decoded at the pixels of the window that shows it: the `Icon` of its desktop entry
-    /// (named after the id, also in lower case, else the one whose `StartupWMClass` is the id; an
-    /// entry in a subdirectory has the id of its path with `/` turned into `-`), a theme name or a
-    /// picture's path, else the id as an icon name; empty while it loads, and when there's none.
+    /// pixels, decoded at the pixels of the window that shows it; empty when there's none.
     /// `Icons.app-icon(window.app-id, 16pt)`, `Icons.app-icon(entry.id, 24px)`.
+    ///
+    /// The icon is the `Icon` of the id's desktop entry, a theme name or a picture's path: the
+    /// entry named after the id (also in lower case), else the one whose `StartupWMClass` is the id
+    /// in any case. An entry in a subdirectory has the id of its path with `/` turned into `-`.
+    /// Without an entry, the id is an icon name.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call
@@ -45,9 +46,9 @@ export global Icons {
     pure callback app-icon(app-id: string, size: length) -> image;
     /// The icon a notification shows when it has no picture of its own: its `image-icon`, else its
     /// `icon`, else the icon of its `desktop-entry` as `app-icon` finds it, taking the next while
-    /// one has none; empty while it loads, and when there's none. A picture the notification
-    /// carries as pixels is its `image`, which the config shows first: `item.image.width > 0 ?
-    /// item.image : Icons.notification-icon(item.image-icon, item.icon, item.desktop-entry, 40pt)`.
+    /// one has none; empty when there's none. A picture the notification carries as pixels is its
+    /// `image`, which the config shows first: `item.image.width > 0 ? item.image :
+    /// Icons.notification-icon(item.image-icon, item.icon, item.desktop-entry, 40pt)`.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call

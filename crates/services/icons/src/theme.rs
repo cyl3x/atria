@@ -1,4 +1,4 @@
-//! The icon theme names are looked up in when a config names none: GTK's, read once.
+//! The icon theme names are looked up in when a config names none, read once.
 
 use std::fs;
 use std::path::PathBuf;

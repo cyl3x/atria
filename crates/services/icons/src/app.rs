@@ -83,7 +83,8 @@ impl Resolver {
         }
     }
 
-    /// Drops what was read when a directory's modification time differs from the last call's.
+    /// Drops what was read when a directory's resolved path or modification time differs from the
+    /// last call's.
     fn forget_if_changed(&mut self) {
         let now: Signature = self
             .directories
