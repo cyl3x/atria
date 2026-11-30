@@ -16,6 +16,7 @@ nucleo-matcher.workspace = true
 inotify.workspace = true
 rustix = { workspace = true, features = ["fs", "mm", "process", "time"] }
 serde.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
@@ -25,6 +26,5 @@ zeroize.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 trybuild.workspace = true

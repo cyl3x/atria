@@ -266,6 +266,9 @@
           exec ${headless-command}/bin/headless "$@"
         '';
       };
+      # slint-lsp and slint-viewer at the vendored Slint's version, which the binary cache doesn't have
+      slintLsp = slintTool pkgs.slint-lsp "sha256-6KOlnDcaurRsXdQmgcyjLPyDMFpe+D1CgJPyFtiKb78=" "sha256-x+DrL82HT6r2uubapJE3Yig6tcgRexzI0HtNI3az++w=";
+      slintViewer = slintTool pkgs.slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=";
       # mold links dev builds; package builds keep the default linker
       devShell = (craneLib.devShell.override {
         mkShell = pkgs.mkShell.override { stdenv = pkgs.stdenvAdapters.useMoldLinker pkgs.clangStdenv; };
@@ -286,8 +289,8 @@
             labwc
             # `headless watch`
             wayvnc
-            (slintTool slint-lsp "sha256-6KOlnDcaurRsXdQmgcyjLPyDMFpe+D1CgJPyFtiKb78=" "sha256-x+DrL82HT6r2uubapJE3Yig6tcgRexzI0HtNI3az++w=")
-            (slintTool slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=")
+            slintLsp
+            slintViewer
             cargo-deny
             cargo-machete
             # who allocates (docs/performance.md, "Tools")
@@ -309,8 +312,10 @@
     in {
       inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell devShell;
 
-      # what every check builds first; CI keys its store cache on this derivation, which only manifests, the lock files and the build setup change
-      ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless; };
+      # what every check builds first, and the dev shell's slint tools, which take an hour to build from source
+      ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless slintLsp slintViewer; };
+      # CI keys its store cache on this derivation, which only manifests, the lock files, the build setup and the slint tools change
+      ciKey = pkgs.linkFarm "atria-ci-key" { inherit cargoArtifacts slintLsp slintViewer; };
 
       checks = {
         # the wrapper's build runs shellcheck
@@ -541,10 +546,10 @@
       options-doc = (import ./nix/options-doc.nix { inherit pkgs self nixpkgs home-manager; }).package;
       # CI keys its store cache on depsDrv, and runs this matrix: the slow checks each get a runner, every other check shares one, so a new check lands in CI by itself
       ci = {
-        depsDrv = (build pkgs).cargoArtifacts.drvPath;
+        depsDrv = (build pkgs).ciKey.drvPath;
         matrix = let
           all = lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system};
-          alone = [ "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
+          alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
         in map (name: { inherit name; checks = [ name ]; }) alone
           ++ [ { name = "rest"; checks = lib.subtractLists alone all; } ];
       };

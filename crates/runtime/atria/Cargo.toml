@@ -60,8 +60,6 @@ slint = { workspace = true, features = ["renderer-software"] }
 # "internal-json": the config's Saved global as JSON
 slint-interpreter = { workspace = true, features = ["internal", "internal-json"] }
 spin_on.workspace = true
-# Saved is written to a temporary file and renamed over the old one
-tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
 tokio-util.workspace = true
@@ -77,6 +75,7 @@ atria-e2e.workspace = true
 atria-headless-fakes.workspace = true
 png.workspace = true
 futures-core.workspace = true
+tempfile.workspace = true
 zbus.workspace = true
 
 [features]

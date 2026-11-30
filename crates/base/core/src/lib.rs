@@ -12,6 +12,7 @@ pub mod actor;
 mod align;
 pub mod definition;
 mod error;
+mod file;
 mod file_watch;
 pub mod fuzzy;
 mod image;
@@ -41,6 +42,7 @@ mod wall_sleep;
 
 pub use align::{Aligned, sleep_until_next, until_next, wait_for_due};
 pub use error::{Availability, Error, Recover, Recovery, UnavailableReason, error_chain};
+pub use file::write_file_atomically;
 pub use file_watch::{
     Detail, EntryChange, FileEvent, FileWatch, FileWatchError, WatchId, wait_for_socket,
 };
