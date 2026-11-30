@@ -6,7 +6,7 @@
 // a drawer down the left edge, and a click on one runs `scratchpad show` for it. The module's own
 // clicks cycle through them (left) and send the focused window in (right).
 
-import { Lists, Screen, Surface } from "@atria/lib.slint";
+import { Lists, Screen } from "@atria/lib.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Sway, SwayScratchpad, SwayWindow } from "@atria/sway.slint";
 import { BarModule } from "module.slint";
@@ -280,19 +280,4 @@ export component ModeSlot inherits HorizontalLayout {
         base: Theme.palette.red;
         tooltip: "Binding mode";
     }
-}
-
-/// Asks again for the workspaces' areas: sway sends no event when a bar's zone changes them.
-export global WorkspaceAreas {
-    public function refresh() {
-        if Sway.available { Sway.refresh(); }
-    }
-}
-
-/// Asks for the workspaces' areas once the bar is mapped.
-export component ZoneRefresh inherits Rectangle {
-    width: 0;
-    height: 0;
-    property <bool> mapped: Surface.shown;
-    changed mapped => { if root.mapped { WorkspaceAreas.refresh(); } }
 }
