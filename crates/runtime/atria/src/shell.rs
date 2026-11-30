@@ -469,6 +469,7 @@ fn run(shell: Shell) -> Result<(), Error> {
         watchdog: Rc::new(Watchdog::from_env(thread.runtime().clone())),
         shared: Shared::new(shared::default_file(), thread.runtime().clone()),
         testing: elements::testing_requested(),
+        focused_output: RefCell::new(None),
     }));
     {
         let mut runtime = runtime.borrow_mut();
@@ -898,6 +899,8 @@ struct Runtime {
     shared: Shared,
     /// Whether element queries and taps are answered (`ATRIA_TEST_MODE=1`).
     testing: bool,
+    /// The output the windows' `Screen.focused` were last set for.
+    focused_output: RefCell<Option<String>>,
 }
 
 /// What is left of the first load once the first frame is out.
@@ -962,6 +965,7 @@ impl Runtime {
                 if let Some(delivery) = self.services.update(service, run, update) {
                     self.deliver(&delivery);
                 }
+                self.show_focused_output();
             }
             Command::Attempts(service) => self.services.attempts_changed(service),
             Command::Ui(job) => job(&ui::Runtime {
@@ -983,6 +987,20 @@ impl Runtime {
             Command::LingerEnded => self.surfaces.lingers_ended(),
         }
         self.after_command();
+    }
+
+    /// Tells every window which output has the focus, when that changed: `Screen.focused`.
+    fn show_focused_output(&self) {
+        let focused = self.services.focused_output();
+        if *self.focused_output.borrow() == focused {
+            return;
+        }
+        for window in self.surfaces.windows() {
+            if let Some(window) = window.as_any().downcast_ref::<Window>() {
+                window.set_focused_output(focused.as_deref());
+            }
+        }
+        *self.focused_output.borrow_mut() = focused;
     }
 
     /// Runs the `changed` handlers what the shell just did set off, then walks the `Logic`
