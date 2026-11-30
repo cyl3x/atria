@@ -4,12 +4,11 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use atria_core::{error_chain, spawn_blocking};
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use tracing::{debug, warn};
 
 use crate::Error;
@@ -98,20 +97,8 @@ fn write(path: &Path, file: &SettingsFile) -> Result<(), Error> {
         path: path.to_owned(),
         source,
     };
-    let directory = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    fs::create_dir_all(directory).map_err(failed)?;
     let json = serde_json::to_vec(file).map_err(|error| failed(error.into()))?;
-    // in the same directory, so the rename can't cross file systems; readable by the user only
-    let mut temporary = NamedTempFile::new_in(directory).map_err(failed)?;
-    temporary.write_all(&json).map_err(failed)?;
-    temporary.as_file().sync_all().map_err(failed)?;
-    temporary
-        .persist(path)
-        .map_err(|error| failed(error.error))?;
-    Ok(())
+    atria_core::write_file_atomically(path, &json).map_err(failed)
 }
 
 #[cfg(test)]

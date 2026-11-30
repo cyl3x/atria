@@ -2,11 +2,10 @@
 //! blocking pool; a failure is logged, never an error of the service.
 
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 
 use atria_core::spawn_blocking;
-use tempfile::NamedTempFile;
 use tracing::{debug, warn};
 
 use crate::state::Remembered;
@@ -40,18 +39,7 @@ pub(crate) async fn save(path: &Path, remembered: Remembered) {
 }
 
 fn write(path: &Path, remembered: &Remembered) -> io::Result<()> {
-    let directory = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    fs::create_dir_all(directory)?;
-    let json = serde_json::to_vec(remembered)?;
-    // in the same directory, so the rename can't cross file systems
-    let mut temporary = NamedTempFile::new_in(directory)?;
-    temporary.write_all(&json)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    atria_core::write_file_atomically(path, &serde_json::to_vec(remembered)?)
 }
 
 #[cfg(test)]
@@ -112,5 +100,28 @@ mod tests {
                 ..remembered()
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_broken_file_remembers_nothing_and_the_next_save_replaces_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        for name in ["wrong shape", "garbage", "50 MB", "directory", "unreadable"] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("greetd.json");
+            match name {
+                "wrong shape" => fs::write(&path, "[1, 2]").unwrap(),
+                "garbage" => fs::write(&path, b"\x00\xff{{").unwrap(),
+                "50 MB" => fs::write(&path, vec![b'x'; 50 * 1024 * 1024]).unwrap(),
+                "directory" => fs::create_dir(&path).unwrap(),
+                _ => {
+                    fs::write(&path, "{}").unwrap();
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+                }
+            }
+            assert_eq!(load(&path), Remembered::default(), "{name}");
+            save(&path, remembered()).await;
+            assert_eq!(load(&path), remembered(), "{name}");
+        }
     }
 }
