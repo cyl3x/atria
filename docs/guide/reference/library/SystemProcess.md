@@ -14,7 +14,7 @@ import { SystemProcess } from "@atria/system.slint";
 |---|---|---|
 | `id` | `string` | Which process it is, which `System.signal` takes; another process that later gets the same pid has another id. |
 | `pid` | `int` | Its process id. |
-| `name` | `string` | The executable's name, at most 15 characters. |
+| `name` | `string` | The executable's name, at most 15 bytes. |
 | `command` | `string` | Its command line; empty for kernel threads. |
 | `cpu` | `float` | CPU usage over the last interval as a share of all CPUs together, 0 idle to 1 every CPU busy with it: like `SystemCpu.total`, so a process using one core of four is 0.25. |
 | `memory` | `float` | Resident memory in bytes. |

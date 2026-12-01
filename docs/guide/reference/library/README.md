@@ -101,7 +101,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`ExecFailureReason`](ExecFailureReason.md): Why a command didn't run: what `Exec.run-attempt` says when it has failed.
 - [`ExecFailure`](ExecFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`ExecAttempt`](ExecAttempt.md): How the latest call of an action on a target went.
-- [`Exec`](Exec.md): Runs commands.
+- [`Exec`](Exec.md): Runs commands and programs in the background.
 
 ## gamma.slint
 
