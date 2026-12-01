@@ -1,14 +1,13 @@
-//! The [`Hyprland`] service, an actor: one connection to the event socket and one short
-//! connection to the request socket per read, the state projected again from the replies on every
-//! event that can change it, and actions as `dispatch` requests.
+//! The [`Hyprland`] service: Hyprland's event socket, one short connection to its request socket
+//! per read, and the actions as `dispatch` requests.
 //!
 //! **What it follows:** the workspaces and monitors always, which tell the focused output, and the
 //! windows (`j/clients`) only while a window reads them or calls `windows-of` or `front-of`. What
 //! an event says about the focus and the urgent windows is kept either way, without a read.
 //!
-//! **What holds the actor up:** a read or a request is a connection to Hyprland's local socket,
-//! bounded by a 5 s timeout; events and actions wait for it. Both end with the run when Hyprland
-//! doesn't answer.
+//! **What holds the actor up:** a read or a request is a connection to Hyprland's socket, bounded
+//! by a 5 s timeout; events and actions wait for it. Both end the run when Hyprland doesn't
+//! answer.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -21,8 +20,7 @@ use atria_compositor::{
     MoveToWorkspace, SetFloating, SetFullscreen, SetKeyboardLayout, WindowId, WindowsOf,
     WorkspaceId,
 };
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::Ui;
 use tokio::sync::OnceCell;
 use tracing::{debug, info, warn};
@@ -106,10 +104,11 @@ impl HyprlandConfig {
 /// every event that can change it. Events that arrive together are read once; nothing is polled,
 /// so a silent Hyprland wakes nothing. Fails with:
 ///
-/// - [`Error::NotConfigured`] without sockets and [`Error::Connect`] when a socket is missing:
-///   unavailable until the socket is created again;
-/// - [`Error::NotSupported`] for a Hyprland before 0.54: unavailable with the reason `not
-///   supported`;
+/// - [`Error::NotConfigured`] without sockets: unavailable for good;
+/// - [`Error::Connect`] when a socket is missing: unavailable until it is created again, for good
+///   when its directory is gone (a signature names one instance);
+/// - [`Error::NotSupported`] for a Hyprland before 0.54: unavailable for good, with the reason
+///   `not supported`;
 /// - every other error, such as a socket that refuses connections, a broken or closed connection,
 ///   a request that isn't answered in time, or a reply that doesn't parse: a restart after a
 ///   backoff.
@@ -141,12 +140,32 @@ impl std::fmt::Debug for Hyprland {
     }
 }
 
-#[service(
-    state = HyprlandState,
-    global(view = HyprlandView),
-    global(view = CompositorView, functions(WindowsOf, FrontOf))
-)]
-impl Hyprland {
+impl Service for Hyprland {
+    const NAME: &'static str = "hyprland";
+    type Config = HyprlandConfig;
+    type State = HyprlandState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<HyprlandView>()
+            .action(Self::dispatch)
+            .action(Self::set_special_shown)
+            .action(Self::move_to_special)
+            .action(Self::refresh);
+        surface
+            .global::<CompositorView>()
+            .action(Self::activate)
+            .action(Self::close)
+            .action(Self::activate_workspace)
+            .action(Self::move_to_workspace)
+            .action(Self::set_floating)
+            .action(Self::set_fullscreen)
+            .action(Self::set_keyboard_layout)
+            .function::<WindowsOf, _>()
+            .function::<FrontOf, _>();
+    }
+
     async fn start(config: &HyprlandConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let sockets = config.sockets.clone().ok_or(Error::NotConfigured)?;
         // before the first read, so a change in between isn't missed
@@ -194,50 +213,33 @@ impl Hyprland {
     /// The events, always: the focused output and the bindings are the runtime's whatever a
     /// window reads. The windows are read once when a window reads them or calls `windows-of` or
     /// `front-of`, and followed while one does.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
+        work.poll(
             "events",
             |hyprland: &mut Self, cx: &mut Context<'_>| hyprland.events.poll_batch(cx),
             Self::events,
         );
-        if demand.reads(CompositorView::WINDOWS) || demand.reads(HyprlandView::SPECIAL_WORKSPACES) {
-            work.held("windows", Self::follow_windows, Self::unfollow_windows);
+        if needs.reads(CompositorView::WINDOWS) || needs.reads(HyprlandView::SPECIAL_WORKSPACES) {
+            work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }
         work
     }
 
-    async fn wait_for_backend(config: &HyprlandConfig, cause: &Error) -> Result<(), Error> {
-        let Some(sockets) = &config.sockets else {
-            // the environment doesn't change under a running shell
-            return std::future::pending().await;
-        };
-        // a Hyprland that is too old doesn't change under a running instance, and a signature
-        // names one instance: its directory never comes back
-        if matches!(cause, Error::NotSupported { .. }) {
-            return std::future::pending().await;
-        }
-        // either may be the one that is missing: Hyprland creates them one after the other
-        for path in [&sockets.requests, &sockets.events] {
-            match atria_core::wait_for_socket(path).await {
-                Ok(()) => {}
-                Err(atria_core::FileWatchError::Missing { .. }) => {
-                    return std::future::pending().await;
-                }
-                Err(source) => {
-                    return Err(Error::Watch {
-                        path: path.clone(),
-                        source,
-                    });
-                }
+    fn retry_when(config: &HyprlandConfig, cause: &Error) -> RetryWhen {
+        match &config.sockets {
+            Some(sockets) if !matches!(cause, Error::NotSupported { .. }) => {
+                // either may be the one that is missing: Hyprland creates them one after the other
+                RetryWhen::sockets([sockets.requests.clone(), sockets.events.clone()])
             }
+            _ => RetryWhen::never(),
         }
-        Ok(())
     }
+}
 
+impl Hyprland {
     /// Runs a dispatcher as written, as `hyprctl dispatch` does. Such dispatchers (a resize, a
     /// move) change the windows without an event, so they are read again.
-    #[action]
     async fn dispatch(
         &mut self,
         Dispatch { command }: Dispatch,
@@ -247,7 +249,6 @@ impl Hyprland {
         self.read_again(ctx).await
     }
 
-    #[action]
     async fn set_special_shown(
         &mut self,
         SetSpecialShown {
@@ -275,7 +276,6 @@ impl Hyprland {
         self.send(&line).await
     }
 
-    #[action]
     async fn move_to_special(
         &mut self,
         MoveToSpecial {
@@ -304,51 +304,41 @@ impl Hyprland {
         self.send(&line).await
     }
 
-    #[action]
     async fn refresh(&mut self, _: Refresh, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.read_again(ctx).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate(&mut self, action: Activate) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn close(&mut self, action: Close) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate_workspace(&mut self, action: ActivateWorkspace) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn move_to_workspace(&mut self, action: MoveToWorkspace) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_floating(&mut self, action: SetFloating) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_fullscreen(&mut self, action: SetFullscreen) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_keyboard_layout(&mut self, action: SetKeyboardLayout) -> Result<(), Error> {
         if let Some(index) = layout_index(&self.layouts.0, &action.layout_id) {
             self.keyboards.switching_to(index);
         }
         self.execute(&action.into()).await
     }
-}
 
-impl Hyprland {
     /// A window reads the windows: they are read, and followed from now on.
     async fn follow_windows(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.replies.clients = read(&self.sockets.requests, "j/clients").await?;
@@ -712,8 +702,6 @@ mod tests {
     use std::assert_matches;
     use std::sync::Mutex;
 
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::PropertyId;
     use tokio::net::UnixStream;
 
     use super::*;
@@ -737,35 +725,36 @@ mod tests {
         }
     }
 
-    fn reading(properties: &[PropertyId]) -> DemandOf<Hyprland> {
-        let mut demand = Demand::default();
-        for property in properties {
-            demand = demand.read(*property);
-        }
-        demand
-    }
-
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand() {
+    async fn work_is_a_table_of_needs() {
         let hyprland = idle(Arc::new(|_| {}));
         let events = "events".to_owned();
         let windows = "windows[()](held, ())".to_owned();
         let cases = [
             // the events follow the backend: the same with nothing read, asked or placed
-            (reading(&[]), vec![events.clone()]),
+            (Needs::default(), vec![events.clone()]),
             (
-                reading(&[CompositorView::WINDOWS]),
+                Needs::default().read(CompositorView::WINDOWS),
                 vec![events.clone(), windows.clone()],
             ),
             // the workspace rows hold nothing of the windows
-            (reading(&[CompositorView::WORKSPACES]), vec![events.clone()]),
             (
-                reading(&[CompositorView::WINDOWS, CompositorView::WORKSPACES]),
+                Needs::default().read(CompositorView::WORKSPACES),
+                vec![events.clone()],
+            ),
+            (
+                Needs::default().read(HyprlandView::SPECIAL_WORKSPACES),
+                vec![events.clone(), windows.clone()],
+            ),
+            (
+                Needs::default()
+                    .read(CompositorView::WINDOWS)
+                    .read(CompositorView::WORKSPACES),
                 vec![events, windows],
             ),
         ];
-        for (demand, expected) in cases {
-            assert_eq!(hyprland.work_for(&demand).described(), expected);
+        for (needs, expected) in cases {
+            assert_eq!(hyprland.work(&needs).described(), expected);
         }
     }
 
