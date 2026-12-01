@@ -39,9 +39,10 @@ export global Idle {
     in property <bool> available;
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
-    /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind can be
-    /// asked for its idle blocks. `inhibited` and `inhibitors` are empty while it isn't, and
-    /// `idle-for` then follows the compositor alone.
+    /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind is
+    /// followed, which it is while a window reads `inhibited` or `inhibitors` or asks `idle-for`.
+    /// `inhibited` and `inhibitors` are empty while it isn't, and `idle-for` then follows the
+    /// compositor alone.
     in property <bool> inhibitors-available;
     /// Whether the shell serves `org.freedesktop.ScreenSaver`: only while an `IdleInhibitorServer`
     /// is placed, and false while another program owns the name, which then gets the programs'
@@ -56,16 +57,18 @@ export global Idle {
     in property <bool> inhibited;
     /// Every inhibitor: the programs that called `org.freedesktop.ScreenSaver.Inhibit`, newest
     /// first, then logind's locks that block `idle` and belong to this user's account, to root or
-    /// to a system service; another account's lock keeps nothing from idling. A program that leaves
+    /// to a system service; another account's lock keeps nothing from idling. When logind blocks
+    /// `idle` without naming a holder, one row stands for it, named `logind`. A program that leaves
     /// the bus or calls `UnInhibit` leaves the list.
     ///
     /// Kept current only while a counting window reads it.
     in property <[IdleInhibitor]> inhibitors;
-    /// Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a
-    /// window's `inhibit-idle`, a program's `org.freedesktop.ScreenSaver` or logind lock), for
-    /// `timeout`: true from that long after the last input until the next input, false before the
-    /// compositor reports it, while the compositor lacks the protocol, while `inhibited`, and for a
-    /// timeout of 0.
+    /// Whether the user has had no keyboard or pointer input for `timeout`, and nothing inhibits
+    /// idle.
+    ///
+    /// True from `timeout` after the last input until the next input. False before the compositor
+    /// reports it, while the compositor lacks the protocol, while `inhibited`, and for a timeout of
+    /// 0. A window's `inhibit-idle` keeps the compositor from reporting.
     ///
     /// The answer arrives later: until it does, this returns `false`. A binding that calls this
     /// asks while its window counts, and runs again when the answer changes. A call that an `||`,
