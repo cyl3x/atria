@@ -59,34 +59,32 @@ const HOLD: &str = r#"read -r go; exec "$0" "$@" </dev/null"#;
 /// Starts applications the user asked for, so that they outlive the service that started them.
 ///
 /// A program starts in a process group of its own, with stdin, stdout and stderr on `/dev/null`
-/// and the caller's environment; `program` is looked up in the caller's `PATH`, and its
-/// arguments are passed as they are, so they need no quoting. Under systemd the program is held
-/// before it runs until the user manager has moved it into a transient scope,
-/// `app-atria-<program>-<pid>.scope` (`<application>` for [`launch_application`](Self::launch_application),
-/// an application's desktop file id without `.desktop`), the way XDG launchers do, so neither it
-/// nor anything it starts is ever in the caller's cgroup, and all of it survives a restart of the
-/// shell's own unit. The scope continues when the kernel's OOM killer takes one of its processes
-/// (`OOMPolicy=continue`), instead of stopping every process of the application. Its description
-/// names the application only, never the arguments. The connection to the session bus is made by
-/// the first launch.
-///
-/// A program doesn't inherit the variables of the shell's own unit (`NOTIFY_SOCKET`,
-/// `WATCHDOG_*`, `LISTEN_*`, `INVOCATION_ID`, `JOURNAL_STREAM`, `SYSTEMD_EXEC_PID`, `MANAGERPID`,
-/// `MEMORY_PRESSURE_*`); the rest of the caller's environment it keeps, except the startup
-/// notification: a program gets `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` only from
-/// [`with_activation_token`](Self::with_activation_token), never the caller's own, which belongs
+/// and the caller's environment, minus the variables [`clear_unit_environment`] removes. It is
+/// looked up in the caller's `PATH`, and its arguments are passed as they are, so they need no
+/// quoting. It gets `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` only from
+/// [`with_activation_token`](Self::with_activation_token), never the caller's own, which belong
 /// to the launch that started the caller.
 ///
 /// Use it for an application. For a command whose output or exit the service needs, use
 /// `atria_core::Process`, which reads the output to its end and kills the whole process group
 /// on a timeout.
 ///
+/// # Scopes
+///
+/// Under systemd the program is held until the user manager has moved it into a transient scope,
+/// `app-atria-<program>-<pid>.scope`, the way XDG launchers do (`<program>` is its file name;
+/// [`launch_application`](Self::launch_application) names the application instead). Neither the
+/// program nor anything it starts is then in the caller's cgroup, so all of it survives a restart
+/// of the shell's own unit. The scope continues when the kernel's OOM killer takes one of its
+/// processes (`OOMPolicy=continue`). Its description names the application only, never the
+/// arguments. The first launch connects to the session bus.
+///
 /// Without a user manager, when it refuses, or when it doesn't answer within two seconds, the
 /// program runs in the caller's cgroup: a launch never fails for that. Once the manager has
 /// accepted the scope, the program stays held until the scope's start job has ended, at most 25
-/// seconds; a job that didn't end in `done` or in time also leaves it in the caller's cgroup. It
-/// logs at debug level when there is no user manager to ask, and a warning when one refused,
-/// didn't answer or didn't finish the job.
+/// seconds; a job that didn't end in `done` or in time also leaves it in the caller's cgroup. A
+/// missing user manager is logged at debug level, a refusal, a missing answer or an unfinished
+/// job as a warning.
 #[derive(Debug, Clone)]
 pub struct Launcher {
     scopes: Scopes,
@@ -120,7 +118,7 @@ pub struct Launched {
 }
 
 impl Launched {
-    /// The process id the application started with.
+    /// The process id the application started with; `None` once tokio has reaped it.
     #[must_use]
     pub fn id(&self) -> Option<u32> {
         self.child.id()
@@ -178,7 +176,8 @@ impl Launcher {
     }
 
     /// Starts `program` with `arguments` and returns once it is started and, under systemd,
-    /// moved into its scope; it never waits for the application to end.
+    /// moved into its scope, which takes up to 27 seconds (see [`Launcher`]); it never waits for
+    /// the application to end.
     ///
     /// # Errors
     ///
@@ -292,9 +291,11 @@ fn no_user_manager(error: &zbus::Error) -> bool {
             && !timed_out(error)
 }
 
-/// Removes the variables of the shell's own systemd unit from `command`'s environment, so a
-/// program the shell starts doesn't take them for its own: with `NOTIFY_SOCKET` it could report
-/// readiness or a watchdog ping as the shell.
+/// Removes the variables of the shell's own systemd unit from `command`'s environment
+/// (`NOTIFY_SOCKET`, `WATCHDOG_*`, `LISTEN_*`, `INVOCATION_ID`, `JOURNAL_STREAM`,
+/// `SYSTEMD_EXEC_PID`, `MANAGERPID`, `MEMORY_PRESSURE_*`), so a program the shell starts doesn't
+/// take them for its own: with `NOTIFY_SOCKET` it could report readiness or a watchdog ping as the
+/// shell.
 ///
 /// Only the command's environment changes; the process's own stays, as the shell's watchdog
 /// reads it.

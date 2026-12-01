@@ -31,8 +31,8 @@ pub async fn sandbox_of(connection: &Connection, sender: &str, proc: &Path) -> O
         .unwrap_or_else(|_failed| Some(Sandbox::default()))
 }
 
-/// Whether the connection `sender` runs in a Flatpak or Snap sandbox, which is also the answer
-/// when it can't be told (see [`sandbox_of`]).
+/// Whether the connection `sender` runs in a Flatpak or Snap sandbox. Also true when that can't be
+/// told (see [`sandbox_of`]).
 pub async fn is_sandboxed(connection: &Connection, sender: &str, proc: &Path) -> bool {
     sandbox_of(connection, sender, proc).await.is_some()
 }
@@ -109,7 +109,8 @@ const INFO_CAP: u64 = 64 * 1024;
 /// The Flatpak application id of process `pid` (such as `org.mozilla.firefox`): `name` in the
 /// `[Application]` group of the `/.flatpak-info` at its root. `None` for a process outside a
 /// sandbox, one that is gone or can't be looked at, and a file that names none or isn't a regular
-/// file. `proc` is where `/proc` is; this reads files, so it runs off the services thread.
+/// file. `proc` is where `/proc` is. It reads files without async: call it off the services
+/// thread.
 #[must_use]
 pub fn flatpak_app_id(proc: &Path, pid: u32) -> Option<String> {
     // not blocking, so a FIFO in its place gives nothing instead of holding this thread

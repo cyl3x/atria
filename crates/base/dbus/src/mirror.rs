@@ -2,10 +2,10 @@
 //! asking the bus, and that signals keep current.
 //!
 //! An object is an owner (a unique name), a path and an interface. The mirror fills it with
-//! `GetAll`, applies the values a `PropertiesChanged` carries as they come, and reads again only
-//! the properties a signal invalidates. A signal about an object nobody tracks costs nothing. Every
-//! other signal of a followed owner comes back to the service in [`Changes::signals`], for it to
-//! answer (UPower's `DeviceAdded`).
+//! `GetAll`, applies the values a `PropertiesChanged` carries as they come, and reads the object
+//! again with `GetAll` when a signal invalidates a property. A signal about an object nobody tracks
+//! is dropped. Every other signal of a followed owner comes back to the service in
+//! [`Changes::signals`], for it to answer (UPower's `DeviceAdded`).
 //!
 //! # Object managers
 //!
@@ -22,6 +22,12 @@
 //! [`Changes`] and costs no read, so the chatter of a device (BlueZ's advertisement data while
 //! discovering) wakes nobody.
 //!
+//! A property that holds a byte array costs about 64 bytes per byte once stored, because zvariant
+//! keeps one `Value` per element: filter such properties out and read them typed. A filtered
+//! interface's replies and signals are read with the filter, so a property it drops is stepped over
+//! on the wire and never becomes a value, whatever its size. An interface without a filter is
+//! stored whole. [`Mirror::cap_bodies`] limits a mirror of apps' objects the same way.
+//!
 //! # Ordering
 //!
 //! A `GetAll` reply and a `PropertiesChanged` can cross on the wire: the signal says a value, the
@@ -29,31 +35,10 @@
 //! message applied to it, a reply or a signal, and drops a message whose serial isn't greater. A
 //! sender's serials only grow, and a reply is numbered by the connection that sends the signals
 //! too, so the newest value stands whichever message arrives first. A signal that arrives while the
-//! object's first read is in flight waits for it, and is applied after it if it is newer.
-//!
-//! # Targeted reads
-//!
-//! A daemon that announces a change with a signal of its own instead of `PropertiesChanged`
-//! (`StatusNotifierItem`'s `NewTitle`) says which properties are stale by the signal's name:
-//! [`Mirror::refresh_some`] reads just those with `Properties.Get`, one task per object that reads
-//! its names in turn, and applies each reply by the object's serial rule. A property whose `Get`
-//! is answered with an error is missing afterwards. Names asked for while a read of the object is
-//! under way wait for it and are read together, so a burst of signals costs two reads at most. An
-//! object whose first read is still out is read in full again by every call.
+//! object's first read is in flight waits for it, and is applied after it if it is newer. An object
+//! keeps at most 64 such signals; older ones fold into the next.
 //!
 //! # Reads
-//!
-//! A property that holds a byte array costs about 64 bytes per byte once stored, because zvariant
-//! keeps one `Value` per element: filter such properties out ([`Mirror::filter`]) and read them
-//! typed. A filtered interface's replies and signals are read with the filter, so a property it
-//! drops is stepped over on the wire and never becomes a value, whatever its size. An interface
-//! without a filter is stored whole. An object keeps at most 64 signals while its first read is in
-//! flight; older ones fold into the next.
-//!
-//! A mirror of apps' objects (media players, tray items) is limited with [`Mirror::cap_bodies`]:
-//! an app picks what it sends, so a reply or a signal over the size is dropped, and a kept value
-//! that is a container other than a string array is stepped over instead of decoded (a byte array
-//! of 1 MiB would take 64). The system daemons' mirrors are not limited.
 //!
 //! Reads run as a task set, each under a time limit, so a hung peer stalls nothing but its own
 //! object. An error reply or a timeout leaves an unread object unread (a read object keeps its
@@ -64,6 +49,10 @@
 //! The limit is [`METHOD_TIMEOUT`], the one a connection from [`Bus::connect`] puts on every method
 //! call: a peer that answers late is slow, not a broken connection ([`broken`]), whichever of the
 //! two limits ends the wait first.
+//!
+//! [`Mirror::refresh_some`] reads single properties with `Properties.Get`, for a daemon that names
+//! the stale ones by a signal of its own (`StatusNotifierItem`'s `NewTitle`). It applies each reply
+//! by the same serial rule.
 //!
 //! # As a source
 //!
@@ -765,13 +754,15 @@ impl Mirror {
     }
 
     /// Follows the object manager at `root` of `owner`: subscribes to the owner's signals, then
-    /// starts reading `GetManagedObjects`, and keeps the objects' `interfaces`, which are in the
+    /// starts reading `GetManagedObjects` and keeps the objects' `interfaces`, which are in the
     /// mirror once the listing is in ([`settle`](Self::settle)). Objects that appear and go
     /// afterwards follow `InterfacesAdded` and `InterfacesRemoved`, which aren't handed back in
-    /// [`Changes::signals`]; the object that came or went is in [`Changes::objects`]. An owner is
-    /// followed by its manager or by explicit paths, not both: the manager's subscription covers
-    /// its signals and the property changes of `interfaces` only, which is why the owner's other
-    /// objects wake nobody. Following an owner's manager again replaces what it kept.
+    /// [`Changes::signals`]; the object that came or went is in [`Changes::objects`].
+    ///
+    /// An owner is followed by its manager or by explicit paths, not both: the subscription covers
+    /// the manager's signals and the property changes of `interfaces` only, so the owner's other
+    /// objects wake nobody. Following an owner's manager again replaces its root, interfaces and
+    /// subscriptions.
     ///
     /// # Errors
     ///
@@ -968,8 +959,9 @@ impl Mirror {
         self.reads.is_empty()
     }
 
-    /// Waits until no read is in flight, applying what arrives meanwhile. Not for a `select!`:
-    /// it takes changes out of the mirror in several steps.
+    /// Waits until no read is in flight, applying what arrives meanwhile and returning all of it.
+    /// Not cancel-safe, so not for a `select!`: dropping the future loses the changes it has
+    /// collected.
     ///
     /// # Errors
     ///
@@ -999,8 +991,8 @@ impl Mirror {
     /// signals of followed owners. Every message and finished read that is there is applied
     /// before it returns, and `Pending` keeps the waker of `context` with the subscriptions and
     /// the reads, so a change wakes the task with no other event. One poll takes what is ready and
-    /// applies it, so a message is never taken out of a stream or the task set without being
-    /// applied.
+    /// applies it, so no message is taken without being applied, except by a poll that returns an
+    /// error.
     ///
     /// # Errors
     ///
@@ -1404,8 +1396,9 @@ impl Mirror {
         });
     }
 
-    /// Reads `names` of the object one by one with `Get`. A reply that doesn't decode, and a peer
-    /// that doesn't answer in time, leave the property as it was, and the rest are not asked.
+    /// Reads `names` of the object one by one with `Get`. A reply that doesn't decode leaves the
+    /// property as it was. A peer that doesn't answer in time ends the read: the rest are not
+    /// asked.
     fn start_fetch(
         &mut self,
         owner: &UniqueName<'_>,
