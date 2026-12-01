@@ -1,6 +1,6 @@
-//! `atria msg`: sends one request to the shell on `$WAYLAND_DISPLAY` and prints its response, a
-//! value or listing on stdout and an error on stderr. Plain blocking I/O, without Wayland, Slint,
-//! the services thread, or a log subscriber.
+//! `atria msg`: sends one request to the shell on `$WAYLAND_DISPLAY` and prints the answer on
+//! stdout, or the error on stderr. Plain blocking I/O: no Wayland, Slint, services thread or log
+//! subscriber.
 //!
 //! Exit codes: 0 done, 1 the shell refused, 2 a wrong command line (clap), 3 no shell reachable
 //! or no answer in time.
@@ -21,7 +21,7 @@ const REFUSED: u8 = 1;
 /// Exit code: no shell reachable, or no answer in time.
 const UNREACHABLE: u8 = 3;
 
-/// Where to look at the shell, in every hint that needs it.
+/// The command a hint names to look at the shell's unit.
 const STATUS_HINT: &str = "systemctl --user status atria";
 
 /// The exit codes, for `--help`.
@@ -322,8 +322,8 @@ fn ask(request: &Request) -> Result<ipc::Stats, ExitCode> {
 }
 
 /// Asks for the shell's stats and prints them: once, or with `watch` every second until
-/// interrupted, redrawing in place on a terminal. As JSON, one line each. With `sample`, asks
-/// twice that many seconds apart and prints the audit of the difference.
+/// interrupted, redrawing in place on a terminal; as JSON, one line each. With `sample`, asks
+/// twice, that many seconds apart, and prints the audit of the difference.
 fn stats(request: &Request, json: bool, watch: bool, sample: Option<Duration>) -> ExitCode {
     use std::io::IsTerminal;
     if let Some(interval) = sample {
@@ -490,7 +490,7 @@ fn render(listing: &Listing) -> String {
     report.finish()
 }
 
-/// The handler names, sorted, one per line.
+/// The handler names, sorted and without repeats, one per line.
 fn names(listing: &Listing) -> String {
     let mut names: Vec<&str> = listing
         .handlers
