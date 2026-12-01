@@ -37,7 +37,7 @@ export component Bar inherits LayerWindow {
 
 - **sway** 1.11 or later.
 - **Hyprland** 0.54 or later, as an alpha.
-- **Any other compositor with `wlr-layer-shell`.** Workspaces and windows come from `ext-workspace-v1` and `ext-foreign-toplevel-list-v1` where it has them, and each other protocol enables its capability, such as `ext-session-lock-v1` for the lock screen ([the protocols](docs/development/wayland-platform.md#compositor-requirements)).
+- **Any other compositor with `wlr-layer-shell`.** `Compositor` gets workspaces and windows from `ext-workspace-v1` and `ext-foreign-toplevel-list-v1` where it has them, and each other protocol enables its capability, such as `ext-session-lock-v1` for the lock screen ([the protocols](docs/development/wayland-platform.md#compositor-requirements)).
 
 [Compositors](docs/guide/compositors.md) says what each backend adds.
 

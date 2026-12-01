@@ -6,7 +6,6 @@ A picker with a live picture of every output and window that answers xdg-desktop
 import { Armed, Ipc, KeyboardFocus, Layer, LayerWindow, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 
 export component Chooser inherits LayerWindow {
     namespace: "chooser";
@@ -62,7 +61,7 @@ export component Chooser inherits LayerWindow {
             Text { y: 90pt; text: head.id; color: white; }
             TouchArea { clicked => { if armed.armed { root.answer("Monitor: " + head.id); } } }
         }
-        for window in Toplevels.toplevels: Rectangle {
+        for window in Capture.windows: Rectangle {
             width: 160pt;
             Image { source: Capture.preview({ kind: CaptureKind.toplevel, id: window.id }, 160pt, 90pt); }
             Text { y: 90pt; text: window.title; color: white; overflow: elide; }
@@ -80,10 +79,10 @@ chooser_type=simple
 chooser_cmd=atria msg call screencast-chooser
 ```
 
-- **The contract.** xdpw runs `chooser_cmd`, waits for it to exit, and reads one line of stdout: `Monitor: <output name>` or `Window: <Toplevels id>`. Empty output, or anything else, declines the share. With no shell running `atria msg` exits 3 with nothing on stdout, which declines too.
+- **The contract.** xdpw runs `chooser_cmd`, waits for it to exit, and reads one line of stdout: `Monitor: <output name>` or `Window: <Capture.windows id>`. Empty output, or anything else, declines the share. With no shell running `atria msg` exits 3 with nothing on stdout, which declines too.
 - **The handler defers.** `Ipc.defer()` keeps the call open without a time limit until `Ipc.reply(id, line)`. Reply with an empty line on Escape, and when the window hides without an answer (`hidden()`). A second request while one is open declines the first.
-- **Previews are queries.** `Capture.preview(target, width, height)` is a picture taken once when first asked for and scaled to fit the box; `Capture.preview-every(target, width, height, interval)` takes it again once per interval while asked. A query returns the empty image until the first frame arrives. Previews stop when the window hides. A window target takes the `id` of a window of `Compositor.windows` or `Toplevels.toplevels`.
+- **Previews are queries.** `Capture.preview(target, width, height)` is a picture taken once when first asked for and scaled to fit the box; `Capture.preview-every(target, width, height, interval)` takes it again once per interval while asked. A query returns the empty image until the first frame arrives. Previews stop when the window hides. A window target takes the `id` of a window of `Capture.windows` or `Compositor.windows`.
 - **Consent.** The chooser is the only consent for the share, so it opens with nothing selected and ignores keys and clicks until [`Armed`](consent.md) says half a second has passed since its first frame, restarting for each request (`key` is the call id).
 - **Without previews** (`Capture.available` false) show the names only.
 
-Reference: [`Capture`](../reference/library/Capture.md), [`Outputs`](../reference/library/Outputs.md), [`Toplevels`](../reference/library/Toplevels.md).
+Reference: [`Capture`](../reference/library/Capture.md), [`Outputs`](../reference/library/Outputs.md).

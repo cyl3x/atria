@@ -225,7 +225,7 @@ atria runs Slint on its own Wayland layer-shell backend ([ADR 0023](decisions/00
 - Every window is a layer surface, an `xdg_toplevel` (`NormalWindow`), or, while the session is locked, a lock surface; a popup is an `xdg_popup` of the surface it opens from.
 - Rendering uses one EGL context shared by all windows with FemtoVG, or Slint's software renderer into `wl_shm` buffers; it is driven by frame callbacks, so a hidden surface or a screen that is off draws nothing and runs no animation.
 - The platform owns the Wayland connection. It does not know what a window shows or when: the framework decides that. Compositor state (windows, workspaces) comes from the compositor's service.
-- A second Wayland connection belongs to the `protocols` service, on the services thread and opened only while a window uses one of its globals (`Toplevels`, `Workspaces`, `Idle`, `Outputs`, `Gamma`, `Capture`, `Clipboard`, `InputMethod`) ([ADR 0025](decisions/0025-portable-protocol-globals.md)).
+- A second Wayland connection belongs to the `protocols` service, on the services thread and opened only while a window uses one of its globals (`Idle`, `Outputs`, `Gamma`, `Capture`, `Clipboard`, `InputMethod`, and `Compositor` where no IPC compositor answers) ([ADR 0025](decisions/0025-portable-protocol-globals.md)).
 
 ### Compositors
 

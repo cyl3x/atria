@@ -4,6 +4,36 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
+
+`Toplevels`, `Workspaces` and their structs `Toplevel` and `Workspace` are gone, with `toplevels.slint` and `workspaces.slint`. A bar or a switcher reads `Compositor.windows` and `Compositor.workspaces`; where no IPC compositor (sway, Hyprland, niri) answers, the protocols serve `Compositor`, with `workspace-id` empty, no geometry and no keyboard layouts. The windows a screen-share chooser lists are `Capture.windows` (`CaptureWindow`: `id`, `app-id`, `title`), the windows a capture can target.
+
+| Before | After |
+|---|---|
+| `Toplevels.toplevels[i].activated` | `Compositor.windows[i].focused` |
+| `Toplevels.toplevels[i].minimized` | `Compositor.windows[i].minimized` (new; false on sway, Hyprland and niri) |
+| `Toplevels.activate(id)`, `close(id)` | `Compositor.activate(id)`, `Compositor.close(id)` |
+| `Toplevels.set-minimized(id, on)` | `Compositor.set-minimized(id, on)` (new; does nothing on sway, Hyprland and niri) |
+| `Toplevels.toplevels` in a chooser | `Capture.windows` |
+| `Workspaces.workspaces[i].active` | `Compositor.workspaces[i].visible` |
+| `Workspaces.activate(id)` | `Compositor.activate-workspace(id)` |
+| `Lists.filter-toplevel(Toplevels.toplevels, …)` | `Lists.filter-compositor-window(Compositor.windows, …)` |
+| `Lists.filter-workspace(Workspaces.workspaces, …)` | `Lists.filter-compositor-workspace(Compositor.workspaces, …)` |
+
+`Toplevel.maximized` and `controllable` have no replacement. A window's `id` in `Compositor.windows` is the identifier a capture takes where the compositor gives one; niri's and sway before 1.11's aren't, so a chooser reads `Capture.windows`.
+
+```slint
+// fragment: before
+import { Toplevels } from "@atria/toplevels.slint";
+for window in Toplevels.toplevels: Text { text: window.title; }
+```
+
+```slint
+// fragment: after
+import { Compositor } from "@atria/compositor.slint";
+for window in Compositor.windows: Text { text: window.title; }
+```
+
 ### `AudioProfiles` became part of `Audio`
 
 `AudioProfiles` is gone, with its `audioprofiles.slint` file. The sound cards are `Audio.cards` and the switch is `Audio.set-profile(card-id, profile-id)`; the struct `AudioProfileCard` is `AudioCard`, and `AudioProfile` and its fields are unchanged. `AudioProfiles.available` and `availability` are `Audio`'s. The `Lists` callbacks of the card struct are `count-audio-card`, `filter-audio-card` and the like. Cards are still followed only while a window reads `Audio.cards`.

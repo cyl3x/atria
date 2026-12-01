@@ -43,10 +43,10 @@ export component Taskbar inherits LayerWindow {
 }
 ```
 
-- **`Compositor.windows`** is every window, most recently focused first, with `id`, `app-id`, `title`, `workspace-id`, `output`, `focused`, `urgent`, `floating`, `fullscreen`, `visible` (drawn, not behind the front tab of a tabbed or stacked group) and `own` (a window of the shell's own: filter it out with `Lists.equals("own", "false")`). Filter by output with [`Lists`](../lists.md): the call returns indices, so a `for` keeps the rows where they are.
-- **Actions take the window id:** `activate(window-id)` switches to its workspace and focuses it, `close(window-id)` asks it to close as its close button does (the application may keep it open to ask), `set-floating(window-id, floating)`, `set-fullscreen(window-id, fullscreen)` and `move-to-workspace(window-id, workspace-id)`.
-- **Other compositors.** `Toplevels.toplevels` is the protocol's list (`ext-foreign-toplevel-list` and `wlr-foreign-toplevel-management`): `id`, `app-id`, `title`, `output` while `has-output`, `activated`, `minimized`, `maximized`, `fullscreen` and `controllable`; `Toplevels.activate`, `close` and `set-minimized` act on it. It works wherever the protocol does, and carries no workspace.
+- **`Compositor.windows`** is every window, most recently focused first, with `id`, `app-id`, `title`, `workspace-id`, `output`, `focused`, `urgent`, `floating`, `fullscreen`, `minimized`, `visible` (drawn, not behind the front tab of a tabbed or stacked group) and `own` (a window of the shell's own: filter it out with `Lists.equals("own", "false")`). Filter by output with [`Lists`](../lists.md): the call returns indices, so a `for` keeps the rows where they are.
+- **Actions take the window id:** `activate(window-id)` switches to its workspace and focuses it, `close(window-id)` asks it to close as its close button does (the application may keep it open to ask), `set-floating(window-id, floating)`, `set-fullscreen(window-id, fullscreen)`, `set-minimized(window-id, minimized)` and `move-to-workspace(window-id, workspace-id)`.
+- **Other compositors.** The list comes from `ext-foreign-toplevel-list` and `wlr-foreign-toplevel-management`: `workspace-id` is empty and the geometry 0. `minimized` and `set-minimized(window-id, minimized)` work there; on sway, Hyprland and niri `minimized` is false and the setter does nothing.
 - **Compositor-specific** data (sway's scratchpad, containers) is under the compositor's name: `Sway.scratchpad`, `Sway.run(command)`. A config that imports `Sway` is sway-specific ([compositors](../compositors.md)).
 - **Cost.** The compositor backend follows the windows only while a window reads them or calls `windows-of` or `front-of`.
 
-Reference: [`Compositor`](../reference/library/Compositor.md), [`Toplevels`](../reference/library/Toplevels.md).
+Reference: [`Compositor`](../reference/library/Compositor.md).
