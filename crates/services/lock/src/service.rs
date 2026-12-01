@@ -987,16 +987,16 @@ mod tests {
         let unresolved = Duration::from_millis(300);
 
         let mut wait = waiting();
-        assert!(tokio::time::timeout(unresolved, &mut wait).await.is_err());
+        assert!(timeout(unresolved, &mut wait).await.is_err());
         fs::write(pam.join("password"), "").unwrap();
-        tokio::time::timeout(patience, wait).await.unwrap().unwrap();
+        timeout(patience, wait).await.unwrap().unwrap();
 
         let helper = dir.path().join("atria-lock-auth");
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
         let mut wait = waiting();
-        assert!(tokio::time::timeout(unresolved, &mut wait).await.is_err());
+        assert!(timeout(unresolved, &mut wait).await.is_err());
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
-        tokio::time::timeout(patience, wait).await.unwrap().unwrap();
+        timeout(patience, wait).await.unwrap().unwrap();
     }
 
     #[tokio::test]
