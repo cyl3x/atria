@@ -16,12 +16,17 @@ mod tests {
 
     /// The binary with no variable of the shell's and no display, so it never reaches a session.
     fn atria(args: &[&str], env: &[(&str, &str)]) -> Output {
+        let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-env-home");
+        std::fs::create_dir_all(&home).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_atria"));
         command
             .args(args)
             .env_remove("ATRIA_RENDERER")
             .env_remove("ATRIA_INPUT_METHOD")
             .env_remove("WAYLAND_DISPLAY")
+            .env("XDG_RUNTIME_DIR", &home)
+            .env("XDG_CONFIG_HOME", &home)
+            .env("HOME", &home)
             .envs(env.iter().copied());
         command.output().unwrap()
     }
@@ -37,12 +42,32 @@ mod tests {
         String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
+    /// Whether the config's lint is reported, on stderr for `check`, on stdout for `report`.
     fn lints(output: &Output) -> bool {
-        stderr(output).contains(LINT)
+        let text = format!(
+            "{}{}",
+            stderr(output),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        text.contains(LINT)
+    }
+
+    /// A run that parsed: it exits 0 and lists no lint.
+    fn clean(output: &Output) -> bool {
+        output.status.success() && !lints(output)
     }
 
     fn refused(output: &Output) -> bool {
-        output.status.code() == Some(2) && stderr(output).contains("invalid value")
+        let text = stderr(output);
+        output.status.code() == Some(2)
+            && (text.contains("invalid value") || text.contains("isn't one of"))
+    }
+
+    fn report(extra: &[&str], env: &[(&str, &str)]) -> Output {
+        let config = config();
+        let mut args = vec!["report", "--config", config.to_str().unwrap()];
+        args.extend_from_slice(extra);
+        atria(&args, env)
     }
 
     #[test]
@@ -52,21 +77,19 @@ mod tests {
 
     #[test]
     fn the_flag_alone_chooses_the_renderer() {
-        assert!(!lints(&check(&["--renderer", "gpu"], &[])));
+        assert!(clean(&check(&["--renderer", "gpu"], &[])));
     }
 
     #[test]
     fn the_variable_alone_chooses_the_renderer() {
-        assert!(!lints(&check(&[], &[("ATRIA_RENDERER", "gpu")])));
+        assert!(clean(&check(&[], &[("ATRIA_RENDERER", "gpu")])));
     }
 
     #[test]
     fn the_flag_wins_over_the_variable() {
-        assert!(lints(&check(
-            &["--renderer", "software"],
-            &[("ATRIA_RENDERER", "gpu")]
-        )));
-        assert!(!lints(&check(
+        let software = check(&["--renderer", "software"], &[("ATRIA_RENDERER", "gpu")]);
+        assert!(software.status.success() && lints(&software));
+        assert!(clean(&check(
             &["--renderer", "gpu"],
             &[("ATRIA_RENDERER", "software")]
         )));
@@ -74,19 +97,61 @@ mod tests {
 
     #[test]
     fn an_empty_variable_is_unset() {
-        let output = check(&[], &[("ATRIA_RENDERER", ""), ("ATRIA_INPUT_METHOD", "")]);
+        let output = check(&[], &[("ATRIA_RENDERER", "")]);
         assert!(!refused(&output), "{}", stderr(&output));
         assert!(lints(&output));
     }
 
     #[test]
-    fn an_unknown_value_is_refused_from_either_source() {
+    fn report_lints_for_the_renderer_it_is_given() {
+        assert!(lints(&report(&[], &[])));
+        assert!(clean(&report(&["--renderer", "gpu"], &[])));
+        assert!(clean(&report(&[], &[("ATRIA_RENDERER", "gpu")])));
+    }
+
+    #[test]
+    fn an_unknown_value_is_refused_where_it_is_used() {
         assert!(refused(&check(&["--renderer", "vulkan"], &[])));
         assert!(refused(&check(&[], &[("ATRIA_RENDERER", "vulkan")])));
-        assert!(refused(&check(&["--input-method", "sometimes"], &[])));
-        assert!(refused(&check(&[], &[("ATRIA_INPUT_METHOD", "sometimes")])));
-        assert!(refused(&atria(&[], &[("ATRIA_RENDERER", "GPU")])));
+        assert!(refused(&report(&[], &[("ATRIA_RENDERER", "vulkan")])));
         assert!(refused(&atria(&["--input-method", "yes"], &[])));
+        assert!(refused(&atria(&["--renderer", "gpuu"], &[])));
+    }
+
+    #[test]
+    fn the_shell_refuses_a_bad_variable_naming_it() {
+        let output = atria(&[], &[("ATRIA_RENDERER", "GPU")]);
+        assert!(refused(&output));
+        assert!(
+            stderr(&output).contains("ATRIA_RENDERER=GPU isn't one of software, gpu"),
+            "{}",
+            stderr(&output)
+        );
+        let output = atria(&[], &[("ATRIA_INPUT_METHOD", "on")]);
+        assert!(refused(&output));
+        assert!(
+            stderr(&output).contains("ATRIA_INPUT_METHOD=on isn't one of off, touch, always"),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    #[test]
+    fn a_bad_variable_does_not_break_the_other_commands() {
+        let bad = [("ATRIA_RENDERER", "bogus"), ("ATRIA_INPUT_METHOD", "on")];
+        let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-env-docs");
+        let out = out.to_str().unwrap();
+        for args in [
+            vec!["msg", "version"],
+            vec!["completions", "bash"],
+            vec!["docs", "--out", out],
+        ] {
+            let without = atria(&args, &[]);
+            let with = atria(&args, &bad);
+            assert_eq!(with.status.code(), without.status.code(), "{args:?}");
+            assert_ne!(with.status.code(), Some(2), "{args:?}: {}", stderr(&with));
+            assert_eq!(with.stdout, without.stdout, "{args:?}");
+        }
     }
 
     #[test]
@@ -105,10 +170,17 @@ mod tests {
     }
 
     #[test]
-    fn help_names_the_variables() {
-        let help = String::from_utf8_lossy(&atria(&["--help"], &[]).stdout).into_owned();
+    fn help_names_the_variables_and_hides_their_values() {
+        let env = [("ATRIA_RENDERER", "gpu"), ("ATRIA_INPUT_METHOD", "always")];
+        let help = |args: &[&str], env: &[(&str, &str)]| {
+            String::from_utf8_lossy(&atria(args, env).stdout).into_owned()
+        };
+        for args in [&["--help"][..], &["check", "--help"], &["report", "--help"]] {
+            assert_eq!(help(args, &[]), help(args, &env), "{args:?}");
+        }
+        let top = help(&["--help"], &[]);
         for name in ["ATRIA_RENDERER", "ATRIA_INPUT_METHOD", "RUST_LOG"] {
-            assert!(help.contains(name), "{help}");
+            assert!(top.contains(name), "{top}");
         }
     }
 
@@ -127,10 +199,12 @@ mod tests {
                     }
                 } else if path.extension().is_some_and(|ext| ext == "rs") {
                     let text = std::fs::read_to_string(&path).unwrap_or_default();
-                    if text.contains("env::var(\"ATRIA_RENDERER\"")
-                        || text.contains("env::var(\"ATRIA_INPUT_METHOD\"")
-                    {
-                        found.push(path);
+                    for read in ["var", "var_os"] {
+                        for name in ["ATRIA_RENDERER", "ATRIA_INPUT_METHOD"] {
+                            if text.contains(&format!("env::{read}(\"{name}\"")) {
+                                found.push(path.clone());
+                            }
+                        }
                     }
                 }
             }
