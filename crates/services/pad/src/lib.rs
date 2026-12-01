@@ -74,12 +74,12 @@
 //!   protocols, or without a seat, leaves desktop mode `Failed` with the reason `Unsupported` and
 //!   the rest of the pad on; a connection that fails or doesn't answer within 5 s is `Other`.
 //! - **The keymap:** the virtual keyboard uploads the keymap of the seat's own keyboard, so a
-//!   client never sees a layout change when the pad types. A seat without a keyboard gets a keymap
-//!   of the six keys desktop mode sends (Up, Down, Left, Right, Return, Escape). sway keeps one
-//!   active keyboard per seat, so when the pad types after the real keyboard (or the other way
-//!   round), every client with a keyboard is sent the keymap again and the new keyboard's
-//!   modifiers: a client loses a modifier held on the real keyboard, and the layout group, until
-//!   the real keyboard's next key brings its own state back.
+//!   client is sent the user's own keymap when the pad types, never another. A seat without a
+//!   keyboard gets a keymap of the six keys desktop mode sends (Up, Down, Left, Right, Return,
+//!   Escape). sway keeps one active keyboard per seat, so when the pad types after the real
+//!   keyboard (or the other way round), every client with a keyboard is sent the keymap again and
+//!   the new keyboard's modifiers: a client loses a modifier held on the real keyboard, and the
+//!   layout group, until the real keyboard's next key brings its own state back.
 //! - **The feel:** a virtual pointer's motion skips libinput's adaptive acceleration, so the stick
 //!   applies its profile itself (`acceleration` in `machine.rs`): a full deflection moves 2800
 //!   px/s, not 1400. The profile is libinput's, not measured on a real controller; a compositor
