@@ -14,7 +14,7 @@ mod fake;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atria_core::definition::AttemptValue;
 use atria_protocols::view::{capture, outputs};
@@ -1076,7 +1076,15 @@ async fn a_change_while_one_waits_for_its_confirmation_is_not_allowed() {
                 state.status == OutputStatus::Confirming
             })
             .await;
-            assert_eq!(state.confirm_timeout, Duration::from_secs(300));
+            let wall = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64();
+            assert!(
+                state.confirm_end > wall + 295.0 && state.confirm_end <= wall + 300.0,
+                "{} at {wall}",
+                state.confirm_end
+            );
 
             // until it is confirmed or taken back, no other change goes out
             apply(&running, Duration::ZERO);

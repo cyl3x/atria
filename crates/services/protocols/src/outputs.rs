@@ -3,7 +3,7 @@
 //! so it is tested without a compositor.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tracing::warn;
 
@@ -559,7 +559,8 @@ enum Phase<K> {
 pub(crate) struct Transaction<K> {
     phase: Phase<K>,
     status: OutputStatus,
-    confirm_timeout: Duration,
+    /// When the confirmation runs out, in seconds since the Unix epoch; fixed when it begins.
+    confirm_end: f64,
     /// The tests and applies that ended since the connection last took them.
     ended: Vec<Ended>,
 }
@@ -569,7 +570,7 @@ impl<K> Default for Transaction<K> {
         Self {
             phase: Phase::Idle,
             status: OutputStatus::Idle,
-            confirm_timeout: Duration::ZERO,
+            confirm_end: 0.0,
             ended: Vec::new(),
         }
     }
@@ -599,13 +600,13 @@ impl<K: Clone + PartialEq> Transaction<K> {
         }
     }
 
-    /// Writes status and timeout into `state`.
+    /// Writes status and the confirmation's end into `state`.
     pub(crate) fn fill(&self, state: &mut OutputsState) {
         state.status = self.status;
-        state.confirm_timeout = if matches!(self.phase, Phase::Confirming { .. }) {
-            self.confirm_timeout
+        state.confirm_end = if matches!(self.phase, Phase::Confirming { .. }) {
+            self.confirm_end
         } else {
-            Duration::ZERO
+            0.0
         };
     }
 
@@ -707,7 +708,11 @@ impl<K: Clone + PartialEq> Transaction<K> {
                     None
                 }
                 Verdict::Succeeded => {
-                    self.confirm_timeout = confirm;
+                    self.confirm_end = (SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        + confirm)
+                        .as_secs_f64();
                     self.status = OutputStatus::Confirming;
                     self.phase = Phase::Confirming {
                         previous,
@@ -970,9 +975,22 @@ mod tests {
         assert_eq!(transaction.status, OutputStatus::Confirming);
         assert_eq!(transaction.deadline(), Some(now + Duration::from_secs(10)));
         assert!(transaction.expire(now + Duration::from_secs(9)).is_none());
+        let mut state = OutputsState::default();
+        transaction.fill(&mut state);
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        assert!(
+            state.confirm_end > wall + 5.0 && state.confirm_end <= wall + 10.0,
+            "the end is a moment: {} at {wall}",
+            state.confirm_end
+        );
 
         transaction.confirm();
 
+        transaction.fill(&mut state);
+        assert_eq!(state.confirm_end, 0.0, "none once it is confirmed");
         assert_eq!(transaction.status, OutputStatus::Idle);
         assert!(transaction.deadline().is_none());
         assert_eq!(ends(&mut transaction), []);

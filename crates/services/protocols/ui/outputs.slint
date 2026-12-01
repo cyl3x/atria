@@ -89,8 +89,8 @@ export struct OutputHead {
 export enum OutputStatus {
     /// No change waits for a confirmation.
     idle,
-    /// The changes are in effect and revert unless `confirm` is called in time; `confirm-timeout`
-    /// is the time `apply` gave.
+    /// The changes are in effect and revert unless `confirm` is called in time; `confirm-end` is
+    /// when it runs out.
     confirming,
     /// The changes were taken back, because they weren't confirmed in time or `revert` was called,
     /// and the outputs are as they were. It stays until the next `apply`.
@@ -161,9 +161,9 @@ export global Outputs {
     in property <bool> staged;
     /// Whether the new setup waits for its confirmation, or was taken back.
     in property <OutputStatus> status;
-    /// While `status` is `confirming`: the time `apply` gave to confirm. A config counts down from
-    /// the moment `status` becomes `confirming`.
-    in property <duration> confirm-timeout;
+    /// While `status` is `confirming`: when the confirmation runs out, in seconds since the Unix
+    /// epoch (`Clock.now`'s unit); 0 otherwise. `Clock.remaining(confirm-end)` counts it down.
+    in property <float> confirm-end;
     /// Stages turning the output `output-id` on or off. At least one output has to stay on.
     ///
     /// A setter on `output-id`.
