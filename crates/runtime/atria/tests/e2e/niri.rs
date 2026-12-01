@@ -362,7 +362,7 @@ fn an_action_runs_as_json_and_a_bad_one_is_logged() {
 
 #[test]
 #[ignore = "end-to-end: runs in a niri session (docs/testing.md)"]
-fn a_stale_niri_socket_leaves_the_global_unavailable() {
+fn a_stale_niri_socket_leaves_the_global_unavailable_and_the_protocols_serve_compositor() {
     let Some(_session) = niri() else { return };
     // a socket file nobody listens on: a user manager that outlives a niri session keeps it
     let dir = tempfile::tempdir().expect("tempdir");
@@ -374,5 +374,6 @@ fn a_stale_niri_socket_leaves_the_global_unavailable() {
         .start();
     let strip = shell.window("test-niri");
     expect(strip.id("niri")).to_have_text("unavailable: not configured");
-    expect(strip.id("count")).to_have_text("no compositor: not configured");
+    // no IPC compositor answers, so the protocols serve `Compositor`
+    expect(strip.id("count")).to_have_text("0 windows");
 }
