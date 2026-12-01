@@ -139,7 +139,7 @@ export component DisplaySection inherits VerticalLayout {
     for output in Outputs.outputs: VerticalLayout {
         spacing: Theme.spacing / 2;
         Caption {
-            text: output.id + (output.enabled ? ": " + output.width + "x" + output.height + ", scale " + output.scale : " (off)");
+            text: output.id + (output.enabled ? ": " + output.width / 1px + "x" + output.height / 1px + ", scale " + output.scale : " (off)");
             overflow: elide;
         }
         HorizontalLayout {

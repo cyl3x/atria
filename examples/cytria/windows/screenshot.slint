@@ -324,10 +324,10 @@ export component Screenshot inherits ThemedWindow {
                 for window in Compositor.windows: Rectangle {
                     visible: window.visible && window.has-workspace-index && window.output == Screen.name;
                     property <CompositorWorkspace> workspace: Compositor.workspaces[window.workspace-index];
-                    x: (self.workspace.x + window.x) * 1px;
-                    y: (self.workspace.y + window.y) * 1px;
-                    width: window.width * 1px;
-                    height: window.height * 1px;
+                    x: self.workspace.x + window.x;
+                    y: self.workspace.y + window.y;
+                    width: window.width;
+                    height: window.height;
                     z: window.z;
                     accessible-role: button;
                     accessible-label: window.title;

@@ -9,7 +9,7 @@ import { Palette } from "std-widgets.slint";
 
 component Height inherits Text {
     property <int> own: Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]);
-    text: own >= 0 ? Compositor.workspaces[own].height : -1;
+    text: own >= 0 ? Compositor.workspaces[own].height / 1px : -1;
     color: Palette.foreground;
     accessible-role: text;
     accessible-id: "height";

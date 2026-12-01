@@ -74,11 +74,11 @@ export component Strip inherits LayerWindow {
         }
         for window[index] in Compositor.windows: Row {
             id: "window-\{index}";
-            text: "\{window.title}|\{window.app-id}|\{window.id}|\{window.workspace-id}|\{window.output}|\{window.x},\{window.y} \{window.width}x\{window.height}|\{window.floating ? "floating" : "tiled"}|\{window.focused ? "focused" : "unfocused"}|\{window.visible ? "visible" : "hidden"}|\{window.z}";
+            text: "\{window.title}|\{window.app-id}|\{window.id}|\{window.workspace-id}|\{window.output}|\{window.x / 1px},\{window.y / 1px} \{window.width / 1px}x\{window.height / 1px}|\{window.floating ? "floating" : "tiled"}|\{window.focused ? "focused" : "unfocused"}|\{window.visible ? "visible" : "hidden"}|\{window.z}";
         }
         for workspace[index] in Compositor.workspaces: Row {
             id: "workspace-\{index}";
-            text: "\{workspace.id}|\{workspace.name}|\{workspace.output}|\{workspace.focused ? "focused" : "unfocused"}|\{workspace.visible ? "visible" : "hidden"}|\{workspace.width}x\{workspace.height}";
+            text: "\{workspace.id}|\{workspace.name}|\{workspace.output}|\{workspace.focused ? "focused" : "unfocused"}|\{workspace.visible ? "visible" : "hidden"}|\{workspace.width / 1px}x\{workspace.height / 1px}";
         }
     }
 }

@@ -21,8 +21,8 @@ component WorkspaceThumb inherits Rectangle {
 
     property <float> scale: Theme.thumb-scale;
 
-    width: root.workspace.width * root.scale * 1px + 6px;
-    height: root.workspace.height * root.scale * 1px + 6px;
+    width: root.workspace.width * root.scale + 6px;
+    height: root.workspace.height * root.scale + 6px;
     border-radius: Theme.small-radius;
     border-width: 3px;
     border-color: root.workspace.visible ? Theme.accent : transparent;
@@ -44,10 +44,10 @@ component WorkspaceThumb inherits Rectangle {
         for window in Compositor.windows-of(root.workspace.id): Rectangle {
             visible: window.visible;
             z: window.z;
-            x: window.x * root.scale * 1px;
-            y: window.y * root.scale * 1px;
-            width: window.width * root.scale * 1px;
-            height: window.height * root.scale * 1px;
+            x: window.x * root.scale;
+            y: window.y * root.scale;
+            width: window.width * root.scale;
+            height: window.height * root.scale;
             border-radius: 1px;
             background: Theme.system-selected;
         }
@@ -211,20 +211,20 @@ export component Overview inherits ShellWindow {
     changed progress => { State.overview-progress = root.progress; }
 
     // the workspace area's size, which a window's box is relative to
-    property <float> area-width: root.current >= 0 ? max(Compositor.workspaces[root.current].width, 1) : max(root.width / 1px, 1);
-    property <float> area-height: root.current >= 0 ? max(Compositor.workspaces[root.current].height, 1) : max(root.height / 1px, 1);
+    property <length> area-width: root.current >= 0 ? max(Compositor.workspaces[root.current].width, 1px) : max(root.width, 1px);
+    property <length> area-height: root.current >= 0 ? max(Compositor.workspaces[root.current].height, 1px) : max(root.height, 1px);
     // the vertical rhythm is 2 % of the output's height
     property <length> gap: root.height * 0.02;
     property <bool> strip: root.workspaces.length > 1 && !root.searching;
     property <length> search-bottom: 12px + Theme.search-height + 6px;
     property <length> strip-top: root.search-bottom + 0.6 * root.gap;
-    property <length> strip-height: root.area-height * Theme.thumb-scale * 1px + 6px;
+    property <length> strip-height: root.area-height * Theme.thumb-scale + 6px;
     property <length> box-top: root.strip ? root.strip-top + root.strip-height + 0.4 * root.gap : root.search-bottom + root.gap;
     property <length> box-bottom: root.height - Theme.dash-margin - Theme.dash-icon - Theme.dash-item-pad - Theme.dash-item-bottom - 2 * Theme.dash-pad-y - root.gap;
     // the box at its place
-    property <float> fit: max(0.01, min((root.width - 2 * root.gap) / 1px / root.area-width, (root.box-bottom - root.box-top) / 1px / root.area-height));
-    property <length> final-width: root.area-width * root.fit * 1px;
-    property <length> final-height: root.area-height * root.fit * 1px;
+    property <float> fit: max(0.01, min((root.width - 2 * root.gap) / root.area-width, (root.box-bottom - root.box-top) / root.area-height));
+    property <length> final-width: root.area-width * root.fit;
+    property <length> final-height: root.area-height * root.fit;
     property <length> final-x: (root.width - root.final-width) / 2;
     property <length> final-y: root.box-top + (root.box-bottom - root.box-top - root.final-height) / 2;
     // and as it grows: from the output's place and size to the final ones
@@ -232,7 +232,7 @@ export component Overview inherits ShellWindow {
     property <length> box-y: root.final-y * root.progress;
     property <length> box-width: root.width + (root.final-width - root.width) * root.progress;
     property <length> box-height: root.height + (root.final-height - root.height) * root.progress;
-    property <float> scale: root.box-width / 1px / root.area-width;
+    property <float> scale: root.box-width / root.area-width;
 
     // the current workspace's windows laid out in a grid of near-square cells
     property <[CompositorWindow]> shown-windows: Compositor.windows-of(root.current >= 0 ? Compositor.workspaces[root.current].id : "");
@@ -304,9 +304,9 @@ export component Overview inherits ShellWindow {
                 property <length> room: 0.3 * Theme.overview-icon;
                 property <float> grid-row: Math.floor(index / root.columns);
                 property <float> in-row: min(root.columns, root.shown-windows.length - self.grid-row * root.columns);
-                property <float> final-scale: min(0.95 * root.fit, root.cell-width / 1px / window.width, (root.cell-height - self.room) / 1px / window.height);
-                property <length> final-w: window.width * self.final-scale * 1px;
-                property <length> final-h: window.height * self.final-scale * 1px;
+                property <float> final-scale: min(0.95 * root.fit, root.cell-width / window.width, (root.cell-height - self.room) / window.height);
+                property <length> final-w: window.width * self.final-scale;
+                property <length> final-h: window.height * self.final-scale;
                 property <length> final-left: Theme.preview-pad + (root.final-width - 2 * Theme.preview-pad - self.in-row * root.cell-width - (self.in-row - 1) * Theme.preview-gap) / 2
                     + (index - self.grid-row * root.columns) * (root.cell-width + Theme.preview-gap) + (root.cell-width - self.final-w) / 2;
                 property <length> final-top: Theme.preview-pad + self.grid-row * (root.cell-height + Theme.preview-gap) + (root.cell-height - self.room - self.final-h) / 2;
@@ -314,14 +314,14 @@ export component Overview inherits ShellWindow {
                 window: window;
                 pictures: root.pictures;
                 progress: root.progress;
-                asked-width: ceil(window.width * self.final-scale / 64) * 64px;
-                asked-height: ceil(window.height * self.final-scale / 64) * 64px;
+                asked-width: ceil(window.width * self.final-scale / 64px) * 64px;
+                asked-height: ceil(window.height * self.final-scale / 64px) * 64px;
                 visible: window.visible;
                 z: self.hot ? 1000 : window.z;
-                x: window.x * 1px * (1 - root.progress) + self.final-left * root.progress;
-                y: window.y * 1px * (1 - root.progress) + self.final-top * root.progress;
-                width: window.width * 1px * (1 - root.progress) + self.final-w * root.progress;
-                height: window.height * 1px * (1 - root.progress) + self.final-h * root.progress;
+                x: window.x * (1 - root.progress) + self.final-left * root.progress;
+                y: window.y * (1 - root.progress) + self.final-top * root.progress;
+                width: window.width * (1 - root.progress) + self.final-w * root.progress;
+                height: window.height * (1 - root.progress) + self.final-h * root.progress;
                 clicked => {
                     Compositor.activate(window.id);
                     root.dismiss();

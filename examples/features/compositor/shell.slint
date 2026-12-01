@@ -42,16 +42,16 @@ component Action inherits Rectangle {
 component Miniature inherits Rectangle {
     in property <CompositorWorkspace> workspace;
     width: 120pt;
-    height: self.width * workspace.height / max(workspace.width, 1);
+    height: self.width * workspace.height / max(workspace.width, 1px);
     background: Palette.background;
     border-radius: 3pt;
     clip: true;
     for window in Compositor.windows-of(workspace.id): Rectangle {
         visible: window.visible;
-        x: window.x / max(workspace.width, 1) * parent.width;
-        y: window.y / max(workspace.height, 1) * parent.height;
-        width: window.width / max(workspace.width, 1) * parent.width;
-        height: window.height / max(workspace.height, 1) * parent.height;
+        x: window.x / max(workspace.width, 1px) * parent.width;
+        y: window.y / max(workspace.height, 1px) * parent.height;
+        width: window.width / max(workspace.width, 1px) * parent.width;
+        height: window.height / max(workspace.height, 1px) * parent.height;
         z: window.z;
         border-width: 1px;
         border-color: Palette.background;

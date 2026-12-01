@@ -72,8 +72,8 @@ export component Panel inherits LayerWindow {
                 for output in Outputs.outputs: VerticalLayout {
                     spacing: 6pt;
                     Text {
-                        text: output.id + (output.enabled ? "" : " (off)") + ": " + output.width + "x" + output.height
-                            + " at " + output.x + "," + output.y + ", scale " + output.scale
+                        text: output.id + (output.enabled ? "" : " (off)") + ": " + output.width / 1px + "x" + output.height / 1px
+                            + " at " + output.x / 1px + "," + output.y / 1px + ", scale " + output.scale
                             + (output.has-current-mode-id ? ", mode " + output.current-mode-id : "")
                             + (output.has-adaptive-sync ? (output.adaptive-sync ? ", vrr" : ", no vrr") : "");
                         accessible-role: text;

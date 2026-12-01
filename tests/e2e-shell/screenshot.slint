@@ -190,11 +190,11 @@ export component Screenshot inherits ShellWindow {
         if root.pick == Pick.window: Rectangle {
             for window in Compositor.windows: Rectangle {
                 visible: window.visible && window.has-workspace-index && window.output == Screen.name;
-                property <length> origin-y: root.height - Compositor.workspaces[window.workspace-index].height * 1px;
-                x: window.x * 1px;
-                y: self.origin-y + window.y * 1px;
-                width: window.width * 1px;
-                height: window.height * 1px;
+                property <length> origin-y: root.height - Compositor.workspaces[window.workspace-index].height;
+                x: window.x;
+                y: self.origin-y + window.y;
+                width: window.width;
+                height: window.height;
                 z: window.z;
                 accessible-role: button;
                 accessible-label: window.title;
