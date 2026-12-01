@@ -490,52 +490,6 @@ impl<S: Actor> Work<S> {
     }
 }
 
-impl<S: Actor> Work<S> {
-    /// The name [`poll`](Self::poll) had, for the services not yet moved over.
-    #[doc(hidden)]
-    pub fn source<T: 'static, H, M>(
-        &mut self,
-        name: &'static str,
-        poll: fn(&mut S, &mut Context<'_>) -> Poll<T>,
-        handler: H,
-    ) -> &mut Self
-    where
-        H: Handler<S, T, M>,
-        M: 'static,
-    {
-        self.poll(name, poll, handler)
-    }
-
-    /// The name [`events`](Self::events) had, for the services not yet moved over.
-    #[doc(hidden)]
-    pub fn stream<C, H, M>(
-        &mut self,
-        name: &'static str,
-        field: fn(&mut S) -> &mut C,
-        handler: H,
-    ) -> &mut Self
-    where
-        C: PollNext + 'static,
-        C::Item: 'static,
-        H: Handler<S, C::Item, M>,
-        M: 'static,
-    {
-        self.events(name, field, handler)
-    }
-
-    /// The name [`hold`](Self::hold) had, for the services not yet moved over.
-    #[doc(hidden)]
-    pub fn held<St, Sp, M1, M2>(&mut self, name: &'static str, start: St, stop: Sp) -> &mut Self
-    where
-        St: Hook<S, M1>,
-        Sp: Hook<S, M2>,
-        M1: 'static,
-        M2: 'static,
-    {
-        self.hold(name, start, stop)
-    }
-}
-
 /// The [`every`](Work::every) item just added: [`on_stop`](Self::on_stop) adds a hook, or the
 /// [`Work`] goes on through it.
 pub struct AddedEvery<'a, S: Actor> {

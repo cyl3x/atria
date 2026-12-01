@@ -256,8 +256,7 @@ impl Program {
             self.runs = Runs::Due;
             return;
         }
-        let demand = ctx.demand();
-        let mut input = demand.wants.line().unwrap_or_default();
+        let mut input = ctx.needs().wants().line().unwrap_or_default();
         for (id, ask) in &self.ids {
             input.push_str(&ask_line(ask, *id));
         }

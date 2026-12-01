@@ -22,7 +22,7 @@
 //! - **Names:** `Owners::follow` on `org.bluez` before the mirror subscribes, and a run ends with
 //!   `BluezGone` when the owner is no longer the one it started with: the pairing agent is
 //!   registered with a particular BlueZ, so a restarted BlueZ is a new run, which waits as
-//!   `Unavailable` until `wait_for_backend` finds an adapter. No BlueZ at the start is `NoBluez`.
+//!   `Unavailable` until `retry_when` finds an adapter. No BlueZ at the start is `NoBluez`.
 //! - **Reading:** the mirror follows BlueZ's object manager at `/` (`manage`) for `Adapter1`,
 //!   `Device1` and `Battery1`: `GetManagedObjects` once, then `InterfacesAdded` (which carries the
 //!   properties, the object's first read) and `InterfacesRemoved`, both consumed by the mirror,
@@ -97,7 +97,7 @@
 //!   attempt `not-allowed`. A platform switch that removes the adapter from the bus while it
 //!   blocks it leaves the service unavailable, with nothing to turn on.
 //! - **Recovery:** BlueZ not running, leaving the bus, or running without an adapter is
-//!   `Unavailable`; `wait_for_backend` follows the owner and manages BlueZ's objects in a mirror,
+//!   `Unavailable`; `retry_when` follows the owner and manages BlueZ's objects in a mirror,
 //!   then resolves once it has an adapter. BlueZ isn't started through D-Bus activation: systemd
 //!   starts it when an adapter appears. Everything else is `Retry`.
 

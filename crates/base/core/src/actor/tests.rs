@@ -430,8 +430,8 @@ impl Actor for Probe {
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source("items", Self::poll_items, Self::item);
-        work.stream("joined", |probe| &mut probe.joins, Self::joined);
+        work.poll("items", Self::poll_items, Self::item);
+        work.events("joined", |probe| &mut probe.joins, Self::joined);
         if !demand.wants.bell {
             // no timer beside the bell: nothing else wakes the actor
             work.every_with("a", PERIOD, self.gamma, Self::tick_a);
@@ -440,19 +440,19 @@ impl Actor for Probe {
             work.every("b", PERIOD, Self::tick_b);
         }
         if demand.wants.held {
-            work.held("lease", Self::take, Self::release);
+            work.hold("lease", Self::take, Self::release);
         }
         if demand.wants.slow_lease {
-            work.held("slow-lease", Self::take_slowly, Self::release_slowly);
+            work.hold("slow-lease", Self::take_slowly, Self::release_slowly);
         }
         if demand.wants.fail_lease {
-            work.held("fail-lease", Self::take_and_fail, Self::release_failed);
+            work.hold("fail-lease", Self::take_and_fail, Self::release_failed);
         }
         if demand.wants.stuck {
-            work.held("stuck", Self::take_stuck, Self::release_never);
+            work.hold("stuck", Self::take_stuck, Self::release_never);
         }
         if demand.wants.bell {
-            work.source("bell", Self::poll_bell, Self::rung);
+            work.poll("bell", Self::poll_bell, Self::rung);
         }
         for ask in &demand.queries {
             work.every_for("answer", ask.clone(), PERIOD, Self::answer);
@@ -1034,16 +1034,16 @@ impl Actor for Letting {
         let mut work = Work::new();
         let wants = &demand.wants;
         if wants.hang {
-            work.held("hang", Self::take, Self::hang);
+            work.hold("hang", Self::take, Self::hang);
         }
         if wants.panic {
-            work.held("panic", Self::take, Self::panic);
+            work.hold("panic", Self::take, Self::panic);
         }
         if wants.slow {
-            work.held("slow", Self::take, Self::release_slowly);
+            work.hold("slow", Self::take, Self::release_slowly);
         }
         if wants.plain {
-            work.held("plain", Self::take, Self::release);
+            work.hold("plain", Self::take, Self::release);
         }
         work
     }
@@ -1499,12 +1499,12 @@ impl Actor for Chain {
         let mut work = Work::new();
         match demand.wants {
             1 => {
-                work.held("a", Self::up, Self::down);
+                work.hold("a", Self::up, Self::down);
                 if self.level >= 1 {
-                    work.held("b", Self::up, Self::down);
+                    work.hold("b", Self::up, Self::down);
                 }
                 if self.level >= 2 {
-                    work.held("c", Self::up, Self::down);
+                    work.hold("c", Self::up, Self::down);
                 }
             }
             2 => {
@@ -1613,7 +1613,7 @@ impl Actor for Fair {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("a", |fair| &mut fair.a, Self::a_said).stream(
+        work.events("a", |fair| &mut fair.a, Self::a_said).events(
             "b",
             |fair| &mut fair.b,
             Self::b_said,
@@ -1661,7 +1661,7 @@ impl Actor for Eager {
     type Error = std::convert::Infallible;
 
     async fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
-        ctx.publish(ctx.demand().wants);
+        ctx.publish(*ctx.needs().wants());
         Ok(Self)
     }
 
@@ -2271,7 +2271,7 @@ impl Actor for Many {
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("events", |many| &mut many.events, Self::event);
+        work.events("events", |many| &mut many.events, Self::event);
         for ask in &demand.queries {
             work.hold_for("hold", ask.clone(), Self::hold, Self::let_go);
         }
@@ -2345,7 +2345,7 @@ impl Actor for Channeled {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("events", |channeled| &mut channeled.events, Self::event);
+        work.events("events", |channeled| &mut channeled.events, Self::event);
         work
     }
 }
@@ -3230,7 +3230,7 @@ impl Actor for Turns {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("items", |turns| &mut turns.items, Self::item);
+        work.events("items", |turns| &mut turns.items, Self::item);
         work
     }
 }

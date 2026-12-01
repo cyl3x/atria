@@ -276,12 +276,6 @@ impl<S: Actor> Ctx<S> {
         self.dirty = true;
     }
 
-    /// What [`needs`](Self::needs) holds, for the services not yet moved over.
-    #[doc(hidden)]
-    pub fn demand(&self) -> &DemandOf<S> {
-        &self.needs.demand
-    }
-
     /// What the windows need now, joined over every counting window.
     ///
     /// As of the last reconcile, which is before each handler's turn; in `start`, as of the run's
@@ -296,13 +290,6 @@ impl<S: Actor> Ctx<S> {
     /// queries it doesn't ask are dropped from then on.
     pub fn set_needs(&mut self, needs: &Needs<S>) {
         self.track(&needs.demand);
-    }
-
-    /// Takes `demand` as what the windows want, for a test that calls a handler as a plain method
-    /// on a [`detached`](Self::detached) context: [`demand`](Self::demand) reads it, and answers
-    /// to queries it doesn't ask are dropped from then on.
-    pub fn set_demand(&mut self, demand: DemandOf<S>) {
-        self.track(&Arc::new(demand));
     }
 
     /// Answers `ask` with `answer`, published with the state and kept until no binding asks it

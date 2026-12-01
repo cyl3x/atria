@@ -56,7 +56,9 @@ mod tests {
     use std::time::Duration;
 
     use atria_core::actor::Demand;
-    use atria_core::definition::{Callable, Demanded, Service as _, Value, check_generated};
+    use atria_core::definition::{
+        AnyQuery, Callable, Demanded, Service as _, Value, Wants, check_generated,
+    };
     use atria_core::until_next;
     use atria_test_support::{Running, until};
     use tokio::task::LocalSet;
@@ -68,6 +70,10 @@ mod tests {
         rate.map_or_else(Needs::default, |rate| {
             Needs::default().read_every(ClockView::NOW, rate)
         })
+    }
+
+    fn demand(rate: Duration) -> Demand<Wants, AnyQuery> {
+        Demand::default().read_every(ClockView::NOW, rate)
     }
 
     #[test]
@@ -168,9 +174,7 @@ mod tests {
                     tokio::time::sleep(to_minute + Duration::from_millis(100)).await;
                 }
                 let mut running = Running::<Clock>::start(());
-                running
-                    .mailbox
-                    .demand(reading(Some(Duration::from_secs(60))).raw().clone());
+                running.mailbox.demand(demand(Duration::from_secs(60)));
                 running.until_available().await;
                 let first = running.snapshot.borrow_and_update().now;
                 assert!(
@@ -180,15 +184,11 @@ mod tests {
                     "nothing until the minute while the second isn't asked"
                 );
 
-                running
-                    .mailbox
-                    .demand(reading(Some(Duration::from_secs(1))).raw().clone());
+                running.mailbox.demand(demand(Duration::from_secs(1)));
                 let second = until(&mut running.snapshot, |clock| clock.now > first).await;
                 until(&mut running.snapshot, |clock| clock.now > second.now).await;
 
-                running
-                    .mailbox
-                    .demand(reading(Some(Duration::from_secs(60))).raw().clone());
+                running.mailbox.demand(demand(Duration::from_secs(60)));
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 running.snapshot.borrow_and_update();
                 assert!(
