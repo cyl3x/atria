@@ -46,10 +46,10 @@ pub struct Process {
     pub voluntary_switches: u64,
     /// Context switches of all threads since start where the kernel took the CPU away.
     pub involuntary_switches: u64,
-    /// CPU time since start, summed by thread name (`services`, `services-blocking`, the main
+    /// CPU time since start, summed by thread name (`services`, `services-blocki`, the main
     /// thread's). The ended threads of the services runtime's blocking pool count in
-    /// `services-blocking`; any other ended thread counts in [`cpu_ms`](Self::cpu_ms) only, so the
-    /// sum can be lower.
+    /// `services-blocki`, the name `comm` keeps in 15 bytes; any other ended thread counts in
+    /// [`cpu_ms`](Self::cpu_ms) only, so the sum can be lower.
     pub thread_cpu: Vec<ThreadCpu>,
 }
 
@@ -59,7 +59,8 @@ pub struct Process {
 pub struct ThreadCpu {
     /// The thread name (`comm`).
     pub name: String,
-    /// How many threads have it now; 0 for the ended blocking-pool threads.
+    /// How many threads have it now; 0 for the blocking pool's entry while none of its threads is
+    /// alive.
     pub threads: u32,
     /// Their CPU time since start, user and system, in microseconds. Ended threads count only for
     /// the services runtime's blocking pool.

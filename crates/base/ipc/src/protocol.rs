@@ -62,8 +62,8 @@ pub enum Request {
     List,
     /// Print the shell's own numbers: memory, the config's cost, windows, services, caches.
     ///
-    /// Costs little while nobody asks: frames and updates are plain integer counters, `/proc` is
-    /// read only when asked, and the allocator once around each config load and each window
+    /// Costs little while nobody asks: frames and updates are plain integer counters. `/proc` and
+    /// the allocator are read when asked, and once around each config load and each window
     /// creation.
     Stats,
     /// Print what each service is doing: its state and since when, restarts, the last error,
