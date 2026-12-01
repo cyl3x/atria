@@ -17,7 +17,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 | `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
 | `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
 
-`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. A tray that passed `0, 0` passes `0px, 0px`.
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
 
 ### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
 

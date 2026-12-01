@@ -243,10 +243,12 @@ impl Project<TrayState> for TrayView {
 #[activity(logic)]
 pub struct TrayWatcher;
 
-/// A primary click on an item, at a point of the calling window, as `absolute-position` gives it.
+/// A primary click on an item, at the item's position in the calling window, as
+/// `absolute-position` gives it.
 /// The runtime knows neither where the compositor puts a normal window nor another window's
 /// exclusive zone: a point from a normal window is off by that placement, a layer window's by the
-/// zones that move it.
+/// zones that move it. A call from a `PopupWindow` is also off by the popup's place in its
+/// window, since `absolute-position` stops at popups.
 /// An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`.
 #[derive(Debug, Action)]
 #[action(command, window_point)]
@@ -525,6 +527,19 @@ mod tests {
 
     fn global() -> atria_core::definition::GlobalDef {
         Tray::definition().globals.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn the_clicks_take_a_point_of_the_window_and_the_other_actions_do_not() {
+        let global = global();
+        let mut points: Vec<_> = global
+            .actions
+            .iter()
+            .filter(|action| action.window_point)
+            .map(|action| action.name)
+            .collect();
+        points.sort_unstable();
+        assert_eq!(points, ["activate", "context-menu", "secondary-activate"]);
     }
 
     #[test]

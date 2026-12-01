@@ -32,7 +32,7 @@ the reading starts and told nothing when it stops.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback activate(item-id: string, x: length, y: length)` | command | A primary click on an item, at a point of the calling window, as `absolute-position` gives it. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone: a point from a normal window is off by that placement, a layer window's by the zones that move it. An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`. |
+| `callback activate(item-id: string, x: length, y: length)` | command | A primary click on an item, at the item's position in the calling window, as `absolute-position` gives it. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone: a point from a normal window is off by that placement, a layer window's by the zones that move it. A call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`. |
 | `callback secondary-activate(item-id: string, x: length, y: length)` | command | A middle click on an item, at a point of the calling window. |
 | `callback scroll(item-id: string, steps: int, orientation: Orientation)` | command | Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them. |
 | `callback context-menu(item-id: string, x: length, y: length)` | command | Asks an item without a menu to show its own context menu, at a point of the calling window. |
