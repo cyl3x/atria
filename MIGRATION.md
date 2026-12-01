@@ -4,6 +4,23 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
+
+The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.
+
+```slint
+// fragment: before
+import { Lock, LockNotice } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+```slint
+// fragment: after
+import { PamNotice } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
 ### `ATRIA_RENDERER` and `ATRIA_INPUT_METHOD` refuse unknown values
 
 Both are flags now, `--renderer <software|gpu>` and `--input-method <off|touch|always>`, which read the variable when the flag is not given; an empty variable counts as unset. A value outside the list stops the shell at its start, with an error naming the variable (`ATRIA_RENDERER=GPU isn't one of software, gpu`); other `atria` commands, such as `atria msg`, ignore it. Before, any other value meant software and off. Fix a typo in the variable (`ATRIA_RENDERER=GPU` is `gpu`), or unset it. The values the NixOS and home-manager modules set are unchanged. `atria report` takes `--renderer` too and reports what it resolved.

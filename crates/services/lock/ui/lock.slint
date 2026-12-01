@@ -8,6 +8,8 @@
 
 import { ServiceAvailability } from "availability.slint";
 
+import { PamNotice } from "pam.slint";
+
 import { AttemptStatus } from "attempt.slint";
 
 /// Where the lock stands.
@@ -23,14 +25,6 @@ export enum LockPhase {
     /// A method accepted and the compositor is unlocking the session. The service unlocks the
     /// compositor only in this phase.
     unlocking,
-}
-
-/// Something a PAM module said during an attempt that needs no answer.
-export struct LockNotice {
-    /// Whether it reports a problem, such as a locked account, rather than what to do next.
-    error: bool,
-    /// The message, one line of at most 200 characters, in the language the module chose.
-    text: string,
 }
 
 /// Where one passive authentication method stands.
@@ -62,7 +56,7 @@ export struct LockMethod {
     has-message: bool,
     /// Its last PAM message, such as "place your finger on the reader"; kept while the method is
     /// `paused`, cleared when its next conversation starts and when the lock ends.
-    message: LockNotice,
+    message: PamNotice,
 }
 
 /// Why a lock or an answer failed: what `Lock.lock-attempt` and `Lock.answer-attempt` say when they
@@ -177,7 +171,7 @@ export global Lock {
     /// What the typed method's modules said during the attempt, oldest first, such as that an
     /// account is locked for ten minutes. Kept after a failure and cleared when the next attempt
     /// begins.
-    in property <[LockNotice]> notices;
+    in property <[PamNotice]> notices;
     /// The passive methods, by name, for showing how each stands.
     ///
     /// Kept current only while a counting window reads it.

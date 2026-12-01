@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use atria_core::Secret;
 use atria_core::actor::Failure;
-use atria_core::definition::{Action, Project, Shape, View, failure_reason};
+use atria_core::definition::{Action, PamNotice, Project, Shape, View, failure_reason};
 
 use crate::state::{MessageKind, MethodState, MethodStatus, Notice};
 use crate::{LockFailure, LockPhase, LockState};
@@ -53,16 +53,7 @@ pub(crate) fn failure_of(failure: LockFailure, said: Option<&str>) -> Failure<Lo
     Failure::new(failure.into(), detail)
 }
 
-/// Something a PAM module said during an attempt that needs no answer.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Shape)]
-pub struct LockNotice {
-    /// Whether it reports a problem, such as a locked account, rather than what to do next.
-    pub error: bool,
-    /// The message, one line of at most 200 characters, in the language the module chose.
-    pub text: String,
-}
-
-impl From<&Notice> for LockNotice {
+impl From<&Notice> for PamNotice {
     fn from(notice: &Notice) -> Self {
         Self {
             error: notice.kind == MessageKind::Error,
@@ -84,7 +75,7 @@ pub struct LockMethodView {
     /// Its last PAM message, such as "place your finger on the reader"; kept while the method is
     /// `paused`, cleared when its next conversation starts and when the lock ends.
     #[shape(has_doc = "Whether the method has a message.")]
-    pub message: Option<LockNotice>,
+    pub message: Option<PamNotice>,
 }
 
 impl From<&MethodStatus> for LockMethodView {
@@ -93,7 +84,7 @@ impl From<&MethodStatus> for LockMethodView {
             id: status.id.clone(),
             label: status.label.clone(),
             state: status.state,
-            message: status.message.as_ref().map(LockNotice::from),
+            message: status.message.as_ref().map(PamNotice::from),
         }
     }
 }
@@ -169,7 +160,7 @@ pub struct LockView {
     /// account is locked for ten minutes. Kept after a failure and cleared when the next attempt
     /// begins.
     #[view(by_position)]
-    pub notices: Vec<LockNotice>,
+    pub notices: Vec<PamNotice>,
     /// The passive methods, by name, for showing how each stands.
     #[view(key = id, watched)]
     pub methods: Vec<LockMethodView>,
@@ -213,7 +204,7 @@ impl Project<LockState> for LockView {
                 && state.retry_in.is_zero(),
             prompt: state.prompt.label.clone(),
             prompt_secret: !state.prompt.echo,
-            notices: state.notices.iter().map(LockNotice::from).collect(),
+            notices: state.notices.iter().map(PamNotice::from).collect(),
             methods: state.methods.iter().map(LockMethodView::from).collect(),
         }
     }
@@ -289,7 +280,7 @@ mod tests {
             assert!(!view.prompt_secret, "a visible question");
             assert_eq!(
                 view.notices,
-                [LockNotice {
+                [PamNotice {
                     error: true,
                     text: "The account is locked".to_owned()
                 }]
@@ -298,7 +289,7 @@ mod tests {
             assert_eq!(view.methods[0].state, MethodState::Paused);
             assert_eq!(
                 view.methods[0].message,
-                Some(LockNotice {
+                Some(PamNotice {
                     error: false,
                     text: "Place your finger".to_owned()
                 })

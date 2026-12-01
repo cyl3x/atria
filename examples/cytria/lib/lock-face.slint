@@ -1,6 +1,7 @@
 // What the lock screen (windows/lock.slint) is made of: the picture behind, the clock above the
 // card, a passive method's line in it, and the status under it, which polkit's dialog shows too.
 
+import { Lists, PamNotice } from "@atria/lib.slint";
 import { Clock } from "@atria/clock.slint";
 import { Strings } from "@atria/strings.slint";
 import { Caption, Glyph, Label } from "text.slint";
@@ -33,6 +34,16 @@ export component LockClock inherits VerticalLayout {
         text: Clock.format(Clock.now, "%A, %-d. %B");
         font-size: 11pt;
     }
+}
+
+/// The rows of the latest line of each kind in PAM's `notices`, or -1: the modules may add one per
+/// try, and a fingerprint reader a pair per touch.
+export component PamLines {
+    in property <[PamNotice]> notices;
+    property <[int]> infos: Lists.filter-pam-notice(root.notices, [Lists.equals("error", "false")]);
+    property <[int]> errors: Lists.filter-pam-notice(root.notices, [Lists.equals("error", "true")]);
+    out property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
+    out property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
 }
 
 /// pam_fprintd's cues without the finger's name, to fit a line; other messages pass as they are.

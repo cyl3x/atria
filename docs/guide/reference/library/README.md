@@ -112,7 +112,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## greetd.slint
 
 - [`GreetdPhase`](GreetdPhase.md): Where the login stands.
-- [`GreetdNotice`](GreetdNotice.md): Something PAM said during the login that needs no answer.
 - [`GreetdUser`](GreetdUser.md): A user to log in as.
 - [`GreetdSession`](GreetdSession.md): A Wayland session to start.
 - [`GreetdFailureReason`](GreetdFailureReason.md): Why the conversation failed: what `Greetd.login-attempt` says when it has failed.
@@ -169,7 +168,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## lock.slint
 
 - [`LockPhase`](LockPhase.md): Where the lock stands.
-- [`LockNotice`](LockNotice.md): Something a PAM module said during an attempt that needs no answer.
 - [`LockMethodState`](LockMethodState.md): Where one passive authentication method stands.
 - [`LockMethod`](LockMethod.md): One passive authentication method, such as a fingerprint reader.
 - [`LockFailureReason`](LockFailureReason.md): Why a lock or an answer failed: what `Lock.lock-attempt` and `Lock.answer-attempt` say when they have failed.
@@ -251,6 +249,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PadPointer`](PadPointer.md): Desktop mode while it exists: a virtual pointer and keyboard the controllers drive.
 - [`PadKeysToShell`](PadKeysToShell.md): Sends the D-pad, cross, and circle to the shell as `pad-key-pressed` while it exists, instead of to the focused application as arrow keys, Enter, and Escape.
 
+## pam.slint
+
+- [`PamNotice`](PamNotice.md): Something a PAM module said that needs no answer.
+
 ## pinentry.slint
 
 - [`PinentryMode`](PinentryMode.md): What the request asks of the user.
@@ -266,7 +268,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PolkitPhase`](PolkitPhase.md): Where the request being answered stands.
 - [`PolkitDetail`](PolkitDetail.md): A fact about the request that polkit or the requesting program gave.
 - [`PolkitIdentity`](PolkitIdentity.md): A user who may authenticate the request.
-- [`PolkitNotice`](PolkitNotice.md): Something PAM said during the request that needs no answer.
 - [`PolkitRequest`](PolkitRequest.md): A request polkit asks the user to authorize.
 - [`PolkitFailureReason`](PolkitFailureReason.md): Why an answer failed: what `Polkit.answer-attempt` says when it has failed.
 - [`PolkitFailure`](PolkitFailure.md): Why a call failed: the reason to decide on, and a line for a person.
