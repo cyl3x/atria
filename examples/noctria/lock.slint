@@ -8,8 +8,8 @@ import { Images } from "@atria/images.slint";
 import { Keyboard } from "@atria/lib.slint";
 import { Lock, LockFailureReason, LockMethod, LockMethodState, LockNotice, LockPhase } from "@atria/lock.slint";
 import { Media, MediaPlaybackStatus } from "@atria/media.slint";
-import { Sources } from "@atria/sources.slint";
 import { Strings } from "@atria/strings.slint";
+import { User } from "@atria/user.slint";
 import { Settings } from "settings.slint";
 import { State } from "state.slint";
 import { Theme } from "theme.slint";
@@ -53,12 +53,8 @@ export component Locker inherits LockWindow {
     default-font-size: Theme.text-body;
     background: Theme.surface;
 
-    // the login, the name and the host, one per line, as the control center's user card reads them
-    property <[string]> who: Strings.split(Sources.output({
-        command: "u=$(id -un); n=$(getent passwd \"$u\" | cut -d: -f5 | cut -d, -f1); printf '%s\\n%s\\n%s\\n' \"${n:-$u}\" \"$u\" \"$(cat /proc/sys/kernel/hostname)\"",
-    }).text, "\n");
-    property <string> name: Settings.display-name != "" ? Settings.display-name : root.who.length > 0 ? root.who[0] : "";
-    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : "~/.face";
+    property <string> name: Settings.display-name != "" ? Settings.display-name : User.name;
+    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : User.has-avatar ? User.avatar : "";
     property <string> wallpaper: Settings.lock-wallpaper != "" ? Settings.lock-wallpaper : State.wall-now;
     property <bool> playing: Media.has-active && Media.active.status == MediaPlaybackStatus.playing;
 

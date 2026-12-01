@@ -1,0 +1,19 @@
+// A window whose `go` handler starts a command line with `Exec.shell`, for the test in
+// tests/e2e/exec.rs: the command writes the activation token it finds in its environment.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Exec } from "@atria/exec.slint";
+
+export component Window inherits LayerWindow {
+    namespace: "test-exec-shell";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    property <string> file: "@FILE@";
+    callback go();
+    go => {
+        Exec.shell("echo \"[$XDG_ACTIVATION_TOKEN]\" > " + root.file);
+    }
+}

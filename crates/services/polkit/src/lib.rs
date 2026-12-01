@@ -27,7 +27,7 @@
 //!   seconds is cancelled, together with the queue; one under this shell's own lock waits for the
 //!   unlock.
 //! - **Recovery:** no helper (neither socket nor setuid file) is `Unavailable`, and
-//!   `wait_for_backend` watches the directories it could appear in with inotify (the parents of the
+//!   `retry_when` watches the directories it could appear in with inotify (the parents of the
 //!   socket and of the setuid locations); another agent for the session (`in use`) is
 //!   `Unavailable` too and is looked at again every 30 s, since no event exists for it; polkitd or
 //!   logind missing waits for their names. Everything else is `Retry`; a request under way is lost
@@ -43,7 +43,6 @@ mod server;
 mod service;
 mod state;
 mod view;
-mod watch;
 
 pub use error::Error;
 pub use helper::Helper;

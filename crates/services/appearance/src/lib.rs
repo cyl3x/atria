@@ -13,7 +13,7 @@
 //! - A portal that answers `NotFound`, or has no Settings interface, has no preference: the global
 //!   is available with `no-preference`.
 //! - No portal on the bus (not installed, or not activatable) is `Unavailable`;
-//!   `wait_for_backend` resolves when it appears, and the global keeps its defaults meanwhile.
+//!   the service restarts when it appears, and the global keeps its defaults meanwhile.
 //! - An unreachable bus, an answer that isn't a number, or a closed connection is `Retry`.
 
 mod error;

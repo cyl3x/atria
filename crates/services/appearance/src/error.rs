@@ -11,8 +11,7 @@ pub enum Error {
     /// is retried.
     #[error("asking the settings portal for the colour scheme")]
     Portal(#[source] Source),
-    /// Following the portal's name on the bus, or waiting for the portal to appear, failed. The
-    /// run is retried.
+    /// Following the portal's name on the bus failed.
     #[error("watching the bus for the settings portal")]
     Watch(#[source] Source),
 }

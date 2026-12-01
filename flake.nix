@@ -285,6 +285,7 @@
             sway-unwrapped
             # the second compositor of the headless session (docs/testing.md, "Hyprland")
             hyprland
+            niri
             labwc
             # `headless watch`
             wayvnc

@@ -70,6 +70,7 @@ fn out(text: &str) {
 enum Compositor {
     Sway,
     Hyprland,
+    Niri,
 }
 
 /// Runs the end-to-end suites in a pool of headless sessions.
@@ -354,7 +355,11 @@ async fn run(args: Args) -> Result<bool, Error> {
         root: root.clone(),
         names: session::names(&prefix, args.sessions()),
         prefix: prefix.clone(),
-        hyprland: matches!(args.compositor, Compositor::Hyprland),
+        compositor: match args.compositor {
+            Compositor::Sway => atria_headless::Compositor::Sway,
+            Compositor::Hyprland => atria_headless::Compositor::Hyprland,
+            Compositor::Niri => atria_headless::Compositor::Niri,
+        },
         bin: args
             .bins
             .is_none()

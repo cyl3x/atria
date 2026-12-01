@@ -139,8 +139,8 @@
 //!   gone. Every other core error ends the run: `EPIPE` on the core (PipeWire went away) as
 //!   `Unavailable`, the rest as `Retry`.
 //! - **Reconnect:** a missing or refusing socket and a lost connection are `Unavailable`.
-//!   `wait_for_backend` watches the socket's directory with inotify, as sway's does, and resolves
-//!   once the socket takes connections or is created again; a socket left behind by a killed
+//!   `retry_when` watches the socket's directory with inotify, as sway's does, and the service
+//!   restarts once the socket takes connections or is created again; a socket left behind by a killed
 //!   PipeWire refuses connections and doesn't count. Without a runtime directory the service
 //!   is not configured.
 //! - **Actions** wait in the queue until a run is ready, so one sent during a restart applies to

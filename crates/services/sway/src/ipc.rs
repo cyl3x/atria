@@ -12,6 +12,8 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+use atria_core::actor::PollNext;
+
 use crate::Error;
 use crate::reply::{
     self, BindingState, CommandOutcome, InputReply, Node, OutputReply, Subscribed, WorkspaceReply,
@@ -246,6 +248,14 @@ impl Connection {
                 Err(error) => return Err(Error::Read(error)),
             }
         }
+    }
+}
+
+impl PollNext for Connection {
+    type Item = Result<Frame, Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_frame(cx).map(Some)
     }
 }
 

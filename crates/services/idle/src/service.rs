@@ -1,5 +1,5 @@
-//! The [`Idle`] service, an actor behind the `Idle` global: the compositor's idle
-//! notifications, and who keeps the session from idling.
+//! The [`Idle`] service: the compositor's idle notifications, and who keeps the session from
+//! idling.
 //!
 //! **What runs when:** the connection to the compositor reads its registry from the start; a
 //! notification exists per timeout a binding asks about. While a `Logic` window places
@@ -21,8 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::{Bus, Name, Owners};
 use tokio::sync::mpsc;
@@ -100,12 +99,15 @@ struct Kept {
     bus_id: Option<String>,
 }
 
-/// The idle service. A run reads the compositor's registry, binds the idle notifier while a
-/// timeout is asked about, and, while an [`IdleInhibitorServer`] is placed, owns
-/// `org.freedesktop.ScreenSaver` on the session bus without replacing anyone (while another
-/// program owns it the run goes on without serving, and takes the name when that program leaves),
-/// keeps one inhibitor per `Inhibit` call until its `UnInhibit` or until its sender leaves the
-/// bus, and, while a window reads the inhibitors, follows logind's `BlockInhibited` for `idle`.
+/// The idle service.
+///
+/// A run reads the compositor's registry, binds the idle notifier while a timeout is asked about,
+/// and, while an [`IdleInhibitorServer`] is placed, owns `org.freedesktop.ScreenSaver` on the
+/// session bus without replacing anyone (while another program owns it the run goes on without
+/// serving, and takes the name when that program leaves), keeps one inhibitor per `Inhibit` call
+/// until its `UnInhibit` or until its sender leaves the bus, and, while a window reads the
+/// inhibitors, follows logind's `BlockInhibited` for `idle`.
+///
 /// Fails with:
 ///
 /// - [`Error::Connect`], [`Error::RequestName`], [`Error::Names`], [`Error::BusId`],
@@ -160,13 +162,19 @@ impl Drop for Served {
     }
 }
 
-#[service(
-    state = IdleState,
-    view = IdleView,
-    queries(IdleFor),
-    activities(IdleInhibitorServer)
-)]
-impl Idle {
+impl Service for Idle {
+    const NAME: &'static str = "idle";
+    type Config = IdleConfig;
+    type State = IdleState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<IdleView>()
+            .query::<IdleFor>()
+            .activity::<IdleInhibitorServer>();
+    }
+
     async fn start(config: &IdleConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let notifier = match &config.backends.compositor {
             Some(socket) => match Notifier::connect(socket).await {
@@ -199,39 +207,45 @@ impl Idle {
     /// server is placed, the applications' calls and, once it is served, the owners of the names
     /// and the session's lock; logind's idle blocks while a window reads the inhibitors or asks
     /// for `idle-for`.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if self.notifier.is_some() {
-            work.source("compositor", Self::poll_compositor, Self::compositor_moved);
+            work.events(
+                "compositor",
+                |idle| &mut idle.notifier,
+                Self::compositor_moved,
+            );
         }
-        let timeouts = timeouts_asked(demand);
+        let timeouts = timeouts_asked(needs);
         if self.notifier.is_some() && !timeouts.is_empty() {
-            work.held_with(
+            work.hold_with(
                 "notifications",
-                (),
                 timeouts.clone(),
                 Self::watch_timeouts,
                 Self::unwatch_timeouts,
-            )
-            .on_update(Self::watch_timeouts);
+            );
         }
-        if demand.placed::<IdleInhibitorServer>().is_some() {
-            work.held("server", Self::serve, Self::unserve);
+        if needs.placed::<IdleInhibitorServer>().is_some() {
+            work.hold("server", Self::serve, Self::unserve);
             if let Some(served) = &self.served {
-                work.source("requests", Self::poll_requests, Self::request)
-                    .source("owners", Self::poll_owners, Self::owner_moved);
+                work.poll("requests", Self::poll_requests, Self::request)
+                    .poll("owners", Self::poll_owners, Self::owner_moved);
                 if served.hint.is_some() {
-                    work.source("hint", Self::poll_hint, Self::hint_moved);
+                    work.poll("hint", Self::poll_hint, Self::hint_moved);
                 }
             }
         }
-        if demand.reads(IdleView::INHIBITED)
-            || demand.reads(IdleView::INHIBITORS)
+        if needs.reads(IdleView::INHIBITED)
+            || needs.reads(IdleView::INHIBITORS)
             || !timeouts.is_empty()
         {
-            work.held("logind", Self::follow_logind, Self::drop_logind);
+            work.hold("logind", Self::follow_logind, Self::drop_logind);
             if self.logind.is_some() {
-                work.source("logind-changes", Self::poll_logind, Self::logind_moved);
+                work.events(
+                    "logind-changes",
+                    |idle| &mut idle.logind,
+                    Self::logind_moved,
+                );
             }
         }
         work
@@ -245,8 +259,8 @@ fn is_idle(inhibited: bool, timeout: Duration, idle: &BTreeSet<Duration>) -> boo
 }
 
 /// The timeouts the bindings ask about, each once; a timeout of 0 is none.
-fn timeouts_asked(demand: &DemandOf<Idle>) -> BTreeSet<Duration> {
-    demand
+fn timeouts_asked(needs: &Needs<Idle>) -> BTreeSet<Duration> {
+    needs
         .queries::<IdleFor>()
         .map(|ask| ask.timeout)
         .filter(|timeout| !timeout.is_zero())
@@ -254,13 +268,6 @@ fn timeouts_asked(demand: &DemandOf<Idle>) -> BTreeSet<Duration> {
 }
 
 impl Idle {
-    fn poll_compositor(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        match self.notifier.as_mut() {
-            Some(notifier) => notifier.poll(cx),
-            None => Poll::Pending,
-        }
-    }
-
     /// The compositor sent something, or the connection broke.
     fn compositor_moved(
         &mut self,
@@ -338,6 +345,9 @@ impl Idle {
             .await
             .map_err(Error::Names)?;
         let bus_id = bus_id(&watch).await?;
+        let owners = Owners::follow(&watch, &[Name::Exact(NAME)])
+            .await
+            .map_err(Error::Names)?;
         let held = {
             let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
             let mut held = mem::take(&mut kept.held);
@@ -353,9 +363,7 @@ impl Idle {
         self.serial += 1;
         let serial = self.serial;
         let mut served = Served {
-            owners: Owners::follow(&watch, &[Name::Exact(NAME)])
-                .await
-                .map_err(Error::Names)?,
+            owners,
             serving,
             connection: connection.clone(),
             requests,
@@ -393,7 +401,7 @@ impl Idle {
         let Some(mut served) = self.served.take() else {
             return;
         };
-        if ctx.demand().placed::<IdleInhibitorServer>().is_none() {
+        if ctx.needs().placed::<IdleInhibitorServer>().is_none() {
             served.held.forget_all();
         }
         let connection = served.connection.clone();
@@ -436,13 +444,6 @@ impl Idle {
     fn poll_hint(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Source>> {
         match self.served.as_mut().and_then(|served| served.hint.as_mut()) {
             Some(hint) => hint.poll_changed(cx),
-            None => Poll::Pending,
-        }
-    }
-
-    fn poll_logind(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Source>> {
-        match self.logind.as_mut() {
-            Some(logind) => logind.poll_changed(cx),
             None => Poll::Pending,
         }
     }
@@ -610,7 +611,7 @@ impl Idle {
             serving: self.served.as_ref().is_some_and(|served| served.serving),
             inhibitors,
         });
-        let asks: Vec<IdleFor> = ctx.demand().queries::<IdleFor>().cloned().collect();
+        let asks: Vec<IdleFor> = ctx.needs().queries::<IdleFor>().cloned().collect();
         let idle = self
             .notifier
             .as_ref()
@@ -802,7 +803,7 @@ async fn describe_owner(connection: &zbus::Connection) -> String {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::{Demand, Needs};
     use atria_core::definition::{Demanded, Service as _, check_generated};
     use atria_headless_fakes::logind::Logind;
     use atria_test_support::PrivateBus;
@@ -822,14 +823,14 @@ mod tests {
         })
     }
 
-    fn serving() -> DemandOf<Idle> {
-        Demand::default().place(IdleInhibitorServer)
+    fn serving() -> Needs<Idle> {
+        Needs::default().place(IdleInhibitorServer)
     }
 
     async fn started(config: &IdleConfig) -> (Idle, Ctx<Idle>) {
         let mut ctx = Ctx::detached();
         let mut inhibit = Idle::start(config, &mut ctx).await.unwrap();
-        ctx.set_demand(serving());
+        ctx.set_needs(&serving());
         inhibit.serve(&mut ctx).await.unwrap();
         (inhibit, ctx)
     }
@@ -884,7 +885,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let (session, system) = (PrivateBus::start(), PrivateBus::start());
         let (logind, _writes) = Logind::start(&system.address, Logind::permissive())
             .await
@@ -895,37 +896,35 @@ mod tests {
             .unwrap();
 
         assert!(
-            inhibit.work_for(&Demand::default()).described().is_empty(),
+            inhibit.work(&Needs::default()).described().is_empty(),
             "nothing runs at rest"
         );
         let server = "server[()](held, ())";
         let logind_held = "logind[()](held, ())";
-        assert_eq!(inhibit.work_for(&serving()).described(), [server]);
+        assert_eq!(inhibit.work(&serving()).described(), [server]);
         for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
             assert_eq!(
-                inhibit
-                    .work_for(&Demand::default().read(property))
-                    .described(),
+                inhibit.work(&Needs::default().read(property)).described(),
                 [logind_held]
             );
         }
         // a timeout asked about reads logind too: idle-for is false while it blocks
-        let asked = Demand::default().query(IdleFor {
+        let asked = Needs::default().query(IdleFor {
             timeout: Duration::from_secs(5),
         });
-        assert_eq!(inhibit.work_for(&asked).described(), [logind_held]);
-        let zero = Demand::default().query(IdleFor {
+        assert_eq!(inhibit.work(&asked).described(), [logind_held]);
+        let zero = Needs::default().query(IdleFor {
             timeout: Duration::ZERO,
         });
-        assert_eq!(inhibit.work_for(&zero).described(), Vec::<String>::new());
+        assert_eq!(inhibit.work(&zero).described(), Vec::<String>::new());
 
         // once served and followed, their streams are polled
-        ctx.set_demand(serving());
+        ctx.set_needs(&serving());
         inhibit.serve(&mut ctx).await.unwrap();
         inhibit.follow_logind(&mut ctx).await;
         let both = serving().read(IdleView::INHIBITORS);
         assert_eq!(
-            inhibit.work_for(&both).described(),
+            inhibit.work(&both).described(),
             [
                 server,
                 "requests",
@@ -944,7 +943,7 @@ mod tests {
         let (session, system) = (PrivateBus::start(), PrivateBus::start());
         let (inhibit, _ctx) = started(&config(&session, &system)).await;
         assert_eq!(
-            inhibit.work_for(&serving()).described(),
+            inhibit.work(&serving()).described(),
             ["server[()](held, ())", "requests", "owners"]
         );
     }
@@ -996,14 +995,14 @@ mod tests {
         inhibit_for(&mut inhibit, &mut ctx, &sender(&player), "mpv").await;
 
         // the run ends while the element is placed: the demand still names it in the stop
-        assert!(ctx.demand().placed::<IdleInhibitorServer>().is_some());
+        assert!(ctx.needs().placed::<IdleInhibitorServer>().is_some());
         inhibit.unserve(&mut ctx).await;
         assert_eq!(ctx.published().inhibitors, Vec::<Inhibitor>::new());
         let (mut inhibit, mut ctx) = started(&config).await;
         assert_eq!(ctx.published().inhibitors.len(), 1);
 
         // the element goes
-        ctx.set_demand(Demand::default());
+        ctx.set_needs(&Needs::default());
         inhibit.unserve(&mut ctx).await;
         let (_inhibit, ctx) = started(&config).await;
         assert_eq!(ctx.published().inhibitors, Vec::<Inhibitor>::new());

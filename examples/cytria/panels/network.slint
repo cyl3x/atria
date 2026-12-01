@@ -2,6 +2,7 @@
 // Wi-Fi networks in range to join.
 
 import { AttemptStatus, Lists } from "@atria/lib.slint";
+import { Clipboard } from "@atria/clipboard.slint";
 import { Exec } from "@atria/exec.slint";
 import { Network, NetworkAccessPoint, NetworkAttempt, NetworkConnectionKind, NetworkConnectivity, NetworkFailureReason, NetworkSecurity, NetworkTraffic } from "@atria/network.slint";
 import { Strings } from "@atria/strings.slint";
@@ -38,7 +39,7 @@ component AddressLine inherits VerticalLayout {
         touch := TouchArea {
             mouse-cursor: MouseCursor.pointer;
             clicked => {
-                Exec.shell("wl-copy " + root.address);
+                Clipboard.set-text(root.address);
                 root.copied = true;
             }
         }
@@ -104,7 +105,7 @@ export component NetworkPanel inherits VerticalLayout {
     function join(point: NetworkAccessPoint) {
         if !point.saved && root.by-hand(point.security) {
             Panels.close();
-            if Settings.commands.nm-editor != "" { Exec.spawn(["sh", "-c", Settings.commands.nm-editor]); }
+            if Settings.commands.nm-editor != "" { Exec.shell(Settings.commands.nm-editor); }
         } else if point.saved || !root.locked(point.security) {
             Network.connect-access-point(point.device-id, point.ssid, point.security, "");
         } else {

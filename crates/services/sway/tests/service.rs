@@ -15,7 +15,7 @@ use atria_compositor::{
     SetFloating, SetFullscreen, SetKeyboardLayout, WindowsOf,
 };
 use atria_core::Availability;
-use atria_core::actor::{Demand, DemandOf};
+use atria_core::actor::{Demand, DemandOf, Service};
 use atria_core::definition::{Demanded, FunctionOver, Project, Service as _, Value};
 use atria_sway::{Refresh, Run, Sway, SwayConfig, SwayState, SwayView, ZonesApplied};
 use atria_test_support::{Properties, Running, until};
@@ -1468,4 +1468,31 @@ fn only_a_call_of_the_workspaces_windows_keeps_the_tree_followed() {
         let calling = definition.demand(&demanded, &mut |_| {});
         assert!(calling.reads(CompositorView::WINDOWS), "{callback}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_wait_for_sway_ends_with_the_socket_and_fails_where_its_directory_is_gone() {
+    local!(async {
+        let dir = TempDir::new().unwrap();
+        let socket = dir.path().join("sway.sock");
+        let config = SwayConfig::new(Some(socket.clone()), |_| {});
+        let cause = atria_sway::Error::Shutdown;
+        let wait_for = |config: &SwayConfig| {
+            <Sway as Service>::retry_when(config, &cause)
+                .into_wait()
+                .unwrap()
+        };
+        let mut waiting = wait_for(&config);
+        assert!(timeout(Duration::from_secs(1), &mut waiting).await.is_err());
+        let _listener = UnixListener::bind(&socket).unwrap();
+        timeout(PATIENCE, waiting).await.unwrap().unwrap();
+
+        // an error, not a wait for ever: the runtime then tries again after a backoff
+        let gone = SwayConfig::new(Some(dir.path().join("gone/sway.sock")), |_| {});
+        let outcome = timeout(PATIENCE, wait_for(&gone)).await.unwrap();
+        assert!(outcome.is_err());
+
+        let none = SwayConfig::new(None, |_| {});
+        assert!(timeout(A_DAY, wait_for(&none)).await.is_err());
+    });
 }

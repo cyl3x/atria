@@ -1,5 +1,35 @@
-error: an `#[action]` takes its action by value: `_: Rescan`
-  --> tests/compile_fail/action_by_reference.rs:40:29
+error[E0277]: `&Rescan` isn't an action with a callback
+  --> tests/compile_fail/action_by_reference.rs:36:39
    |
-40 |     fn rescan(&mut self, _: &Rescan, _ctx: &mut Ctx<Self>) {}
-   |                             ^^^^^^^
+36 |         surface.global::<ProbeView>().action(Self::rescan);
+   |                                       ^^^^^^ the trait `Callback` is not implemented for `&Rescan`
+   |
+   = note: derive it: `#[derive(Action)]`
+help: the trait `Callback` is implemented for `Rescan`
+  --> tests/compile_fail/action_by_reference.rs:23:10
+   |
+23 | #[derive(Action)]
+   |          ^^^^^^
+note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
+  --> src/actor/service.rs
+   |
+   |     pub fn action<A, H, M>(mut self, handler: H) -> Self
+   |            ------ required by a bound in this associated function
+   |     where
+   |         A: Callback,
+   |            ^^^^^^^^ required by this bound in `Global::<'a, S, V, R>::action`
+   = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `&Rescan` isn't an action with a callback
+  --> tests/compile_fail/action_by_reference.rs:36:9
+   |
+36 |         surface.global::<ProbeView>().action(Self::rescan);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Callback` is not implemented for `&Rescan`
+   |
+   = note: derive it: `#[derive(Action)]`
+help: the trait `Callback` is implemented for `Rescan`
+  --> tests/compile_fail/action_by_reference.rs:23:10
+   |
+23 | #[derive(Action)]
+   |          ^^^^^^
+   = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)

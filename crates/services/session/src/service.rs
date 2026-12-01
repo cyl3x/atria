@@ -1,11 +1,8 @@
 //! The [`Session`] service: logind's answers about each action, and the actions it takes.
 
-use std::task::{Context, Poll};
-
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::error_chain;
-use atria_dbus::{Name, wait_any};
+use atria_dbus::{Name, any_bus_name};
 use futures_util::future::{try_join, try_join_all};
 use tracing::warn;
 
@@ -32,16 +29,21 @@ impl Backends {
 }
 
 /// The session service. A run asks logind about every action and publishes the answers, then
-/// takes the actions it's told to. While a counting window reads `actions` the answers are read
-/// again whenever a session comes or goes, a shutdown starts, or logind's `BlockInhibited`
-/// changes (and with them who blocks each action) (a closing session makes logind answer `challenge`, and nothing signals the end of
-/// that); logind sends no signal when polkit's rules change. Fails with:
+/// takes the actions it's told to.
+///
+/// While a counting window reads `actions`, the answers are asked again when a session comes or
+/// goes, a shutdown starts, or logind's `BlockInhibited` changes, which also changes who blocks
+/// each action. No signal says when a closing session's `challenge` ends, or when polkit's rules
+/// change.
+///
+/// Fails with:
 ///
 /// - [`Error::Logind`], when the bus or logind can't be asked: [`Recovery::Unavailable`] where
 ///   logind isn't there, [`Recovery::Retry`] otherwise;
 /// - [`Error::Watch`], when following logind fails: [`Recovery::Retry`].
 ///
-/// An action logind refuses is logged; it doesn't end the run.
+/// An action logind refuses is logged; it doesn't end the run. Actions for one
+/// [`SessionActionKind`] run one at a time, and a newer one replaces one that waits.
 ///
 /// [`Recovery::Unavailable`]: atria_core::Recovery::Unavailable
 /// [`Recovery::Retry`]: atria_core::Recovery::Retry
@@ -85,14 +87,19 @@ async fn read(logind: &Logind) -> Result<SessionState, Error> {
     Ok(SessionState { actions })
 }
 
-#[service(
-    state = SessionState,
-    view = SessionState,
-    name = "session",
-    functions(Action),
-    lane = SessionActionKind
-)]
-impl Session {
+impl Service for Session {
+    const NAME: &'static str = "session";
+    type Config = Backends;
+    type State = SessionState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<SessionState>()
+            .action(Self::perform)
+            .function::<Action, _>();
+    }
+
     async fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let logind = Logind::connect(&backends.system_bus)
             .await
@@ -105,33 +112,23 @@ impl Session {
     }
 
     /// The signals that can change an answer, while a window reads the answers.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.reads(SessionState::ACTIONS) {
-            work.held("logind", Self::follow, Self::unfollow);
+        if needs.reads(SessionState::ACTIONS) {
+            work.hold("logind", Self::follow, Self::unfollow);
         }
         if self.events.is_some() {
-            work.source(
-                "changes",
-                |session: &mut Self, cx: &mut Context<'_>| {
-                    session
-                        .events
-                        .as_mut()
-                        .map_or(Poll::Pending, |events| events.poll_changed(cx))
-                },
-                Self::changed,
-            );
+            work.events("changes", |session| &mut session.events, Self::changed);
         }
         work
     }
 
-    async fn wait_for_backend(backends: &Backends, _cause: &Error) -> Result<(), Error> {
-        wait_any(&backends.system_bus, &[Name::Exact(MANAGER_NAME)])
-            .await
-            .map_err(|source| Error::Watch(source.into()))
+    fn retry_when(backends: &Backends, _cause: &Error) -> RetryWhen {
+        any_bus_name(&backends.system_bus, &[Name::Exact(MANAGER_NAME)])
     }
+}
 
-    #[action]
+impl Session {
     fn perform(&mut self, Perform { action_id }: Perform, ctx: &mut Ctx<Self>) {
         let logind = self.logind.clone();
         // a call logind hasn't answered (5 s at most) holds up only a later one for the same action
@@ -145,9 +142,7 @@ impl Session {
             }
         });
     }
-}
 
-impl Session {
     /// Subscribes before reading, so a change between the two is heard, and reads again: the
     /// answers published may be older than the windows' interest.
     async fn follow(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
@@ -175,7 +170,7 @@ impl Session {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Needs;
     use atria_core::definition::{Service as _, check_generated};
     use atria_headless_fakes::logind::Logind as FakeLogind;
     use atria_test_support::PrivateBus;
@@ -199,33 +194,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         {
             let bus = PrivateBus::start();
             let (_logind, _actions) = FakeLogind::start(&bus.address, FakeLogind::permissive())
                 .await
                 .unwrap();
             let (mut session, mut ctx) = started(&bus).await;
-            let reading: DemandOf<Session> = Demand::default().read(SessionState::ACTIONS);
+            let reading = Needs::<Session>::default().read(SessionState::ACTIONS);
             assert_eq!(
-                session.work_for(&Demand::default()).described(),
+                session.work(&Needs::default()).described(),
                 Vec::<String>::new()
             );
-            assert_eq!(
-                session.work_for(&reading).described(),
-                ["logind[()](held, ())"]
-            );
+            assert_eq!(session.work(&reading).described(), ["logind[()](held, ())"]);
 
             session.follow(&mut ctx).await.unwrap();
             assert_eq!(
-                session.work_for(&reading).described(),
+                session.work(&reading).described(),
                 ["logind[()](held, ())", "changes"]
             );
             session.unfollow(&mut ctx);
-            assert_eq!(
-                session.work_for(&reading).described(),
-                ["logind[()](held, ())"]
-            );
+            assert_eq!(session.work(&reading).described(), ["logind[()](held, ())"]);
         }
     }
 

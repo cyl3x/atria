@@ -1,10 +1,11 @@
 //! What a handler gets besides the actor: [`Ctx`], with publishing, answers, and calls that run on
 //! tasks of their own.
 
-use std::any::type_name;
+use std::any::{TypeId, type_name};
 use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::fmt;
+use std::future::poll_fn;
 use std::hash::Hash;
 use std::panic::resume_unwind;
 use std::sync::{Arc, PoisonError};
@@ -15,8 +16,10 @@ use tracing::{debug, warn};
 use super::attempt::{Attempt, Outbox, failed_of};
 use super::calls::Calls;
 use super::events::{BoxedEvent, EventQueue};
-use super::handlers::OnceHandler;
-use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf, short_name};
+use super::handlers::{OnceHandler, Outcome};
+use super::lane::Lane;
+use super::tasks::{ActorRef, Finish, Maker, Tasks, drive};
+use super::{Actor, DemandOf, LocalBoxFuture, Needs, SnapshotOf, short_name};
 use crate::definition::{
     AttemptKey, Attempts, Call, Callback, Ended, Event, Failed, Failure, FailureReason, View,
 };
@@ -37,19 +40,19 @@ pub(super) struct Done<S: Actor> {
     pub(super) run: Run<S>,
 }
 
-/// What calls are ordered by: their target, or nothing (each its own).
+/// What calls are ordered by: their lane, or nothing (each its own).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum CallKey<T> {
+pub(super) enum CallKey {
     Once(u64),
-    For(T),
+    For(Lane),
 }
 
 /// What a handler gets besides the actor: publishing, answers, and calls that run on tasks of
 /// their own. Services thread only; a test makes one with [`detached`](Self::detached).
 pub struct Ctx<S: Actor> {
     snapshot: SnapshotOf<S>,
-    /// The demand last seen, which the handlers read.
-    demand: Arc<DemandOf<S>>,
+    /// What the windows needed last: the demand last seen, which the handlers read.
+    needs: Needs<S>,
     /// The queries of `demand`: an answer to another one is dropped. `None` while detached
     /// without a demand, which takes every answer.
     asked: Option<HashSet<S::Query>>,
@@ -58,8 +61,14 @@ pub struct Ctx<S: Actor> {
     /// What the handlers emitted since the last flush.
     emitted: Vec<BoxedEvent>,
     events: Option<Arc<EventQueue>>,
-    pub(super) calls: Calls<CallKey<S::Lane>, Option<Done<S>>>,
+    pub(super) calls: Calls<CallKey, Option<Done<S>>>,
     next_call: u64,
+    /// The flows that wait for the actor's state, polled in the actor's turn.
+    pub(super) tasks: Tasks<S>,
+    /// The events the service's surface declares: `None` without a surface, which checks nothing.
+    declared: Option<Arc<HashSet<TypeId>>>,
+    /// The undeclared events already warned of.
+    warned: HashSet<TypeId>,
     counters: Option<Arc<Counters>>,
     /// The handler that runs now, which names the handlers of its calls that have no name.
     pub(super) current: &'static str,
@@ -97,7 +106,7 @@ impl<S: Actor> Ctx<S> {
         let snapshot = publisher.borrow().clone();
         Self {
             snapshot,
-            demand: Arc::default(),
+            needs: Needs::default(),
             asked: None,
             dirty: false,
             publisher: Some(publisher),
@@ -105,6 +114,9 @@ impl<S: Actor> Ctx<S> {
             events: Some(events),
             calls: Calls::default(),
             next_call: 0,
+            tasks: Tasks::default(),
+            declared: None,
+            warned: HashSet::new(),
             counters: Some(counters),
             current: S::NAME,
             attempts,
@@ -116,6 +128,11 @@ impl<S: Actor> Ctx<S> {
         }
     }
 
+    /// Takes the events the service's surface declares, which [`emit`](Self::emit) checks against.
+    pub(super) fn declare_events(&mut self, events: Option<Arc<HashSet<TypeId>>>) {
+        self.declared = events;
+    }
+
     /// A context that publishes nowhere, for a test that calls a handler as a plain method and
     /// looks at [`published`](Self::published), `answer_of` and [`emitted`](Self::emitted). Its
     /// calls run on the current tokio runtime; [`settle`](Self::settle) runs their handlers.
@@ -123,7 +140,7 @@ impl<S: Actor> Ctx<S> {
     pub fn detached() -> Self {
         Self {
             snapshot: SnapshotOf::<S>::default(),
-            demand: Arc::default(),
+            needs: Needs::default(),
             asked: None,
             dirty: false,
             publisher: None,
@@ -131,6 +148,9 @@ impl<S: Actor> Ctx<S> {
             events: None,
             calls: Calls::default(),
             next_call: 0,
+            tasks: Tasks::default(),
+            declared: None,
+            warned: HashSet::new(),
             counters: None,
             current: S::NAME,
             attempts: Attempts::new(S::WAIT, Arc::new(|| {})),
@@ -155,6 +175,17 @@ impl<S: Actor> Ctx<S> {
             "a handler takes `ctx.attempt()` once: a second one is inert and fails the attempt"
         );
 
+        self.pending_taken |= self.call.is_some();
+        Attempt::new(
+            self.call.take(),
+            Arc::clone(&self.attempts),
+            Arc::clone(&self.outbox),
+        )
+    }
+
+    /// The attempt of the action that runs now, for a call or a task that ends it: inert for an
+    /// action without one, and for the second call or task of one action.
+    fn carry<R>(&mut self) -> Attempt<R> {
         self.pending_taken |= self.call.is_some();
         Attempt::new(
             self.call.take(),
@@ -245,19 +276,20 @@ impl<S: Actor> Ctx<S> {
         self.dirty = true;
     }
 
-    /// What the windows want now, joined over every counting window: what was read, asked and
-    /// placed when the work was last reconciled, which is before every handler's turn. A handler
-    /// reads a placed element's parameters here (`ctx.demand().placed::<A>()`) instead of keeping
-    /// a copy. Empty in `start`, which runs before the first reconcile.
-    pub fn demand(&self) -> &DemandOf<S> {
-        &self.demand
+    /// What the windows need now, joined over every counting window.
+    ///
+    /// As of the last reconcile, which is before each handler's turn; in `start`, as of the run's
+    /// start. A handler reads a placed element's parameters here (`ctx.needs().placed::<A>()`)
+    /// instead of keeping a copy.
+    pub fn needs(&self) -> &Needs<S> {
+        &self.needs
     }
 
-    /// Takes `demand` as what the windows want, for a test that calls a handler as a plain method
-    /// on a [`detached`](Self::detached) context: [`demand`](Self::demand) reads it, and answers
-    /// to queries it doesn't ask are dropped from then on.
-    pub fn set_demand(&mut self, demand: DemandOf<S>) {
-        self.track(&Arc::new(demand));
+    /// Takes `needs` as what the windows need, for a test that calls a handler as a plain method
+    /// on a [`detached`](Self::detached) context: [`needs`](Self::needs) reads it, and answers to
+    /// queries it doesn't ask are dropped from then on.
+    pub fn set_needs(&mut self, needs: &Needs<S>) {
+        self.track(&needs.demand);
     }
 
     /// Answers `ask` with `answer`, published with the state and kept until no binding asks it
@@ -354,7 +386,24 @@ impl<S: Actor> Ctx<S> {
 
     /// Emits `event` to the windows once the handler has returned, after the state it published:
     /// a window's handler of it sees the state that caused it.
+    ///
+    /// An event no global of the service declares reaches no window: it is logged once, and a debug
+    /// build asserts.
     pub fn emit<E: Event>(&mut self, event: E) {
+        if let Some(declared) = &self.declared
+            && !declared.contains(&TypeId::of::<E>())
+            && self.warned.insert(TypeId::of::<E>())
+        {
+            warn!(
+                event = E::NAME,
+                "emitted an event no global declares, dropped"
+            );
+            debug_assert!(
+                false,
+                "`{}` is emitted but no global declares it: add `.event::<…>()` to the surface",
+                E::NAME
+            );
+        }
         self.emitted.push(Box::new(event));
     }
 
@@ -375,13 +424,20 @@ impl<S: Actor> Ctx<S> {
         self.snapshot.answers.get(ask)
     }
 
-    /// Runs `call` on a task of its own and hands its result to `on_done` on the actor, a
-    /// [`OnceHandler`] of the result: a slow peer never holds the actor up. Calls of the same run end
-    /// with it. A call that panics fails the run like a handler that panics: the runtime
-    /// restarts it from fresh state.
+    /// Starts `call` beside the actor and hands its result to `on_done`, a [`OnceHandler`], once it
+    /// ends.
+    ///
+    /// `call` runs on the services thread's one current-thread runtime, apart from the actor's
+    /// turn: awaiting a slow peer holds nothing up, but blocking code in it stalls every service
+    /// (use [`spawn_blocking`](Self::spawn_blocking)). `on_done` runs on the actor, in its own
+    /// turn. Calls of the same run end with it. A call that panics fails the run like a handler
+    /// that panics: the runtime restarts it from fresh state.
     ///
     /// `on_done` counts in `msg stats` under its name when it is a function, under the handler that
     /// made the call when it is a closure.
+    ///
+    /// A call made by the handler of an action with an attempt carries it when `on_done` reports it
+    /// (`Done<…>`): the attempt ends with the result, after the state `on_done` published.
     pub fn spawn<T, H, M>(&mut self, call: impl Future<Output = T> + Send + 'static, on_done: H)
     where
         T: Send + 'static,
@@ -390,27 +446,33 @@ impl<S: Actor> Ctx<S> {
     {
         let key = self.once();
         let name = self.name_of::<H>();
-        self.submit(key, then(call, name, on_done));
+        let attempt = self.carried::<T, H, M>();
+        self.submit(key, then(call, name, attempt, on_done));
     }
 
-    /// Like [`spawn`](Self::spawn), ordered by `target`: one call per target runs at a time, and
-    /// a newer call replaces the one that waits, so a target ends at the last value asked. Calls
-    /// to different targets run at once.
-    pub fn spawn_in<T, H, M>(
+    /// Like [`spawn`](Self::spawn), ordered by `lane`, any hashable value: one call per lane runs
+    /// at a time, and a newer call replaces the one that waits, so a lane ends at the last value
+    /// asked. Calls in different lanes run at once.
+    pub fn spawn_in<L, T, H, M>(
         &mut self,
-        target: S::Lane,
+        lane: L,
         call: impl Future<Output = T> + Send + 'static,
         on_done: H,
     ) where
+        L: Hash + Eq + fmt::Debug + 'static,
         T: Send + 'static,
         H: OnceHandler<S, T, M> + Send,
         M: 'static,
     {
         let name = self.name_of::<H>();
-        self.submit(CallKey::For(target), then(call, name, on_done));
+        let attempt = self.carried::<T, H, M>();
+        self.submit(
+            CallKey::For(Lane::of(lane)),
+            then(call, name, attempt, on_done),
+        );
     }
 
-    /// Runs `call` on a task of its own, for a call whose end needs no handler.
+    /// Starts `call` as [`spawn`](Self::spawn) does, for a call whose end needs no handler.
     pub fn detach(&mut self, call: impl Future<Output = ()> + Send + 'static) {
         let key = self.once();
         self.submit(key, async move {
@@ -420,11 +482,99 @@ impl<S: Actor> Ctx<S> {
     }
 
     /// Like [`spawn_in`](Self::spawn_in), for a call whose end needs no handler.
-    pub fn detach_in(&mut self, target: S::Lane, call: impl Future<Output = ()> + Send + 'static) {
-        self.submit(CallKey::For(target), async move {
+    pub fn detach_in<L: Hash + Eq + fmt::Debug + 'static>(
+        &mut self,
+        lane: L,
+        call: impl Future<Output = ()> + Send + 'static,
+    ) {
+        self.submit(CallKey::For(Lane::of(lane)), async move {
             call.await;
             None
         });
+    }
+
+    /// Starts the flow `flow`, a local future that reaches the actor through its [`ActorRef`].
+    ///
+    /// `flow` is polled inside the actor's turn, on the services thread's one current-thread
+    /// runtime: blocking code in it stalls every service, and what waits for the actor's state
+    /// (`until`, `with`) resumes at the end of a turn. What it returns is what a handler returns:
+    /// nothing, a `Result` whose error ends the run, or `Done<…>`, which ends the attempt of the
+    /// action that started it. A task ends with the run; `msg stats` lists it under the handler
+    /// that started it, or under the service's name when a `with` did.
+    pub fn task<O, F>(&mut self, flow: F)
+    where
+        O: Outcome<S::Error>,
+        F: AsyncFnOnce(ActorRef<S>) -> O + 'static,
+    {
+        self.start_task(None, None, flow);
+    }
+
+    /// Like [`task`](Self::task), ordered by `lane`, with the same thread and blocking rules: one
+    /// task per lane runs at a time, and a newer one replaces the one that waits (an attempt it
+    /// carries fails).
+    pub fn task_in<L, O, F>(&mut self, lane: L, flow: F)
+    where
+        L: Hash + Eq + fmt::Debug + 'static,
+        O: Outcome<S::Error>,
+        F: AsyncFnOnce(ActorRef<S>) -> O + 'static,
+    {
+        self.start_task(Some(Lane::of(lane)), None, flow);
+    }
+
+    /// Like [`task`](Self::task), with the same thread and blocking rules, unless a task started
+    /// with `key` still runs or waits: then `flow` is dropped unrun, and the attempt of the action
+    /// that runs now stays with it.
+    pub fn task_once<K, O, F>(&mut self, key: K, flow: F)
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        O: Outcome<S::Error>,
+        F: AsyncFnOnce(ActorRef<S>) -> O + 'static,
+    {
+        let key = Lane::of(key);
+        if !self.tasks.has_once(&key) {
+            self.start_task(None, Some(key), flow);
+        }
+    }
+
+    /// Whether a task started with `key` by [`task_once`](Self::task_once) still runs or waits.
+    pub fn has_task<K: Hash + Eq + fmt::Debug + 'static>(&self, key: K) -> bool {
+        self.tasks.has_once(&Lane::of(key))
+    }
+
+    fn start_task<O, F>(&mut self, lane: Option<Lane>, once: Option<Lane>, flow: F)
+    where
+        O: Outcome<S::Error>,
+        F: AsyncFnOnce(ActorRef<S>) -> O + 'static,
+    {
+        let attempt = O::REPORTS.then(|| self.carry::<O::Reason>());
+        let maker: Maker<S> = Box::new(move |actor| {
+            Box::pin(async move {
+                let output = flow(actor).await;
+                Box::new(move |ctx: &mut Ctx<S>| ctx.end_task(attempt, output)) as Finish<S>
+            })
+        });
+        self.tasks.submit(self.current, lane, once, maker);
+    }
+
+    /// A task's end: what it returned says what became of the attempt it carried.
+    fn end_task<O: Outcome<S::Error>>(
+        &mut self,
+        attempt: Option<Attempt<O::Reason>>,
+        output: O,
+    ) -> Result<(), S::Error> {
+        self.call = attempt.and_then(Attempt::into_call);
+        let outcome = output.finish(self);
+        if outcome.is_ok() {
+            self.end_current();
+        }
+        outcome
+    }
+
+    fn carried<T, H, M>(&mut self) -> Option<Attempt<<H as OnceHandler<S, T, M>>::Reason>>
+    where
+        H: OnceHandler<S, T, M>,
+    {
+        <H as OnceHandler<S, T, M>>::REPORTS.then(|| self.carry())
     }
 
     /// Runs `job` on the blocking pool, counted for the service in `msg stats`
@@ -439,9 +589,10 @@ impl<S: Actor> Ctx<S> {
         let job = crate::spawn_blocking(job);
         let key = self.once();
         let name = self.name_of::<H>();
+        let attempt = self.carried::<T, H, M>();
         self.submit(key, async move {
             match job.await {
-                Ok(result) => Some(done(name, result, on_done)),
+                Ok(result) => Some(done(name, result, attempt, on_done)),
                 // the call's task panics with the job's payload, which fails the run
                 Err(join_error) => match join_error.try_into_panic() {
                     Ok(payload) => resume_unwind(payload),
@@ -454,24 +605,38 @@ impl<S: Actor> Ctx<S> {
         });
     }
 
-    /// Waits for every call that is out and runs the handlers of their results, until none is
-    /// out: for a test that drives a handler and its calls by hand.
+    /// Waits for every call that is out and runs the handlers of their results, and drives the
+    /// tasks, until no call is out and every task has ended or waits only for the actor's state
+    /// (an [`until`](ActorRef::until) no state has met yet): for a test that drives a handler and
+    /// its calls and tasks by hand.
     ///
     /// # Errors
     ///
-    /// The first error a call's handler returns; the calls still out stay out.
+    /// The first error a call's handler or a task returns; the calls still out stay out.
     pub async fn settle(actor: &mut S, ctx: &mut Self) -> Result<(), S::Error> {
-        while let Some((_, done)) = ctx.calls.next().await {
-            // a call that panicked panics the test, as the runtime restarts the run for it
-            let done = done.unwrap_or_else(|payload| resume_unwind(payload));
-            if let Some(done) = done {
-                (done.run)(actor, ctx).await?;
+        loop {
+            drive(actor, ctx)?;
+            let calls_out = ctx.calls.is_out();
+            let tasks_go = !ctx.tasks.is_empty() && !ctx.tasks.is_parked();
+            if !calls_out && !tasks_go {
+                return Ok(());
+            }
+            tokio::select! {
+                next = ctx.calls.next(), if calls_out => {
+                    let Some((_, done)) = next else { continue };
+                    // a call that panicked panics the test, as the runtime restarts the run for it
+                    let done = done.unwrap_or_else(|payload| resume_unwind(payload));
+                    if let Some(done) = done {
+                        (done.run)(actor, ctx).await?;
+                        ctx.end_current();
+                    }
+                }
+                () = poll_fn(|cx| ctx.tasks.poll_ready(cx)), if tasks_go => {}
             }
         }
-        Ok(())
     }
 
-    fn once(&mut self) -> CallKey<S::Lane> {
+    fn once(&mut self) -> CallKey {
         self.next_call = self.next_call.wrapping_add(1);
         CallKey::Once(self.next_call)
     }
@@ -487,7 +652,7 @@ impl<S: Actor> Ctx<S> {
 
     fn submit(
         &mut self,
-        key: CallKey<S::Lane>,
+        key: CallKey,
         call: impl Future<Output = Option<Done<S>>> + Send + 'static,
     ) {
         match &self.counters {
@@ -500,7 +665,7 @@ impl<S: Actor> Ctx<S> {
     /// Takes the queries of `demand` as the ones asked, and drops the answers to the others: once
     /// per demand, not per event.
     pub(super) fn track(&mut self, demand: &Arc<DemandOf<S>>) {
-        if self.asked.is_some() && Arc::ptr_eq(&self.demand, demand) {
+        if self.asked.is_some() && Arc::ptr_eq(&self.needs.demand, demand) {
             return;
         }
         let queries: HashSet<S::Query> = demand.queries.iter().cloned().collect();
@@ -522,13 +687,16 @@ impl<S: Actor> Ctx<S> {
             Arc::make_mut(&mut self.snapshot.query_failures).retain(|ask, _| queries.contains(ask));
             self.dirty = true;
         }
-        self.demand = Arc::clone(demand);
+        self.needs = Needs::new(Arc::clone(demand));
         self.asked = Some(queries);
     }
 
     /// Publishes the snapshot if a handler changed it, then sends the events emitted with it.
     pub(super) fn flush(&mut self, demand: &watch::Receiver<Arc<DemandOf<S>>>) {
         self.publish_changes(demand);
+        if let Some(counters) = &self.counters {
+            self.tasks.publish(counters);
+        }
         // an attempt shows `done` after the state that caused it
         let ended =
             std::mem::take(&mut *self.outbox.lock().unwrap_or_else(PoisonError::into_inner));
@@ -580,6 +748,7 @@ impl<S: Actor> Ctx<S> {
 async fn then<S: Actor, T, H, M>(
     call: impl Future<Output = T> + Send + 'static,
     name: &'static str,
+    attempt: Option<Attempt<<H as OnceHandler<S, T, M>>::Reason>>,
     on_done: H,
 ) -> Option<Done<S>>
 where
@@ -588,10 +757,15 @@ where
     M: 'static,
 {
     let result = call.await;
-    Some(done(name, result, on_done))
+    Some(done(name, result, attempt, on_done))
 }
 
-fn done<S: Actor, T, H, M>(name: &'static str, result: T, on_done: H) -> Done<S>
+fn done<S: Actor, T, H, M>(
+    name: &'static str,
+    result: T,
+    attempt: Option<Attempt<<H as OnceHandler<S, T, M>>::Reason>>,
+    on_done: H,
+) -> Done<S>
 where
     T: Send + 'static,
     H: OnceHandler<S, T, M> + Send,
@@ -600,8 +774,92 @@ where
     Done {
         name,
         run: Box::new(move |actor: &mut S, ctx: &mut Ctx<S>| {
+            // the result's end is the action's, when the handler reports it
+            ctx.call = attempt.and_then(Attempt::into_call);
             Box::pin(async move { on_done.call(actor, result, ctx).await })
                 as LocalBoxFuture<'_, Result<(), S::Error>>
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::future::{Future, ready};
+
+    use super::*;
+    use crate::actor::{Service, Surface};
+    use crate::definition::{Argument, Declarations, Value};
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("never")]
+    struct Never;
+
+    impl crate::Recover for Never {
+        fn recovery(&self) -> crate::Recovery {
+            crate::Recovery::Retry
+        }
+    }
+
+    struct Probe;
+
+    impl Service for Probe {
+        const NAME: &'static str = "emit-probe";
+        type Config = ();
+        type State = ();
+        type Error = Never;
+
+        fn surface(_: &mut Surface<Self>) {}
+
+        fn start((): &(), _ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Never>> {
+            ready(Ok(Self))
+        }
+    }
+
+    struct Heard;
+
+    impl Event for Heard {
+        const NAME: &'static str = "heard";
+        const DOC: &'static str = "";
+
+        fn arguments(_: &mut Vec<Argument>, _: &mut Declarations) {}
+
+        fn to_values(&self) -> Vec<Value> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_declared_event_is_emitted() {
+        let mut ctx = Ctx::<Probe>::detached();
+        ctx.declare_events(Some(Arc::new(HashSet::from([TypeId::of::<Heard>()]))));
+        ctx.emit(Heard);
+        assert_eq!(ctx.emitted::<Heard>().count(), 1);
+    }
+
+    #[test]
+    fn a_context_without_a_surface_checks_nothing() {
+        let mut ctx = Ctx::<Probe>::detached();
+        ctx.emit(Heard);
+        assert_eq!(ctx.emitted::<Heard>().count(), 1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "no global declares it")]
+    fn an_undeclared_event_asserts_in_a_debug_build() {
+        let mut ctx = Ctx::<Probe>::detached();
+        ctx.declare_events(Some(Arc::new(HashSet::new())));
+        ctx.emit(Heard);
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn an_undeclared_event_is_warned_of_once() {
+        let mut ctx = Ctx::<Probe>::detached();
+        ctx.declare_events(Some(Arc::new(HashSet::new())));
+        ctx.emit(Heard);
+        ctx.emit(Heard);
+        assert_eq!(ctx.warned.len(), 1);
     }
 }
