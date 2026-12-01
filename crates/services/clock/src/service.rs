@@ -186,6 +186,19 @@ mod tests {
     }
 
     #[test]
+    fn a_call_of_remaining_is_a_query_once_per_end_and_nothing_else_reads() {
+        let definition = Clock::definition();
+        let mut demanded = Demanded::default();
+        for end in [90.5, 90.5, 120.0] {
+            demanded.call("Clock", "remaining", vec![Value::Number(end)], 1.0);
+        }
+        let demand = definition.demand(&demanded, &mut |_| {});
+        let ends: Vec<f64> = demand.queries::<Remaining>().map(|ask| ask.end).collect();
+        assert_eq!(ends, [90.5, 120.0]);
+        assert_eq!(demand.rate(ClockView::NOW), None, "no tick of `now`");
+    }
+
+    #[test]
     fn work_is_a_table_of_needs() {
         for (rate, expected) in [
             (None, vec![]),
