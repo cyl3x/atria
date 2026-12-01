@@ -65,10 +65,10 @@
 //!   its user's display session. logind refuses unless that session is its seat's active one and
 //!   the caller owns it. [`SetBrightness`] rounds to the nearest step of the device in its latest
 //!   state, so the same fraction is the same step whatever the brightness is now.
-//!   [`StepBrightness`] starts from where the device is going (the latest write not yet seen in a
-//!   uevent), so keys in a row add up. The uevent the write causes brings the new value into the
-//!   state. The system bus is connected on the first write. A failed write is logged and the run
-//!   goes on; so is one the bus or logind doesn't answer within 5 s (zbus waits forever by
+//!   [`StepBrightness`] starts from where the device is going (the latest write whose call hasn't
+//!   returned yet), so keys in a row add up. The uevent the write causes brings the new value into
+//!   the state. The system bus is connected on the first write. A failed write is logged and the
+//!   run goes on; so is one the bus or logind doesn't answer within 5 s (zbus waits forever by
 //!   default, and a hung write would hold every later write to its device behind it), and its
 //!   connection is made again for the next write.
 //! - **Recovery:** no device, or no class directory, is no error: the lists are empty until a

@@ -169,6 +169,7 @@ pub struct SystemView {
 /// Sends a signal to a process the user owns. Its attempt (`signal-attempt`) is `busy` while the
 /// signal is sent, then `done`, or `failed`: `not-found` for a process that ended, `not-allowed`
 /// for another user's, `invalid` for an id that isn't one, `failed` with the kernel's message.
+/// Refused at once while the service isn't running.
 #[derive(Debug, Action)]
 #[action(command, no_wait, target = process_id, attempt)]
 pub struct Signal {
@@ -192,7 +193,8 @@ pub struct Disk {
 }
 
 /// The sensors one selector matches, one row each, by device and then sensor number; empty until
-/// the first read. A device that is off is left out, so reading doesn't wake it.
+/// the first read. A sensor that can't be read is left out, and so is a device that is off, so
+/// reading doesn't wake it.
 ///
 /// The selector is `cpu`, the CPU's sensor, found automatically (`coretemp`'s package,
 /// `k10temp`'s or `zenpower`'s `Tdie`, then `Tctl`, `cpu_thermal`); `device/label`, one sensor of

@@ -10,7 +10,7 @@ The screen's and the keyboard's backlights, from the backlight service.
 |---|---|---|---|
 | `available` | `in` | `bool` | Whether the backlights can be read from sysfs; `screens` and `keyboards` are empty while they can't, and while the machine has none. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
-| `screens` | `in` | \[[`BacklightDevice`](BacklightDevice.md)\] | Every screen's backlight, by the kernel's interface type as other tools prefer them (ACPI `firmware`, then `platform`, then the GPU's `raw` register), then by name: the first is the one to show. The `id`s stay while the device exists. |
+| `screens` | `in` | \[[`BacklightDevice`](BacklightDevice.md)\] | Every screen's backlight, by the kernel's interface type as other tools prefer them (ACPI `firmware`, then `platform`, then the GPU's `raw` register, then any other type), then by name: the first is the one to show. The `id`s stay while the device exists. |
 | `has-screen` | `in` | `bool` | Whether `screen` is known: it is meaningful only while this is true. |
 | `screen` | `in` | [`BacklightDevice`](BacklightDevice.md) | The main screen backlight, the first of `screens`: the one to show; meaningful while `has-screen`. |
 | `keyboards` | `in` | \[[`BacklightDevice`](BacklightDevice.md)\] | Every keyboard backlight, by the kernel's name (LEDs of the `leds` class named `…kbd_backlight`), usually none or one. Its brightness has few steps and 0 is a normal state, off. The `id`s stay while the device exists. Empty while `available` is false.<br><br>Kept current only while a counting window reads it. |

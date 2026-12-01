@@ -12,7 +12,7 @@ import { ExecFailureReason } from "@atria/exec.slint";
 
 ## Values
 
-- `failed`: The shell couldn't be started another way, or its end couldn't be waited for.
+- `failed`: The shell couldn't be started for another reason, or its end couldn't be waited for.
 - `unavailable`: The service isn't running, or went away meanwhile.
 - `not-found`: `sh` isn't there.
 - `not-allowed`: `sh` may not be run.

@@ -40,8 +40,8 @@ export global Backlight {
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
     /// Every screen's backlight, by the kernel's interface type as other tools prefer them (ACPI
-    /// `firmware`, then `platform`, then the GPU's `raw` register), then by name: the first is the
-    /// one to show. The `id`s stay while the device exists.
+    /// `firmware`, then `platform`, then the GPU's `raw` register, then any other type), then by
+    /// name: the first is the one to show. The `id`s stay while the device exists.
     in property <[BacklightDevice]> screens;
     /// Whether `screen` is known: it is meaningful only while this is true.
     in property <bool> has-screen;

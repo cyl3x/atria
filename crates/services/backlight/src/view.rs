@@ -27,8 +27,8 @@ pub struct BacklightDevice {
 )]
 pub struct BacklightView {
     /// Every screen's backlight, by the kernel's interface type as other tools prefer them (ACPI
-    /// `firmware`, then `platform`, then the GPU's `raw` register), then by name: the first is the
-    /// one to show. The `id`s stay while the device exists.
+    /// `firmware`, then `platform`, then the GPU's `raw` register, then any other type), then by
+    /// name: the first is the one to show. The `id`s stay while the device exists.
     #[view(key = id)]
     pub screens: Vec<BacklightDevice>,
     /// The main screen backlight, the first of `screens`: the one to show; meaningful while

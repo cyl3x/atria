@@ -29,7 +29,7 @@ export struct ExecResult {
 /// and exited with a code is not a failure: its attempt is `done` and `exit-code` says how it
 /// ended.
 export enum ExecFailureReason {
-    /// The shell couldn't be started another way, or its end couldn't be waited for.
+    /// The shell couldn't be started for another reason, or its end couldn't be waited for.
     failed,
     /// The service isn't running, or went away meanwhile.
     unavailable,

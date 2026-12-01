@@ -821,7 +821,8 @@ impl Network {
     }
 
     /// Samples the counters once for every device asked, and answers each the state shows. A
-    /// device the manager doesn't list, and loopback, stay unanswered; the first is logged once.
+    /// device the manager doesn't list, and loopback, stay unanswered, and are logged once while
+    /// asked.
     fn sample(&mut self, devices: &BTreeSet<InterfaceName>, ctx: &mut Ctx<Self>) {
         self.meter.sample();
         for rates in self.store.traffic(self.meter.rates()) {

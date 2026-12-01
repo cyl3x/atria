@@ -5,7 +5,7 @@ use atria_core::definition::{Action, Query, Shape, failure_reason};
 /// Why a command didn't run: what `Exec.run-attempt` says when it has failed. A command that ran
 /// and exited with a code is not a failure: its attempt is `done` and `exit-code` says how it ended.
 #[failure_reason(
-    failed = "The shell couldn't be started another way, or its end couldn't be waited for.",
+    failed = "The shell couldn't be started for another reason, or its end couldn't be waited for.",
     not_found = "`sh` isn't there.",
     not_allowed = "`sh` may not be run.",
     invalid = "The command is empty."
