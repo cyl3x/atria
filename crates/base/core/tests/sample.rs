@@ -47,6 +47,14 @@ fn a_member_name_a_global_declares_twice_is_refused() {
 }
 
 #[test]
+fn an_action_a_surface_gave_two_handlers_is_refused() {
+    let mut twice = Definition::new("twice");
+    twice.twice = vec!["Ping"];
+    let error = Tables::new([&twice]).err().map(|error| error.to_string());
+    assert_eq!(error.as_deref(), Some("`twice` declares `Ping` twice"));
+}
+
+#[test]
 fn a_missing_generated_file_is_out_of_date() {
     let dir = tempfile::tempdir().unwrap();
     let error = check_generated(&Sample::definition(), dir.path()).unwrap_err();

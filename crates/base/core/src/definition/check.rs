@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Definition, GlobalDef};
 
-/// Why a committed file isn't what the definition generates.
+/// Why a service's definition or its committed files fail the check.
 #[derive(Debug)]
 pub enum GeneratedError {
     /// The file differs from the generated text, or is missing.
@@ -113,7 +113,8 @@ impl std::error::Error for GeneratedError {}
 ///
 /// # Errors
 ///
-/// The first check that fails.
+/// An action the surface gave two handlers, refused before anything is blessed; then the first
+/// check of a global that fails.
 pub fn check_generated(definition: &Definition, dir: &Path) -> Result<(), GeneratedError> {
     if !definition.twice.is_empty() {
         return Err(GeneratedError::TwoHandlers {
