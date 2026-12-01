@@ -13,19 +13,18 @@
 //!   node's new one.
 //! - **Cubic scale:** read `cbrt(linear)`, write `v³`. Volumes set by an action are clamped to
 //!   `0.0..=1.5`, as pavucontrol allows; a NaN is ignored.
-//! - **Writes:** route writes set `save = true`. After a route write the device is read again
-//!   before the next write to it: PipeWire holds the service's requests until the exporting client
-//!   has handled the write, so the sync sent after it returns after the device's info, and when
-//!   that info shows changed routes, after their enumeration too. A write that changed nothing
-//!   brings no info, and the sync alone ends the wait. Meanwhile volume and mute writes queue, the
-//!   latest of each kind kept, and an action that arrives once the device is read replaces the
-//!   value of its kind still queued; a mute compared against routes not read again would be
-//!   skipped wrongly. A request that differs from the route's volume by
-//!   less than its `volumeStep` (in the cubic scale, like the volumes) becomes one step from the
-//!   current volume towards it, clamped to the usual range, so configs that step the volume by 1 %
-//!   still move a headset with 16 levels; a write that then changes no channel by a step (clamped
-//!   at the top) is skipped, and so is one of the value already reported: the device can't
-//!   represent the first, and the second changes nothing. A write to silence is always written.
+//! - **Writes:** route writes set `save = true`. After one, the device is read again before the
+//!   next write to it: PipeWire holds the service's requests until the exporting client has
+//!   handled the write, so the sync sent after it returns after the device's info, and when that
+//!   info shows changed routes, after their enumeration too. A write that changed nothing brings
+//!   no info, and the sync alone ends the wait. Meanwhile volume and mute writes queue, the latest
+//!   of each kind kept: a mute compared against routes not read again would be skipped wrongly.
+//! - **Steps:** a request that differs from the route's volume by less than its `volumeStep` (in
+//!   the cubic scale, like the volumes) becomes one step from the current volume towards it,
+//!   clamped to the usual range, so configs that step the volume by 1 % still move a headset with
+//!   16 levels. A write that then changes no channel by a step (clamped at the top) is skipped, and
+//!   so is one of the value already reported: the device can't represent the first, and the second
+//!   changes nothing. A write to silence is always written.
 
 /// The highest volume an action sets, as pavucontrol and `wpctl set-volume -l 1.5` allow.
 pub(crate) const MAX_VOLUME: f32 = 1.5;

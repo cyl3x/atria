@@ -11,8 +11,7 @@ use crate::state::{Use, UseKind};
 /// An application using a microphone, a camera or a screen capture.
 #[derive(Debug, Clone, PartialEq, Shape)]
 pub struct PrivacyUse {
-    /// The capture stream's node, as a string: it stays while the stream exists, and is the `id`
-    /// of the `AudioStream` of a microphone capture.
+    /// The capture stream's PipeWire node id, as a string; it stays while the stream exists.
     pub id: String,
     /// What is captured.
     pub kind: UseKind,
@@ -25,9 +24,9 @@ pub struct PrivacyUse {
     pub app_id: String,
     /// The source's description, such as `Built-in Microphone`; empty for a screen.
     pub device: String,
-    /// When the capture began, as seconds since the Unix epoch (as `Clock.now`): the moment the
-    /// service first saw the stream linked, which for a capture already running when the service
-    /// started, or restarted, is that start.
+    /// When the capture began, as seconds since the Unix epoch (as `Clock.now`): when the service
+    /// first saw the stream linked. A capture already running when the service starts or restarts
+    /// began then.
     pub start: f64,
 }
 

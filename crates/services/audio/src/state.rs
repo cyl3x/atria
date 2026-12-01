@@ -8,7 +8,7 @@ use atria_core::definition::Shape;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
 
-/// What a [`Device`] is, as the actions name it.
+/// Names the PipeWire node a [`Device`] acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DeviceId {
     /// A sink or source, with its own volume and mute.
@@ -29,7 +29,7 @@ pub enum Direction {
     Input,
 }
 
-/// What a sink or source is, from its form factor and icon (`kind.rs` has the mapping).
+/// What a sink or source is, from its form factor and icon.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Shape)]
 #[shape(name = "AudioDeviceKind")]
 pub enum DeviceKind {
@@ -41,7 +41,7 @@ pub enum DeviceKind {
     /// Headphones with a microphone, input and output of one device: form factor `headset`,
     /// `hands-free` or `handset`.
     Headset,
-    /// An `HDMI` or `DisplayPort` output: form factor `tv`, or an icon that names one.
+    /// An `HDMI` or `DisplayPort` device: form factor `tv`, or an icon that names one.
     Hdmi,
     /// A microphone: an input of form factor `microphone` or `webcam`, or of `internal`, `speaker`,
     /// `hifi`, `car`, `portable` or `computer`.
@@ -182,8 +182,8 @@ pub struct Use {
     pub pid: Option<u32>,
     /// The source's description, such as `Built-in Microphone`; empty for a screen.
     pub device: String,
-    /// When the service first saw the stream linked; for a capture that was there before, when the
-    /// service, or its last restart, first saw it.
+    /// When the service first saw the stream linked. A capture already running when the service
+    /// starts or restarts began then.
     pub started_at: SystemTime,
 }
 

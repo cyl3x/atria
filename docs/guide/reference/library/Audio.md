@@ -14,18 +14,18 @@ audio service on PipeWire.
 | `devices` | `in` | \[[`AudioDevice`](AudioDevice.md)\] | Every output, then every input, each sorted by node name; the ids stay put. Reading it makes every device's volume, mute, kind, profile, ports and plugged state known, which only the defaults have otherwise.<br><br>Kept current only while a counting window reads it. |
 | `has-sink` | `in` | `bool` | Whether PipeWire names a default output that exists and whose volume is known. |
 | `sink` | `in` | [`AudioDevice`](AudioDevice.md) | PipeWire's default output, a copy of its row of `devices`; meaningful while `has-sink`. |
-| `has-source` | `in` | `bool` | Whether `source` is known: it is meaningful only while this is true. |
-| `source` | `in` | [`AudioDevice`](AudioDevice.md) | PipeWire's default input, likewise; meaningful while `has-source`. |
+| `has-source` | `in` | `bool` | Whether PipeWire names a default input that exists and whose volume is known. |
+| `source` | `in` | [`AudioDevice`](AudioDevice.md) | PipeWire's default input, a copy of its row of `devices`; meaningful while `has-source`. |
 | `streams` | `in` | \[[`AudioStream`](AudioStream.md)\] | The applications playing, and the applications recording from a microphone or another source (not a sink's monitor); oldest first.<br><br>Kept current only while a counting window reads it. |
 
 ## Actions
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set-volume(node-id: string, volume: float)` | setter on `node-id` | Sets the volume of a device or stream, absolute, as a fraction like `AudioDevice.volume`: 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their balance. A NaN is ignored, and so is a node that isn't known. A newer value for a node replaces one that waits. |
-| `callback set-muted(node-id: string, muted: bool)` | setter on `node-id` | Mutes or unmutes a device or stream; the volume stays. A node that isn't known is ignored. A newer value for a node replaces one that waits. |
-| `callback set-default(device-id: string)` | setter | Chooses a device as the default of its direction, as `wpctl set-default` does; `sink` or `source` follows once PipeWire has made the change. Ignored for a stream and for a monitor. |
-| `callback set-port(device-id: string, port-id: string)` | setter on `device-id` | Switches a device to one of its ports, such as from the speakers to the headphones, and PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows once PipeWire has made the change. The port keeps the volume and mute it has. A device or port that isn't listed, the port in use, an unplugged port, and a device whose ports are read again are ignored. |
+| `callback set-volume(node-id: string, volume: float)` | setter on `node-id` | Sets the volume of the device or stream `node-id` to `volume`, a fraction like `AudioDevice.volume`: 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their balance. A `volume` that isn't a number is ignored, and so is a `node-id` that isn't known. A newer value for a node replaces one that waits. |
+| `callback set-muted(node-id: string, muted: bool)` | setter on `node-id` | Mutes or unmutes the device or stream `node-id`; the volume stays. A `node-id` that isn't known is ignored. A newer value for a node replaces one that waits. |
+| `callback set-default(device-id: string)` | setter | Chooses the device `device-id` as the default of its direction, as `wpctl set-default` does; `sink` or `source` follows once PipeWire has made the change. Ignored for a stream and for a monitor. |
+| `callback set-port(device-id: string, port-id: string)` | setter on `device-id` | Switches the device `device-id` to its port `port-id`, such as from the speakers to the headphones, and PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows once PipeWire has made the change. The port keeps the volume and mute it has. A device or port that isn't listed, the port in use, an unplugged port, and a device whose ports are read again are ignored. |
 
 ## Events
 

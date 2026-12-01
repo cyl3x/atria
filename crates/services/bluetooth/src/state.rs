@@ -30,6 +30,10 @@ impl FromStr for Address {
     type Err = Error;
 
     /// Parses six two-digit hexadecimal bytes separated by colons, in either case.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidAddress`] for any other text.
     fn from_str(text: &str) -> Result<Self, Error> {
         let invalid = || Error::InvalidAddress(text.to_owned());
         let mut bytes = [0; 6];

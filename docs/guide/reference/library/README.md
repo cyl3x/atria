@@ -20,7 +20,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## audio.slint
 
 - [`AudioDirection`](AudioDirection.md): Whether a node plays or records.
-- [`AudioDeviceKind`](AudioDeviceKind.md): What a sink or source is, from its form factor and icon (`kind.rs` has the mapping).
+- [`AudioDeviceKind`](AudioDeviceKind.md): What a sink or source is, from its form factor and icon.
 - [`AudioBus`](AudioBus.md): How a sink or source is connected, from `device.bus`.
 - [`AudioPort`](AudioPort.md): One of a sink's or source's ports, such as headphones or speakers: a route of its sound card that can serve it.
 - [`AudioDevice`](AudioDevice.md): A sink or source.
