@@ -26,8 +26,9 @@ Each record states a decision, the context it answers, what it costs and rules o
 | 0011 | [Every D-Bus client shares one property mirror; test fakes are our own](decisions/0011-shared-dbus-mirror.md) | One cache of D-Bus properties serves every client. |
 | 0012 | [A lease is a temporary override that restores only what it changed and survives a restart](decisions/0012-leases.md) | Temporary overrides that never overwrite someone else's change. |
 | 0013 | [Work that can hang or leak runs in a helper process the service can kill, only while used](decisions/0013-killable-helper-processes.md) | Unbounded evaluation runs in a process that can be killed. |
-| 0024 | [One `Compositor` global with a backend per compositor; what is specific keeps the compositor's name](decisions/0024-compositor-backend-per-compositor.md) | One shape for windows and workspaces on every compositor. |
-| 0025 | [The portable Wayland protocol globals are one service on a connection of their own, bound only while used](decisions/0025-portable-protocol-globals.md) | Eight globals behind one connection, bound only while used. |
+| 0024 | [One `Compositor` global with a backend per compositor; what is specific keeps the compositor's name](decisions/0024-compositor-backend-per-compositor.md) | One shape for windows and workspaces on every compositor (amended by 0046). |
+| 0025 | [The portable Wayland protocol globals are one service on a connection of their own, bound only while used](decisions/0025-portable-protocol-globals.md) | Eight globals behind one connection, bound only while used (amended by 0046). |
+| 0046 | [The protocols service backs `Compositor` where no IPC compositor answers](decisions/0046-protocols-back-compositor.md) | The fourth `Compositor` backend; `Workspaces` goes. |
 | 0026 | [Capture is one job at a time in shared memory, scaled and encoded off the runtime; the screenshot tool is a config](decisions/0026-capture-one-job.md) | How frames are taken, scaled and kept. |
 
 ## The config model
