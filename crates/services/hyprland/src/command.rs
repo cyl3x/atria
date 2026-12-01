@@ -1,10 +1,11 @@
 //! The `dispatch` requests the `Compositor` commands become. Hyprland 0.55 and later can be
 //! configured in Lua, and 0.57 only is: `dispatch` then evaluates its argument as `hl.dispatch(…)`.
-//! Before that, and with a hyprlang config, it takes a dispatcher and its argument. Nothing the
-//! config sends is written into a request: a command names a window or workspace the latest state
-//! lists, and the request is built from what Hyprland reported about it. The one exception is a
-//! workspace number no workspace has yet, which Hyprland makes when it is shown or moved to: the
-//! request holds the number parsed from the id, never its text.
+//! Before that, and with a hyprlang config, it takes a dispatcher and its argument. A `Compositor`
+//! command names a window or workspace the latest state lists, and the request is built from what
+//! Hyprland reported about it, not from the config's text. The exception is a workspace number no
+//! workspace has yet, which Hyprland makes when it is shown or moved to: the request holds the
+//! number parsed from the id, never its text. `dispatch` and the special workspaces' names are the
+//! config's own text.
 
 use atria_compositor::WorkspaceId;
 
@@ -83,7 +84,7 @@ fn selector_text(workspace: &Selector) -> Option<String> {
 
 /// The request that shows the workspace on its monitor and focuses it; `None` for a name no
 /// request holds: with a control character (it would end the request), or, to a dispatcher, with
-/// spaces at its end (Hyprland trims the argument, which names another workspace).
+/// spaces at either end (Hyprland trims the argument, which names another workspace).
 pub(crate) fn activate_workspace(syntax: Syntax, workspace: &Selector) -> Option<String> {
     let selector = selector_text(workspace)?;
     match syntax {
@@ -119,7 +120,7 @@ pub(crate) fn move_to_workspace(
 /// A special workspace's name as a request can hold it; `None` for an empty one (Hyprland reads
 /// that as its default special workspace, which is no name a config gave) and one with a control
 /// character, which would end the request. A dispatcher can't take one with a comma (it
-/// separates the window in `movetoworkspacesilent`) or spaces at its end (Hyprland trims it).
+/// separates the window in `movetoworkspacesilent`) or spaces at either end (Hyprland trims it).
 fn special_name(syntax: Syntax, name: &str) -> Option<&str> {
     let holdable = !name.is_empty() && !name.chars().any(char::is_control);
     let for_syntax = match syntax {

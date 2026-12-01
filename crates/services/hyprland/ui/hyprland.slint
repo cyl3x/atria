@@ -19,7 +19,7 @@ export enum HyprlandLanguage {
 
 /// A window of a special workspace.
 export struct HyprlandWindow {
-    /// The same id as in `Compositor.windows` and `Toplevels` (`stableId`).
+    /// The same id as in `Compositor.windows` and `Toplevels`.
     id: string,
     /// The app id, or the X11 class; empty when it has neither.
     app-id: string,
@@ -49,7 +49,7 @@ export global Hyprland {
     in property <bool> available;
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
-    /// What `dispatch` takes.
+    /// The language `dispatch` takes.
     in property <HyprlandLanguage> language;
     /// The submap the keyboard is in, such as `resize`; empty in the default one.
     in property <string> submap;
