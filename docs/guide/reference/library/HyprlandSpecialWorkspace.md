@@ -14,5 +14,6 @@ import { HyprlandSpecialWorkspace } from "@atria/hyprland.slint";
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Its name without `special:`, such as `scratch`. |
-| `monitor` | `string` | The monitor it is shown on; empty while it is hidden. |
+| `output` | `string` | The output it is shown on; empty while it is hidden. |
+| `shown` | `bool` | Whether an output shows it. |
 | `windows` | \[[`HyprlandWindow`](HyprlandWindow.md)\] | Its windows, the most recently focused first. |

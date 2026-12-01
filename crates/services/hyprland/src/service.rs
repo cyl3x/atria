@@ -257,7 +257,7 @@ impl Hyprland {
         let shown_now = snapshot
             .special
             .iter()
-            .any(|row| row.id == name && !row.monitor.is_empty());
+            .any(|row| row.id == name && row.shown);
         if shown_now == shown {
             debug!(?name, shown, "dropped: the special workspace is as wanted");
             return Ok(());

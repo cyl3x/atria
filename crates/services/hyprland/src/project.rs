@@ -416,13 +416,15 @@ fn special_workspaces(
             row.windows.push(window);
         } else {
             let own = Identity::Special(key.clone());
+            let output = monitors
+                .iter()
+                .find(|view| view.special.as_ref() == Some(&own))
+                .map(|view| view.monitor.name.clone())
+                .unwrap_or_default();
             rows.push(HyprlandSpecialWorkspace {
                 id: name.to_owned(),
-                monitor: monitors
-                    .iter()
-                    .find(|view| view.special.as_ref() == Some(&own))
-                    .map(|view| view.monitor.name.clone())
-                    .unwrap_or_default(),
+                shown: !output.is_empty(),
+                output,
                 windows: vec![window],
             });
         }
@@ -434,7 +436,8 @@ fn special_workspaces(
             if !rows.iter().any(|row| row.id == name) {
                 rows.push(HyprlandSpecialWorkspace {
                     id: name.to_owned(),
-                    monitor: view.monitor.name.clone(),
+                    output: view.monitor.name.clone(),
+                    shown: true,
                     windows: Vec::new(),
                 });
             }
@@ -1010,7 +1013,7 @@ mod tests {
             let rows = scene.project(&HashSet::new()).special;
             assert_eq!(rows.len(), 1);
             assert_eq!(
-                (rows[0].id.as_str(), rows[0].monitor.as_str()),
+                (rows[0].id.as_str(), rows[0].output.as_str()),
                 ("scratch", "DP-1")
             );
             assert_eq!(rows[0].windows.len(), 0);
