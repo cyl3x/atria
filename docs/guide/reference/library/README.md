@@ -213,6 +213,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
 - [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
 
+## niri.slint
+
+- [`Niri`](Niri.md): What only niri has: the overview and raw actions.
+
 ## notifications.slint
 
 - [`NotificationAction`](NotificationAction.md): A button of a notification: invoking it tells the application `id`.

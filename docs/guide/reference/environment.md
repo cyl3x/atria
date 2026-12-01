@@ -24,7 +24,7 @@ The environment variables the shell reads and the files it keeps. A test checks 
 | `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `XDG_CURRENT_DESKTOP` | The `Applications` service: the desktop entries it reads and the `OnlyShowIn` and `NotShowIn` filter. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | The locale of application names and of polkit's messages: the first one set. |
 | `XKB_CONFIG_ROOT` | The xkb directory whose `rules/evdev.xml` gives the `Compositor` service its layout ids, before the one compiled in and the usual paths. |
-| `SWAYSOCK`, `HYPRLAND_INSTANCE_SIGNATURE` | Where the `Sway` and `Hyprland` services find their compositor. |
+| `SWAYSOCK`, `HYPRLAND_INSTANCE_SIGNATURE`, `NIRI_SOCKET` | Where the `Sway`, `Hyprland` and `Niri` services find their compositor. |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | The buses, as every D-Bus program finds them. |
 | `NOTIFY_SOCKET`, `JOURNAL_STREAM` | systemd's: the watchdog the shell arms while the session is locked, and logging to the journal instead of stderr. |
 
@@ -42,4 +42,4 @@ The environment variables the shell reads and the files it keeps. A test checks 
 
 ## Test hooks
 
-The `ATRIA_TEST_…` variables, and `ATRIA_HYPRLAND` and `ATRIA_LABWC`, are for the tests and the private headless session only: [testing](../../testing.md#test-hooks) lists them.
+The `ATRIA_TEST_…` variables, and `ATRIA_HYPRLAND`, `ATRIA_NIRI` and `ATRIA_LABWC`, are for the tests and the private headless session only: [testing](../../testing.md#test-hooks) lists them.

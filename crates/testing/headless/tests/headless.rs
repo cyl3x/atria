@@ -464,12 +464,51 @@ fn a_hyprland_start_that_fails_leaves_nothing() {
         assert!(!output.status.success());
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
-    assert!(error.contains("Hyprland's sandbox exited, see "), "{error}");
+    assert!(error.contains("the sandbox exited, see "), "{error}");
     let started = Session::new(root.join("atria-headless"), "t").expect("session");
     assert!(started.pids().is_empty(), "{:?}", started.pids());
     // the short runtime directory went with it
     let short = fs::read_to_string(started.dir().join("short-runtime"));
     assert!(short.is_err(), "{short:?}");
+}
+
+#[test]
+#[ignore = "end-to-end: starts sessions of its own (docs/testing.md)"]
+fn a_niri_start_that_fails_leaves_nothing() {
+    let has_node = fs::read_dir("/dev/dri").is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
+    });
+    if !has_node
+        || Command::new("unshare")
+            .args(["--user", "--map-root-user", "true"])
+            .status()
+            .is_err()
+    {
+        return;
+    }
+    let session = session("t");
+    let root = session.root();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).expect("mkdir");
+    // compositors that exit: the sandbox runs them, and its stack finds no socket
+    let niri = script(&bin, "niri", "exit 1");
+    let labwc = script(&bin, "labwc", "exit 1");
+    let output = Command::new(env!("CARGO_BIN_EXE_headless"))
+        .args(["-n", "t", "start", "--niri"])
+        .env("XDG_RUNTIME_DIR", root)
+        .env("ATRIA_NIRI", &niri)
+        .env("ATRIA_LABWC", &labwc)
+        .env("PATH", path_with(&bin))
+        .output()
+        .expect("headless");
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("the sandbox exited, see "), "{error}");
+    let started = Session::new(root.join("atria-headless"), "t").expect("session");
+    assert!(started.pids().is_empty(), "{:?}", started.pids());
+    assert!(!started.dir().join("short-runtime").exists());
 }
 
 #[test]

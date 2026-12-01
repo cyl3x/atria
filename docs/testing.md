@@ -119,7 +119,7 @@ A private sway that nothing on the user's desktop can see, for screenshots, inpu
 
 | Command | Does |
 |---|---|
-| `start [--scale S] [--outputs N] [--gpu [NODE]] [--hyprland]` | sway (or [Hyprland](#hyprland)) with the headless backend and the pixman renderer, N outputs of 1920×1080 at scale S (default 1 and 1), no Xwayland, and PipeWire. `--gpu` renders sway on a GPU render node with the GLES renderer: clients get that device's dmabuf feedback and Mesa loads the real driver, not llvmpipe, for memory and power numbers that match a desktop. Still offscreen. |
+| `start [--scale S] [--outputs N] [--gpu [NODE]] [--hyprland \| --niri]` | sway (or [Hyprland](#hyprland), or [niri](#niri)) with the headless backend and the pixman renderer, N outputs of 1920×1080 at scale S (default 1 and 1), no Xwayland, and PipeWire. `--gpu` renders sway on a GPU render node with the GLES renderer: clients get that device's dmabuf feedback and Mesa loads the real driver, not llvmpipe, for memory and power numbers that match a desktop. Still offscreen. |
 | `stop` | ends the clients (SIGTERM, 5 s at most, then SIGKILL), then the rest; keeps logs and artefacts |
 | `list`, `status` | every session; the display, outputs and processes of one |
 | `run CMD…`, `spawn CMD…` | run inside the session, in the foreground or in the background with a log in `log/<cmd>.log` |
@@ -165,8 +165,18 @@ Each keeps the session off the live desktop:
 
 - **Keyboard layouts:** the config and the virtual keyboard both have `us,de` (`ATRIA_TEST_KEYBOARD_LAYOUTS`, in the session's `env`): Hyprland keeps the keymap a keyboard uploads, and a switch needs two. Typing uses the first; a sway session stays on `us`.
 - **Fakes** run the same, and none needs sway; no test drives the pad's desktop mode there.
-- **The sandbox:** Hyprland and labwc run only in user, mount and PID namespaces with a fresh `/dev` and a private HOME; the crate's `hyprland-sandbox.sh` checks each and refuses to start when one fails, and the runtime directory is a short `/tmp/ahy.XXXXXX`. labwc is the parent because aquamarine binds `xdg_wm_base` at version 6 whatever the parent offers, which sway 1.12 (5) kills.
+- **The sandbox:** Hyprland and labwc run only in user, mount and PID namespaces with a fresh `/dev` and a private HOME; the crate's `sandbox.sh` checks each and refuses to start when one fails, and the runtime directory is a short `/tmp/ahy.XXXXXX`. labwc is the parent because aquamarine binds `xdg_wm_base` at version 6 whatever the parent offers, which sway 1.12 (5) kills.
 - **Not covered:** Hyprland before 0.57.1 (0.54 is the stated minimum), and `keep_outputs`' scale and power.
+
+### niri
+
+`headless start --niri` makes niri 26.04 the compositor, nested in the same sandboxed labwc as Hyprland; buses, PipeWire, fakes, `input` and `shot` are as for sway. `ATRIA_NIRI` and `ATRIA_LABWC` name the binaries, else `PATH`. niri nested has one output (`winit`, the size of its parent's window), so `--outputs` must be 1; `--scale` sets that output's scale. `Session::compositor()` says `Niri` from the session's `NIRI_SOCKET`; the kit's `Compositor` has `Niri` too. `Session::niri(args)` runs `niri msg`; the kit reads outputs, workspaces and windows from it, and `bind`, `create_output`, `unplug_output`, `swaymsg` and `freeze_compositor` fail with a message there. The tests are `niri::` in the runtime's suite (`just test niri`), skipped in another session: windows, workspaces, every action, keyboard layouts, the overview, `Niri.action` and a stale `NIRI_SOCKET`.
+
+- **Backend:** niri picks the winit backend when `WAYLAND_DISPLAY`, `WAYLAND_SOCKET` or `DISPLAY` is set and the TTY backend (libseat, DRM) otherwise; there is no fallback from one to the other. The stack script never passes `--session`, which removes those variables. It runs inside the Hyprland sandbox all the same.
+- **Tiled windows** have no position in niri 26.04, so the kit places a tiled one at 0,0; only a floating window's geometry is checked.
+- **Layout ids** (`us`, `de`) need the xkb registry on the machine: `XKB_CONFIG_ROOT` names one where the machine has none.
+- **Config:** `niri.kdl` in the session: `us,de` layouts, no animations, no hot corners, no startup overlay.
+- **Recordings:** `crates/services/niri/tests/fixtures/` has niri 26.04's replies and event lines from a nested session (three windows on two workspaces, one floating), which the service's tests replay: `reply-*.json` are raw replies, `events-*.jsonl` the lines of an `EventStream` connection after each action. `crates/testing/headless/fixtures/niri/reply-outputs.json` is the one the kit reads.
 
 ### Fake services
 
@@ -198,7 +208,8 @@ The `ATRIA_TEST_…` variables are for the tests and the private [headless sessi
 |---|---|
 | `ATRIA_TEST_MODE` | `1` starts the shell in test mode, where the `elements`, `activate` and `tap` requests of the [IPC](guide/reference/ipc.md) work. |
 | `ATRIA_TEST_HEADLESS` | Names the headless session. Set, it keeps the `Pad` service off unless `ATRIA_TEST_PAD_CONTROLLERS` is set and the Wayland display is the session's. |
-| `ATRIA_TEST_COMPOSITOR` | `1` on the processes of a Hyprland session's compositors (the sandbox, labwc, Hyprland): `headless stop` ends them after the session's clients. |
+| `ATRIA_TEST_COMPOSITOR` | `1` on the processes of a nested session's compositors (the sandbox, labwc, Hyprland or niri): `headless stop` ends them after the session's clients. |
+| `ATRIA_TEST_NIRI` | Written by `headless start --niri` into the session's record: the niri binary, which the session's IPC calls run as `niri msg`. |
 | `ATRIA_TEST_HYPRCTL` | Written by `headless start --hyprland` into the session's record: the `hyprctl` beside the session's Hyprland, which the e2e kit runs. |
 | `ATRIA_TEST_BACKLIGHT_SYSFS` | Replaces `/sys/class/backlight`, the backlight devices. |
 | `ATRIA_TEST_BACKLIGHT_UEVENTS` | Replaces the kernel's uevents, as a Unix socket. |
@@ -219,7 +230,8 @@ The `ATRIA_TEST_…` variables are for the tests and the private [headless sessi
 | `ATRIA_TEST_ICONS_CWD_PROBE` | Marks the child process of an `Icons` test that checks the working directory is never searched for icons. |
 | `ATRIA_TEST_ICONS_INHERITS_PROBE` | Marks the child process of an `Icons` test that checks a theme inherited at the second level is searched; holds the icon's expected path. |
 | `ATRIA_HYPRLAND` | The Hyprland binary of the test session; without it, `Hyprland` on the `PATH` ([Hyprland](#hyprland)). |
-| `ATRIA_LABWC` | The labwc binary Hyprland of the test session nests in; without it, `labwc` on the `PATH`. |
+| `ATRIA_NIRI` | The niri binary of the test session; without it, `niri` on the `PATH` ([niri](#niri)). |
+| `ATRIA_LABWC` | The labwc binary Hyprland or niri of the test session nests in; without it, `labwc` on the `PATH`. |
 
 ## End-to-end tests
 

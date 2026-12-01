@@ -9,9 +9,9 @@ The Wayland protocols give a bar its toplevels, workspaces, idle and outputs on 
 ## Decision
 
 - One `Compositor` global has one shape everywhere: `windows` (id, app id, title, workspace, output, focused, urgent, floating, fullscreen, geometry), `workspaces` with their front window, keyboard layouts, and actions to focus, close, move, fullscreen and switch workspaces.
-- `atria-compositor` defines the shape and the commands; a backend crate (`atria-sway`, `atria-hyprland`) projects its compositor's state to it. The runtime registers the service of the session's compositor: Hyprland's when its instance is live, sway's otherwise. Where none answers, the global is unavailable with its reason.
+- `atria-compositor` defines the shape and the commands; a backend crate (`atria-sway`, `atria-hyprland`, `atria-niri`) projects its compositor's state to it. The runtime registers the service of the session's compositor: Hyprland's when its instance is live, niri's when its socket is, sway's otherwise. Where none answers, the global is unavailable with its reason.
 - Each backend speaks its compositor's IPC with a small client of its own on the services runtime, with one connection for requests and one for events, so no hidden runtime or thread starts.
-- What only one compositor has keeps its name: `Sway` keeps the scratchpad, binding modes and marks.
+- What only one compositor has keeps its name: `Sway` keeps the scratchpad, binding modes and marks, `Niri` the overview.
 - Ids are strings, so each compositor keeps its own; a window's id is its `ext-foreign-toplevel-list` identifier where the compositor gives one.
 
 ## Consequences

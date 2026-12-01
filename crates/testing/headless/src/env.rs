@@ -10,10 +10,11 @@ use crate::compositor::Compositor;
 /// Variables of the live desktop: services the buses start inherit them, and a portal once drew
 /// file choosers on the user's screen. `JOURNAL_STREAM` is the live session's journal, where a log
 /// file is wanted.
-const LIVE: [&str; 5] = [
+const LIVE: [&str; 6] = [
     "WAYLAND_DISPLAY",
     "SWAYSOCK",
     "I3SOCK",
+    "NIRI_SOCKET",
     "DISPLAY",
     "JOURNAL_STREAM",
 ];
@@ -211,6 +212,7 @@ mod tests {
             "WAYLAND_DISPLAY",
             "SWAYSOCK",
             "I3SOCK",
+            "NIRI_SOCKET",
             "DISPLAY",
             "JOURNAL_STREAM",
             "PIPEWIRE_CONFIG_NAME",
@@ -272,6 +274,23 @@ mod tests {
         assert_eq!(
             text(env.get("DBUS_SESSION_BUS_ADDRESS")).as_deref(),
             Some("unix:path=/r/t/runtime/bus")
+        );
+    }
+
+    #[test]
+    fn niri_says_so_and_runs_in_a_short_runtime_directory() {
+        let env = Environment::services(
+            Path::new("/r/t"),
+            Compositor::Niri,
+            Some(Path::new("/tmp/ahy.abc123")),
+        );
+        assert_eq!(
+            text(env.get("XDG_CURRENT_DESKTOP")).as_deref(),
+            Some("niri")
+        );
+        assert_eq!(
+            text(env.get("XDG_RUNTIME_DIR")).as_deref(),
+            Some("/tmp/ahy.abc123")
         );
     }
 

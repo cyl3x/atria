@@ -34,13 +34,13 @@ pub struct KeyboardLayout {
 
 /// A window's identifier: its `ext-foreign-toplevel-list` identifier where the compositor gives
 /// one, so it equals `Toplevel.id`; otherwise the backend's own id, prefixed so that it can't
-/// collide with one (sway: `sway:<container id>`), which never matches a `Toplevel`.
+/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), which never matches a `Toplevel`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WindowId(pub String);
 
 /// A workspace's identifier: what [`Command::ActivateWorkspace`] takes and [`Window::workspace`]
 /// holds. Sway: its name. Hyprland: its number as text, or `name:NAME` for a workspace that has
-/// only a name.
+/// only a name. niri: its id as text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WorkspaceId(pub String);
 
