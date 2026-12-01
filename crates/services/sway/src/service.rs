@@ -1,14 +1,12 @@
-//! The [`Sway`] service, an actor: one connection for requests and one for events, the state
-//! rebuilt from sway's replies when an event makes them stale, commands, and the bindings meant
-//! for the shell.
+//! The [`Sway`] service: sway's IPC over one connection for requests and one for events, the
+//! commands as actions, and the bindings meant for the shell.
 //!
 //! **What it follows:** the workspaces, outputs, mode and inputs always, and the window history
 //! from the focus events, which reads nothing. The tree, which the windows and the scratchpad
 //! are made of, is read and followed only while a window reads one of them.
 //!
-//! **What holds the actor up:** a stale reply is read again on the actor, a few requests over
-//! sway's local socket, and a command is a request too; events and actions wait for them. Both
-//! end with the connection when sway goes.
+//! **What holds the actor up:** reading a stale reply again (a few requests over sway's socket)
+//! and a command; events and actions wait for them. Both end the run when sway goes.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,8 +17,7 @@ use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorView, FrontOf, MoveToWorkspace, SetFloating,
     SetFullscreen, SetKeyboardLayout, WindowsOf,
 };
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::Ui;
 use tokio::sync::OnceCell;
 use tracing::{debug, warn};
@@ -100,9 +97,10 @@ impl SwayConfig {
 /// `Compositor` global from them. Then it reads again what each event made stale and runs the
 /// commands. Fails with:
 ///
-/// - [`Error::NotConfigured`] without a socket, [`Error::Connect`] when the socket is missing and
-///   [`Error::Shutdown`] when sway announces its exit: unavailable until the socket is created
-///   again;
+/// - [`Error::NotConfigured`] without a socket: unavailable for good;
+/// - [`Error::Connect`] when the socket is missing and [`Error::Shutdown`] when sway announces its
+///   exit: unavailable until the socket is created again, retried after a backoff when its
+///   directory is missing;
 /// - every other error, such as a socket that refuses connections or has a full backlog, a
 ///   broken connection, or a reply that doesn't parse: a restart after a backoff.
 ///
@@ -124,12 +122,31 @@ impl std::fmt::Debug for Sway {
     }
 }
 
-#[service(
-    state = SwayState,
-    global(view = SwayView),
-    global(view = CompositorView, functions(WindowsOf, FrontOf))
-)]
-impl Sway {
+impl Service for Sway {
+    const NAME: &'static str = "sway";
+    type Config = SwayConfig;
+    type State = SwayState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<SwayView>()
+            .action(Self::run)
+            .action(Self::refresh);
+        surface
+            .global::<CompositorView>()
+            .action(Self::activate)
+            .action(Self::close)
+            .action(Self::activate_workspace)
+            .action(Self::move_to_workspace)
+            .action(Self::set_floating)
+            .action(Self::set_fullscreen)
+            .action(Self::set_keyboard_layout)
+            .function::<WindowsOf, _>()
+            .function::<FrontOf, _>();
+        surface.internal(Self::zones_applied);
+    }
+
     async fn start(config: &SwayConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let socket = config.socket.as_deref().ok_or(Error::NotConfigured)?;
         let registry = Registry::shared(&config.registry).await;
@@ -152,89 +169,79 @@ impl Sway {
     }
 
     /// The events, always: the focused output and the bindings are the runtime's whatever a
-    /// window reads. The tree is read once when a window reads the windows or the scratchpad, or calls
-    /// `windows-of` or `front-of`, and followed while one does.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// window reads. The tree is read once when a window reads the windows or the scratchpad, or
+    /// calls `windows-of` or `front-of`, and followed while one does.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
+        work.poll(
             "events",
             |sway: &mut Self, cx: &mut Context<'_>| sway.events.poll_frame(cx),
             Self::event,
         );
-        if demand.reads(CompositorView::WINDOWS) || demand.reads(SwayView::SCRATCHPAD) {
-            work.held("windows", Self::follow_windows, Self::unfollow_windows);
+        if needs.reads(CompositorView::WINDOWS) || needs.reads(SwayView::SCRATCHPAD) {
+            work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }
         work
     }
 
-    async fn wait_for_backend(config: &SwayConfig, _cause: &Error) -> Result<(), Error> {
-        let Some(socket) = &config.socket else {
+    /// A missing directory is no reason to give up: it is retried after a backoff, as a refused
+    /// connection is.
+    fn retry_when(config: &SwayConfig, _cause: &Error) -> RetryWhen {
+        match &config.socket {
+            Some(socket) => {
+                let socket = socket.clone();
+                RetryWhen::from_future(async move { atria_core::wait_for_socket(&socket).await })
+            }
             // `SWAYSOCK` doesn't change under a running shell
-            return std::future::pending().await;
-        };
-        atria_core::wait_for_socket(socket)
-            .await
-            .map_err(|source| Error::Watch {
-                path: socket.clone(),
-                source,
-            })
+            None => RetryWhen::never(),
+        }
     }
+}
 
+impl Sway {
     /// Runs a sway command as written, as `swaymsg` would. Such commands (`layout tabbed`, a
     /// resize, gaps) change the tree without an event, so it is read again.
-    #[action]
     async fn run(&mut self, Run { command }: Run, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.execute(&command).await?;
         self.read_again(Stale::TREE, ctx).await
     }
 
-    #[action]
     async fn refresh(&mut self, _: Refresh, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.read_again(Stale::LAYOUT, ctx).await
     }
 
-    #[action(internal)]
     async fn zones_applied(&mut self, _: ZonesApplied, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.read_again(Stale::LAYOUT, ctx).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate(&mut self, action: Activate) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn close(&mut self, action: Close) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate_workspace(&mut self, action: ActivateWorkspace) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn move_to_workspace(&mut self, action: MoveToWorkspace) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_floating(&mut self, action: SetFloating) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_fullscreen(&mut self, action: SetFullscreen) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_keyboard_layout(&mut self, action: SetKeyboardLayout) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
-}
 
-impl Sway {
     /// A window reads the windows: the tree is read, and followed from now on.
     async fn follow_windows(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.replies.tree = self.requests.tree().await?;
@@ -555,8 +562,6 @@ impl Replies {
 mod tests {
     use std::sync::Mutex;
 
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::PropertyId;
     use tokio::net::UnixStream;
 
     use super::*;
@@ -596,39 +601,36 @@ mod tests {
         }
     }
 
-    fn reading(properties: &[PropertyId]) -> DemandOf<Sway> {
-        let mut demand = Demand::default();
-        for property in properties {
-            demand = demand.read(*property);
-        }
-        demand
-    }
-
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand() {
+    async fn work_is_a_table_of_needs() {
         let sway = idle(TREE, Arc::new(|_| {}));
         let events = "events".to_owned();
         let windows = "windows[()](held, ())".to_owned();
         let cases = [
             // the events follow the backend: the same with nothing read, asked or placed
-            (reading(&[]), vec![events.clone()]),
+            (Needs::default(), vec![events.clone()]),
             (
-                reading(&[CompositorView::WINDOWS]),
+                Needs::default().read(CompositorView::WINDOWS),
                 vec![events.clone(), windows.clone()],
             ),
             // the workspace rows hold nothing of the tree
-            (reading(&[CompositorView::WORKSPACES]), vec![events.clone()]),
             (
-                reading(&[SwayView::SCRATCHPAD]),
+                Needs::default().read(CompositorView::WORKSPACES),
+                vec![events.clone()],
+            ),
+            (
+                Needs::default().read(SwayView::SCRATCHPAD),
                 vec![events.clone(), windows.clone()],
             ),
             (
-                reading(&[CompositorView::WINDOWS, CompositorView::WORKSPACES]),
+                Needs::default()
+                    .read(CompositorView::WINDOWS)
+                    .read(CompositorView::WORKSPACES),
                 vec![events, windows],
             ),
         ];
-        for (demand, expected) in cases {
-            assert_eq!(sway.work_for(&demand).described(), expected);
+        for (needs, expected) in cases {
+            assert_eq!(sway.work(&needs).described(), expected);
         }
     }
 

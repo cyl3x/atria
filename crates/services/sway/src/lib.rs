@@ -86,8 +86,8 @@
 //!   when the zone of one of the shell's own windows takes effect. A command sway refuses is
 //!   logged and doesn't end the run.
 //! - **Recovery:** a missing socket and sway's `shutdown` event are unavailable;
-//!   `wait_for_backend` watches the socket's directory with inotify and resolves once the socket
-//!   exists. Every other failure is a retry, connecting included: a socket that exists has no event
+//!   the service watches the socket's directory with inotify and starts again once the socket
+//!   exists; a directory that is missing is retried after a backoff. Every other failure is a retry, connecting included: a socket that exists has no event
 //!   to wait for, whether its backlog is full for a moment (`EAGAIN`; sway accepts from its event
 //!   loop), it's bound but not listening yet, or a crashed sway left it behind, which costs a
 //!   connection attempt per backoff. A broken connection or a malformed reply is a retry too. A
