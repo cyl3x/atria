@@ -36,15 +36,6 @@ fn reading() -> DemandOf<Sway> {
 
 fn summary(state: &SwayState) -> String {
     let mut lines = Vec::new();
-    for output in &state.sway.outputs {
-        lines.push(format!(
-            "output {} active={} focused={} rect={:?}",
-            output.id,
-            output.active,
-            output.focused,
-            (output.x, output.y, output.width, output.height),
-        ));
-    }
     for workspace in &state.compositor.workspaces {
         lines.push(format!(
             "workspace {} on {} focused={} visible={}",
@@ -217,10 +208,10 @@ async fn real_sway_state_actions_and_bindings() {
             println!("state at start:\n{}", summary(&state));
             assert!(
                 state
-                    .sway
-                    .outputs
+                    .compositor
+                    .workspaces
                     .iter()
-                    .any(|output| output.active && output.id.starts_with("HEADLESS-"))
+                    .any(|workspace| workspace.output.starts_with("HEADLESS-"))
             );
             assert_eq!(
                 state
