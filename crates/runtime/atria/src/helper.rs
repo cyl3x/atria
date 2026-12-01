@@ -23,10 +23,10 @@ fn calculate() -> ExitCode {
 
 /// Runs the helper mode this process was started in, or returns `None` when it is no helper.
 ///
-/// A service may start the shell's own binary as `<binary> <mode>` to run a part of its work in
-/// a process of its own; call this first thing in `main` of every shell built on the library,
-/// before anything is set up, and return its code when it is `Some`. It reads the command line,
-/// so a config directory named like a mode is taken as the helper: pass it as `./<mode>`.
+/// A service starts the shell's own binary as `<binary> <mode>` to run part of its work in a
+/// process of its own. Call this first thing in `main`, before anything is set up, and return its
+/// code when it is `Some`. A config directory named like a mode is taken as the helper: pass it
+/// as `./<mode>`.
 #[must_use]
 pub fn run_helper() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);

@@ -38,7 +38,7 @@ const ROOT_FILE: &str = "__atria_root.slint";
 pub(crate) struct Compiled {
     /// The components the compile exports: the config's windows.
     pub(crate) windows: Vec<ComponentDefinition>,
-    /// Warnings worth reading.
+    /// The compiler's warnings; its infos are dropped.
     pub(crate) warnings: Vec<Diagnostic>,
     /// How long compiling took.
     pub(crate) elapsed: Duration,
@@ -107,8 +107,8 @@ impl Diagnostic {
 ///
 /// # Errors
 ///
-/// The compiler's errors, with file, line, and column, when the config doesn't compile or
-/// `shell.slint` is missing.
+/// The compiler's errors, with file, line and column, when the config doesn't compile, when
+/// `shell.slint` is missing, or when its `Settings` global has the reserved `atria` property.
 pub(crate) fn compile(dir: &Path, library: &Rc<Library>) -> Result<Compiled, Vec<Diagnostic>> {
     compile_exports(dir, library, &all_exports())
 }
@@ -489,11 +489,11 @@ enum Role {
     Unknown,
 }
 
-/// Divides the exports of `dir`'s `shell.slint` for a two-step startup, or `None` when the config
-/// has nothing to defer, `shell.slint` is anything but re-exports of the form
-/// `export { Name } from "file.slint";`, or a name is declared somewhere this doesn't look. A
-/// window is deferred when its component sets `starts-hidden: true` itself, binds `shown-while`,
-/// or inherits `Logic`, and isn't a lock window.
+/// Divides the exports of `dir`'s `shell.slint` for a two-step startup. `None` when no window
+/// shows at once or none is deferred, when `shell.slint` is anything but re-exports of the form
+/// `export { Name } from "file.slint";`, or when a name is declared somewhere this doesn't look.
+/// A window is deferred when its component sets `starts-hidden: true` itself, binds `shown-while`,
+/// or inherits `Logic`, and doesn't set `lock`.
 pub(crate) fn startup_split(dir: &Path) -> Option<Startup> {
     let document = parse_file(&dir.join(ENTRY))?;
     let (mut first, mut deferred) = (String::new(), String::new());

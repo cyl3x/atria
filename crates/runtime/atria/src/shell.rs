@@ -121,7 +121,8 @@ impl ShellBuilder {
         self
     }
 
-    /// Registers the protocols service, keeping its config for [`input_method`](Self::input_method).
+    /// Registers the protocols service and keeps its config for
+    /// [`input_method`](Self::input_method).
     #[must_use]
     fn protocols(mut self) -> Self {
         let config = atria_protocols::ProtocolsConfig::system();
@@ -129,8 +130,8 @@ impl ShellBuilder {
         self.service::<atria_protocols::Protocols>(config)
     }
 
-    /// Registers the lock service, whose methods come from the `atria.lock` table of `settings.toml`
-    /// when the shell is built.
+    /// Registers the lock service; [`build`](Self::build) reads its methods from the `atria.lock`
+    /// table of `settings.toml`.
     #[must_use]
     fn lock(mut self, ui: Ui, started: Instant) -> Self {
         let marker = atria_core::runtime_dir::display_dir_from_env().map(|dir| dir.join("locked"));
@@ -139,12 +140,10 @@ impl ShellBuilder {
         self.service::<atria_lock::Lock>(config)
     }
 
-    /// Registers the services of the session's compositor, which the runtime always needs:
-    /// Hyprland's where `hyprland` names a live instance, else niri's where `niri` names a live
-    /// socket, else sway's (unavailable, not configured, where `sway` has no socket either). Each
-    /// declares `Compositor`, so the services of the other compositors keep only their own global
-    /// (`Hyprland`, `Niri` or `Sway`): a config that imports any of them compiles on every
-    /// session, and the service starts for it alone.
+    /// Registers the services of all three compositors; only the one of the session declares
+    /// `Compositor`: Hyprland's where `hyprland` names a live instance, else niri's where `niri`
+    /// does, else sway's. The others keep their own global (`Hyprland`, `Niri`, `Sway`), so a
+    /// config that imports one compiles on every session.
     #[must_use]
     fn compositor(
         mut self,
@@ -201,9 +200,9 @@ impl ShellBuilder {
     }
 
     /// The generated reference of the `@atria` library these services make: a page for each
-    /// global, struct, enum and component, the page of events, and the index. With `examples`,
-    /// an `examples` directory, a global's page names the configs there that import it and links the
-    /// how-to pages of `docs/guide/how-to` beside it that reference it.
+    /// global, struct, enum and component, the page of events, and the index. With `examples`, the
+    /// path of the `examples` directory, a global's page also names the configs there that import
+    /// it and links the pages of `docs/guide/how-to` beside it that reference it.
     #[must_use]
     pub fn library_reference(&self, examples: Option<&Path>) -> Vec<Page> {
         let library = self.registry.library();
@@ -258,11 +257,11 @@ impl ShellBuilder {
         self
     }
 
-    /// The shell.
+    /// Builds the shell.
     ///
     /// # Errors
     ///
-    /// The first registration the library couldn't take ([`Error::Duplicate`]).
+    /// [`Error::Duplicate`], for the first registration that repeated a service's name.
     pub fn build(self) -> Result<Shell, Error> {
         if let Some(lock) = &self.lock {
             lock.set_methods(lock_methods(self.config.as_deref()));
@@ -365,16 +364,16 @@ impl Shell {
         }
     }
 
-    /// Shows the config's windows and runs until the shell quits: `atria msg quit`, SIGTERM,
-    /// SIGINT. `msg quit` is refused while the session is locked; the signals end the shell,
-    /// which then fails with [`Error::LockedAtExit`]. Installs the Wayland platform, so call it
-    /// once, on the main thread, and install a log subscriber before it if you want the log lines.
+    /// Shows the config's windows and runs until `atria msg quit`, SIGTERM or SIGINT. `msg quit`
+    /// is refused while the session is locked; the signals end the shell, which then fails with
+    /// [`Error::LockedAtExit`]. Installs the Wayland platform: call it once, on the main thread,
+    /// and install a log subscriber before it to get the log lines.
     ///
     /// # Errors
     ///
-    /// When no config directory can be found, there's no Wayland connection, another shell runs
-    /// on this display, the event loop fails, or the session was locked when it ended
-    /// ([`Error::LockedAtExit`]).
+    /// [`Error::NoConfigDir`], [`Error::Platform`], [`Error::SetPlatform`],
+    /// [`Error::ServicesThread`], [`Error::Ipc`] (another shell runs on this display),
+    /// [`Error::EventLoop`], and [`Error::LockedAtExit`].
     pub fn run(self) -> Result<(), Error> {
         run(self)
     }
@@ -402,9 +401,8 @@ impl Shell {
     }
 
     /// The lints of the config: pitfalls that compile and run but cost wakeups or behave wrongly,
-    /// each with its file, line, and column. Compiles the config once more to read its object
-    /// tree, which the runtime doesn't keep: only for `atria check`. A config that doesn't compile
-    /// has none.
+    /// each with its file, line and column. A config that doesn't compile has none. It compiles
+    /// the config once more to read its object tree, so call it for `atria check` only.
     ///
     /// # Errors
     ///
@@ -741,7 +739,7 @@ fn watch(
 fn handle_commands(mut queue: UnboundedReceiver<Command>, runtime: Weak<RefCell<Runtime>>) {
     let spawned = slint::spawn_local(async move {
         let mut batch = Vec::new();
-        // what is queued now is one batch: after a stall, only the newest change of a service applies
+        // what is queued now is one batch: after a stall, a service's newest change applies
         while queue.recv_many(&mut batch, usize::MAX).await > 0 {
             let Some(runtime) = runtime.upgrade() else {
                 return;
@@ -1060,9 +1058,9 @@ impl Runtime {
         *self.focused_output.borrow_mut() = focused;
     }
 
-    /// Runs the `changed` handlers what the shell just did set off, then walks the `Logic`
-    /// windows: no frame builds their rows or settles their uses, so an `if` a command or a
-    /// window's frame ([`Command::Walk`]) toggled in one takes effect at once.
+    /// Runs the `changed` handlers that the command set off, then walks the `Logic` windows. No
+    /// frame builds their rows or settles their uses, so this is when an `if` that a command or
+    /// another window's frame ([`Command::Walk`]) toggled takes effect.
     fn after_command(&self) {
         ChangeTracker::run_change_handlers();
         let logic: Vec<&Window> = self
@@ -1106,11 +1104,9 @@ impl Runtime {
         }
     }
 
-    /// Sends a controller's `pad-key-pressed` as a key to the window with the keyboard, unless that
-    /// window declares the `pad-key-pressed` handler itself and took it from the call: a window that
-    /// handles keys handles the controller too. Not called when a handler answered
-    /// `EventResult.accept`. Runs after the handlers; the key reaches its window in the next
-    /// event-loop iteration either way.
+    /// Sends a controller's `pad-key-pressed` as a key to the window with the keyboard, unless
+    /// that window declares the handler itself. Called only when no handler answered
+    /// `EventResult.accept`.
     fn pad_key_as_key(&self, delivery: &Delivery) {
         if delivery.name != PAD_KEY {
             return;
@@ -1472,10 +1468,9 @@ impl Runtime {
     /// previous version running; before any version has loaded, its errors are shown instead.
     /// Then the first error is returned.
     ///
-    /// The services the new windows reference start before the windows are made, and those
-    /// they don't stop once the old windows are gone. A reload holds the services' demand from
-    /// before the swap until the new windows have drawn, so a service they want as the old ones
-    /// did hears nothing.
+    /// The services the new windows reference start before the windows are made; the others stop
+    /// once the old windows are gone. A reload holds the demand from before the swap until the
+    /// new windows have drawn, so a service that both versions use sees no change.
     ///
     /// The first load compiles the windows that show at once, and the ones that wait to be shown
     /// after the first frame ([`Self::finish_load`]); a reload compiles them all, so the old
