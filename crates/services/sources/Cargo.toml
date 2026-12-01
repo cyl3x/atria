@@ -13,7 +13,8 @@ workspace = true
 [dependencies]
 atria-core.workspace = true
 atria-dbus.workspace = true
-rustix = { workspace = true, features = ["fs"] }
+nix = { workspace = true, features = ["user"] }
+rustix = { workspace = true, features = ["fs", "process"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
 tracing.workspace = true

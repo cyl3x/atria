@@ -1,11 +1,11 @@
-# SourceUserDirs
+# UserDirs
 
-A struct of the `@atria` library, declared in `sources.slint`.
+A struct of the `@atria` library, declared in `user.slint`.
 
 The user's well-known directories, as absolute paths.
 
 ```slint
-import { SourceUserDirs } from "@atria/sources.slint";
+import { UserDirs } from "@atria/user.slint";
 ```
 
 ## Fields

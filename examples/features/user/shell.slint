@@ -1,0 +1,57 @@
+// Shows the User global: the login, the name to show, whether there is a picture, and the
+// machine's name from System.host-name.
+//
+// Run: `atria --config examples/features/user`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/user` and `headless -n demo shot out.png`.
+// Test hooks: the `test-…` namespace and the accessible ids on the texts are what the tests find
+// elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { System } from "@atria/system.slint";
+import { User } from "@atria/user.slint";
+import { Palette } from "std-widgets.slint";
+
+export component Card inherits LayerWindow {
+    background: Palette.background;
+    namespace: "test-user";
+    anchors: { top: true, left: true };
+
+    VerticalLayout {
+        padding: 9pt;
+        spacing: 6pt;
+        Text {
+            text: User.id;
+            accessible-role: text;
+            accessible-id: "user-id";
+            color: Palette.foreground;
+        }
+        Text {
+            text: User.name;
+            accessible-role: text;
+            accessible-id: "user-name";
+            color: Palette.foreground;
+        }
+        Text {
+            text: User.has-avatar ? "picture: " + User.avatar : "no picture";
+            accessible-role: text;
+            accessible-id: "user-avatar";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+        }
+        Text {
+            text: System.host-name;
+            accessible-role: text;
+            accessible-id: "user-host";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+        }
+        Text {
+            text: User.dirs.pictures;
+            accessible-role: text;
+            accessible-id: "user-pictures";
+            color: Palette.foreground.transparentize(0.4);
+            font-size: 7.5pt;
+        }
+    }
+}
