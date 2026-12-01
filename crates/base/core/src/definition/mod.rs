@@ -86,6 +86,9 @@ pub struct Definition {
     pub internal: Vec<ActionDef>,
     /// How long a call waits for the service when it isn't available ([`Actor::WAIT`]).
     pub wait: Duration,
+    /// The actions its surface gave a second handler, which replaced the first; [`check_generated`]
+    /// refuses them.
+    pub twice: Vec<&'static str>,
 }
 
 impl Definition {
@@ -96,6 +99,7 @@ impl Definition {
             globals: Vec::new(),
             internal: Vec::new(),
             wait: Duration::from_secs(10),
+            twice: Vec::new(),
         }
     }
 

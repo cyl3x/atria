@@ -222,7 +222,8 @@ impl<S: Service> Surface<S> {
     }
 
     fn into_definition(self) -> Definition {
-        let definition = Definition::new(<S as Service>::NAME).waiting(<S as Service>::WAIT);
+        let mut definition = Definition::new(<S as Service>::NAME).waiting(<S as Service>::WAIT);
+        definition.twice = self.handlers.twice().to_vec();
         let definition = self
             .globals
             .into_iter()
