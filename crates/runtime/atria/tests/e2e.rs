@@ -2490,6 +2490,10 @@ fn a_controller_moves_over_the_on_screen_keyboard_and_presses_its_keys() {
     expect(&launcher).to_be_shown();
     expect(&keyboard).to_be_shown();
 
+    // L1 is the keyboard's backspace
+    pad.tap(PadButton::L1);
+    expect(launcher.label("command")).to_have_text("");
+
     pad.tap(PadButton::Circle);
     expect(&keyboard).to_be_hidden();
 }
