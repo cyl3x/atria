@@ -19,7 +19,7 @@ use atria_compositor as compositor;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, Command, CompositorState, KeyboardLayout, MoveToWorkspace,
-    SetFloating, SetFullscreen, SetKeyboardLayout, Window, WindowId, WorkspaceId,
+    SetFloating, SetFullscreen, SetKeyboardLayout, SetMinimized, Window, WindowId, WorkspaceId,
 };
 use atria_core::actor::{Demand, DemandOf, Service};
 use atria_core::definition::{Service as _, Value};
@@ -478,6 +478,10 @@ fn send(running: &Started, command: Command) {
         Command::SetFullscreen(id, fullscreen) => mailbox.act(SetFullscreen {
             window_id: id.0,
             fullscreen,
+        }),
+        Command::SetMinimized(id, minimized) => mailbox.act(SetMinimized {
+            window_id: id.0,
+            minimized,
         }),
         Command::SetKeyboardLayout(id) => mailbox.act(SetKeyboardLayout { layout_id: id }),
     }
@@ -1163,6 +1167,8 @@ async fn an_id_that_isnt_listed_and_what_niri_cannot_do_are_dropped() {
             // niri only toggles fullscreen
             Command::SetFullscreen(niri_window(3), true),
             Command::SetFullscreen(niri_window(3), false),
+            // and has no minimize
+            Command::SetMinimized(niri_window(3), true),
         ];
         for command in unlisted {
             send(&running, command);

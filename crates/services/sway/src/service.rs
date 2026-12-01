@@ -14,7 +14,7 @@ use std::sync::Arc;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorView, FrontOf, MoveToWorkspace, SetFloating,
-    SetFullscreen, SetKeyboardLayout, WindowsOf,
+    SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
 };
 use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::Ui;
@@ -140,6 +140,7 @@ impl Service for Sway {
             .action(Self::move_to_workspace)
             .action(Self::set_floating)
             .action(Self::set_fullscreen)
+            .action(Self::set_minimized)
             .action(Self::set_keyboard_layout)
             .function::<WindowsOf, _>()
             .function::<FrontOf, _>();
@@ -230,6 +231,10 @@ impl Sway {
     }
 
     async fn set_fullscreen(&mut self, action: SetFullscreen) -> Result<(), Error> {
+        self.compositor_command(action.into()).await
+    }
+
+    async fn set_minimized(&mut self, action: SetMinimized) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 

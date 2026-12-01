@@ -54,6 +54,7 @@ pub(crate) fn project(
                 urgent: window.urgent,
                 floating: window.floating,
                 fullscreen: window.fullscreen,
+                minimized: false,
                 group: window.group.0.to_string(),
                 x: window.x,
                 y: window.y,
@@ -153,6 +154,7 @@ pub(crate) fn command_line(
             container(tree, id)?,
             enabled(*fullscreen)
         )),
+        Command::SetMinimized(..) => None,
         Command::SetKeyboardLayout(id) => {
             let index = layouts.iter().position(|layout| layout.id == *id)?;
             Some(format!("input type:keyboard xkb_switch_layout {index}"))

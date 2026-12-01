@@ -36,6 +36,6 @@ pub use state::{
 };
 pub use view::{
     Activate, ActivateWorkspace, Close, CompositorView, CompositorWindow, CompositorWorkspace,
-    FrontOf, MoveToWorkspace, SetFloating, SetFullscreen, SetKeyboardLayout, WindowsOf,
-    focused_output, view,
+    FrontOf, MoveToWorkspace, SetFloating, SetFullscreen, SetKeyboardLayout, SetMinimized,
+    WindowsOf, focused_output, view,
 };

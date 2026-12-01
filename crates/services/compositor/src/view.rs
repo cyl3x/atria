@@ -39,6 +39,9 @@ pub struct CompositorWindow {
     pub floating: bool,
     /// Whether it is fullscreen itself; always false on niri, which doesn't say.
     pub fullscreen: bool,
+    /// Whether it is minimized; always false where the compositor has no minimize (sway,
+    /// Hyprland and niri).
+    pub minimized: bool,
     /// Its tab group: the windows of one tabbed or stacked container share it, so the box of the
     /// front tab can stand for them. A window outside one has a group of its own.
     pub group: String,
@@ -253,6 +256,18 @@ pub struct SetFullscreen {
     pub fullscreen: bool,
 }
 
+/// Minimizes the window with this id (`true`) or restores it (`false`). Absolute. Does nothing
+/// where the compositor has no minimize (sway, Hyprland and niri), and for an id that isn't
+/// listed.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(setter, target = window_id)]
+pub struct SetMinimized {
+    /// The window's `id`.
+    pub window_id: String,
+    /// Whether it is minimized.
+    pub minimized: bool,
+}
+
 /// Switches every keyboard to the layout with this id. An id that isn't in `keyboard-layouts`
 /// is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -295,6 +310,12 @@ impl From<SetFloating> for Command {
 impl From<SetFullscreen> for Command {
     fn from(action: SetFullscreen) -> Self {
         Self::SetFullscreen(WindowId(action.window_id), action.fullscreen)
+    }
+}
+
+impl From<SetMinimized> for Command {
+    fn from(action: SetMinimized) -> Self {
+        Self::SetMinimized(WindowId(action.window_id), action.minimized)
     }
 }
 
@@ -379,6 +400,7 @@ fn window_row(window: &Window, workspace_index: Option<u32>) -> CompositorWindow
         urgent: window.urgent,
         floating: window.floating,
         fullscreen: window.fullscreen,
+        minimized: window.minimized,
         group: window.group.clone(),
         x: window.x,
         y: window.y,
@@ -408,6 +430,7 @@ mod tests {
                 .action::<MoveToWorkspace>()
                 .action::<SetFloating>()
                 .action::<SetFullscreen>()
+                .action::<SetMinimized>()
                 .action::<SetKeyboardLayout>()
                 .function::<WindowsOf, CompositorState, ()>()
                 .function::<FrontOf, CompositorState, ()>(),
@@ -427,6 +450,7 @@ mod tests {
             urgent: false,
             floating: false,
             fullscreen: false,
+            minimized: false,
             group: id.into(),
             x: 10,
             y: 20,
@@ -573,6 +597,13 @@ mod tests {
                 fullscreen: false
             }),
             Command::SetFullscreen(WindowId(id()), false)
+        );
+        assert_eq!(
+            Command::from(SetMinimized {
+                window_id: id(),
+                minimized: true
+            }),
+            Command::SetMinimized(WindowId(id()), true)
         );
         assert_eq!(
             Command::from(SetKeyboardLayout {

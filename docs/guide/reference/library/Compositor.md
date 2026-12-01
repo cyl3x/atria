@@ -40,6 +40,7 @@ false. A miniature of a workspace is
 | `callback move-to-workspace(window-id: string, workspace-id: string)` | command | Moves the window with this id to the workspace with this id, without following it: the focus stays where it is. An id that isn't listed is ignored. |
 | `callback set-floating(window-id: string, floating: bool)` | setter on `window-id` | Makes the window with this id float (`true`) or tile again (`false`). Absolute: a window that already is so stays. An id that isn't listed is ignored. |
 | `callback set-fullscreen(window-id: string, fullscreen: bool)` | setter on `window-id` | Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`). Absolute: a window that already is so stays. An id that isn't listed is ignored, and so is every id on niri, which can only toggle. On Hyprland with a hyprlang config the window gets the focus first: its dispatcher acts on the focused window only. |
+| `callback set-minimized(window-id: string, minimized: bool)` | setter on `window-id` | Minimizes the window with this id (`true`) or restores it (`false`). Absolute. Does nothing where the compositor has no minimize (sway, Hyprland and niri), and for an id that isn't listed. |
 | `callback set-keyboard-layout(layout-id: string)` | setter | Switches every keyboard to the layout with this id. An id that isn't in `keyboard-layouts` is ignored. |
 
 ## Use

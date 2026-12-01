@@ -353,6 +353,7 @@ fn window_row(
         urgent: window.is_urgent,
         floating: window.is_floating,
         fullscreen: false,
+        minimized: false,
         group: window_id(window.id).0,
         x,
         y,
