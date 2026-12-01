@@ -148,9 +148,9 @@ pub trait ShellWindow {
     /// the output's scale or geometry changes.
     fn set_output(&self, output: &Output);
     /// Tells the window whether it counts as shown, for the config's `Surface.shown` and for
-    /// demand. Called before the window's first frame (with `false` while its output is off or
-    /// the session is locked), and again when either changes; a window that starts hidden takes
-    /// the latest state then.
+    /// demand. Called before each show (`false` while its output is off or the session is locked),
+    /// with `false` at each hide, and again when the lock or the output's power changes; a `Logic`
+    /// window gets `true` once.
     fn set_shown(&self, shown: bool);
     /// Whether the last [`set_shown`](Self::set_shown) said it is shown: whether the window counts
     /// what its bindings read.

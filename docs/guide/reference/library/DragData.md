@@ -41,12 +41,13 @@ target chose when it said it was done, `none` when the drag was cancelled (relea
 nothing, the target refused or died, no target finished within ten seconds of the drop, or the
 drag lasted five minutes). A drag that can't start goes on inside the window: a second button
 held, a locked session, another drag under way, a `data` with no text or path, a `DragArea` that
-allows neither copy nor move, or no press of this window to start from. The window stays shown
-while its own drag is under way: a hide, a toggle, `hide-after`, a group's other window or
-Escape waits until it has ended. During the drag the window sees no pointer (it gets a leave)
-and no key. `drag-image` is the icon that follows the pointer: at most 256x256 pixels, none for
-a larger or empty one. A drag started in a `PopupWindow` may be cut short, because the
-compositor may close the popup when the drag takes the pointer.
+allows neither copy nor move, no press or touch of this window to start from, a compositor
+without drag and drop, or one that refuses the start. The window stays shown while its own drag
+is under way: a hide, a toggle, `hide-after`, a group's other window or Escape waits until it
+has ended. During the drag the window sees no pointer (it gets a leave) and no key. `drag-image`
+is the icon that follows the pointer: at most 256x256 pixels, none for a larger or empty one. A
+drag started in a `PopupWindow` may be cut short, because the compositor may close the popup
+when the drag takes the pointer.
 
 ## Queries
 
