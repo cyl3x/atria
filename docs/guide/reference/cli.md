@@ -52,7 +52,7 @@ Options:
           Reload when the config or settings.toml changes on disk [default: off, reload with `atria msg reload`]
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints for what only the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
@@ -435,7 +435,7 @@ Options:
           Exit 1 when the config has lints (pitfalls that compile fine, printed as warnings on stderr), as when it has errors
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints for what only the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
@@ -450,7 +450,7 @@ Options:
 Exit codes:
   0  no problems
   1  the config has problems, printed on stderr; with --deny-warnings, lints too
-  2  wrong command line, or no config directory to check
+  2  wrong command line, or no --config while neither XDG_CONFIG_HOME nor HOME is set
 ```
 
 ### `atria report`
@@ -465,7 +465,7 @@ Options:
           The config: shell.slint and what it imports [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints for what only the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers

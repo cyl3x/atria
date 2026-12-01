@@ -1,8 +1,8 @@
 //! `atria report`: the facts a bug report needs, as Markdown on stdout. Plain blocking I/O, like
 //! `atria msg`, and an in-process `atria check` of the config.
 //!
-//! The report prints the value of no environment variable but `XDG_CURRENT_DESKTOP`, and writes
-//! `$HOME` as `~`.
+//! The report prints the value of no environment variable but `XDG_CURRENT_DESKTOP` and the
+//! config's paths (from `XDG_CONFIG_HOME`), and writes `$HOME` as `~`.
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};

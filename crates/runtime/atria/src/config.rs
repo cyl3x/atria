@@ -38,7 +38,7 @@ const ROOT_FILE: &str = "__atria_root.slint";
 pub(crate) struct Compiled {
     /// The components the compile exports: the config's windows.
     pub(crate) windows: Vec<ComponentDefinition>,
-    /// The compiler's warnings; its infos are dropped.
+    /// The compiler's warnings and the re-export conflicts; the compiler's infos are dropped.
     pub(crate) warnings: Vec<Diagnostic>,
     /// How long compiling took.
     pub(crate) elapsed: Duration,
@@ -107,8 +107,9 @@ impl Diagnostic {
 ///
 /// # Errors
 ///
-/// The compiler's errors, with file, line and column, when the config doesn't compile, when
-/// `shell.slint` is missing, or when its `Settings` global has the reserved `atria` property.
+/// The compiler's errors, with file, line and column, when the config doesn't compile or
+/// `shell.slint` is missing; one without a place when its `Settings` global has the reserved
+/// `atria` property.
 pub(crate) fn compile(dir: &Path, library: &Rc<Library>) -> Result<Compiled, Vec<Diagnostic>> {
     compile_exports(dir, library, &all_exports())
 }

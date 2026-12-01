@@ -261,7 +261,8 @@ impl ShellBuilder {
     ///
     /// # Errors
     ///
-    /// [`Error::Duplicate`], for the first registration that repeated a service's name.
+    /// [`Error::Duplicate`], when a registered service declares a name another already declares
+    /// ([`service`](Self::service)).
     pub fn build(self) -> Result<Shell, Error> {
         if let Some(lock) = &self.lock {
             lock.set_methods(lock_methods(self.config.as_deref()));
@@ -1470,7 +1471,8 @@ impl Runtime {
     ///
     /// The services the new windows reference start before the windows are made; the others stop
     /// once the old windows are gone. A reload holds the demand from before the swap until the
-    /// new windows have drawn, so a service that both versions use sees no change.
+    /// new windows have drawn, so a service the new windows want as the old ones did sees no
+    /// change.
     ///
     /// The first load compiles the windows that show at once, and the ones that wait to be shown
     /// after the first frame ([`Self::finish_load`]); a reload compiles them all, so the old

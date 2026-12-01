@@ -71,7 +71,7 @@ fn first(rects: &[Rect]) -> Option<usize> {
 /// `skip` is the current element's index in `rects`, or `None` when it is gone.
 ///
 /// Only a candidate ([`is_candidate`]) can win. One in the beam (overlapping `from` across the
-/// arrow's axis) beats one outside it ([`beam_beats`]); any other pair goes to the lowest
+/// arrow's axis) can beat one outside it ([`beam_beats`]); any other pair goes to the lowest
 /// [`weighted_distance`].
 fn nearest(rects: &[Rect], from: Rect, skip: Option<usize>, direction: Direction) -> Option<usize> {
     rects
@@ -115,7 +115,9 @@ fn is_better(from: Rect, a: Rect, b: Rect, direction: Direction) -> bool {
     weighted_distance(from, a, direction) < weighted_distance(from, b, direction)
 }
 
-/// `FocusFinder.beamBeats`: whether `a`, in the beam while `b` is not, wins without the distance.
+/// `FocusFinder.beamBeats`: whether `a`, in the beam while `b` is not, wins without the distance:
+/// when `b` isn't wholly beyond `from`, always sideways, and vertically only when `a`'s near edge
+/// is nearer than `b`'s far edge.
 fn beam_beats(from: Rect, a: Rect, b: Rect, direction: Direction) -> bool {
     if in_beam(from, b, direction) || !in_beam(from, a, direction) {
         return false;

@@ -147,7 +147,7 @@ struct RendererOption {
         env = "ATRIA_RENDERER",
         hide_env_values = true,
         default_value = "software",
-        help = "How the windows draw; `check` skips the lints for what only the GPU renderer draws"
+        help = "How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws"
     )]
     value: Choice<RendererArg>,
 }
