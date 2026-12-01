@@ -18,7 +18,7 @@ placed.
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
 | `has-selection` | `in` | `bool` | Whether something is selected. |
 | `selection` | `in` | [`ClipboardSelection`](ClipboardSelection.md) | The selection; meaningful while `has-selection`.<br><br>Kept current only while a counting window reads it. |
-| `history` | `in` | \[[`ClipboardEntry`](ClipboardEntry.md)\] | The history, newest copy first: unpinned text within the quota and at most 500 entries, other unpinned entries as their formats and size, at most 100. A copy that is in the history already moves to the front. |
+| `history` | `in` | \[[`ClipboardEntry`](ClipboardEntry.md)\] | The history, newest copy first: every pinned entry, unpinned text within the quota and at most 500 entries, and other unpinned entries as their formats and size, at most 100. A copy that is in the history already moves to the front. |
 
 ## Actions
 

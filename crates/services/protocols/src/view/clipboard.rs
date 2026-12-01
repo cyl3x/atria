@@ -77,9 +77,9 @@ pub struct ClipboardView {
     /// The selection; meaningful while `has-selection`.
     #[view(has_doc = "Whether something is selected.", watched)]
     pub selection: Option<ClipboardSelectionRow>,
-    /// The history, newest copy first: unpinned text within the quota and at most 500 entries,
-    /// other unpinned entries as their formats and size, at most 100. A copy that is in the
-    /// history already moves to the front.
+    /// The history, newest copy first: every pinned entry, unpinned text within the quota and at
+    /// most 500 entries, and other unpinned entries as their formats and size, at most 100. A copy
+    /// that is in the history already moves to the front.
     #[view(key = id, long, activity = ClipboardHistory)]
     pub history: Vec<ClipboardEntryRow>,
 }
