@@ -1,6 +1,6 @@
 //! The Slint platform on Wayland: every Slint window is a layer surface (or an `xdg_toplevel`, a
 //! window of the compositor's, when it asks), rendered with Slint's
-//! software renderer into `wl_shm` buffers, which loads no Mesa (or, with `ATRIA_RENDERER=gpu`,
+//! software renderer into `wl_shm` buffers, which loads no Mesa (or, with [`Renderer::Gpu`],
 //! with `FemtoVG` through one shared EGL context), scaled fractionally where the compositor
 //! supports it, with input (pointer, keyboard, touch), popups and toplevels, the session lock,
 //! the clipboard and drag and drop; and the event loop the UI thread runs.
@@ -52,9 +52,7 @@ pub use keys::{KeyAction, KeyModifiers};
 pub use layer::{
     Anchor, Edge, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins, Rect,
 };
-pub use platform::{
-    Handle, KeyLocks, LockScreen, LockState, Output, WaylandPlatform, gpu_renderer_chosen,
-};
+pub use platform::{Handle, KeyLocks, LockScreen, LockState, Output, Renderer, WaylandPlatform};
 pub use presentation::Presentation;
 pub use strip::RevealStrip;
 pub use toplevel::{Decorations, ToplevelConfig};

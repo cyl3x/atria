@@ -42,6 +42,8 @@ mod ui;
 mod watchdog;
 
 pub use atria_core::ui::Ui;
+pub use atria_protocols::InputMethodPolicy;
+pub use atria_wayland::Renderer;
 pub use check::{Checked, Measured};
 pub use helper::run_helper;
 pub use lints::Lint;

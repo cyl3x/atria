@@ -15,7 +15,8 @@ use atria_framework::{
     Changes, Settings, Surfaces, WatchPaths, Watcher, WindowKind, ipc as serving,
 };
 use atria_ipc as ipc;
-use atria_wayland::{Handle, LockState, WaylandPlatform};
+use atria_protocols::InputMethodPolicy;
+use atria_wayland::{Handle, LockState, Renderer, WaylandPlatform};
 use i_slint_core::properties::ChangeTracker;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::{debug, error, info, warn};
@@ -80,6 +81,7 @@ pub struct ShellBuilder {
     queue: UnboundedReceiver<Command>,
     /// The lock service's config, whose methods the settings give when the shell is built.
     lock: Option<atria_lock::LockConfig>,
+    renderer: Renderer,
 }
 
 impl ShellBuilder {
@@ -228,6 +230,21 @@ impl ShellBuilder {
         self
     }
 
+    /// How the windows draw; software by default. [`check`](Shell::check)'s lints follow it.
+    #[must_use]
+    pub fn renderer(mut self, renderer: Renderer) -> Self {
+        self.renderer = renderer;
+        self
+    }
+
+    /// Whether the shell may type into other clients' text fields; off by default.
+    #[must_use]
+    pub fn input_method(self, policy: InputMethodPolicy) -> Self {
+        self.replace::<atria_protocols::Protocols>(
+            atria_protocols::ProtocolsConfig::system().input_method(policy),
+        )
+    }
+
     /// The shell.
     ///
     /// # Errors
@@ -246,6 +263,7 @@ impl ShellBuilder {
                 started: self.started,
                 commands: self.commands,
                 queue: self.queue,
+                renderer: self.renderer,
             }),
         }
     }
@@ -261,6 +279,7 @@ pub struct Shell {
     started: Instant,
     commands: Commands,
     queue: UnboundedReceiver<Command>,
+    renderer: Renderer,
 }
 
 impl Shell {
@@ -328,6 +347,7 @@ impl Shell {
             commands,
             queue,
             lock: None,
+            renderer: Renderer::default(),
         }
     }
 
@@ -376,7 +396,7 @@ impl Shell {
     ///
     /// [`Error::NoConfigDir`], when there's no directory to look at.
     pub fn lint(&self) -> Result<Vec<Lint>, Error> {
-        self.lint_for(atria_wayland::gpu_renderer_chosen())
+        self.lint_for(self.renderer == Renderer::Gpu)
     }
 
     /// [`lint`](Self::lint) for the GPU renderer or the software one.
@@ -454,9 +474,10 @@ fn run(shell: Shell) -> Result<(), Error> {
         started,
         commands,
         queue,
+        renderer,
         ..
     } = shell;
-    let platform = WaylandPlatform::new().map_err(Error::Platform)?;
+    let platform = WaylandPlatform::new(renderer).map_err(Error::Platform)?;
     let handle = platform.handle();
     slint::platform::set_platform(Box::new(platform)).map_err(Error::SetPlatform)?;
     let thread = ServicesThread::start().map_err(Error::ServicesThread)?;

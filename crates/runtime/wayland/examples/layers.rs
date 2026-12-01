@@ -221,7 +221,7 @@ fn report(error: &dyn Error) {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let quit = std::env::args().any(|arg| arg == "--quit");
-    let platform = WaylandPlatform::new()?;
+    let platform = WaylandPlatform::new(atria_wayland::Renderer::Software)?;
     let handle = platform.handle();
     slint::platform::set_platform(Box::new(platform))?;
 

@@ -62,19 +62,6 @@ pub enum InputMethodPolicy {
     Always,
 }
 
-impl InputMethodPolicy {
-    /// The policy a value of `ATRIA_INPUT_METHOD` stands for: `touch` or `always`; anything else,
-    /// and no value, is off.
-    #[must_use]
-    pub fn parse(value: Option<&str>) -> Self {
-        match value {
-            Some("touch") => Self::Touch,
-            Some("always") => Self::Always,
-            _ => Self::Off,
-        }
-    }
-}
-
 /// Where the service finds the compositor and what it may do there, kept across restarts.
 #[derive(Debug, Clone)]
 pub struct ProtocolsConfig {
@@ -83,17 +70,21 @@ pub struct ProtocolsConfig {
 }
 
 impl ProtocolsConfig {
-    /// The machine's own: the compositor at [`compositor_socket`], and the input method as
-    /// `$ATRIA_INPUT_METHOD` allows. Without a display the service is unavailable, not
-    /// configured.
+    /// The machine's own: the compositor at [`compositor_socket`], and no input method. Without a
+    /// display the service is unavailable, not configured.
     #[must_use]
     pub fn system() -> Self {
         Self {
             socket: compositor_socket(),
-            input_method: InputMethodPolicy::parse(
-                std::env::var("ATRIA_INPUT_METHOD").ok().as_deref(),
-            ),
+            input_method: InputMethodPolicy::Off,
         }
+    }
+
+    /// The same, with `policy` for the input method.
+    #[must_use]
+    pub fn input_method(mut self, policy: InputMethodPolicy) -> Self {
+        self.input_method = policy;
+        self
     }
 
     /// For the compositor listening on `socket`: for a shell that starts its own compositor and
@@ -1093,21 +1084,6 @@ mod tests {
                 .await
                 .is_err()
         );
-    }
-
-    #[test]
-    fn the_input_method_policy_is_what_the_environment_says() {
-        assert_eq!(
-            InputMethodPolicy::parse(Some("touch")),
-            InputMethodPolicy::Touch
-        );
-        assert_eq!(
-            InputMethodPolicy::parse(Some("always")),
-            InputMethodPolicy::Always
-        );
-        for other in [None, Some(""), Some("yes")] {
-            assert_eq!(InputMethodPolicy::parse(other), InputMethodPolicy::Off);
-        }
     }
 
     #[test]

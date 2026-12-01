@@ -14,14 +14,122 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use atria::Shell;
+use atria::{InputMethodPolicy, Renderer, Shell};
 use atria_core::error_chain;
 use atria_ipc as ipc;
 use tracing::{error, info};
 
+/// [`EnumValueParser`](clap::builder::EnumValueParser) that takes an empty value, as an empty
+/// variable does, for the default.
+#[derive(Clone)]
+struct EmptyIsDefault<T: clap::ValueEnum + Clone + Send + Sync + 'static>(
+    clap::builder::EnumValueParser<T>,
+);
+
+impl<T: clap::ValueEnum + Clone + Send + Sync + Default + 'static> clap::builder::TypedValueParser
+    for EmptyIsDefault<T>
+{
+    type Value = T;
+
+    fn parse_ref(
+        &self,
+        command: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<T, clap::Error> {
+        if value.is_empty() {
+            return Ok(T::default());
+        }
+        self.0.parse_ref(command, arg, value)
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        self.0.possible_values()
+    }
+}
+
+fn enum_or_default<T: clap::ValueEnum + Clone + Send + Sync + 'static>() -> EmptyIsDefault<T> {
+    EmptyIsDefault(clap::builder::EnumValueParser::new())
+}
+
+/// How the windows draw.
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum RendererArg {
+    /// Slint's software renderer into `wl_shm` buffers
+    #[default]
+    Software,
+    /// FemtoVG over EGL, software where EGL fails
+    Gpu,
+}
+
+impl From<RendererArg> for Renderer {
+    fn from(arg: RendererArg) -> Self {
+        match arg {
+            RendererArg::Software => Self::Software,
+            RendererArg::Gpu => Self::Gpu,
+        }
+    }
+}
+
+/// Whether the shell may type into other clients' text fields.
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum InputMethodArg {
+    /// Never
+    #[default]
+    Off,
+    /// While the seat has a touch device
+    Touch,
+    /// Whenever a window needs it
+    Always,
+}
+
+impl From<InputMethodArg> for InputMethodPolicy {
+    fn from(arg: InputMethodArg) -> Self {
+        match arg {
+            InputMethodArg::Off => Self::Off,
+            InputMethodArg::Touch => Self::Touch,
+            InputMethodArg::Always => Self::Always,
+        }
+    }
+}
+
+/// The renderer, as `atria`, `check` and `report` take it.
+#[derive(Debug, clap::Args)]
+struct RendererOption {
+    #[arg(
+        id = "renderer",
+        long = "renderer",
+        value_parser = enum_or_default::<RendererArg>(),
+        env = "ATRIA_RENDERER",
+        default_value = "software",
+        help = "How the windows draw; `check` skips the lints of what the GPU renderer draws"
+    )]
+    value: RendererArg,
+}
+
+/// The input method policy, as `atria` and `check` take it.
+#[derive(Debug, clap::Args)]
+struct InputMethodOption {
+    #[arg(
+        id = "input-method",
+        long = "input-method",
+        value_parser = enum_or_default::<InputMethodArg>(),
+        env = "ATRIA_INPUT_METHOD",
+        default_value = "off",
+        help = "Whether the `InputMethod` global may read and write the text fields of other applications"
+    )]
+    value: InputMethodArg,
+}
+
 /// Runs a shell config written in Slint, or sends a command to the running one.
 #[derive(Debug, clap::Parser)]
-#[command(version, args_conflicts_with_subcommands = true)]
+#[command(
+    version,
+    args_conflicts_with_subcommands = true,
+    after_help = "The log levels come from the environment variable RUST_LOG (default: info); see the environment reference page."
+)]
 struct Args {
     #[arg(
         long,
@@ -36,6 +144,10 @@ struct Args {
                 [default: off, reload with `atria msg reload`]"
     )]
     hot: bool,
+    #[command(flatten)]
+    renderer: RendererOption,
+    #[command(flatten)]
+    input_method: InputMethodOption,
     #[command(subcommand)]
     action: Option<Action>,
 }
@@ -77,6 +189,10 @@ enum Action {
                     warnings on stderr), as when it has errors"
         )]
         deny_warnings: bool,
+        #[command(flatten)]
+        renderer: RendererOption,
+        #[command(flatten)]
+        input_method: InputMethodOption,
     },
     /// Print the facts for a bug report as Markdown: versions, session, config check, the running
     /// shell's state and recent warnings. Review it before sharing.
@@ -88,6 +204,8 @@ enum Action {
                     [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]"
         )]
         config: Option<PathBuf>,
+        #[command(flatten)]
+        renderer: RendererOption,
     },
     /// Write the generated reference pages (the `@atria` library, the command line) as Markdown,
     /// or the library's `.slint` files for an editor
@@ -389,8 +507,17 @@ fn main() -> ExitCode {
             config,
             stats,
             deny_warnings,
-        }) => return check_cli::run(shell, config, stats, deny_warnings),
-        Some(Action::Report { config }) => return report::run(shell, config),
+            renderer,
+            input_method,
+        }) => {
+            let shell = shell
+                .renderer(renderer.value.into())
+                .input_method(input_method.value.into());
+            return check_cli::run(shell, config, stats, deny_warnings);
+        }
+        Some(Action::Report { config, renderer }) => {
+            return report::run(shell, config, renderer.value.into());
+        }
         Some(Action::Docs {
             out,
             library,
@@ -432,7 +559,11 @@ fn main() -> ExitCode {
     }
     atria::logging::init();
     info!(version = env!("CARGO_PKG_VERSION"), "process start");
-    let ran = with_config(shell.hot_reload(args.hot), args.config).and_then(Shell::run);
+    let shell = shell
+        .hot_reload(args.hot)
+        .renderer(args.renderer.value.into())
+        .input_method(args.input_method.value.into());
+    let ran = with_config(shell, args.config).and_then(Shell::run);
     match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
