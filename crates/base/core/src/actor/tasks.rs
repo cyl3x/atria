@@ -171,7 +171,7 @@ impl<S: Actor> ActorRef<S> {
     }
 
     /// Resolves once `check`, asked after every turn of the actor, returns `Some`. A plain
-    /// function of the state, as [`Service::work_for`](super::Service::work_for) is: it runs at
+    /// function of the state, as [`Service::work`](super::Service::work) is: it runs at
     /// every turn while the task waits.
     pub async fn until<T: 'static>(&self, mut check: impl FnMut(&S) -> Option<T> + 'static) -> T {
         // what the task waits for from here is the actor's state, not a call that is out

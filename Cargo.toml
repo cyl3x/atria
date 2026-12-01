@@ -140,7 +140,7 @@ tempfile = "3"
 proptest = { version = "1", default-features = false, features = ["std"] }
 # the compile errors of atria-macros' checks, asserted as text
 trybuild = "1.0.125"
-# the derives of atria-macros: parsing and printing only; `#[service]` adds "full" for its impl block
+# the derives of atria-macros: parsing and printing only; `#[failure_reason]` adds "full" for its enum
 syn = { version = "2", default-features = false, features = ["clone-impls", "derive", "parsing", "printing", "proc-macro"] }
 quote = { version = "1", default-features = false }
 proc-macro2 = { version = "1", default-features = false }

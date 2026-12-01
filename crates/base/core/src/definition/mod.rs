@@ -10,9 +10,10 @@
 //! - `Action` for an action and its Slint callback ([`Callback`]);
 //! - [`Query`] for a query with arguments, which the actor answers, or with [`Function`] (or
 //!   [`FunctionOver`], from the latest state) the UI thread at once; [`Activity`] for an element a
-//!   window places, [`Event`] for a handler a window declares;
-//! - `#[service]` on the actor's impl block, which registers the action handlers, sets the
-//!   actor's demand types ([`Wants`], [`AnyQuery`], [`Answer`]) and implements [`Service`].
+//!   window places, [`Event`] for a handler a window declares.
+//!
+//! The service itself implements [`Service`](crate::actor::Service), whose `surface` declares the
+//! globals and registers the action handlers.
 //!
 //! The definition, the derived traits and the demand types are plain data that cross threads;
 //! [`Value`], [`GlobalDef::show_with`], [`Answer::to_value`] and the [`Contexts`] a global's view
@@ -40,7 +41,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use atria_macros::{
-    Action, Activity, Event, FailureReason, Query, Shape, View, failure_reason, service,
+    Action, Activity, Event, FailureReason, Query, Shape, View, failure_reason,
 };
 pub(crate) use attempt_types::Failure;
 pub use attempt_types::{
@@ -85,6 +86,9 @@ pub struct Definition {
     pub internal: Vec<ActionDef>,
     /// How long a call waits for the service when it isn't available ([`Actor::WAIT`]).
     pub wait: Duration,
+    /// The actions its surface gave a second handler, which replaced the first; [`check_generated`]
+    /// refuses them.
+    pub twice: Vec<&'static str>,
 }
 
 impl Definition {
@@ -95,6 +99,7 @@ impl Definition {
             globals: Vec::new(),
             internal: Vec::new(),
             wait: Duration::from_secs(10),
+            twice: Vec::new(),
         }
     }
 

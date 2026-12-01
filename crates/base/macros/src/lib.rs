@@ -1,4 +1,4 @@
-//! The derives and the attribute of a service's definition. Their traits live in `atria-core`'s
+//! The derives and `#[failure_reason]` of a service's definition. Their traits live in `atria-core`'s
 //! `definition` module, which re-exports them: a service crate depends on core only. Generated
 //! code names `::atria_core`.
 //!
@@ -9,7 +9,6 @@
 //! - `Activity`: an element a window places, with joined parameters.
 //! - `Event`: a handler a window declares.
 //! - `FailureReason`, `#[failure_reason]`: a global's reasons, after the shared ones.
-//! - `#[service]`: the actor's impl block, made into the `Actor` and `Service` impls.
 //!
 //! Everything a config author reads needs a `///` doc comment: the generated file carries it.
 
@@ -20,12 +19,11 @@ mod event;
 mod fields;
 mod query;
 mod reason;
-mod service;
 mod shape;
 mod view;
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, ItemImpl, parse_macro_input};
+use syn::{DeriveInput, parse_macro_input};
 
 /// Derives `Shape` for a struct with named fields, an enum of unit variants, or a tuple struct of
 /// one field marked `#[shape(transparent)]`.
@@ -155,43 +153,6 @@ pub fn derive_activity(input: TokenStream) -> TokenStream {
 pub fn derive_event(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     event::expand(&input)
-        .unwrap_or_else(syn::Error::into_compile_error)
-        .into()
-}
-
-/// Makes an actor's impl block into its `Service` impl, with a `surface` that declares what the
-/// attributes list.
-///
-/// `#[service(state = <State>, view = <View>)]` is required; `functions(…)` (queries the UI
-/// thread answers, each a `Function` or a `FunctionOver<State>`), `queries(…)` (the ones the
-/// actor answers), `activities(…)`, `events(…)`, `failure = <Reason>` (the reason type of the
-/// global's attempts, required by one that has an attempt), `lane = <Lane>` (accepted and
-/// ignored: any hashable value is a lane), `name = "…"` (the type's name in kebab case by default), `queue = <n>` (how many
-/// actions may wait) and `wait = "5s"` (how long a call waits for an unavailable service)
-/// are optional. A service with several globals over one actor declares each in a
-/// `global(view = <View>, failure = <Reason>, functions(…), queries(…), activities(…),
-/// events(…))` instead, the first being the default.
-/// The block holds:
-/// - `async fn start(config: &<Config>, ctx: &mut Ctx<Self>) -> Result<Self, <Error>>`, which
-///   names the config and error types, or a plain `fn` for a start that awaits nothing;
-/// - `fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>`;
-/// - optionally `wait_for_backend`, as `Service` declares it;
-/// - the handlers, each an `fn` or `async fn` marked `#[action]` that takes
-///   `(&mut self, <Action>, &mut Ctx<Self>)` or `(&mut self, <Action>)` and returns nothing or
-///   `Result<(), <Error>>`, or `Done<<Reason>>` (or `Done<<Reason>, <Error>>`) for an action with
-///   an attempt, whose handler has to report it, and fails with the global's `failure`. Its
-///   action is a callback of the first global, of another with
-///   `#[action(global = <View>)]`, or of none with `#[action(internal)]`: one the runtime, IPC or
-///   another service sends, which the definition lists by its name (`Definition::internal`) and
-///   whose type derives `Action` too;
-/// - any other method, which stays where it is.
-///
-/// `start`, `work_for` and `wait_for_backend` move into the `Service` impl, so a lint attribute
-/// for them goes on the function, not the block.
-#[proc_macro_attribute]
-pub fn service(attribute: TokenStream, item: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(item as ItemImpl);
-    service::expand(attribute.into(), item)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

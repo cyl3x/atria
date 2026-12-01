@@ -144,7 +144,7 @@ pub trait Actor: Sized + 'static {
     /// [`work_for`](Self::work_for) for the needs as the runtime holds them, which a service
     /// that takes them ([`Needs`]) shares instead of copying.
     fn work_for_needs(&self, needs: &Needs<Self>) -> Work<Self> {
-        self.work_for(needs.raw())
+        self.work_for(&needs.demand)
     }
 
     /// When a run that ended as unavailable starts again, if

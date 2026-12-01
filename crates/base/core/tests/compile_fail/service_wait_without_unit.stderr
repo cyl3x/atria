@@ -1,5 +1,0 @@
-error: a duration is a whole number of `ms` or `s` above 0, such as "2s"
-  --> tests/compile_fail/service_wait_without_unit.rs:29:48
-   |
-29 | #[service(state = (), view = ProbeView, wait = "5")]
-   |                                                ^^^

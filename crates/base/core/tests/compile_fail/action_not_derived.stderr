@@ -1,8 +1,8 @@
 error[E0277]: `Plain` isn't an action with a callback
-  --> tests/compile_fail/action_not_derived.rs:43:28
+  --> tests/compile_fail/action_not_derived.rs:39:39
    |
-43 |     fn plain(&mut self, _: Plain) {}
-   |                            ^^^^^ unsatisfied trait bound
+39 |         surface.global::<ProbeView>().action(Self::plain);
+   |                                       ^^^^^^ unsatisfied trait bound
    |
 help: the trait `Callback` is not implemented for `Plain`
   --> tests/compile_fail/action_not_derived.rs:28:1
@@ -26,17 +26,10 @@ note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
    = note: this error originates in the derive macro `Action` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Plain` isn't an action with a callback
-  --> tests/compile_fail/action_not_derived.rs:32:30
+  --> tests/compile_fail/action_not_derived.rs:39:9
    |
-32 |   #[service(state = (), view = ProbeView)]
-   |  ______________________________^
-33 | | impl Probe {
-34 | |     async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-35 | |         Ok(Self)
-...  |
-42 | |     #[action]
-43 | |     fn plain(&mut self, _: Plain) {}
-   | |________________________________^ unsatisfied trait bound
+39 |         surface.global::<ProbeView>().action(Self::plain);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `Callback` is not implemented for `Plain`
   --> tests/compile_fail/action_not_derived.rs:28:1

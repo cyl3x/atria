@@ -1,9 +1,9 @@
-#![allow(unused_imports, reason = "a refused block is dropped, and its imports go unused")]
+#![allow(unused_imports, dead_code, reason = "a refused item is dropped, and its imports go unused")]
 
 use std::convert::Infallible;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::{Action, Project, View, service};
+use atria_core::actor::{Ctx, Service, Surface};
+use atria_core::definition::{Project, View};
 
 /// A view.
 #[derive(Default, PartialEq, View)]
@@ -13,22 +13,20 @@ struct ProbeView {
     count: u32,
 }
 
-
-/// Reads again.
-#[derive(Action)]
-#[action(command)]
-struct Rescan;
-
 struct Probe;
 
-#[service(state = (), view = ProbeView)]
-impl Probe {
-    async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-        Ok(Self)
+impl Service for Probe {
+    const NAME: &'static str = "probe";
+    type Config = ();
+    type State = ();
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface.global::<ProbeView>();
     }
 
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
-        Work::new()
+    async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+        Ok(Self)
     }
 }
 

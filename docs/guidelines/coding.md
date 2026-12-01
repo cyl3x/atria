@@ -51,7 +51,7 @@ The model is in [the architecture](../architecture.md#services) and the guide in
 - **Writes are absolute:** "set volume to 0.42", not "raise by 5 %". Compute the target from the latest snapshot, then let the change event confirm it.
 - **The cost rules** (publish only changes, no polling where an event exists, work by use) are in [performance](../performance.md#cost-rules).
 - **Bind expensive objects on demand** with RAII guards: a PipeWire node is bound while a widget shows it, a tray menu exists while it is open.
-- **`work_for` is pure:** no side effects and no read of the clock.
+- **`work` is pure:** no side effects and no read of the clock.
 - **Library types stay inside the service crate.** zbus proxies, PipeWire objects and the compositor's reply types never appear in a public signature; services expose plain data and actions.
 
 ## Types and API

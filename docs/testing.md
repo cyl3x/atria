@@ -5,7 +5,7 @@ Tests serve two goals: correctness, and keeping the performance budgets ([perfor
 ## Layers
 
 1. **Unit tests** in `#[cfg(test)] mod tests` next to the code: parsers, state reducers, layout math, IPC encoding. Keep it pure. `proptest` covers parsers of outside input; commit `proptest-regressions/`.
-2. **Service tests**: handlers called as plain methods, `work_for` as a table, and the actor against a fake daemon on a private bus ([writing a service](development/services.md#testing-a-service)). They cover recovery: the fake disappears and comes back. Timing (backoff, debounce) runs under `#[tokio::test(start_paused = true)]`. A call a test wants slow is held by a gate or a scripted delay that the test opens, never by a wall-clock bound.
+2. **Service tests**: handlers called as plain methods, `work` as a table, and the actor against a fake daemon on a private bus ([writing a service](development/services.md#testing-a-service)). They cover recovery: the fake disappears and comes back. Timing (backoff, debounce) runs under `#[tokio::test(start_paused = true)]`. A call a test wants slow is held by a gate or a scripted delay that the test opens, never by a wall-clock bound.
 3. **UI logic tests** through Slint's testing backend (`i-slint-backend-testing`, pinned to Slint's version): interpreted components with their properties and callbacks set and read, and the runtime's element search. The backend installs its own platform: these cover components and their glue, not `atria-wayland`, and run in test binaries of their own.
 4. **End-to-end tests** in the headless session: the runtime with a config on a real compositor. They check rendering, input, placement, scale and latency, and are `#[ignore]`d in a plain `cargo test`.
 

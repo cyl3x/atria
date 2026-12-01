@@ -1,7 +1,7 @@
 error[E0277]: `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::lease}` isn't a handler of `&u32`
-  --> tests/compile_fail/work_held_signature.rs:32:43
+  --> tests/compile_fail/work_held_signature.rs:40:43
    |
-32 |         work.hold_with("lease", 6500_u32, Self::lease, Self::release);
+40 |         work.hold_with("lease", 6500_u32, Self::lease, Self::release);
    |              ---------                    ^^^^^^^^^^^ a handler here is `fn(&mut self, &u32, &mut Ctx<Self>)`, or an `async fn`
    |              |
    |              required by a bound introduced by this call

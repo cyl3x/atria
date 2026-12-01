@@ -23,10 +23,10 @@ impl<S: Actor> Needs<S> {
         Self { demand }
     }
 
-    /// The demand as the runtime holds it.
-    #[doc(hidden)]
-    pub fn raw(&self) -> &DemandOf<S> {
-        &self.demand
+    /// The joined wishes, for an actor with a `Wants` type of its own.
+    #[must_use]
+    pub fn wants(&self) -> &S::Wants {
+        &self.demand.wants
     }
 }
 

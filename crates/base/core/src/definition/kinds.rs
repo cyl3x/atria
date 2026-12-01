@@ -158,11 +158,11 @@ pub trait Callback: ActionType + Sized {
     fn to_values(&self) -> Vec<Value>;
 }
 
-/// A pure callback with arguments and an answer (`#[derive(Query)]`). Listed in
-/// `#[service(queries(…))]`, it is an ask, which the actor answers asynchronously
+/// A pure callback with arguments and an answer (`#[derive(Query)]`). Declared with
+/// `Global::query`, it is an ask, which the actor answers asynchronously
 /// ([`Ctx::answer`](crate::actor::Ctx::answer)): each argument set is asked once while a
-/// counting window's binding calls it. With [`Function`] or [`FunctionOver`] and listed in
-/// `#[service(functions(…))]`, it is a function, which the UI thread answers synchronously.
+/// counting window's binding calls it. With [`Function`] or [`FunctionOver`] and declared with
+/// `Global::function`, it is a function, which the UI thread answers synchronously.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a query",
     note = "derive it: `#[derive(Query)]` with `#[query(answer = <Type>)]`"
@@ -211,8 +211,8 @@ pub trait Query: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {
 /// it at every evaluation and gets the answer in the same call, never a pending value, so a value
 /// that changes every minute doesn't blank for a round trip to the services thread.
 /// Implemented by hand on a type that derives [`Query`] (its arguments, name and answer), with
-/// the context `()` unless it names one (`impl Function<ClockContext> for Format`), and listed in
-/// `#[service(functions(…))]`.
+/// the context `()` unless it names one (`impl Function<ClockContext> for Format`), and
+/// declared with `Global::function`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a function",
     note = "derive `Query` for its arguments and answer, and implement `Function` (or \
@@ -228,8 +228,8 @@ pub trait Function<C: Context = ()>: Query {
 /// holds, which answers in the frame that asks instead of a pending value per keystroke. Before
 /// the first state and while the service is unavailable, the state is its default. A binding
 /// that calls it runs again at every new state. Implemented by hand on a type that derives
-/// [`Query`], with the context `C` as for a [`Function`], and listed in
-/// `#[service(functions(…))]`; every [`Function`] is one that ignores the state.
+/// [`Query`], with the context `C` as for a [`Function`], and declared with
+/// `Global::function`; every [`Function`] is one that ignores the state.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a function",
     note = "derive `Query` for its arguments and answer, and implement `Function` or \

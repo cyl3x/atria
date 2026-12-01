@@ -7,14 +7,15 @@
 
 use std::cell::Cell;
 use std::convert::Infallible;
+use std::future::{Future, ready};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
 use atria_core::definition::{
     Action, Activity, Context, Event, FailureReason, Function, FunctionOver, Progress, Project,
-    PropertyId, Query, Shape, Shared, View, service,
+    PropertyId, Query, Shape, Shared, View,
 };
 use atria_core::{Cached, Image, ImageCache, Pixels, UnavailableReason};
 
@@ -461,39 +462,55 @@ pub(crate) struct Sample {
     pub(crate) backend: Arc<Backend>,
 }
 
-#[service(
-    state = SampleState,
-    wait = "1500ms",
-    global(
-        view = SampleView,
-        failure = SampleFailureReason,
-        functions(LevelName, Search),
-        queries(Lookup, Magnified),
-        activities(SampleHold, SampleServer),
-        events(LevelChanged, Opened)
-    ),
-    global(view = LevelsView),
-    global(view = TallyView, functions(LoudCount))
-)]
-impl Sample {
-    fn start(backend: &Arc<Backend>, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Sample {
+    const NAME: &'static str = "sample";
+    const WAIT: Duration = Duration::from_millis(1500);
+    type Config = Arc<Backend>;
+    type State = SampleState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<SampleView>()
+            .failure::<SampleFailureReason>()
+            .action(Self::set_level)
+            .action(Self::louden)
+            .action(Self::rescan)
+            .action(Self::open)
+            .function::<LevelName, _>()
+            .function::<Search, _>()
+            .query::<Lookup>()
+            .query::<Magnified>()
+            .activity::<SampleHold>()
+            .activity::<SampleServer>()
+            .event::<LevelChanged>()
+            .event::<Opened>();
+        surface.global::<LevelsView>().action(Self::set_loud);
+        surface.global::<TallyView>().function::<LoudCount, _>();
+        surface.internal(Self::release).internal(Self::reconnect);
+    }
+
+    fn start(
+        backend: &Arc<Backend>,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(SampleState {
             load: None,
             items: vec![item("a", "Alpha"), item("b", "Beta")],
             level: Level::Quiet,
             badge: None,
         });
-        Ok(Self {
+        ready(Ok(Self {
             backend: Arc::clone(backend),
-        })
+        }))
     }
 
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if let Some(rate) = demand.rate(SampleView::LOAD) {
+        if let Some(rate) = needs.rate(SampleView::LOAD) {
             work.every("load", rate, Self::sample);
         }
-        if let Some(hold) = demand.placed::<SampleHold>() {
+        if let Some(hold) = needs.placed::<SampleHold>() {
             work.every_with(
                 "hold",
                 hold.linger.max(Duration::from_secs(1)),
@@ -501,16 +518,17 @@ impl Sample {
                 Self::hold,
             );
         }
-        if demand.placed::<SampleServer>().is_some() {
-            work.held("server", Self::serve, Self::unserve);
+        if needs.placed::<SampleServer>().is_some() {
+            work.hold("server", Self::serve, Self::unserve);
         }
-        for lookup in demand.queries::<Lookup>() {
+        for lookup in needs.queries::<Lookup>() {
             work.hold_for("lookup", lookup.clone(), Self::look_up, Self::forget);
         }
         work
     }
+}
 
-    #[action]
+impl Sample {
     pub(crate) fn set_level(
         &mut self,
         SetLevel { id, level }: SetLevel,
@@ -542,7 +560,6 @@ impl Sample {
         Ok(())
     }
 
-    #[action]
     pub(crate) fn louden(
         &mut self,
         Louden { id }: Louden,
@@ -558,23 +575,20 @@ impl Sample {
     }
 
     /// Reads the items a placed `SampleHold` names from the demand, which no hook copies.
-    #[action]
     fn rescan(&mut self, _: Rescan, ctx: &mut Ctx<Self>) {
         let held = ctx
-            .demand()
+            .needs()
             .placed::<SampleHold>()
             .is_some_and(|hold| !hold.items.is_empty());
         self.backend
             .call(if held { "rescan the held" } else { "rescan" });
     }
 
-    #[action(global = LevelsView)]
     fn set_loud(&mut self, SetLoud { loud }: SetLoud, ctx: &mut Ctx<Self>) {
         self.backend.call("set loud");
         ctx.update(|state| state.level = if loud { Level::Loud } else { Level::Quiet });
     }
 
-    #[action(internal)]
     fn release(&mut self, _: Release, _ctx: &mut Ctx<Self>) {
         let parked = std::mem::take(
             &mut *self
@@ -588,12 +602,10 @@ impl Sample {
         }
     }
 
-    #[action(internal)]
     fn reconnect(&mut self, _: Reconnect) {
         self.backend.call("reconnect");
     }
 
-    #[action]
     pub(crate) fn open(&mut self, Open { id, token }: Open, ctx: &mut Ctx<Self>) {
         self.backend
             .opened

@@ -435,6 +435,8 @@ impl<S: Actor> Entry<S> {
 /// methods itself. A second handler for one action type replaces the first.
 pub struct Handlers<S: Actor> {
     actions: Vec<Entry<S>>,
+    /// The actions given a second handler, which replaced the first.
+    twice: Vec<&'static str>,
     /// The events a surface declares: what [`Ctx::emit`] checks against. `None` for a table
     /// without a surface.
     events: Option<Arc<HashSet<TypeId>>>,
@@ -459,8 +461,13 @@ impl<S: Actor> Handlers<S> {
     pub(super) const fn empty() -> Self {
         Self {
             actions: Vec::new(),
+            twice: Vec::new(),
             events: None,
         }
+    }
+
+    pub(super) fn twice(&self) -> &[&'static str] {
+        &self.twice
     }
 
     /// Takes the events the surface declares.
@@ -490,7 +497,10 @@ impl<S: Actor> Handlers<S> {
             handler,
         };
         match self.actions.iter_mut().find(|known| known.id == entry.id) {
-            Some(known) => *known = entry,
+            Some(known) => {
+                self.twice.push(entry.name);
+                *known = entry;
+            }
             None => self.actions.push(entry),
         }
         self

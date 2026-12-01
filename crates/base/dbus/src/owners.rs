@@ -329,7 +329,7 @@ async fn read(bus: &Bus, names: &[Name]) -> zbus::Result<BTreeMap<String, OwnedU
 }
 
 /// Resolves once any of `names` has an owner on the bus at `address`: at once if one has, or when
-/// one appears. A service's `wait_for_backend`.
+/// one appears. What [`any_bus_name`] waits for.
 ///
 /// # Errors
 ///

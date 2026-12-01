@@ -5,7 +5,7 @@
 use std::any::TypeId;
 use std::collections::HashSet;
 use std::error::Error as StdError;
-use std::future::{Future, ready};
+use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,13 +75,7 @@ pub trait Service: Sized + 'static {
     /// What runs now, for what the windows need ([`Needs`]) and the actor's own state: see
     /// [when work runs](https://github.com/cyl3x/atria/blob/main/docs/development/services.md).
     /// Nothing by default.
-    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
-        self.work_for(needs.raw())
-    }
-
-    /// The name [`work`](Self::work) had, for the services not yet moved over.
-    #[doc(hidden)]
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, _needs: &Needs<Self>) -> Work<Self> {
         Work::new()
     }
 
@@ -95,16 +89,6 @@ pub trait Service: Sized + 'static {
     /// already back. A wait that fails is logged, and the service tries again after a backoff.
     fn retry_when(_config: &Self::Config, _cause: &Self::Error) -> RetryWhen {
         RetryWhen::backoff()
-    }
-
-    /// The name [`retry_when`](Self::retry_when) had: an `async fn` that resolves once the backend
-    /// is back, for the services not yet ported. Used while `retry_when` is the default.
-    #[doc(hidden)]
-    fn wait_for_backend(
-        _config: &Self::Config,
-        _cause: &Self::Error,
-    ) -> impl Future<Output = Result<(), Self::Error>> {
-        ready(Ok(()))
     }
 }
 
@@ -143,13 +127,6 @@ impl<S: Service> Actor for S {
 
     fn retry_when(config: &Self::Config, cause: &Self::Error) -> RetryWhen {
         <S as Service>::retry_when(config, cause)
-    }
-
-    fn wait_for_backend(
-        config: &Self::Config,
-        cause: &Self::Error,
-    ) -> impl Future<Output = Result<(), Self::Error>> {
-        <S as Service>::wait_for_backend(config, cause)
     }
 }
 
@@ -245,7 +222,8 @@ impl<S: Service> Surface<S> {
     }
 
     fn into_definition(self) -> Definition {
-        let definition = Definition::new(<S as Service>::NAME).waiting(<S as Service>::WAIT);
+        let mut definition = Definition::new(<S as Service>::NAME).waiting(<S as Service>::WAIT);
+        definition.twice = self.handlers.twice().to_vec();
         let definition = self
             .globals
             .into_iter()
