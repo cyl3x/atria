@@ -90,7 +90,8 @@ impl Player {
     ///
     /// MPRIS signals jumps, not the position as it moves, so a UI that shows one calls this with
     /// [`Timestamp::now`] on a clock tick of its own. A change of status or rate, a jump, a new
-    /// track and an action start the computation again from where the player is then.
+    /// track and an action that can move the player in its track start the computation again
+    /// from where the player is then.
     ///
     /// [`rate`]: Self::rate
     pub fn position_at(&self, now: Timestamp) -> Option<Duration> {

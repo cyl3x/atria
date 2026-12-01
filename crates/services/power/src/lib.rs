@@ -60,8 +60,8 @@
 //!   profile object and waits for the read, so the decision never sees the value from before it.
 //!   The lease is `power-profile.json` in [`Backends::leases`], settled at the start and whenever
 //!   the daemon appears; with no daemon it waits. [`PowerState::profile_lease`] publishes it.
-//! - **Recovery:** neither daemon at the start, or the last one leaving, is unavailable; the run
-//!   resumes once either name has an owner. Every other [`Error`] is retried.
+//! - **Recovery:** neither daemon at the start, or the last one leaving, is unavailable; a new run
+//!   starts once either name has an owner. Every other [`Error`] is retried.
 
 mod error;
 mod profiles;
