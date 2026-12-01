@@ -323,7 +323,7 @@ pub enum Operation {
 impl Operation {
     /// Whether its calls differ by the value they carry, so one running doesn't stand for another.
     pub(crate) fn takes_value(self) -> bool {
-        self == Self::SetAlias
+        matches!(self, Self::SetAlias | Self::SetDiscoverable | Self::Trust)
     }
 }
 
