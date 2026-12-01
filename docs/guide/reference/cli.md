@@ -52,7 +52,7 @@ Options:
           Reload when the config or settings.toml changes on disk [default: off, reload with `atria msg reload`]
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints of what the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
@@ -66,8 +66,8 @@ Options:
 
           Possible values:
           - off:    Never
-          - touch:  While the seat has a touch device
-          - always: Whenever a window needs it
+          - touch:  While a window places an `InputMethodKeyboard` and the seat has a touch device
+          - always: Whenever a window places an `InputMethodKeyboard`
           
           [env: ATRIA_INPUT_METHOD]
           [default: off]
@@ -435,7 +435,7 @@ Options:
           Exit 1 when the config has lints (pitfalls that compile fine, printed as warnings on stderr), as when it has errors
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints of what the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
@@ -450,7 +450,7 @@ Options:
 Exit codes:
   0  no problems
   1  the config has problems, printed on stderr; with --deny-warnings, lints too
-  2  wrong command line
+  2  wrong command line, or no --config while neither XDG_CONFIG_HOME nor HOME is set
 ```
 
 ### `atria report`
@@ -465,7 +465,7 @@ Options:
           The config: shell.slint and what it imports [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]
 
       --renderer <RENDERER>
-          How the windows draw; `check` skips the lints of what the GPU renderer draws
+          How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers

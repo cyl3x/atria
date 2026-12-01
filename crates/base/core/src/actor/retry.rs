@@ -18,8 +18,7 @@ pub type WatchError = Box<dyn StdError>;
 /// The event after which a run that ended as unavailable starts again. The runtime restarts the
 /// service when it happens, so it holds at once when the backend is already back.
 ///
-/// A wait that can't tell ([`backoff`](Self::backoff), the default) tries again at once, then
-/// after 500 ms, doubling up to 30 s.
+/// A wait that can't tell ([`backoff`](Self::backoff)) is the default.
 #[must_use]
 pub struct RetryWhen {
     wait: Wait,
@@ -62,15 +61,15 @@ impl RetryWhen {
         })
     }
 
-    /// Once something listens at the socket `path`. A directory that is missing never comes back;
-    /// `from_future(wait_for_socket(path))` ends in an error there instead, which retries after a
-    /// backoff.
+    /// Once something listens at the socket `path`. It waits for ever when the socket's directory
+    /// is missing; `from_future(wait_for_socket(path))` ends in an error there instead, which
+    /// retries after a backoff.
     pub fn socket(path: impl Into<PathBuf>) -> Self {
         Self::sockets([path.into()])
     }
 
     /// Once something listens at each socket, in order: either may be the one that is missing.
-    /// A directory that is missing never comes back.
+    /// It waits for ever when a socket's directory is missing.
     pub fn sockets(paths: impl IntoIterator<Item = PathBuf>) -> Self {
         let paths: Vec<PathBuf> = paths.into_iter().collect();
         Self::from_future(async move {

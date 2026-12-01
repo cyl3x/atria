@@ -369,7 +369,7 @@ impl Registry {
     }
 }
 
-/// A listener on `path`, which a socket of an earlier run no longer holds.
+/// A listener on `path`, replacing a socket another run left there.
 pub(crate) fn bind(path: &Path) -> Result<UnixListener, Error> {
     let listen = |source| Error::Listen {
         path: path.to_owned(),

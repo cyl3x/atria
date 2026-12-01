@@ -49,7 +49,7 @@ fn stamp(line: &str) -> Option<i64> {
     Some(((two(1)? * 60 + two(4)?) * 60 + two(7)?) * 1_000_000 + micros)
 }
 
-/// The text after the digits that start `text`, and the digits.
+/// The digits that start `text`, and the text after them.
 fn digits(text: &str) -> (&str, &str) {
     let end = text
         .find(|c: char| !c.is_ascii_digit())

@@ -3,7 +3,6 @@
 
 import { Lists } from "@atria/lib.slint";
 import { Audio, AudioDirection } from "@atria/audio.slint";
-import { AudioProfiles } from "@atria/audioprofiles.slint";
 import { Privacy, PrivacyKind } from "@atria/privacy.slint";
 import { Media, MediaPlaybackStatus } from "@atria/media.slint";
 import { Caption, Heading, Label, Meter, Slider, TextButton } from "widgets.slint";
@@ -56,8 +55,8 @@ export component AudioSection inherits VerticalLayout {
         clicked => { Audio.set-default(Audio.devices[index].id); }
     }
 
-    if AudioProfiles.cards.length > 0: Heading { text: "Profiles"; }
-    for card in AudioProfiles.cards: VerticalLayout {
+    if Audio.cards.length > 0: Heading { text: "Profiles"; }
+    for card in Audio.cards: VerticalLayout {
         spacing: Theme.spacing / 2;
         Caption { text: card.description; overflow: elide; }
         for profile in card.profiles: TextButton {
@@ -65,7 +64,7 @@ export component AudioSection inherits VerticalLayout {
             text: profile.description;
             active: profile.active;
             enabled: profile.available;
-            clicked => { AudioProfiles.set-profile(card.id, profile.id); }
+            clicked => { Audio.set-profile(card.id, profile.id); }
         }
     }
 

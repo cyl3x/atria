@@ -12,7 +12,7 @@ import { HyprlandWindow } from "@atria/hyprland.slint";
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | The same id as in `Compositor.windows` and `Toplevels` (`stableId`). |
+| `id` | `string` | The same id as in `Compositor.windows` and `Toplevels`. |
 | `app-id` | `string` | The app id, or the X11 class; empty when it has neither. |
 | `title` | `string` | Its title; empty when it has none. |
 | `floating` | `bool` | Whether it floats. |

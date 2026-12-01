@@ -1,11 +1,12 @@
 //! A fake backlight class directory, standing in for `/sys/class/backlight` and the kernel's
-//! uevents, and a fake leds class directory for the keyboard backlights: the session's backlight service reads the devices here, never the machine's, so a
-//! brightness change on the desktop doesn't reach a test. Not on a bus: the files are the
-//! interface, and `headless-fakes backlight set` writes one and sends the `change` uevent the
-//! kernel sends for a write through sysfs. The backlight service's tests play the kernel with the
-//! same [`Sysfs`]. The leds class sends no uevent for a brightness write, and a regular file can't
-//! be polled as `brightness_hw_changed` can, so a keyboard's change reaches the shell only
-//! through its own writes, and in a test through [`Sysfs::hw_change`].
+//! uevents, and a fake leds class directory for the keyboard backlights: the session's backlight
+//! service reads the devices here, never the machine's, so a brightness change on the desktop
+//! doesn't reach a test. Not on a bus: the files are the interface, and
+//! `headless-fakes backlight set` writes one and sends the `change` uevent the kernel sends for a
+//! write through sysfs. The backlight service's tests play the kernel with the same [`Sysfs`]. The
+//! leds class sends no uevent for a brightness write, and a regular file can't be polled as
+//! `brightness_hw_changed` can, so a keyboard's change reaches the shell only through its own
+//! writes, and in a test through [`Sysfs::hw_change`].
 
 use std::fs::OpenOptions;
 use std::io::Write as _;

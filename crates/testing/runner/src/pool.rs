@@ -50,7 +50,7 @@ impl Stop {
         }
     }
 
-    /// Whether no job may start. The tmpfs is read on every call, before each test.
+    /// Whether no job may start. Each call reads the tmpfs until it has been found full.
     pub fn stopped(&self) -> bool {
         if self.cancel.is_cancelled() {
             return true;

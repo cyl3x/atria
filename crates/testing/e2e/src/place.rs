@@ -534,7 +534,7 @@ pub type Bounds = (i32, i32, i32, i32);
 /// A shown window of the shell and where the kit places it.
 ///
 /// A layer-shell window's place is the compositor's secret, so `rect` is what the window asked for
-/// and the size it reports, arranged as layer shell does; a normal window's is sway's.
+/// and the size it reports, arranged as layer shell does; a normal window's is the compositor's.
 #[derive(Clone, Debug)]
 pub struct Placed {
     /// What the shell says of the window.

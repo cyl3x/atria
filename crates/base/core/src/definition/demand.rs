@@ -1,7 +1,8 @@
-//! The demand types of every actor that has a definition: [`Wants`] (the properties windows read,
-//! the activities they place), [`AnyQuery`] and [`Answer`] (any [`Query`] and its own answer type),
-//! with the typed accessors a service's `work` and handlers use; and [`Demanded`], what the
-//! windows do as the runtime collects it.
+//! The demand types of every service: [`Wants`], [`AnyQuery`], [`Answer`] and [`Demanded`].
+//!
+//! [`Wants`] holds the properties the windows read and the activities they place; [`AnyQuery`] and
+//! [`Answer`] hold any [`Query`] and its own answer type, with the typed accessors a service's
+//! `work` and handlers use; [`Demanded`] is what the windows do, as the runtime collects it.
 //!
 //! Each query keeps its own answer type, and each activity its own parameters: they are erased
 //! into these types and read back by type, so an actor needs no enum of its own and several
@@ -93,8 +94,8 @@ impl Wants {
         self.reads.iter().any(|(read, _)| *read == property)
     }
 
-    /// How often the rate-driven `property` is read: the shortest interval asked, a plain read
-    /// asking for the property's default; `None` while nothing reads it.
+    /// How often the rate-driven `property` is read: the shortest interval asked, the property's
+    /// default for a plain read. `None` for a property that is only watched, or that nothing reads.
     pub fn rate(&self, property: PropertyId) -> Option<Duration> {
         self.reads
             .iter()
@@ -295,8 +296,7 @@ impl Demand<Wants, AnyQuery> {
         self.wants.reads(property)
     }
 
-    /// How often the rate-driven `property` is read ([`Wants::rate`]); `None` while nothing
-    /// reads it.
+    /// How often the rate-driven `property` is read ([`Wants::rate`]).
     pub fn rate(&self, property: PropertyId) -> Option<Duration> {
         self.wants.rate(property)
     }
@@ -314,8 +314,8 @@ impl Demand<Wants, AnyQuery> {
 
 impl<S: Actor<Query = AnyQuery, Answer = Answer>> Ctx<S> {
     /// Answers `query` with `answer`, of the query's own answer type: published with the state
-    /// and kept until no binding asks it any more. An equal answer wakes nobody, and an answer to
-    /// a query no binding asks is dropped.
+    /// once the handler has returned, and kept until no binding asks it any more. An equal answer
+    /// wakes nobody, and an answer to a query no binding asks is dropped.
     pub fn answer<Q: Query>(&mut self, query: &Q, answer: Q::Answer) {
         self.answer_by(query as &dyn Key, Answer::new(answer), || {
             AnyQuery::new(query.clone())
@@ -363,11 +363,11 @@ pub(super) fn find<'a, Q: Query>(
     Ok(answers.get(&query as &dyn Key))
 }
 
-/// What the counting windows do with a service's globals, as the runtime collects it: the
-/// properties they read and the pure callbacks their bindings call with their arguments (rate
-/// asks, queries and their attempts, and the probes of placed activities). A call
-/// counts once per argument set. [`Definition::demand`](super::Definition::demand) makes the
-/// actor's demand of it.
+/// What the counting windows do with a service's globals, as the runtime collects it.
+///
+/// It holds the properties they read and the pure callbacks their bindings call (rate asks,
+/// queries and their attempts, and the probes of placed activities). A call counts once per
+/// argument set. [`Definition::demand`](super::Definition::demand) makes the actor's demand of it.
 #[derive(Debug, Default)]
 pub struct Demanded {
     pub(super) reads: Vec<PropertyId>,
@@ -405,8 +405,8 @@ impl Demanded {
         }
     }
 
-    /// A counting window's binding calls the pure callback `callback` of `global` with
-    /// `arguments`, the names as the definition gives them, in a window at `window_scale`.
+    /// A counting window's binding calls the pure callback `callback` of `global`, both as the
+    /// definition names them, with the values `arguments`, in a window at `window_scale`.
     pub fn call(
         &mut self,
         global: &'static str,

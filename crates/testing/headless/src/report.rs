@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-/// A JSON number: an integer when the value is one, as the files have always had them.
+/// A JSON number: an integer when the value is integral, `null` when it is not finite.
 pub(crate) fn num(value: f64) -> Value {
     if !value.is_finite() {
         Value::Null
@@ -68,7 +68,7 @@ pub(crate) fn lower_median(values: &[f64]) -> Option<f64> {
 
 /// The growth per reload: the lowest of the last four readings after the settling one against the
 /// lowest of the first four, over the reloads between them. A flip lifts a reading, a leak lifts
-/// the lowest. `None` below eight readings.
+/// the lowest. `None` below nine readings: the first is the settling one.
 pub(crate) fn reload_growth(readings: &[f64]) -> Option<f64> {
     let readings = readings.get(1..)?;
     let n = readings.len();
@@ -203,8 +203,8 @@ fn growth(rounds: &[Reading]) -> Value {
 
 /// The growth per round of opens: the lower median of the slopes between every pair of readings
 /// after the first round's (a Theil-Sen estimate). The heap flips by a few MB between readings, so
-/// a statistic of the steps between neighbours swings with the flips (two steps once read 790 kB
-/// under load); the slopes between distant readings average a flip out. A one-off allocation
+/// a statistic of the steps between neighbours swings with the flips; the slopes between distant
+/// readings average a flip out. A one-off allocation
 /// moves few pairs, a leak raises every one. `None` below two readings after the first.
 pub(crate) fn growth_per_round(readings: &[f64]) -> Option<f64> {
     let readings = readings.get(1..)?;

@@ -58,11 +58,11 @@ impl std::fmt::Debug for SwayConfig {
 }
 
 impl SwayConfig {
-    /// The machine's own: the socket `$SWAYSOCK` names, none where it isn't set (the service is
-    /// then unavailable, not configured). `bindsym Mod4+Tab nop atria call switcher-next` sends
-    /// `call switcher-next` to the runtime's requests through `ui`, in the order the bindings were
-    /// pressed, without starting a process; sway does nothing for `nop`. Other bindings aren't
-    /// sent.
+    /// The machine's own: the socket `$SWAYSOCK` names, none where it isn't set or is empty (the
+    /// service is then unavailable, not configured). `bindsym Mod4+Tab nop atria call
+    /// switcher-next` sends `call switcher-next` to the runtime's requests through `ui`, in the
+    /// order the bindings were pressed, without starting a process; sway does nothing for `nop`.
+    /// Other bindings aren't sent.
     #[must_use]
     pub fn system(ui: Ui) -> Self {
         let socket = std::env::var_os(SOCKET)
@@ -91,10 +91,10 @@ impl SwayConfig {
     }
 }
 
-/// The sway service. A run connects to sway's socket, subscribes to its events, reads the tree,
+/// The sway service. A run connects to sway's socket, subscribes to its events, reads the
 /// workspaces, outputs, binding mode and inputs, and publishes the state of the `Sway` and the
-/// `Compositor` global from them. Then it reads again what each event made stale and runs the
-/// commands. Fails with:
+/// `Compositor` global from them; the tree is followed while a window reads the windows or the
+/// scratchpad. Then it reads again what each event made stale and runs the commands. Fails with:
 ///
 /// - [`Error::NotConfigured`] without a socket: unavailable for good;
 /// - [`Error::Connect`] when the socket is missing and [`Error::Shutdown`] when sway announces its

@@ -1,7 +1,7 @@
 //! Fake game controllers for the pad service, which the session points at them
 //! (`ATRIA_TEST_PAD_CONTROLLERS`): each controller is a Unix socket named like an evdev node in
 //! `input/` of the session's runtime directory, with its description beside it as JSON. Desktop
-//! mode's virtual pointer and keyboard go to the session's sway. Nothing here touches the
+//! mode's virtual pointer and keyboard go to the session's compositor. Nothing here touches the
 //! machine's `/dev/input`.
 //!
 //! A test drives the controllers through the control socket (`control.rs`), one op per command,

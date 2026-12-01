@@ -205,8 +205,8 @@ impl Service for Idle {
 
     /// The compositor's events, always; the notifications of the timeouts asked about; while a
     /// server is placed, the applications' calls and, once it is served, the owners of the names
-    /// and the session's lock; logind's idle blocks while a window reads the inhibitors or asks
-    /// for `idle-for`.
+    /// and the session's lock; logind's idle blocks while a window reads the inhibitors or whether
+    /// they're available, or asks for `idle-for`.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if self.notifier.is_some() {
@@ -237,6 +237,7 @@ impl Service for Idle {
         }
         if needs.reads(IdleView::INHIBITED)
             || needs.reads(IdleView::INHIBITORS)
+            || needs.reads(IdleView::INHIBITORS_AVAILABLE)
             || !timeouts.is_empty()
         {
             work.hold("logind", Self::follow_logind, Self::drop_logind);
@@ -902,10 +903,16 @@ mod tests {
         let server = "server[()](held, ())";
         let logind_held = "logind[()](held, ())";
         assert_eq!(inhibit.work(&serving()).described(), [server]);
-        for property in [IdleView::INHIBITED, IdleView::INHIBITORS] {
+        // the flag too: it can't say logind answers without asking it
+        for property in [
+            IdleView::INHIBITED,
+            IdleView::INHIBITORS,
+            IdleView::INHIBITORS_AVAILABLE,
+        ] {
             assert_eq!(
                 inhibit.work(&Needs::default().read(property)).described(),
-                [logind_held]
+                [logind_held],
+                "{property:?}"
             );
         }
         // a timeout asked about reads logind too: idle-for is false while it blocks

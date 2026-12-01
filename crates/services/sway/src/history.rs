@@ -11,9 +11,9 @@ use crate::reply::{Node, NodeKind};
 use crate::state::WindowId;
 use crate::tree;
 
-/// Whether sway's focus in `tree` is on no window or container but on nothing or the workspace:
-/// what a layer surface holding the keyboard leaves behind when the window that had the focus
-/// closes (nothing while the layer holds it, the workspace once it lets go).
+/// Whether the focus in `tree` is on nothing or on a workspace rather than on a window or
+/// container: what a layer surface holding the keyboard leaves behind when the window that had the
+/// focus closes (nothing while the layer holds it, the workspace once it lets go).
 pub(crate) fn focus_is_lost(tree: &Node) -> bool {
     fn focused(node: &Node) -> Option<&Node> {
         if node.focused {

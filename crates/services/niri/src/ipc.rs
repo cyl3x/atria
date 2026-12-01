@@ -25,6 +25,7 @@ const LINE_LIMIT: u64 = 16 * 1024 * 1024;
 
 /// The socket `$NIRI_SOCKET` names when niri answers on it: `None` when the variable is unset or
 /// empty, or nothing listens (a user manager that outlives a niri session keeps the variable).
+/// Blocks as [`is_live`] does.
 #[must_use]
 pub fn socket_from_environment() -> Option<PathBuf> {
     socket_from_variable(std::env::var_os("NIRI_SOCKET")).filter(|path| is_live(path))
@@ -34,8 +35,8 @@ fn socket_from_variable(value: Option<OsString>) -> Option<PathBuf> {
     value.filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-/// Whether a niri listens on `socket`: it is a socket, and a connection to it isn't refused. Two
-/// reads of the file system and a connection that never blocks the caller.
+/// Whether a niri listens on `socket`: it is a socket, and a connection to it isn't refused.
+/// Blocks on a file system read and a connection, which it gives up waiting for after 200 ms.
 #[must_use]
 pub fn is_live(socket: &Path) -> bool {
     std::fs::metadata(socket).is_ok_and(|metadata| metadata.file_type().is_socket())

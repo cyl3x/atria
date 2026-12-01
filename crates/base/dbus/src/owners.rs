@@ -170,8 +170,8 @@ impl Owners {
 
     /// The names whose owner differs, once some does. Changes that are queued together come at
     /// once, applied in the bus's order. `Pending` keeps the waker of `context` with every
-    /// subscription, so a change wakes the task with no other event. Nothing is taken from a
-    /// subscription unless it returns `Ready`.
+    /// subscription, so a change wakes the task with no other event. Every change it reads is
+    /// applied before it returns, except by a poll that returns an error.
     ///
     /// # Errors
     ///
@@ -251,7 +251,6 @@ impl Owners {
     }
 }
 
-/// `NameOwnerChanged` signals from the bus, for a rule to narrow by name.
 /// The owners as the actor runtime's source: every poll is [`Owners::poll_changed`], and it never
 /// ends, as a lost connection is an error item.
 impl PollNext for Owners {
@@ -262,6 +261,7 @@ impl PollNext for Owners {
     }
 }
 
+/// `NameOwnerChanged` signals from the bus, for a rule to narrow by name.
 fn name_changes() -> zbus::match_rule::Builder<'static> {
     MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -344,14 +344,15 @@ pub async fn wait_any(address: &str, names: &[Name]) -> Result<(), Error> {
     Ok(())
 }
 
-/// [`RetryWhen`] any of `names` has an owner on the bus at `address`: at once if one has, or when
-/// one appears.
+/// A [`RetryWhen`] that holds once any of `names` has an owner on the bus at `address`: at once if
+/// one has, or when one appears.
 pub fn any_bus_name(address: &str, names: &[Name]) -> RetryWhen {
     let (address, names) = (address.to_owned(), names.to_vec());
     RetryWhen::from_future(async move { wait_any(&address, &names).await })
 }
 
-/// [`RetryWhen`] each of `names` has an owner on the bus at `address`, one after the other.
+/// A [`RetryWhen`] that holds once each of `names` has an owner on the bus at `address`, awaited
+/// one after the other.
 pub fn every_bus_name(address: &str, names: &[Name]) -> RetryWhen {
     let (address, names) = (address.to_owned(), names.to_vec());
     RetryWhen::from_future(async move {
