@@ -1,4 +1,4 @@
-# hyprland-sandbox.sh DIR CMD...: written by headless start --hyprland
+# sandbox.sh DIR CMD...: written by headless start --hyprland and --niri
 set -eu
 dir=$1; shift
 rt=$RUNTIME

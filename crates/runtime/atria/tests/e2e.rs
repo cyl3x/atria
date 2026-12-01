@@ -2490,7 +2490,7 @@ fn down_reaches_a_nearer_row_beside_the_column_before_a_wide_one_in_line() {
     }
 }
 
-/// A handler that swaps the window's content and calls `Cursor.reset()` restarts the cursor: the
+/// A handler that swaps the window's content and calls `KeyNavigation.reset()` restarts the cursor: the
 /// next arrow places it on the new content's first element, not from the old one's last rectangle.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -4164,6 +4164,9 @@ mod lifecycle;
 
 #[path = "e2e/lazy_programs.rs"]
 mod lazy_programs;
+
+#[path = "e2e/niri.rs"]
+mod niri;
 
 #[path = "e2e/outputs.rs"]
 mod outputs;

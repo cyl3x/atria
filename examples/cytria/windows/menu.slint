@@ -7,7 +7,7 @@
 // Bluetooth: s (Ctrl+F) scans, p (Ctrl+E) powers the adapter, t trusts, Delete (Ctrl+D) forgets.
 // Controllers: the D-pad moves, cross picks or answers yes, circle goes back or answers no.
 
-import { Cursor, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, PointerInput, Surface } from "@atria/lib.slint";
+import { KeyNavigation, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, PointerInput, Surface } from "@atria/lib.slint";
 import { Bluetooth, BluetoothDiscovery } from "@atria/bluetooth.slint";
 import { Lock } from "@atria/lock.slint";
 import { PadKey } from "@atria/pad.slint";
@@ -271,7 +271,7 @@ export component Menu inherits ThemedWindow {
 
     // another menu in its place starts the cursor at its top
     function sync() {
-        Cursor.reset();
+        KeyNavigation.reset();
         root.asking = "";
         if root.open {
             root.shown = root.menu;
@@ -290,7 +290,7 @@ export component Menu inherits ThemedWindow {
         running: false;
         triggered => {
             self.running = false;
-            if Cursor.at == "" { Keyboard.send(Key.DownArrow, {}); }
+            if KeyNavigation.at == "" { Keyboard.send(Key.DownArrow, {}); }
         }
     }
 
