@@ -20,7 +20,7 @@ import { Notification } from "@atria/notifications.slint";
 | `actions` | \[[`NotificationAction`](NotificationAction.md)\] | The buttons, in the order the application sent them. |
 | `urgency` | [`NotificationUrgency`](NotificationUrgency.md) | How much it asks for attention. |
 | `time` | `float` | When it arrived or was last replaced, in seconds since the Unix epoch (`Clock.now`'s unit). |
-| `image` | `image` | The picture it came with as pixels; empty when it has none or it's a name or file. |
+| `image` | `image` | The picture it came with as pixels; empty when it has none, it's a name or file, or a cap closed the notification. |
 | `image-icon` | `string` | The picture it came with as an icon name or file's path, for `Icons.notification-icon`; empty when it has none or it's pixels. |
 | `reply-accepted` | `bool` | Whether the application takes a reply typed into the notification. |
 | `reply-label` | `string` | The text of the reply's send button. |

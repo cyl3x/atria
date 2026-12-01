@@ -37,7 +37,8 @@ pub struct NotificationRow {
     pub urgency: Urgency,
     /// When it arrived or was last replaced, in seconds since the Unix epoch (`Clock.now`'s unit).
     pub time: f64,
-    /// The picture it came with as pixels; empty when it has none or it's a name or file.
+    /// The picture it came with as pixels; empty when it has none, it's a name or file, or a cap
+    /// closed the notification.
     pub image: ShownImage,
     /// The picture it came with as an icon name or file's path, for `Icons.notification-icon`; empty
     /// when it has none or it's pixels.
@@ -203,7 +204,7 @@ pub struct Dismiss {
 #[action(command)]
 pub struct DismissAll;
 
-/// Removes every notification in the group of notification `id` (the one `group-index` and
+/// Removes every notification in the group of `notification-id` (the one `group-index` and
 /// `group-size` count), as `dismiss` does for one: each sender hears that the user
 /// dismissed it. Nothing happens for an unknown id.
 #[derive(Debug, Action)]
@@ -213,10 +214,9 @@ pub struct DismissGroup {
     pub notification_id: NotificationId,
 }
 
-/// Posts a notification of the config's own into the list, without a trip over D-Bus: its
-/// `app-name` is `atria`, it has no actions, and it pops up, expires and is held back by
-/// do-not-disturb as any other: it stays in the list after its banner expires. A critical
-/// one never expires.
+/// Posts a notification of the config's own: its `app-name` is `atria` and it has no actions.
+/// It pops up, expires and is held back by do-not-disturb as any other, and stays in the list
+/// after its banner expires. A critical one never expires.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Notify {
@@ -230,10 +230,11 @@ pub struct Notify {
     pub urgency: Urgency,
 }
 
-/// Invokes one of its actions; the notification goes unless the application keeps it. The
-/// application is sent an xdg-activation token for the window that called with it
-/// (`ActivationToken`, before `ActionInvoked`), which most applications raise their window
-/// with.
+/// Invokes the action `action-id` of notification `notification-id`; the notification goes
+/// unless the application keeps it. The application is sent an xdg-activation token for the
+/// window that called with it (`ActivationToken`, before `ActionInvoked`), which most
+/// applications raise their window with. Nothing happens when the notification doesn't offer
+/// the action.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub struct Invoke {
@@ -246,7 +247,7 @@ pub struct Invoke {
     pub token: Option<String>,
 }
 
-/// Sends `text` as the inline reply to notification `id`.
+/// Sends `text` as the inline reply to `notification-id`. Nothing happens when it offers none.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Reply {
@@ -271,8 +272,8 @@ pub struct SetDoNotDisturb {
     pub enabled: bool,
 }
 
-/// Turns do-not-disturb on or off for the duration, or until `release-do-not-disturb` for
-/// 0. When the lease ends, do-not-disturb goes back to what it was, unless it was set by
+/// Turns do-not-disturb on or off (`enabled`) for `duration`, or until `release-do-not-disturb`
+/// when it is 0. When the lease ends, do-not-disturb goes back to what it was, unless it was set by
 /// `set-do-not-disturb` meanwhile: that ends the lease and wins. Taking a lease over a
 /// lease keeps the first one's value to go back to. The lease survives a restart of the
 /// shell, which resumes it.

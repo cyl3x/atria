@@ -3,14 +3,11 @@
 //! do-not-disturb.
 //!
 //! [`Notifications`] is an actor on atria-core's runtime and publishes one
-//! [`NotificationsState`] snapshot.
-//! The server runs on zbus on the services runtime, on the bus address it's given, while a `Logic`
-//! window places [`NotificationServer`]. The history is in memory only: a restart starts it empty.
-//! Do-not-disturb and the next id survive restarts in a JSON file whose path it's given too.
-//! D-Bus types stay private: the state is plain data. How notifications look, icon-theme lookup,
-//! and sounds aren't this crate's. The crate also owns the `Notifications` global of the
-//! `@atria` library: [`NotificationsView`] is what it shows, and `ui/notifications.slint` is
-//! generated from it.
+//! [`NotificationsState`] snapshot. The server runs on zbus on the services runtime, on the bus
+//! address the service is given, while a `Logic` window places [`NotificationServer`].
+//! How notifications look and sound is the config's; icon-theme lookup is the `Icons` global's.
+//! The crate also owns the `Notifications` global of the `@atria` library: [`NotificationsView`]
+//! is what it shows, and `ui/notifications.slint` is generated from it.
 //!
 //! # Notes
 //!
@@ -40,8 +37,8 @@
 //!   says. The check runs only for a call that names a file or a `desktop-entry`, replaces a
 //!   notification, or carries a `synchronous` tag.
 //! - **Caps:** at most 64 notifications are open, 16 per sender. Over a cap, the oldest
-//!   non-critical one closes as expired (reason 1) and stays in the history without its actions;
-//!   when all are critical, the oldest of the sender over its share. `image-data` above 8 MiB is
+//!   non-critical one closes as expired (reason 1) and stays in the history without its actions
+//!   and pixels; when all are critical, the oldest of the sender's own. `image-data` above 8 MiB is
 //!   refused without being copied, and a larger image than 256 pixels on its longer side is
 //!   shrunk on arrival, on the blocking pool. At most 8 actions are kept, and text is bounded and
 //!   cleaned (`atria_core::bounded`). An action key goes back to the application as it was sent,
@@ -82,9 +79,8 @@
 //!   their first id is handed out, so not even a crash gives an id twice; after `u32::MAX` they
 //!   wrap to 1, skipping ids still in use. A `replaces_id` the server keeps, open or in the
 //!   history, is replaced in place: same id and position, everything else new, a banner again, and
-//!   so is the newest open
-//!   notification with the same `synchronous` tag (see Hints) and `app_name`, under the same
-//!   sandbox rule; any other gets a new id.
+//!   so is the newest open notification with the same `synchronous` tag (see Hints) and `app_name`,
+//!   under the same sandbox rule; any other gets a new id.
 //! - **Expiry:** only a banner expires. `-1` means 5 s for low urgency and 10 s for normal, `0`
 //!   never, and a critical notification never expires. Each banner has its own deadline; the actor
 //!   sleeps until the earliest, so an idle server has no timer. At the deadline the banner ends and
@@ -111,19 +107,17 @@
 //!   `NotificationReplied`; unless the notification is resident, it's then removed with reason 2.
 //! - **Do-not-disturb:** notifications arrive without a banner, except critical ones, and without a
 //!   deadline unless they're transient; turning it on ends every banner but critical ones, and
-//!   turning it off brings none back. Timeouts run as usual.
+//!   turning it off brings none back.
 //! - **Seen:** `Notifications.mark-seen()` ends every banner now showing, critical ones too, and
 //!   nothing else: the notifications stay open with their actions. A config calls it when its
-//!   notification centre closes, so what the centre showed doesn't pop up again; there's no
-//!   per-notification `seen` flag, since a banner is by definition what hasn't been seen yet and
-//!   `banner` already carries that.
+//!   notification centre closes, so what the centre showed doesn't pop up again.
 //! - **The shell's own:** `Notifications.notify(…)` adds a notification as `atria` with no actions
 //!   and the default timeout of its urgency (none when critical), straight into the store: it
 //!   takes the next id, pops up, and is held back by do-not-disturb like any other.
 //!   `Notifications.dismiss-group(id)` dismisses every notification in the group of one (its
 //!   desktop entry, else its `app_name`, as `group-index` counts), each sender hearing reason 2.
-//! - **Persistence:** the history is in memory only: every start begins empty, and a run that
-//!   restarts inside the process (the bus went away) starts empty too. What survives is a setting
+//! - **Persistence:** the history is in memory only: every start begins empty, and so does a run
+//!   that restarts inside the process (the bus went away). What survives is a setting
 //!   and a counter, in the file the config names, `$XDG_STATE_HOME/atria/notifications.json`
 //!   ([`NotificationsConfig::default_settings`]): do-not-disturb and the end of the block of ids
 //!   the run hands out. It's written on tokio's blocking pool after a do-not-disturb change and

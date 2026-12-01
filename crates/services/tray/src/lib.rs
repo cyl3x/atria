@@ -39,9 +39,9 @@
 //!   once its owner is known and published once the mirror has read it; one whose `GetAll` failed
 //!   is read again at its next `New…` signal. It leaves when its owner leaves or hands the name on,
 //!   compared exactly: a prefix match would remove `:1.123` together with `:1.12`.
-//! - **Properties, not proxies:** the item's properties come from the mirror (`Props`); `item_of`
-//!   turns them into an `Item`, and an item whose properties didn't change in a picture keeps the
-//!   earlier picture's pixels. Items announce changes with their own signals, not
+//! - **Properties, not proxies:** the item's properties come from the mirror (`Props`) and become
+//!   an [`Item`]; an item whose properties didn't change in a picture keeps the earlier picture's
+//!   pixels. Items announce changes with their own signals, not
 //!   `PropertiesChanged` (one that does is applied by value), so zbus's property cache has nothing
 //!   to follow; the crate calls methods directly.
 //! - **Bounds:** an item is an app, so the mirror takes at most 9 MiB (a pixmap's limit and 1 MiB)
@@ -68,8 +68,9 @@
 //! - **Icons:** the name and the pixmap are both kept; the UI looks the name up in the icon theme
 //!   (it may be an absolute path) and falls back on the pixels. For an item that isn't in a
 //!   sandbox the service itself looks the name up in `IconThemePath`
-//!   (`<path>/hicolor/<size>/<context>/<name>.{png,svg}`, the size closest to the service's
-//!   first, then `<path>/<name>.{png,svg}`; listings are capped and no icon cache is read) and
+//!   (`<path>/hicolor/<size>/<context>/<name>.{png,svg}`, the service's size first, then
+//!   `scalable`, then the closest, and then `<path>/<name>.{png,svg}`; listings are capped and no
+//!   icon cache is read) and
 //!   puts the file's pixels in the icon, as it does for a name that is a file. The pixels are the
 //!   picture a config falls back on: a name-first lookup lets the user's theme override them. The
 //!   directory itself isn't published. Of the pixmaps, the smallest whose shorter side is at least
@@ -95,8 +96,8 @@
 //!   Opening sends `AboutToShow(0)` (errors ignored: not every application implements it), and
 //!   reads `GetLayout(0, -1, [])`; a node's children may be variants or structs. `LayoutUpdated`
 //!   and `ItemsPropertiesUpdated` read the whole layout again, once at a time and once more if
-//!   more came meanwhile, never patching it from the signal's values; `AboutToShow` for a submenu reads it again when the application answers that
-//!   it changed. A layout reply over 8 MiB is refused unread, and a reply is deserialized and its
+//!   more came meanwhile, never patching it from the signal's values; `AboutToShow` for a submenu
+//!   reads it again when the application answers that it changed. A layout reply over 8 MiB is refused unread, and a reply is deserialized and its
 //!   icons decoded on the blocking pool. A click is `Event(id, "clicked", int32 0, 0)`. A menu
 //!   whose first read fails is closed, and asked for again at the next change of an item; the
 //!   item leaving ends it: the menu's signals are ignored from then on, and its attempt is `busy`

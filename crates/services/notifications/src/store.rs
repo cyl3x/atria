@@ -9,7 +9,8 @@
 //!   and id, and so does one whose `synchronous` tag and `app_name` match the newest open
 //!   notification's; any other gets a new id.
 //! - **Expiry:** a banner has its own deadline (the default for `-1` by urgency, none for 0 or a
-//!   critical one), and a notification that arrives without a banner has none. At the deadline the
+//!   critical one), and a notification that arrives without a banner has none, unless it is
+//!   transient. At the deadline the
 //!   banner ends and the notification stays open with its actions, until the user dismisses it, its
 //!   application closes it, or a cap closes it as expired (reason 1; it then stays in the history
 //!   without its actions). A transient notification closes at the deadline with reason 1 and is
@@ -584,7 +585,8 @@ impl Store {
         }
     }
 
-    /// Ends every banner, keeping the notifications open with their deadlines.
+    /// Ends every banner, keeping the notifications open. A transient one still closes at its
+    /// deadline; the other deadlines end with the banner.
     pub(crate) fn mark_seen(&mut self, now: Instant) {
         let linger = self.linger;
         for entry in &mut self.entries {
