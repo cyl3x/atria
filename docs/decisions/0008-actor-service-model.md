@@ -1,4 +1,4 @@
-# 0008. A service is a supervised actor declared with `#[service]`; processes go through one driver; extensions are crates and config sources
+# 0008. A service is a supervised actor declared with `Service`; processes go through one driver; extensions are crates and config sources
 
 Status: accepted
 
@@ -8,8 +8,8 @@ Every service needs the same plumbing: a loop that waits on its sources, a mappi
 
 ## Decision
 
-- A service is an actor: a value made by `start(config, ctx)`, typed action handlers, and work declared by `work_for(&demand)` ([0010](0010-work-for-reconciliation.md)). Handlers run one at a time on a `LocalSet` of the services thread.
-- The `#[service]` attribute on the impl block checks the handler signatures itself, points at the method that is wrong, and expands to `Actor` and `Service` impls over the builder API. A builder alone would accept a handler with a wrong argument type and never call it. Handlers may be plain `fn`s, so clippy's `unused_async` stays quiet.
+- A service is an actor: a value made by `start(config, ctx)`, typed action handlers, and work declared by `work(&needs)` ([0010](0010-work-for-reconciliation.md)). Handlers run one at a time on a `LocalSet` of the services thread.
+- `Service::surface` registers the handlers through bounds on the signature, so a handler with a wrong argument type is refused at the call that registers it, with a message that names the method. Handlers may be plain `fn`s, so clippy's `unused_async` stays quiet.
 - The runtime layers the rest: supervision and backoff from `Recover` ([0002](0002-panic-unwind-and-recovery-classes.md)), availability, an ordered mailbox that flushes pending demand before each action, a bounded queue while unavailable, coalescing of keyed actions, a D-Bus timeout policy, per-name metrics. The layers are internal.
 - A service has three parts: drivers (what wakes it: a timer, a file watch, a process, a connection), logic, and a lifecycle. Drivers and lifecycle are one code path.
 - Running a program goes through one driver, `Process` in core: once, with a time limit, bounded stdout and a tail of stderr, or followed by line. It leads a process group that is killed with `SIGKILL` when dropped, timed out or stopped.
