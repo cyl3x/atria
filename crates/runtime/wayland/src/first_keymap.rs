@@ -27,8 +27,8 @@ const ENTER: u16 = 1;
 /// `wl_keyboard.keymap_format.xkb_v1`.
 const XKB_V1: u32 = 1;
 
-/// Object data that forwards every event to `inner`, a keymap before the first `enter` that has
-/// none.
+/// Object data that forwards every event to `inner`, and sends it a default keymap before an
+/// `enter` that no keymap preceded.
 pub(crate) struct FirstKeymap {
     inner: Arc<dyn ObjectData>,
     keymapped: AtomicBool,
@@ -79,7 +79,7 @@ impl ObjectData for FirstKeymap {
 
 /// A `keymap` event from `keyboard` with the default layout (the environment's `XKB_DEFAULT_*`,
 /// or `us`), or `None` when libxkbcommon can't make or hand over one: the `enter` then reaches
-/// sctk as it did.
+/// sctk unchanged.
 fn default_keymap(keyboard: ObjectId) -> Option<Message<ObjectId, OwnedFd>> {
     let text = default_keymap_text()?;
     let mut bytes = text.as_bytes().to_vec();

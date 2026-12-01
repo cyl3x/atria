@@ -43,7 +43,8 @@ pub enum Error {
     /// The EGL window for a Wayland surface couldn't be created.
     #[error("creating the EGL window of a surface")]
     EglWindow(#[source] wayland_egl::Error),
-    /// The software renderer couldn't make its shared-memory buffers.
+    /// A `wl_shm` buffer couldn't be made: a window's with the software renderer, or a reveal
+    /// strip's.
     #[error("creating a window's shared-memory buffers")]
     Shm(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The event loop couldn't be set up or dispatched; at runtime this means the compositor is

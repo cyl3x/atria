@@ -1,22 +1,19 @@
 //! When the event loop moves Slint's animation clock.
 //!
 //! Slint keeps every animated property it evaluated since its clock last moved dependent on the
-//! clock, zero-length animations and ones that end in that evaluation included; one that finished
-//! earlier is not (patch 0007 in vendor/patches/i-slint-core). Each move redraws the windows of
-//! the dependent ones once more, so a window that drew an update drew it twice when the frame
-//! callback right after it moved the clock. The loop moves the clock
-//! at most once a wake-up, and only where something may need the new time: before the first event
-//! that reaches Slint, while an animation runs, when a timer is due, and before a frame. Wake-ups
-//! for frame callbacks, or for events of other queues (Mesa's buffer releases), leave it.
+//! clock, an animation that ends in that evaluation included; one that finished earlier is not (a
+//! patch in `vendor/patches/i-slint-core`). Each move therefore redraws the windows of the
+//! dependent properties once more. The loop moves the clock at most once a wake-up, and only where
+//! something may need the new time: before the first event that reaches Slint, while an animation
+//! runs, when a timer is due, and before a frame. Wake-ups for frame callbacks, or for events of
+//! other queues (Mesa's buffer releases), leave it.
 //!
-//! An animation starts at the clock's time when its property is evaluated after the change (patch
-//! 0001 in vendor/patches/i-slint-core: unpatched Slint anchors it at the first change since the
-//! last evaluation, which a window that isn't drawn keeps from its last
-//! hide, so a fade-in on showing it again ended before its first frame). A window is drawn in the
-//! wake-up of the change, or at its first frame after one, and both come after a move: an event
-//! moves the clock before it reaches Slint, and moved only at the next iteration, the clock is as
-//! old as the last wake-up that moved it, and an animation the event starts after a pause would
-//! skip that long.
+//! An animation starts at the clock's time when its property is evaluated after the change (a
+//! patch in `vendor/patches/i-slint-core`; unpatched Slint anchors it at the first change since
+//! the last evaluation, which a window that isn't drawn keeps from its last hide, so a fade-in
+//! on showing it again would end before its first frame). That time must be current, so the clock
+//! moves before an event reaches Slint: a clock as old as the last wake-up that moved it would
+//! make an animation the event starts after a pause skip that long.
 
 use i_slint_core::{
     animations::{Instant, update_animations},

@@ -75,9 +75,10 @@ pub(super) struct PopupRole {
     pub(super) tooltip: bool,
 }
 
-/// The seat and serial a popup grabs with, if it grabs: the last button press, key press or touch
-/// down, which the compositor dismisses the popup on a click or a tap outside the shell's surfaces
-/// for.
+/// The seat and the serial of the last button press, key press or touch down that a popup grabs
+/// with, so the compositor dismisses it on a click or a tap outside the shell's surfaces. `None`
+/// for a popup that takes no grab: one that doesn't close on clicks, a tooltip, one whose parent
+/// has none, or one with no seat or press yet.
 fn popup_grab<S>(
     seat: Option<S>,
     last_press: Option<u32>,
@@ -193,7 +194,7 @@ impl State {
         }
     }
 
-    /// The layer surface a popup opens from, through the popups it is nested in.
+    /// The layer surface or toplevel a popup opens from, through the popups it is nested in.
     fn popup_root(&self, role: &PopupRole) -> WlSurface {
         let mut root = role.parent.clone();
         // nesting is shallow; the bound keeps a parent cycle from looping
