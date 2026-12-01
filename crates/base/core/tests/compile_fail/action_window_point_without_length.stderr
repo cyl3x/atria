@@ -1,0 +1,5 @@
+error: `window_point` takes the fields `x: Length` and `y: Length`
+ --> tests/compile_fail/action_window_point_without_length.rs:6:8
+  |
+6 | struct Poke {
+  |        ^^^^

@@ -120,7 +120,8 @@ fn options(input: &DeriveInput) -> syn::Result<Options> {
         } else {
             return Err(meta.error(
                 "unknown `action` attribute: an action takes `setter`, `command`, `repeat`, \
-                 `no_wait`, `activates`, `window_point`, `attempt`, `reports = <Action>` and `target = <field>`",
+                 `no_wait`, `activates`, `window_point`, `attempt`, `reports = <Action>` and \
+                 `target = <field>`",
             ));
         }
         Ok(())
@@ -222,6 +223,25 @@ fn names_secret(ty: &syn::Type) -> bool {
     })
 }
 
+/// `window_point` needs the fields `x: Length` and `y: Length`.
+fn check_point(ident: &Ident, passed: &[Field<'_>]) -> syn::Result<()> {
+    let is_length = |name: &str| {
+        passed.iter().any(|field| {
+            field.ident == name
+                && matches!(field.ty, syn::Type::Path(path)
+                    if path.path.segments.last().is_some_and(|last| last.ident == "Length"))
+        })
+    };
+    if is_length("x") && is_length("y") {
+        Ok(())
+    } else {
+        Err(syn::Error::new_spanned(
+            ident,
+            "`window_point` takes the fields `x: Length` and `y: Length`",
+        ))
+    }
+}
+
 /// What the options say beyond the attempt, checked against the fields.
 fn check(ident: &Ident, options: &Options, passed: &[Field<'_>]) -> syn::Result<()> {
     let Options {
@@ -233,6 +253,9 @@ fn check(ident: &Ident, options: &Options, passed: &[Field<'_>]) -> syn::Result<
         ..
     } = options;
     let attempt = &(options.attempt || options.feeds.is_some());
+    if options.window_point {
+        check_point(ident, passed)?;
+    }
     if options.feeds.is_some() {
         if options.attempt {
             return Err(syn::Error::new_spanned(

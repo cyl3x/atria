@@ -358,7 +358,10 @@ impl Shape for Length {
     }
 
     fn from_value(value: &Value) -> Option<Self> {
-        value.as_number().map(Self)
+        value
+            .as_number()
+            .filter(|number| number.is_finite())
+            .map(Self)
     }
 }
 
@@ -515,6 +518,9 @@ mod tests {
         assert_eq!(Length(2.5).rounded(), 3);
         assert_eq!(Length(-2.4).rounded(), -2);
         assert_eq!(Length(f64::NAN).rounded(), 0);
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Length::from_value(&Value::Number(number)), None);
+        }
         assert_eq!(Length(1e20).rounded(), i32::MAX);
         assert_eq!(Length(f64::NEG_INFINITY).rounded(), i32::MIN);
     }
