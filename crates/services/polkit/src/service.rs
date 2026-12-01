@@ -1,6 +1,5 @@
-//! The [`Polkit`] service, an actor: it serves the agent object on the system bus, registers it
-//! with polkitd while a `Logic` window places [`PolkitAgent`], and drives polkit's helper for
-//! each request.
+//! The [`Polkit`] service: serves the agent object on the system bus, registers it with polkitd
+//! while a `Logic` window places [`PolkitAgent`], and drives polkit's helper for each request.
 //!
 //! **What holds the actor up:** registering with polkitd and unregistering are bus calls bounded
 //! by the bus's 5 s method timeout; reaching the helper is bounded by 5 s as well, and an answer
@@ -14,10 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::{LockState, Presented, Ui};
-use atria_dbus::{Bus, Name, Owners, wait_any};
+use atria_dbus::{Bus, Name, Owners, every_bus_name};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep};
@@ -152,12 +150,15 @@ enum Waited {
     Nobody,
 }
 
-/// The polkit service. It connects to the system bus, serves
-/// `org.freedesktop.PolicyKit1.AuthenticationAgent`, and while [`PolkitAgent`] is placed registers
-/// the object with polkitd for this process's session. Then it answers polkitd's requests one at
-/// a time by driving polkit's own helper, which asks PAM; the service never sees a password's
-/// verdict except as the helper's `SUCCESS`, and never checks one. A request that no window
-/// shows for five seconds is cancelled. Fails with:
+/// The polkit service.
+///
+/// It connects to the system bus, serves `org.freedesktop.PolicyKit1.AuthenticationAgent`, and
+/// while [`PolkitAgent`] is placed registers the object with polkitd for this process's session.
+/// Then it answers polkitd's requests one at a time by driving polkit's own helper, which asks
+/// PAM; the service never sees a password's verdict except as the helper's `SUCCESS`, and never
+/// checks one. A request that no window shows for five seconds is cancelled.
+///
+/// Fails with:
 ///
 /// - [`Error::NoHelper`], when no helper can be reached:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until one appears;
@@ -211,14 +212,22 @@ impl fmt::Debug for Polkit {
     }
 }
 
-#[service(
-    state = PolkitState,
-    view = PolkitView,
-    failure = PolkitFailureReason,
-    activities(PolkitAgent),
-    queue = 16
-)]
-impl Polkit {
+impl Service for Polkit {
+    const NAME: &'static str = "polkit";
+    type Config = PolkitConfig;
+    type State = PolkitState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<PolkitView>()
+            .failure::<PolkitFailureReason>()
+            .action(Self::answer)
+            .action(Self::select_identity)
+            .action(Self::cancel)
+            .activity::<PolkitAgent>();
+    }
+
     async fn start(config: &PolkitConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         config
             .backends
@@ -273,48 +282,48 @@ impl Polkit {
     /// The calls from polkitd, its name's owner and the lock, always; the helper's lines while one
     /// runs; the wait for a dialog while one is awaited; and the registration while a counting
     /// `Logic` window places [`PolkitAgent`].
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("calls", |polkit| &mut polkit.calls, Self::call)
-            .stream("owners", |polkit| &mut polkit.owners, Self::owner_moved)
-            .stream("lock", |polkit| &mut polkit.lock, Self::lock_changed);
+        work.events("calls", |polkit| &mut polkit.calls, Self::call)
+            .events("owners", |polkit| &mut polkit.owners, Self::owner_moved)
+            .events("lock", |polkit| &mut polkit.lock, Self::lock_changed);
         if self.helper.is_some() {
-            work.stream("helper", |polkit| &mut polkit.heard, Self::helper_said);
+            work.events("helper", |polkit| &mut polkit.heard, Self::helper_said);
         }
         if !self.presentations.is_empty() {
-            work.stream(
+            work.events(
                 "presentation",
                 |polkit| &mut polkit.presentations,
                 Self::presentation,
             );
         }
-        if demand.placed::<PolkitAgent>().is_some() {
-            work.held("agent", Self::register, Self::unregister);
+        if needs.placed::<PolkitAgent>().is_some() {
+            work.hold("agent", Self::register, Self::unregister);
         }
         work
     }
 
     /// What was missing when a run ended: the helper's files, polkitd's and logind's names, or
     /// time, for another agent that leaves no event.
-    async fn wait_for_backend(config: &PolkitConfig, cause: &Error) -> Result<(), Error> {
+    fn retry_when(config: &PolkitConfig, cause: &Error) -> RetryWhen {
         match cause {
-            Error::NoHelper { .. } => crate::watch::until_usable(&config.backends.helper).await,
-            Error::AgentExists => {
-                sleep(RECHECK).await;
-                Ok(())
+            Error::NoHelper { .. } => {
+                let helper = config.backends.helper.clone();
+                RetryWhen::usable(helper.watched_directories(), move || helper.usable())
             }
-            _ => {
-                for name in [authority::POLKIT, authority::LOGIND] {
-                    wait_any(&config.backends.system_bus, &[Name::Exact(name)])
-                        .await
-                        .map_err(Error::Bus)?;
-                }
-                Ok(())
-            }
+            Error::AgentExists => RetryWhen::after(RECHECK),
+            _ => every_bus_name(
+                &config.backends.system_bus,
+                &[
+                    Name::Exact(authority::POLKIT),
+                    Name::Exact(authority::LOGIND),
+                ],
+            ),
         }
     }
+}
 
-    #[action]
+impl Polkit {
     async fn answer(&mut self, answer: Answer, ctx: &mut Ctx<Self>) -> Done<PolkitFailureReason> {
         let Answer { request_id, text } = answer;
         let id = request_number(&request_id);
@@ -336,7 +345,6 @@ impl Polkit {
         Ok(())
     }
 
-    #[action]
     async fn select_identity(&mut self, select: SelectIdentity, ctx: &mut Ctx<Self>) {
         let SelectIdentity {
             request_id,
@@ -349,7 +357,6 @@ impl Polkit {
         self.settle(ctx);
     }
 
-    #[action]
     async fn cancel(&mut self, cancel: Cancel, ctx: &mut Ctx<Self>) {
         let effects = self
             .machine
@@ -357,9 +364,7 @@ impl Polkit {
         self.apply(effects).await;
         self.settle(ctx);
     }
-}
 
-impl Polkit {
     /// Registers the agent with polkitd for this process's session. The owner of polkitd's name
     /// is looked up first, starting polkitd where the bus can activate it, and is the one calls
     /// are taken from before polkitd's first can arrive.
@@ -402,7 +407,7 @@ impl Polkit {
     async fn call(&mut self, call: Call, ctx: &mut Ctx<Self>) {
         let effects = match call {
             Call::Begin { entry, outcome } => {
-                if ctx.demand().placed::<PolkitAgent>().is_none() {
+                if ctx.needs().placed::<PolkitAgent>().is_none() {
                     // the caller may have hung up
                     drop(outcome.send(Outcome::Cancelled));
                     return;
@@ -685,8 +690,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;
 
-    use atria_core::actor::{Actor as _, Demand};
-
+    use atria_core::actor::Needs;
     use atria_core::ui::{LockScreen, Platform};
     use atria_headless_fakes::polkitd::Polkitd;
     use atria_test_support::PrivateBus;
@@ -840,8 +844,8 @@ mod tests {
         })
     }
 
-    fn placed() -> DemandOf<Polkit> {
-        Demand::default().place(PolkitAgent)
+    fn placed() -> Needs<Polkit> {
+        Needs::default().place(PolkitAgent)
     }
 
     async fn started(bus: &PrivateBus, dir: &TempDir, ui: Ui) -> (Polkit, Ctx<Polkit>) {
@@ -859,23 +863,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_follows_polkitd_and_the_lock_and_the_rest_only_while_it_has_work() {
+    async fn work_follows_polkitd_and_the_lock_and_the_rest_only_while_it_has_work() {
         let bus = PrivateBus::start();
         let _polkitd = Polkitd::start(&bus.address).await.unwrap();
         let dir = TempDir::new().unwrap();
         let (mut polkit, mut ctx) = started(&bus, &dir, Script::ui([None])).await;
         assert_eq!(
-            polkit.work_for(&Demand::default()).described(),
+            polkit.work(&Needs::default()).described(),
             ["calls", "owners", "lock"],
             "nothing placed: nothing registered"
         );
         assert_eq!(
-            polkit.work_for(&placed()).described(),
+            polkit.work(&placed()).described(),
             ["calls", "owners", "lock", "agent[()](held, ())"]
         );
 
         // a request waits for its dialog to be seen, and has no helper until then
-        ctx.set_demand(placed());
+        ctx.set_needs(&placed());
         let (outcome, _answer) = oneshot::channel();
         polkit
             .call(
@@ -894,7 +898,7 @@ mod tests {
             Some(&Phase::Starting)
         );
         assert_eq!(
-            polkit.work_for(&placed()).described(),
+            polkit.work(&placed()).described(),
             [
                 "calls",
                 "owners",
@@ -915,7 +919,7 @@ mod tests {
                 .is_some()
         );
         assert_eq!(
-            polkit.work_for(&placed()).described(),
+            polkit.work(&placed()).described(),
             ["calls", "owners", "lock", "helper", "agent[()](held, ())"]
         );
         let (generation, heard) = poll_fn(|cx| polkit.heard.poll_recv(cx)).await.unwrap();
@@ -972,7 +976,7 @@ mod tests {
         let _polkitd = Polkitd::start(&bus.address).await.unwrap();
         let dir = TempDir::new().unwrap();
         let (mut polkit, mut ctx) = started(&bus, &dir, Script::ui([None])).await;
-        ctx.set_demand(placed());
+        ctx.set_needs(&placed());
         let (outcome, _answer) = oneshot::channel();
         polkit
             .call(
@@ -1026,5 +1030,97 @@ mod tests {
         polkit.start_helper(2, &user, &cookie).await.unwrap();
         polkit.stop();
         assert!(polkit.helper.is_none());
+    }
+    fn config(bus: &PrivateBus, helper: Helper) -> PolkitConfig {
+        PolkitConfig::new(
+            Backends {
+                system_bus: bus.address.clone(),
+                session: Some("c7".into()),
+                helper,
+            },
+            Script::ui([]),
+        )
+    }
+
+    fn waiting_for(
+        retry: RetryWhen,
+    ) -> impl Future<Output = Result<(), atria_core::actor::WatchError>> {
+        retry.into_wait().expect("it waits for something")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_agent_is_looked_for_again_after_the_recheck_period() {
+        let bus = PrivateBus::start();
+        let config = config(&bus, Helper::Program(PathBuf::from("/nonexistent/helper")));
+        let wait = waiting_for(Polkit::retry_when(&config, &Error::AgentExists));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_secs(29), wait.as_mut())
+                .await
+                .is_err()
+        );
+        timeout(Duration::from_secs(2), wait)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn any_other_cause_waits_for_polkitd_and_then_for_logind() {
+        let bus = PrivateBus::start();
+        let config = config(&bus, Helper::Program(PathBuf::from("/nonexistent/helper")));
+        let cause = Error::Session {
+            source: Box::new(zbus::Error::Failure("x".into())),
+        };
+        let wait = waiting_for(Polkit::retry_when(&config, &cause));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err(),
+            "neither is there"
+        );
+        let _polkitd = Polkitd::start(&bus.address).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err(),
+            "logind is missing still"
+        );
+        let _logind = atria_headless_fakes::logind::Logind::start(
+            &bus.address,
+            atria_headless_fakes::logind::Logind::permissive(),
+        )
+        .await
+        .unwrap();
+        timeout(Duration::from_secs(5), wait)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_missing_helper_is_waited_for_in_the_directories_it_could_appear_in() {
+        let bus = PrivateBus::start();
+        let root = TempDir::new().unwrap();
+        let directory = root.path().join("libexec");
+        let program = directory.join("helper");
+        let config = config(&bus, Helper::Program(program.clone()));
+        let cause = Error::NoHelper {
+            reason: "none".into(),
+        };
+        let wait = waiting_for(Polkit::retry_when(&config, &cause));
+        let mut wait = std::pin::pin!(wait);
+        assert!(
+            timeout(Duration::from_millis(300), wait.as_mut())
+                .await
+                .is_err()
+        );
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(&program, "").unwrap();
+        timeout(Duration::from_secs(5), wait)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

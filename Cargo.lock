@@ -283,6 +283,7 @@ dependencies = [
  "atria-lock-pam",
  "atria-media",
  "atria-network",
+ "atria-niri",
  "atria-notifications",
  "atria-pad",
  "atria-pinentry",
@@ -451,6 +452,7 @@ name = "atria-core"
 version = "0.1.0"
 dependencies = [
  "atria-macros",
+ "futures-core",
  "inotify",
  "nucleo-matcher",
  "proptest",
@@ -763,6 +765,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-niri"
+version = "0.1.0"
+dependencies = [
+ "atria-compositor",
+ "atria-core",
+ "atria-test-support",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "atria-notifications"
 version = "0.1.0"
 dependencies = [
@@ -929,6 +947,7 @@ dependencies = [
  "atria-core",
  "atria-dbus",
  "atria-test-support",
+ "nix 0.29.0",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",

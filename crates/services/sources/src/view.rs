@@ -3,7 +3,6 @@
 use atria_core::definition::{Action, Project, Query, Shape, View};
 
 use crate::source::Spec;
-use crate::user_dirs::UserDirs;
 
 /// Why a source has no value, for the log.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,27 +52,15 @@ pub struct SourceOutput {
 /// counting window's binding calls `Sources.output` with it: the call is the request, so a hidden window reads nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Sources")]
-pub struct SourcesView {
-    /// The user's well-known folders, from `user-dirs.dirs` in `$XDG_CONFIG_HOME` (`~/.config`):
-    /// the folder the user chose, else the English name under the home directory. Empty until a
-    /// counting window reads it for the first time, and while `$HOME` isn't set. It follows the
-    /// file while a counting window reads it.
-    #[view(watched)]
-    pub user_dirs: UserDirs,
-}
+pub struct SourcesView {}
 
-/// What the service publishes: the user's folders; the other values are the answers to `output`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourcesState {
-    /// As last read.
-    pub user_dirs: UserDirs,
-}
+/// What the service publishes: nothing, the values are the answers to `output`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SourcesState;
 
 impl Project<SourcesState> for SourcesView {
-    fn project(state: &SourcesState, (): &()) -> Self {
-        Self {
-            user_dirs: state.user_dirs.clone(),
-        }
+    fn project(_state: &SourcesState, (): &()) -> Self {
+        Self {}
     }
 }
 

@@ -9,10 +9,8 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::task::Context;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::Bus;
 use tracing::{debug, warn};
@@ -20,7 +18,7 @@ use zbus::proxy::CacheProperties;
 use zbus_systemd::login1::SessionProxy;
 
 use crate::Error;
-use crate::hw::{self, Watch};
+use crate::hw::{Watch, Watches};
 use crate::state::{self, BacklightState, Device, DeviceName};
 use crate::uevent::{Monitor, Uevents};
 use crate::view::{
@@ -116,7 +114,7 @@ pub struct Backlight {
     keyboards: Vec<Device>,
     /// The keyboards' `brightness_hw_changed`, one per keyboard, polled only while a window reads
     /// them.
-    hw: Vec<Watch>,
+    hw: Watches,
     /// logind's session of the shell, kept for the next write; `None` until the first one and
     /// after a failure, so that a broken or hung connection is made again.
     logind: Option<SessionProxy<'static>>,
@@ -134,14 +132,23 @@ struct Written {
     session: Option<SessionProxy<'static>>,
 }
 
-#[service(
-    state = BacklightState,
-    view = BacklightView,
-    events(ScreenChanged, KeyboardChanged),
-    lane = DeviceName
-)]
-impl Backlight {
-    fn start(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+impl Service for Backlight {
+    const NAME: &'static str = "backlight";
+    type Config = Backends;
+    type State = BacklightState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<BacklightView>()
+            .action(Self::set_brightness)
+            .action(Self::step_brightness)
+            .event::<ScreenChanged>()
+            .event::<KeyboardChanged>();
+    }
+
+    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
+    async fn start(config: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         // before the first read, so a change in between isn't missed
         let monitor = Monitor::open(&config.uevents)?;
         let mut backlight = Self {
@@ -151,7 +158,7 @@ impl Backlight {
             monitor,
             devices: Vec::new(),
             keyboards: Vec::new(),
-            hw: Vec::new(),
+            hw: Watches::default(),
             logind: None,
             targets: HashMap::new(),
         };
@@ -162,26 +169,17 @@ impl Backlight {
     /// The uevent socket, always: its changes are events for the windows that declare the handler,
     /// which no read of a property shows. The keyboards' hardware changes while a window reads
     /// them.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
-            "uevents",
-            |backlight: &mut Self, cx: &mut Context<'_>| backlight.monitor.poll_changed(cx),
-            Self::changed,
-        );
-        if demand.reads(BacklightView::KEYBOARDS) || demand.reads(BacklightView::KEYBOARD) {
-            work.source(
-                "keyboard-hw",
-                |backlight: &mut Self, cx: &mut Context<'_>| {
-                    hw::poll_changed(&mut backlight.hw, cx)
-                },
-                Self::changed,
-            );
+        work.events("uevents", |b| &mut b.monitor, Self::changed);
+        if needs.reads(BacklightView::KEYBOARDS) {
+            work.events("keyboard-hw", |b| &mut b.hw, Self::changed);
         }
         work
     }
+}
 
-    #[action]
+impl Backlight {
     fn set_brightness(&mut self, set: SetBrightness, ctx: &mut Ctx<Self>) {
         let SetBrightness {
             device_id,
@@ -199,7 +197,6 @@ impl Backlight {
         self.write(class, device, step, ctx);
     }
 
-    #[action]
     fn step_brightness(&mut self, step: StepBrightness, ctx: &mut Ctx<Self>) {
         let StepBrightness { device_id, steps } = step;
         let device = DeviceName(device_id);
@@ -217,9 +214,7 @@ impl Backlight {
             self.write(class, device, to, ctx);
         }
     }
-}
 
-impl Backlight {
     fn changed(&mut self, changed: Result<(), Error>, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         changed?;
         let (screens, keyboards) = self.read(ctx)?;
@@ -257,10 +252,13 @@ impl Backlight {
     /// went is dropped.
     fn watch(&mut self, keyboards: &[Device]) {
         self.hw
+            .0
             .retain(|watch| keyboards.iter().any(|keyboard| keyboard.name == watch.name));
         for keyboard in keyboards {
-            if !self.hw.iter().any(|watch| watch.name == keyboard.name) {
-                self.hw.push(Watch::open(&self.leds, keyboard.name.clone()));
+            if !self.hw.0.iter().any(|watch| watch.name == keyboard.name) {
+                self.hw
+                    .0
+                    .push(Watch::open(&self.leds, keyboard.name.clone()));
             }
         }
     }
@@ -401,8 +399,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::{Service as _, check_generated};
+    use atria_core::actor::Needs;
+    use atria_core::definition::{Demanded, Service as _, check_generated};
     use atria_headless_fakes::backlight::Sysfs;
     use atria_headless_fakes::logind::Logind;
     use atria_test_support::PrivateBus;
@@ -547,7 +545,22 @@ mod tests {
     }
 
     #[test]
-    fn work_for_follows_the_uevents_whatever_the_windows_want() {
+    fn a_read_of_the_first_keyboard_counts_as_a_read_of_the_list() {
+        let definition = Backlight::definition();
+        let global = definition.globals.first().unwrap();
+        for name in ["keyboard", "has-keyboard"] {
+            let property = global.properties.iter().find(|p| p.name == name).unwrap();
+            let read = property.read.unwrap().property;
+            assert_eq!(read, BacklightView::KEYBOARDS, "{name}");
+            let mut demanded = Demanded::default();
+            demanded.read(read);
+            let demand = definition.demand(&demanded, &mut |_| {});
+            assert!(demand.reads(BacklightView::KEYBOARDS), "{name}");
+        }
+    }
+
+    #[test]
+    fn work_follows_the_uevents_whatever_the_windows_need() {
         let dir = TempDir::new().unwrap();
         let config = Backends {
             sysfs: dir.path().to_owned(),
@@ -564,15 +577,12 @@ mod tests {
         runtime.block_on(async {
             let mut ctx = Ctx::detached();
             let backlight = Backlight::start(&config, &mut ctx).await.unwrap();
-            assert_eq!(
-                backlight.work_for(&Demand::default()).described(),
-                ["uevents"]
-            );
+            assert_eq!(backlight.work(&Needs::default()).described(), ["uevents"]);
         });
     }
 
     #[test]
-    fn work_for_follows_the_keyboards_hardware_changes_only_while_a_window_reads_them() {
+    fn work_follows_the_keyboards_hardware_changes_only_while_a_window_shows_them() {
         let dir = TempDir::new().unwrap();
         let config = Backends {
             sysfs: dir.path().to_owned(),
@@ -589,15 +599,13 @@ mod tests {
         runtime.block_on(async {
             let mut ctx = Ctx::detached();
             let backlight = Backlight::start(&config, &mut ctx).await.unwrap();
-            let reading = |property| Demand::default().read(property);
-            for property in [BacklightView::KEYBOARDS, BacklightView::KEYBOARD] {
-                assert_eq!(
-                    backlight.work_for(&reading(property)).described(),
-                    ["uevents", "keyboard-hw"]
-                );
-            }
-            let nothing = Demand::default();
-            assert_eq!(backlight.work_for(&nothing).described(), ["uevents"]);
+            let reading = Needs::<Backlight>::default().read(BacklightView::KEYBOARDS);
+            assert_eq!(
+                backlight.work(&reading).described(),
+                ["uevents", "keyboard-hw"]
+            );
+            let nothing = Needs::default();
+            assert_eq!(backlight.work(&nothing).described(), ["uevents"]);
         });
     }
 

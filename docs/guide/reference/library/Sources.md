@@ -6,12 +6,6 @@ Values from commands and files, for what no service covers (a custom bar module)
 while a counting window's binding calls `Sources.output` with it: the call is the request, so a
 hidden window reads nothing.
 
-## Properties
-
-| Name | Direction | Type | Description |
-|---|---|---|---|
-| `user-dirs` | `in` | [`SourceUserDirs`](SourceUserDirs.md) | The user's well-known folders, from `user-dirs.dirs` in `$XDG_CONFIG_HOME` (`~/.config`): the folder the user chose, else the English name under the home directory. Empty until a counting window reads it for the first time, and while `$HOME` isn't set. It follows the file while a counting window reads it.<br><br>Kept current only while a counting window reads it. |
-
 ## Queries
 
 | Signature | Description |
@@ -30,6 +24,6 @@ hidden window reads nothing.
 import { Sources } from "@atria/sources.slint";
 ```
 
-Shown in `examples/features/sources`, `examples/cytria`, `examples/gnotria`, `examples/noctria`.
+Shown in `examples/features/sources`, `examples/cytria`, `examples/noctria`.
 
 How-to: [Running a command](../../how-to/commands.md), [Ticking only while shown](../../how-to/timer-while-shown.md).

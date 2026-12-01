@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
-use atria_core::actor::{Demand, DemandOf};
+use atria_core::actor::{Ctx, Demand, DemandOf, Needs, Service};
 use atria_core::{Availability, UnavailableReason};
 use atria_headless_fakes::power::{Names, PowerProfiles, Set};
 use atria_power::{
@@ -648,6 +648,31 @@ async fn the_wanted_levels_still_warn_after_the_daemon_left_and_returned() {
         running.reach(&Availability::Available).await;
         assert_eq!(next_low(&mut running).await, 0.5);
         running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn start_warns_about_nothing_the_held_alert_does() {
+    local(async {
+        let bus = PrivateBus::start();
+        let mut model = laptop();
+        for device in [DISPLAY, BAT0] {
+            let battery = model.device.get_mut(device).unwrap();
+            battery.percentage = 15.0;
+            battery.state = 2;
+        }
+        let upower = FakeUPower::start(&bus.address, model).await;
+        let alert = PowerBatteryAlert { levels: vec![0.2] };
+        let mut ctx = Ctx::<Power>::detached();
+        ctx.set_needs(&Needs::default().place(alert));
+        let backends = Backends {
+            system_bus: bus.address.clone(),
+            leases: None,
+        };
+        Power::start(&backends, &mut ctx).await.unwrap();
+        assert_eq!(ctx.emitted::<BatteryLow>().count(), 0);
+        upower.stop().await;
     })
     .await;
 }

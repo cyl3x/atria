@@ -17,8 +17,7 @@ pub enum Error {
         #[source]
         source: Source,
     },
-    /// Following logind failed: subscribing to its signals, a signal stream that ended, or
-    /// waiting for it to appear.
+    /// Following logind failed: subscribing to its signals, or a signal stream that ended.
     #[error("following logind on the bus")]
     Watch(#[source] Source),
 }

@@ -37,9 +37,6 @@ pub enum Error {
     /// The system bus can't be reached, polkitd's name can't be followed, or the connection ended.
     #[error("talking to the system bus")]
     Bus(#[source] atria_dbus::Error),
-    /// Watching the directories the helper could appear in failed.
-    #[error("watching for polkit's helper to appear")]
-    Watch(#[source] atria_core::FileWatchError),
 }
 
 impl Recover for Error {

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
+use atria_core::actor::PollNext;
 use atria_core::spawn_blocking;
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use rustix::time::{ClockId, clock_gettime};
@@ -135,6 +136,14 @@ struct Frame {
     hwheel_notches: i32,
     /// Whether anything of the pointer's was sent since the last `frame` request.
     touched: bool,
+}
+
+impl PollNext for Virtual {
+    type Item = Result<(), Desktop>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_wait(cx).map(Some)
+    }
 }
 
 impl Virtual {

@@ -68,7 +68,7 @@ pub struct Sessions {
     pub root: PathBuf,
     pub prefix: String,
     pub names: Vec<String>,
-    pub hyprland: bool,
+    pub compositor: Compositor,
     /// The target's `debug` directory, first on the tests' `PATH`; none for prebuilt suites.
     pub bin: Option<PathBuf>,
     /// The fakes binary of the target; unset, the library finds `headless-fakes` itself.
@@ -101,11 +101,7 @@ impl Sessions {
     async fn start_one(&self, name: &str) -> Result<(), Error> {
         let session = self.session(name)?;
         let options = StartOptions {
-            compositor: if self.hyprland {
-                Compositor::Hyprland
-            } else {
-                Compositor::Sway
-            },
+            compositor: self.compositor,
             cancel: Some(Arc::clone(&self.interrupt)),
             ..StartOptions::default()
         };
@@ -474,7 +470,7 @@ mod tests {
             root: PathBuf::from("/run/h"),
             prefix: "e2e1".into(),
             names: names("e2e1", 2),
-            hyprland: true,
+            compositor: Compositor::Hyprland,
             bin: Some(PathBuf::from("/t/debug")),
             fakes_bin: Some(PathBuf::from("/t/debug/headless-fakes")),
             interrupt: Arc::default(),

@@ -35,7 +35,6 @@ mod server;
 mod service;
 mod state;
 mod view;
-mod watch;
 
 pub use error::Error;
 pub use helper::Helper;

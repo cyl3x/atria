@@ -6,22 +6,6 @@
 // bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
 // "Counting windows").
 
-/// The user's well-known directories, as absolute paths.
-export struct SourceUserDirs {
-    /// The desktop folder, `~/Desktop` unless the user chose another.
-    desktop: string,
-    /// The documents folder, `~/Documents` unless the user chose another.
-    documents: string,
-    /// The downloads folder, `~/Downloads` unless the user chose another.
-    downloads: string,
-    /// The music folder, `~/Music` unless the user chose another.
-    music: string,
-    /// The pictures folder, `~/Pictures` unless the user chose another.
-    pictures: string,
-    /// The videos folder, `~/Videos` unless the user chose another.
-    videos: string,
-}
-
 /// Something to read a value from. Two equal ones are one source.
 export struct Source {
     /// A shell command (`sh -c`) whose output, trimmed, is the value. Text from outside (a window
@@ -59,13 +43,6 @@ export struct SourceOutput {
 /// while a counting window's binding calls `Sources.output` with it: the call is the request, so a
 /// hidden window reads nothing.
 export global Sources {
-    /// The user's well-known folders, from `user-dirs.dirs` in `$XDG_CONFIG_HOME` (`~/.config`):
-    /// the folder the user chose, else the English name under the home directory. Empty until a
-    /// counting window reads it for the first time, and while `$HOME` isn't set. It follows the
-    /// file while a counting window reads it.
-    ///
-    /// Kept current only while a counting window reads it.
-    in property <SourceUserDirs> user-dirs;
     /// Reads the source again now, as when what it shows may have changed. Does nothing for a
     /// source that no counting window asks about.
     ///

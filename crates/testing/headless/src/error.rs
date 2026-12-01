@@ -25,8 +25,8 @@ pub enum Error {
     /// A program the session needs is not there; the text says what to do.
     #[error("{0}")]
     MissingTool(String),
-    /// The sandbox of a Hyprland session refused: one of its checks failed.
-    #[error("Hyprland's sandbox exited, see {}", log.display())]
+    /// The sandbox of a nested session refused: one of its checks failed.
+    #[error("the sandbox exited, see {}", log.display())]
     Sandbox { log: PathBuf, output: String },
     /// A process of the session ended before it was ready.
     #[error("{what} exited, see {}", log.display())]

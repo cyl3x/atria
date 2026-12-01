@@ -10,9 +10,10 @@
 //! - `Action` for an action and its Slint callback ([`Callback`]);
 //! - [`Query`] for a query with arguments, which the actor answers, or with [`Function`] (or
 //!   [`FunctionOver`], from the latest state) the UI thread at once; [`Activity`] for an element a
-//!   window places, [`Event`] for a handler a window declares;
-//! - `#[service]` on the actor's impl block, which registers the action handlers, sets the
-//!   actor's demand types ([`Wants`], [`AnyQuery`], [`Answer`]) and implements [`Service`].
+//!   window places, [`Event`] for a handler a window declares.
+//!
+//! The service itself implements [`Service`](crate::actor::Service), whose `surface` declares the
+//! globals and registers the action handlers.
 //!
 //! The definition, the derived traits and the demand types are plain data that cross threads;
 //! [`Value`], [`GlobalDef::show_with`], [`Answer::to_value`] and the [`Contexts`] a global's view
@@ -40,7 +41,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use atria_macros::{
-    Action, Activity, Event, FailureReason, Query, Shape, View, failure_reason, service,
+    Action, Activity, Event, FailureReason, Query, Shape, View, failure_reason,
 };
 pub(crate) use attempt_types::Failure;
 pub use attempt_types::{
@@ -61,11 +62,16 @@ use crate::actor::{ActionKind, Actor, Demand, Unreported};
 use crate::{CacheStats, Cached, UnavailableReason};
 
 /// An actor with a Slint surface: its demand types are this module's, and its definition says
-/// what its globals declare. `#[service]` implements it, with one global or several over the
-/// one actor.
+/// what its globals declare. Every [`Service`](crate::actor::Service) is one.
 pub trait Service: Actor<Wants = Wants, Query = AnyQuery, Answer = Answer> {
     /// What the service declares.
     fn definition() -> Definition;
+}
+
+impl<S: crate::actor::Service> Service for S {
+    fn definition() -> Definition {
+        crate::actor::service::definition_of::<S>()
+    }
 }
 
 /// What one service declares: its globals, as plain data. Built once per start of the service.
@@ -80,6 +86,9 @@ pub struct Definition {
     pub internal: Vec<ActionDef>,
     /// How long a call waits for the service when it isn't available ([`Actor::WAIT`]).
     pub wait: Duration,
+    /// The actions its surface gave a second handler, which replaced the first; [`check_generated`]
+    /// refuses them.
+    pub twice: Vec<&'static str>,
 }
 
 impl Definition {
@@ -90,6 +99,7 @@ impl Definition {
             globals: Vec::new(),
             internal: Vec::new(),
             wait: Duration::from_secs(10),
+            twice: Vec::new(),
         }
     }
 

@@ -1,16 +1,19 @@
-//! The [`Tray`] service, an actor: while a `Logic` window places [`TrayWatcher`] it hosts the
-//! watcher or registers with the one that owns the name, follows the items with the property
-//! mirror and the menus while the items are read, and turns actions into calls on them.
+//! The [`Tray`] service: hosts the `StatusNotifierWatcher`, or registers with the one that owns the
+//! name, and follows the items and their menus.
 //!
-//! **What holds the actor up:** the start of the watcher, which connects to the bus, requests the
-//! two names and follows who owns the watcher's (each call bounded by the 5 s timeout), a
-//! registration, which follows the item's name and subscribes to its owner's signals, and the
-//! signals it emits, which only write to the socket. Everything an item or a menu is asked
-//! (properties, pixmaps, calls, layouts) goes out on a call of its own with a 5 s limit, and what
-//! is slow to read (pixmaps, icon files) runs on the blocking pool, so an item that hangs or
-//! sends a lot holds up nothing else.
+//! **What holds the actor up:**
+//!
+//! - the start of the watcher, which connects to the bus, requests the two names and follows
+//!   who owns the watcher's, each call bounded by the 5 s timeout;
+//! - a registration, which follows the item's name and subscribes to its owner's signals;
+//! - the signals the service emits, which only write to the socket.
+//!
+//! Everything an item or a menu is asked (properties, pixmaps, calls, layouts) goes out on a call
+//! of its own with a 5 s limit, and what is slow to read (pixmaps, icon files) runs on the
+//! blocking pool, so an item that hangs or sends a lot holds up nothing else.
 
 use std::collections::BTreeSet;
+use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -18,8 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::{Bus, Changes, Lenient, METHOD_TIMEOUT, Mirror, Name, Owners, is_sandboxed};
 use tokio::sync::mpsc;
@@ -116,18 +118,24 @@ impl TrayConfig {
     }
 }
 
-/// The tray service. While a `Logic` window places [`TrayWatcher`] it connects to the bus and
-/// requests `org.kde.StatusNotifierWatcher`, queueing for it and allowing replacement. While it
-/// owns the name it is the watcher: applications register their items with it. While another
-/// watcher owns it, the service registers with that one as a host and takes its items; it takes
-/// over once that watcher leaves. Either way it owns a host name,
+/// Hosts the `StatusNotifierWatcher`, or joins the one that does, while a `Logic` window places
+/// [`TrayWatcher`], and follows the items and their menus.
+///
+/// It connects to the bus and requests `org.kde.StatusNotifierWatcher`, queueing for it and
+/// allowing replacement. While it owns the name it is the watcher: applications register their
+/// items with it. While another watcher owns it, the service registers with that one as a host and
+/// takes its items; it takes over once that watcher leaves. Either way it owns a host name,
 /// `org.kde.StatusNotifierHost-<pid>-<n>`.
 ///
 /// Each item is followed by atria-dbus's `Mirror`: read once in full, then re-read in part
-/// (`Properties.Get` of the properties a `New…` signal names) when it announces a change, and it
-/// leaves when its bus name's owner does. Menus are read while a counting window reads
-/// the items or calls [`Menu`]: one layout read per item, and one per `LayoutUpdated`. An item
-/// that doesn't answer within 5 s keeps what was read last. Fails with:
+/// (`Properties.Get` of the properties a `New…` signal names) when it announces a change. It
+/// leaves when its bus name's owner does. An item that doesn't answer within 5 s keeps what was
+/// read last.
+///
+/// Menus are read while a counting window reads the items or calls [`Menu`]: one layout read per
+/// item, and one per `LayoutUpdated`.
+///
+/// Fails with:
 ///
 /// - [`Error::Connect`], [`Error::Bus`], [`Error::RequestName`], [`Error::HostNameTaken`],
 ///   [`Error::JoinWatcher`], [`Error::Disconnected`], [`Error::Emit`]:
@@ -275,19 +283,34 @@ struct MenuShown {
     result: zbus::Result<bool>,
 }
 
-#[service(
-    state = TrayState,
-    view = TrayView,
-    functions(Menu),
-    activities(TrayWatcher),
-    events(MenuRequested),
-    queue = 32
-)]
-impl Tray {
-    fn start(config: &TrayConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+impl Service for Tray {
+    const NAME: &'static str = "tray";
+    const QUEUE: usize = 32;
+    type Config = TrayConfig;
+    type State = TrayState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<TrayView>()
+            .action(Self::activate)
+            .action(Self::secondary_activate)
+            .action(Self::scroll)
+            .action(Self::context_menu)
+            .action(Self::menu_about_to_show)
+            .action(Self::menu_clicked)
+            .function::<Menu, _>()
+            .activity::<TrayWatcher>()
+            .event::<MenuRequested>();
+    }
+
+    fn start(
+        config: &TrayConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Error>> {
         let (requests_sender, requests) = mpsc::channel(REQUEST_QUEUE);
         ctx.publish(TrayState::default());
-        Ok(Self {
+        ready(Ok(Self {
             bus: config.bus.clone(),
             icon_size: config.icon_size,
             proc: config.proc.clone(),
@@ -302,32 +325,33 @@ impl Tray {
             following: false,
             next_menu: 0,
             serial: 0,
-        })
+        }))
     }
 
     /// Nothing at rest. While a watcher is placed, its connection; once it is hosted, the
     /// registrations, the owners of the names and the mirror, and the menus while the items are read.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.placed::<TrayWatcher>().is_none() {
+        if needs.placed::<TrayWatcher>().is_none() {
             return work;
         }
-        work.held("watcher", Self::watch, Self::unwatch);
+        work.hold("watcher", Self::watch, Self::unwatch);
         if self.hosted.is_some() {
-            work.stream("requests", |tray| &mut tray.requests, Self::request)
-                .source("owners", Self::poll_owners, Self::owners_changed)
-                .source("mirror", Self::poll_mirror, Self::mirror_changed);
-            if demand.reads(TrayView::ITEMS) {
-                work.held("menus", Self::follow_menus_start, Self::follow_menus_stop);
+            work.events("requests", |tray| &mut tray.requests, Self::request)
+                .poll("owners", Self::poll_owners, Self::owners_changed)
+                .poll("mirror", Self::poll_mirror, Self::mirror_changed);
+            if needs.reads(TrayView::ITEMS) {
+                work.hold("menus", Self::follow_menus_start, Self::follow_menus_stop);
             }
         }
         work
     }
+}
 
+impl Tray {
     /// A primary click: an item that only offers its menu, or refuses `Activate` (libappindicator
     /// implements none), gets `ContextMenu` when it has no dbusmenu, as Plasma does; one that has
     /// a dbusmenu tells the window that clicked to show it.
-    #[action]
     fn activate(&mut self, Activate { item_id: id, x, y }: Activate, ctx: &mut Ctx<Self>) {
         let key = ItemKey(id);
         let Some(tracked) = self.find(&key) else {
@@ -340,7 +364,6 @@ impl Tray {
         }
     }
 
-    #[action]
     fn secondary_activate(
         &mut self,
         SecondaryActivate { item_id: id, x, y }: SecondaryActivate,
@@ -349,7 +372,6 @@ impl Tray {
         self.call_item(&ItemKey(id), Call::SecondaryActivate { x, y }, ctx);
     }
 
-    #[action]
     fn scroll(
         &mut self,
         Scroll {
@@ -367,7 +389,6 @@ impl Tray {
         self.call_item(&ItemKey(id), call, ctx);
     }
 
-    #[action]
     fn context_menu(
         &mut self,
         ContextMenu { item_id: id, x, y }: ContextMenu,
@@ -377,7 +398,6 @@ impl Tray {
     }
 
     /// Ignored unless the item's menu is open.
-    #[action]
     fn menu_about_to_show(
         &mut self,
         MenuAboutToShow {
@@ -417,7 +437,6 @@ impl Tray {
     }
 
     /// Ignored unless the item's menu is open.
-    #[action]
     fn menu_clicked(
         &mut self,
         MenuClicked {
@@ -450,9 +469,6 @@ impl Tray {
             }
         });
     }
-}
-
-impl Tray {
     /// Connects, requests the host's name and the watcher's, and hosts the watcher or registers
     /// with the one that owns the name.
     async fn watch(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
@@ -1602,8 +1618,8 @@ fn emit_failed(signal: &'static str) -> impl FnOnce(zbus::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use crate::view::{TrayImages, TrayMenuRow};
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::{Demanded, FunctionOver as _, Service as _, Value, Wants};
+    use atria_core::actor::Demand;
+    use atria_core::definition::{Demanded, FunctionOver as _, Service as _, Value};
     use atria_dbus::Props;
     use atria_test_support::PrivateBus;
     use zbus::names::UniqueName;
@@ -1620,13 +1636,6 @@ mod tests {
         let mut ctx = Ctx::detached();
         let tray = Tray::start(config, &mut ctx).await.unwrap();
         (tray, ctx)
-    }
-
-    fn placing(wants: Wants) -> DemandOf<Tray> {
-        Demand {
-            wants,
-            queries: Vec::new(),
-        }
     }
 
     fn tracked(name: &str, shown: bool) -> Tracked {
@@ -1678,36 +1687,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let bus = PrivateBus::start();
         let (mut tray, mut ctx) = started(&TrayConfig::new(bus.address.clone(), 32)).await;
-        let watcher = Wants::default().place(TrayWatcher);
-        let reading = Wants::default().read(TrayView::ITEMS, None);
+        let reading = || Needs::<Tray>::default().read(TrayView::ITEMS);
+        let placed = || Needs::<Tray>::default().place(TrayWatcher);
+        let placed_reading = || placed().read(TrayView::ITEMS);
 
         // nothing is placed, nothing is followed, whatever is read
-        for demand in [placing(Wants::default()), placing(reading.clone())] {
+        for needs in [Needs::default(), reading()] {
             assert_eq!(
-                tray.work_for(&demand).described(),
+                tray.work(&needs).described(),
                 Vec::<String>::new(),
-                "{demand:?}"
+                "{needs:?}"
             );
         }
         // placed, not connected yet: the watcher's start
-        let placed = placing(watcher.clone());
-        let placed_reading = placing(watcher.clone().read(TrayView::ITEMS, None));
-        assert_eq!(
-            tray.work_for(&placed).described(),
-            ["watcher[()](held, ())"]
-        );
+        assert_eq!(tray.work(&placed()).described(), ["watcher[()](held, ())"]);
 
         tray.watch(&mut ctx).await.unwrap();
         assert_eq!(
-            tray.work_for(&placed).described(),
+            tray.work(&placed()).described(),
             ["watcher[()](held, ())", "requests", "owners", "mirror"]
         );
         // the items are read: every menu is followed
         assert_eq!(
-            tray.work_for(&placed_reading).described(),
+            tray.work(&placed_reading()).described(),
             [
                 "watcher[()](held, ())",
                 "requests",
@@ -1717,15 +1722,9 @@ mod tests {
             ]
         );
         // unplaced again, the connection goes and the work with it
-        assert_eq!(
-            tray.work_for(&placing(reading)).described(),
-            Vec::<String>::new()
-        );
+        assert_eq!(tray.work(&reading()).described(), Vec::<String>::new());
         tray.unwatch(&mut ctx).await;
-        assert_eq!(
-            tray.work_for(&placed).described(),
-            ["watcher[()](held, ())"]
-        );
+        assert_eq!(tray.work(&placed()).described(), ["watcher[()](held, ())"]);
     }
 
     #[test]
