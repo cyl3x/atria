@@ -58,7 +58,7 @@ pub struct ClockParts {
 /// The time now, and functions to write and compute dates in the local time zone.
 ///
 /// It wakes the shell only as often as a window shows it: on the minute, or every second while a
-/// binding asks `now-every(1s)`.
+/// binding asks `now-every(1s)`, or each second until an end `remaining` is asked about.
 #[derive(Debug, PartialEq, View)]
 #[view(global = "Clock", context = ClockContext)]
 pub struct ClockView {

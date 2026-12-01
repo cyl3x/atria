@@ -27,7 +27,7 @@ export struct ClockParts {
 /// The time now, and functions to write and compute dates in the local time zone.
 ///
 /// It wakes the shell only as often as a window shows it: on the minute, or every second while a
-/// binding asks `now-every(1s)`.
+/// binding asks `now-every(1s)`, or each second until an end `remaining` is asked about.
 export global Clock {
     /// Seconds since the Unix epoch, a whole number of them, as of the last tick. Ticks fall on
     /// whole multiples of the interval on the wall clock.

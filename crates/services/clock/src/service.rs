@@ -127,11 +127,12 @@ fn next_due(ends: &[f64], now: f64) -> Option<f64> {
     ends.iter()
         .filter_map(|&end| {
             let left = end - now;
-            if left.is_nan() || left + PAST <= 0.0 || left > FAR {
+            if left.is_nan() || left + PAST / 2.0 <= 0.0 || left > FAR {
                 return None;
             }
-            // the last whole second before the end that is still ahead
-            let seconds = ((left + PAST).ceil() - 1.0).max(0.0);
+            // the last whole second before the end that is still ahead; half of `PAST` of slack
+            // keeps a timer that fired at its moment from being set to it again
+            let seconds = ((left + PAST / 2.0).ceil() - 1.0).max(0.0);
             Some(end - seconds + PAST)
         })
         .min_by(f64::total_cmp)
@@ -286,6 +287,11 @@ mod tests {
         let due = |ends: &[f64], now: f64| next_due(ends, now).map(|due| (due * 1000.0).round());
         assert_eq!(due(&[100.4], 95.5), Some(96_405.0));
         assert_eq!(due(&[100.4], 96.406), Some(97_405.0), "the second after");
+        assert_eq!(
+            due(&[100.4], 96.405),
+            Some(97_405.0),
+            "a timer that fired at its moment is not set to it again"
+        );
         assert_eq!(due(&[100.4], 99.5), Some(100_405.0));
         assert_eq!(due(&[100.4], 100.41), None, "at the end it is done");
         assert_eq!(due(&[100.4], 200.0), None, "and after");
