@@ -9,7 +9,7 @@ use rustix::io::Errno;
 pub(crate) struct Space {
     /// The filesystem's size.
     pub total: u64,
-    /// `total` minus the free blocks, those only root may use included.
+    /// `total` minus all free blocks, those only root may use too.
     pub used: u64,
     /// What an unprivileged user can still write.
     pub available: u64,
