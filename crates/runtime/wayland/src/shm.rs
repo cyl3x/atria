@@ -114,7 +114,7 @@ impl ShmTarget {
     }
 
     /// Draws what changed into the next buffer and commits it with its damage. `Ok(false)` when
-    /// nothing was drawn: the size is 0, the compositor still holds the buffer, or it can't be
+    /// nothing was committed: the size is 0, the compositor still holds the buffer, or it can't be
     /// attached.
     ///
     /// # Errors
