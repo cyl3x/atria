@@ -1,5 +1,5 @@
-//! What a handler gets besides the actor: [`Ctx`], with publishing, answers, and calls that run on
-//! tasks of their own.
+//! What a handler gets besides the actor: [`Ctx`], with publishing, answers, and calls that run
+//! beside the actor.
 
 use std::any::{TypeId, type_name};
 use std::borrow::Borrow;
@@ -47,8 +47,8 @@ pub(super) enum CallKey {
     For(Lane),
 }
 
-/// What a handler gets besides the actor: publishing, answers, and calls that run on tasks of
-/// their own. Services thread only; a test makes one with [`detached`](Self::detached).
+/// What a handler gets besides the actor: publishing, answers, and calls that run beside it.
+/// Services thread only; a test makes one with [`detached`](Self::detached).
 pub struct Ctx<S: Actor> {
     snapshot: SnapshotOf<S>,
     /// What the windows needed last: the demand last seen, which the handlers read.
@@ -134,7 +134,8 @@ impl<S: Actor> Ctx<S> {
     }
 
     /// A context that publishes nowhere, for a test that calls a handler as a plain method and
-    /// looks at [`published`](Self::published), `answer_of` and [`emitted`](Self::emitted). Its
+    /// looks at [`published`](Self::published), [`answer_of`](Self::answer_of) and
+    /// [`emitted`](Self::emitted). Its
     /// calls run on the current tokio runtime; [`settle`](Self::settle) runs their handlers.
     #[must_use]
     pub fn detached() -> Self {
@@ -162,13 +163,13 @@ impl<S: Actor> Ctx<S> {
         }
     }
 
-    /// The attempt of the action that runs now, to end later: with [`Attempt::done`],
-    /// [`Attempt::fail`] or [`Attempt::end`] from a call's result, or from the actor's state.
-    /// Without it the attempt ends `done` when the handler returns, or as the handler's
-    /// [`Done`](super::Done) says. Inert for an action without an attempt. A handler takes it
-    /// once: a second call in the same handler (a helper that takes it after the handler did)
-    /// would be inert too and fail the attempt, so a debug build panics at it. `R` is the reason
-    /// it fails with, inferred from where it is kept.
+    /// The attempt of the action that runs now, to end later with [`Attempt::done`],
+    /// [`Attempt::fail`] or [`Attempt::end`], from a call's result or the actor's state.
+    ///
+    /// Without a take, the attempt ends `done` when the handler returns, or as the handler's
+    /// [`Done`](super::Done) says. It is inert for an action without an attempt. A handler takes
+    /// it once: a second take is inert, so a debug build panics at it. `R` is the reason it fails
+    /// with, inferred from where it is kept.
     pub fn attempt<R>(&mut self) -> Attempt<R> {
         debug_assert!(
             !(self.pending_taken && self.call.is_none()),
@@ -413,7 +414,8 @@ impl<S: Actor> Ctx<S> {
         self.emitted.iter().filter_map(|event| event.downcast_ref())
     }
 
-    /// The state published last, by this run or the one before it.
+    /// The state as the handler left it, sent once it returns; at a run's start, the state the
+    /// last run published.
     pub fn published(&self) -> &S::State {
         &self.snapshot.value
     }
@@ -472,7 +474,8 @@ impl<S: Actor> Ctx<S> {
         );
     }
 
-    /// Starts `call` as [`spawn`](Self::spawn) does, for a call whose end needs no handler.
+    /// Starts `call` as [`spawn`](Self::spawn) does, for a call whose end needs no handler. A call
+    /// that panics fails the run.
     pub fn detach(&mut self, call: impl Future<Output = ()> + Send + 'static) {
         let key = self.once();
         self.submit(key, async move {
@@ -579,7 +582,8 @@ impl<S: Actor> Ctx<S> {
 
     /// Runs `job` on the blocking pool, counted for the service in `msg stats`
     /// ([`spawn_blocking`](crate::spawn_blocking)), and hands its result to `on_done` on the
-    /// actor. A job that panics fails the run like a handler that panics.
+    /// actor. A job that panics fails the run like a handler that panics; one that is cancelled
+    /// is logged, and `on_done` doesn't run.
     pub fn spawn_blocking<T, H, M>(&mut self, job: impl FnOnce() -> T + Send + 'static, on_done: H)
     where
         T: Send + 'static,

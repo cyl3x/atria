@@ -1,7 +1,8 @@
-//! Actions and handlers: [`ActionType`] marks a type as an action and says how it queues,
-//! [`BoxedAction`] carries one to its actor erased, [`Handlers`] is the actor's table from action type
-//! to handler, and [`Handler`] and its kin are what a handler of each shape is, a plain `fn` or
-//! an `async fn`.
+//! Actions and the handlers that take them.
+//!
+//! [`ActionType`] marks a type as an action and says how it queues, [`BoxedAction`] carries one to
+//! its actor erased, [`Handlers`] is the actor's table from action type to handler, and
+//! [`Handler`] and its kin are what a handler of each shape is, a plain `fn` or an `async fn`.
 
 use std::any::{Any, TypeId, type_name};
 use std::collections::HashSet;
@@ -132,7 +133,8 @@ pub trait Outcome<E>: 'static {
     ///
     /// # Errors
     ///
-    /// The handler's error.
+    /// The error the handler returned: it ends the run, or backs off the work item that returned
+    /// it.
     fn finish<S: Actor<Error = E>>(self, ctx: &mut Ctx<S>) -> Result<(), E>;
 }
 
@@ -286,9 +288,8 @@ where
 }
 
 handler! {
-    /// A handler that takes nothing but the actor: a timer's tick, a held item's start or stop.
-    /// `fn(&mut self, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
-    /// `Result<(), Self::Error>`.
+    /// A [`Handler`] that takes nothing but the actor: a timer's tick, a held item's start or
+    /// stop. `fn(&mut self, &mut Ctx<Self>)`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler here",
         label = "a handler here is `fn(&mut self, &mut Ctx<Self>)`, or an `async fn`",
@@ -298,9 +299,9 @@ handler! {
 }
 
 handler! {
-    /// A handler that takes a reference: a timer's tick with its params or its key, or a held
-    /// item's start with its params or its key, or its stop with its key. `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns
-    /// nothing or `Result<(), Self::Error>`.
+    /// A [`Handler`] that takes a reference: a timer's tick with its params or its key, a held
+    /// item's start with its params or its key, or its stop with its key.
+    /// `fn(&mut self, &X, &mut Ctx<Self>)`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `&{X}`",
         label = "a handler here is `fn(&mut self, &{X}, &mut Ctx<Self>)`, or an `async fn`",
@@ -310,8 +311,7 @@ handler! {
 }
 
 handler! {
-    /// A followed process's handler: `fn(&mut self, &K, ProcessEvent, &mut Ctx<Self>)` or an
-    /// `async fn`, that returns nothing or `Result<(), Self::Error>`.
+    /// A [`Handler`] of a followed process: `fn(&mut self, &K, ProcessEvent, &mut Ctx<Self>)`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a process handler of `&{K}`",
         label = "a process handler is `fn(&mut self, &{K}, ProcessEvent, &mut Ctx<Self>)`, or an \
@@ -321,10 +321,9 @@ handler! {
     ProcessHandler<K>['a](key: &'a K => &K, event: ProcessEvent => ProcessEvent)
 }
 
-/// A handler that runs once, with the result of a call ([`Ctx::spawn`]): a method or closure
-/// `FnOnce(&mut Self, T, &mut Ctx<Self>)` or an `AsyncFnOnce`, that returns nothing or
-/// `Result<(), Self::Error>`. Being `FnOnce`, a closure may move what it holds into the handler,
-/// such as an [`Attempt`](super::Attempt).
+/// A [`Handler`] that runs once, with the result of a call ([`Ctx::spawn`]): a method or closure
+/// `FnOnce(&mut Self, T, &mut Ctx<Self>)` or an `AsyncFnOnce`. Being `FnOnce`, a closure may move
+/// what it holds into the handler, such as an [`Attempt`](super::Attempt).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a one-shot handler of `{T}`",
     label = "a handler here is `FnOnce(&mut Self, {T}, &mut Ctx<Self>)`, or an `AsyncFnOnce`",
@@ -480,9 +479,9 @@ impl<S: Actor> Handlers<S> {
         self.events.clone()
     }
 
-    /// Handles actions of type `A` with `handler`, a method `fn(&mut self, A, &mut Ctx<Self>)`
-    /// or an `async fn` that returns nothing or `Result<(), Self::Error>` ([`Handler`]). An
-    /// error ends the run.
+    /// Handles actions of type `A` with `handler`, a [`Handler`] that takes the action. An
+    /// `async fn` holds the actor until it returns, so no other action, item or call result is
+    /// handled meanwhile; a wait for a peer goes out with [`Ctx::spawn`]. An error ends the run.
     pub fn action<A: ActionType, H: Handler<S, A, M>, M: 'static>(
         &mut self,
         handler: H,
