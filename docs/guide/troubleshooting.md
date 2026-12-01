@@ -103,7 +103,7 @@ If memory is the problem, `msg stats` shows the heap per window and `check --sta
 
 ## Animations that stutter
 
-A full-screen window that drops frames at a high resolution: start the shell with `ATRIA_RENDERER=gpu` and compare the frame times in `msg stats` ([performance](performance.md#the-renderer)).
+A full-screen window that drops frames at a high resolution: start the shell with `--renderer gpu` and compare the frame times in `msg stats` ([performance](performance.md#the-renderer)).
 
 ## `atria msg` cannot reach the shell
 

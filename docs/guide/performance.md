@@ -58,7 +58,7 @@ Every window instance is a Wayland surface with its own renderer state and its o
 
 Windows draw with the software renderer: a shell redraws small regions, which it rasterises without a GPU context, driver threads or GPU memory per window. On a full shell config that is about 60 MB less memory and half the CPU, with better frame tails ([decision 0044](../decisions/0044-software-renderer-by-default.md)).
 
-Try `ATRIA_RENDERER=gpu` for a full-screen animation at 4K, such as a lock screen's fade, and for `transform-rotation` and `transform-scale`, which the software renderer does not draw. Compare the frame times in `msg stats` before and after.
+Try `--renderer gpu` for a full-screen animation at 4K, such as a lock screen's fade, and for `transform-rotation` and `transform-scale`, which the software renderer does not draw. Compare the frame times in `msg stats` before and after.
 
 ### Start-up
 

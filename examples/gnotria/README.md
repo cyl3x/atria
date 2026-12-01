@@ -37,7 +37,7 @@ atria needs sway 1.11 or later. Each service says `not running` while its daemon
 - **Fonts:** Adwaita Sans is recommended (`font = "Adwaita Sans"`); empty uses the system's sans.
 - **Icons:** the Adwaita icon theme for the shell's symbolic icons, and an icon theme for applications (Papirus, for one) as `app-icon-theme`; empty uses `icon-theme`.
 - **xdg-desktop-portal-wlr** for screen sharing.
-- **For the keyboard in other applications:** start the shell with `ATRIA_INPUT_METHOD=touch` (or `always`); without it the keyboard types into the shell's own fields only.
+- **For the keyboard in other applications:** start the shell with `--input-method touch` (or `always`); without it the keyboard types into the shell's own fields only.
 
 ## Install
 
