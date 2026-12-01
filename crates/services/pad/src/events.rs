@@ -63,10 +63,10 @@ mod tests {
             Shell::Confirm,
             Shell::Back,
             Shell::Next,
-            Shell::Prev,
+            Shell::Previous,
         ];
         let names = [
-            "up", "down", "left", "right", "confirm", "back", "next", "prev",
+            "up", "down", "left", "right", "confirm", "back", "next", "previous",
         ];
         for (key, name) in keys.into_iter().zip(names) {
             assert_eq!(key.to_value(), definition::Value::variant("PadKey", name));

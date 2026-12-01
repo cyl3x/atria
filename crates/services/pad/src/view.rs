@@ -55,8 +55,8 @@ pub struct PadController {
 ///
 /// - `pad-key-pressed` is a key for the shell's wheel, panels, and menus: `up`, `down`, `left`,
 ///   `right` (the D-pad, repeated while held), `confirm` (cross, Xbox's A), `back` (circle, B),
-///   `next` (R1), and `prev` (L1). In desktop mode the D-pad, confirm, and back go to the focused
-///   application as arrow keys, Return, and Escape instead, and `next` and `prev` are no key at
+///   `next` (R1), and `previous` (L1). In desktop mode the D-pad, confirm, and back go to the focused
+///   application as arrow keys, Return, and Escape instead, and `next` and `previous` are no key at
 ///   all (`pad-button-changed` still reports `l1` and `r1`), unless a counting window places
 ///   `PadKeysToShell`.
 ///   A window with the keyboard that doesn't declare `pad-key-pressed` gets the keys it does

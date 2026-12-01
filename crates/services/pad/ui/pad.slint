@@ -86,7 +86,7 @@ export enum PadKey {
     /// R1.
     next,
     /// L1.
-    prev,
+    previous,
 }
 
 /// A button named by its position on a `PlayStation` controller; the guide, start, select, and
@@ -140,16 +140,16 @@ export enum PadButton {
 ///
 /// - `pad-key-pressed` is a key for the shell's wheel, panels, and menus: `up`, `down`, `left`,
 ///   `right` (the D-pad, repeated while held), `confirm` (cross, Xbox's A), `back` (circle, B),
-///   `next` (R1), and `prev` (L1). In desktop mode the D-pad, confirm, and back go to the focused
-///   application as arrow keys, Return, and Escape instead, and `next` and `prev` are no key at all
-///   (`pad-button-changed` still reports `l1` and `r1`), unless a counting window places
-///   `PadKeysToShell`. A window with the keyboard that doesn't declare `pad-key-pressed` gets the
-///   keys it does receive as key presses (arrows, Return, Escape, Tab, Shift+Tab: `Keyboard.send`),
-///   so a panel handles the D-pad and the keyboard in one `key-pressed`. A handler declared
-///   `-> EventResult` takes the key by returning `EventResult.accept`: it isn't sent as a key press
-///   to the window with the keyboard then, which keeps the D-pad from moving the text field of an
-///   on-screen keyboard too. `reject` and a handler with no return type leave it to reach that
-///   window.
+///   `next` (R1), and `previous` (L1). In desktop mode the D-pad, confirm, and back go to the
+///   focused application as arrow keys, Return, and Escape instead, and `next` and `previous` are
+///   no key at all (`pad-button-changed` still reports `l1` and `r1`), unless a counting window
+///   places `PadKeysToShell`. A window with the keyboard that doesn't declare `pad-key-pressed`
+///   gets the keys it does receive as key presses (arrows, Return, Escape, Tab, Shift+Tab:
+///   `Keyboard.send`), so a panel handles the D-pad and the keyboard in one `key-pressed`. A
+///   handler declared `-> EventResult` takes the key by returning `EventResult.accept`: it isn't
+///   sent as a key press to the window with the keyboard then, which keeps the D-pad from moving
+///   the text field of an on-screen keyboard too. `reject` and a handler with no return type leave
+///   it to reach that window.
 /// - `pad-button-changed` is a named button going down and up, once each: `up`, `down`, `left`,
 ///   `right`, `cross`, `circle`, `triangle`, `square`, `l1`, `r1`, `l2`, `r2`, `guide`, `start`,
 ///   `select`, `l3` (the left stick pressed in), and `r3`; the first twelve are named by their
