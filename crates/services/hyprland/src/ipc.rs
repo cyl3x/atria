@@ -62,7 +62,8 @@ impl Sockets {
     /// Whether an instance is behind the sockets: the event socket exists and the process in the
     /// instance's lock file runs. Blocks on file system reads. A process id that `/proc` doesn't
     /// list (a dead instance, or one in another PID namespace such as a container's) falls back to
-    /// a connection: refused at once for a socket nobody listens on, else waited for up to 200 ms.
+    /// a connection: refused at once for a socket nobody listens on, else waited for up to 200 ms,
+    /// after which it counts as live.
     #[must_use]
     pub fn is_live(&self) -> bool {
         let is_socket =

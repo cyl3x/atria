@@ -93,8 +93,8 @@ impl SwayConfig {
 
 /// The sway service. A run connects to sway's socket, subscribes to its events, reads the
 /// workspaces, outputs, binding mode and inputs, and publishes the state of the `Sway` and the
-/// `Compositor` global from them; the tree is read once a window reads the windows. Then it reads
-/// again what each event made stale and runs the commands. Fails with:
+/// `Compositor` global from them; the tree is followed while a window reads the windows or the
+/// scratchpad. Then it reads again what each event made stale and runs the commands. Fails with:
 ///
 /// - [`Error::NotConfigured`] without a socket: unavailable for good;
 /// - [`Error::Connect`] when the socket is missing and [`Error::Shutdown`] when sway announces its

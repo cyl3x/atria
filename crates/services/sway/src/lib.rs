@@ -13,8 +13,9 @@
 //!   own reactor thread. The socket path is given in the config ([`SwayConfig::system`] reads
 //!   `$SWAYSOCK`), so tests can't reach the live sway.
 //! - **State** from `get_tree`, `get_workspaces`, `get_outputs`, `get_binding_state` and
-//!   `get_inputs`, published as one snapshot; the tree is read only while a window reads the
-//!   windows or the scratchpad. The service subscribes before the first read, so no change in
+//!   `get_inputs`, published as one snapshot; the tree is followed only while a window reads
+//!   the windows or the scratchpad, and otherwise read once for a command that names a window
+//!   and once after a window closes. The service subscribes before the first read, so no change in
 //!   between is missed. A `window` or `binding` event makes the tree stale (a binding such as
 //!   `layout tabbed` or a resize changes it without a `window` event, and so does a raw command
 //!   run with `Sway.run`), except that a title change is applied without a read;
@@ -23,7 +24,7 @@
 //!   event (a layout changed, a keyboard came or went) makes the inputs stale. Events that arrived
 //!   together are applied first and read once.
 //! - **Focus after a close:** when the window that was most recent on its workspace closes while
-//!   a layer surface holds the keyboard, sway leaves the focus on the workspace. The service then
+//!   a layer surface holds the keyboard, sway leaves no window focused. The service then
 //!   focuses the next most recent window, only if that workspace is the focused one, so a window
 //!   that closes elsewhere doesn't pull the user over.
 //! - **Window geometry** is relative to the workspace's origin and unclamped; the workspace's
@@ -49,9 +50,9 @@
 //!   `workspace --no-auto-back-and-forth "NAME"`. The name goes in the quote it doesn't contain
 //!   (sway keeps what is between quotes as it is, so a quote can't be escaped into a name), so a
 //!   name can't start another command; a name with both quotes, a control character, or a
-//!   `workspace` keyword (`next`, `number`, …) can't be activated. A command that names a window
-//!   that is gone is dropped. Windows hidden in the scratchpad aren't on `Compositor`, those a
-//!   `scratchpad show` brought out are.
+//!   `workspace` keyword (`next`, `number`, …) can't be activated or moved to. A command that names
+//!   a window that is gone is dropped (a `sway:` id goes to sway, which refuses it). Windows hidden
+//!   in the scratchpad aren't on `Compositor`, those a `scratchpad show` brought out are.
 //! - **Keyboard layouts** come from `get_inputs`, read at the start and again on an `input`
 //!   event. The list is that of the keyboard with the most layouts, the first of them on a tie:
 //!   a user's keyboard has several, while a virtual one (a remapper, an on-screen keyboard) has

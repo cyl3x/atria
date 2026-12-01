@@ -124,8 +124,8 @@ pub(crate) fn keyboard(
 }
 
 /// The sway command for `command`, resolved against the latest tree and the keyboard `layouts`;
-/// `None` for a window that isn't in the tree any more, a layout that isn't in `layouts`, and a
-/// workspace name that can't be quoted as one argument.
+/// `None` for a window that isn't in the tree any more (a `sway:` id isn't looked up), a layout
+/// that isn't in `layouts`, and a workspace name that can't be quoted as one argument.
 pub(crate) fn command_line(
     tree: &Node,
     layouts: &[KeyboardLayout],

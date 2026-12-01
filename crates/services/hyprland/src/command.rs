@@ -84,7 +84,7 @@ fn selector_text(workspace: &Selector) -> Option<String> {
 
 /// The request that shows the workspace on its monitor and focuses it; `None` for a name no
 /// request holds: with a control character (it would end the request), or, to a dispatcher, with
-/// spaces at its end (Hyprland trims the argument, which names another workspace).
+/// spaces at either end (Hyprland trims the argument, which names another workspace).
 pub(crate) fn activate_workspace(syntax: Syntax, workspace: &Selector) -> Option<String> {
     let selector = selector_text(workspace)?;
     match syntax {
@@ -120,7 +120,7 @@ pub(crate) fn move_to_workspace(
 /// A special workspace's name as a request can hold it; `None` for an empty one (Hyprland reads
 /// that as its default special workspace, which is no name a config gave) and one with a control
 /// character, which would end the request. A dispatcher can't take one with a comma (it
-/// separates the window in `movetoworkspacesilent`) or spaces at its end (Hyprland trims it).
+/// separates the window in `movetoworkspacesilent`) or spaces at either end (Hyprland trims it).
 fn special_name(syntax: Syntax, name: &str) -> Option<&str> {
     let holdable = !name.is_empty() && !name.chars().any(char::is_control);
     let for_syntax = match syntax {

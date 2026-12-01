@@ -60,12 +60,11 @@
 //!   what Hyprland reported, never from the config's text (a number is parsed, not copied), except
 //!   for `Hyprland.dispatch` and a special workspace's name, which the config gives. A workspace
 //!   name is written into a Lua string with its quotes and backslashes escaped; a name with a
-//!   control character (or, for a dispatcher, spaces at its end) is refused, and so is a comma in
-//!   the target of `MoveToWorkspace` for a dispatcher: it separates the window. hyprlang's
+//!   control character (or, for a dispatcher, spaces at either end) is refused, and so is a comma
+//!   in the target of `MoveToWorkspace` for a dispatcher: it separates the window. hyprlang's
 //!   `fullscreen 0 set|unset` acts on the focused window only, so `SetFullscreen` focuses the
-//!   window first (two requests). The Lua forms are checked against
-//!   a real Hyprland 0.57.1 (the runtime's `tests/e2e/hyprland.rs`); the hyprlang ones are the
-//!   long-standing dispatchers.
+//!   window first (two requests). The Lua forms are checked against a real Hyprland 0.57.1 (the
+//!   runtime's `tests/e2e/hyprland.rs`); the hyprlang ones are the long-standing dispatchers.
 //! - **Keyboard layouts:** `j/devices` is read at the start and again on `activelayout` and
 //!   `configreloaded` events, and nothing else reads it. The shown keyboard is the one Hyprland
 //!   marks `main`, else the first with layouts; its layouts are the codes of its `layout`
@@ -96,7 +95,7 @@
 //!   `move-to-special` finds the window in the latest state by id (a hidden special workspace's
 //!   windows too). The name is the config's, so it is escaped for Lua; an empty name (Hyprland
 //!   reads it as its default special workspace) and one with a control character are refused, and
-//!   for a dispatcher so are a comma and spaces at its end (`warn` line).
+//!   for a dispatcher so are a comma and spaces at either end (`warn` line).
 //! - **Recovery:** a missing socket is unavailable, resolved by an inotify watch on its
 //!   directory, unless the instance's directory is gone: a signature names one instance, which
 //!   doesn't come back; every other failure is a restart after a backoff, a request that isn't

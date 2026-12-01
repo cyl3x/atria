@@ -1,5 +1,5 @@
 //! The `Compositor` global of the `@atria` library: windows on workspaces with their geometry, the
-//! focus order, and focusing a window or switching a workspace, the same on every compositor.
+//! focus order, and focusing a window or switching a workspace, one shape on every compositor.
 //!
 //! This crate is the shape only: [`CompositorState`] is what a backend publishes,
 //! [`CompositorView`] is what the global shows (`ui/compositor.slint` is generated from it), and
