@@ -59,7 +59,6 @@ mod milestones;
 mod service;
 mod state;
 mod view;
-mod watch;
 
 pub use error::Error;
 pub use methods::{MethodSpec, Timing};
