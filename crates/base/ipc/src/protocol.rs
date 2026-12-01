@@ -401,13 +401,14 @@ pub struct TreeNode {
     pub height: f64,
     /// The opacity the element draws with: its own times its parents'.
     pub opacity: f64,
-    /// Whether the element is on screen: not clipped away, not `visible: false`, in no hidden parent.
+    /// Whether no parent clips the element away: false for `visible: false` and for a hidden
+    /// parent. An element outside the window's bounds is still true.
     pub visible: bool,
     /// Slint's accessible role in kebab case; left out on the wire when it has none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub role: String,
-    /// `accessible-label`; left out on the wire when unset, and for text and text inputs, whose
-    /// label is their content.
+    /// `accessible-label`; left out on the wire when unset. Also left out for a text, whose label
+    /// defaults to its content, and for a text input, which may hold a password.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub label: String,
     /// Whether the tree ends here though the element has children: it is nested too deep.

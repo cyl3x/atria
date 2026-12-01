@@ -233,7 +233,9 @@ enum MsgCommand {
     },
     /// Print the element tree of the windows: every element's type, `id`, layout kind, geometry in
     /// logical units relative to the window's surface, and opacity, as the shell lays it out now.
-    /// Works outside test mode; text and accessible values are not part of it.
+    /// Works outside test mode. Typed text, text content and accessible values are left out;
+    /// accessible labels are shown, and a label can carry data such as a notification's summary or
+    /// a window's title: read the dump before sharing it.
     ///
     /// A layout's `alignment`, `padding` and `spacing` are compiled into the children's geometry:
     /// read them from the children's positions and the parent's layout kind.

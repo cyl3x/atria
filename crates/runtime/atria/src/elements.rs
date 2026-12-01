@@ -1,5 +1,6 @@
-//! Element queries for end-to-end tests: Slint's own element search over a window's component,
-//! behind `ATRIA_TEST_MODE=1`. Handles live on the UI thread and are used within one request.
+//! Element queries over a window's component: the element search and actions of end-to-end tests,
+//! behind `ATRIA_TEST_MODE=1`, and the read-only element tree (`tree`), which works without it.
+//! Handles live on the UI thread and are used within one request.
 
 use atria_ipc::{Element, ErrorCode, Refusal, Selector, TreeNode};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
@@ -242,11 +243,11 @@ pub(crate) fn find_in(
                 .into(),
             enabled: handle.accessible_enabled().unwrap_or(true),
             checked,
-            x: f64::from(position.x) + offset.map_or(0.0, |(x, _)| x),
-            y: f64::from(position.y) + offset.map_or(0.0, |(_, y)| y),
-            width: f64::from(size.width),
-            height: f64::from(size.height),
-            opacity: f64::from(handle.computed_opacity()),
+            x: finite(f64::from(position.x) + offset.map_or(0.0, |(x, _)| x)),
+            y: finite(f64::from(position.y) + offset.map_or(0.0, |(_, y)| y)),
+            width: finite(f64::from(size.width)),
+            height: finite(f64::from(size.height)),
+            opacity: finite(f64::from(handle.computed_opacity())),
             popup: offset.is_some(),
         };
         found.push((element, handle));
@@ -265,26 +266,18 @@ struct Flat {
     depth: usize,
 }
 
-struct Walk<'a> {
-    flat: Vec<Flat>,
-    popups: Vec<OpenPopup>,
-    origin_of: &'a dyn Fn(&slint::Window) -> Option<(i32, i32)>,
+/// What the elements of one item share, read once and only when the item holds one.
+struct Shared {
+    position: i_slint_core::api::LogicalPosition,
+    size: (f32, f32),
+    visible: bool,
+    role: String,
+    label: String,
 }
 
-impl Walk<'_> {
-    /// Adds the elements of `item` as a chain under `parent`; the innermost, which the item's
-    /// children go under. `None` when the tree is too deep or the item has no elements.
-    fn item(
-        &mut self,
-        item: &ItemRc,
-        parent: Option<usize>,
-        offset: (f64, f64),
-        opacity: f32,
-    ) -> Option<usize> {
-        let count = item.element_count()?;
-        let mut parent = parent;
+impl Shared {
+    fn of(item: &ItemRc) -> Self {
         let geometry = item.geometry();
-        let position = i_slint_core::builtin_functions::item_absolute_position(item.clone());
         let role = item.accessible_role();
         let role = (role != AccessibleRole::None).then(|| role_name(role));
         let shows_content = item.downcast::<SimpleText>().is_some()
@@ -297,7 +290,41 @@ impl Walk<'_> {
         } else {
             SharedString::default()
         };
-        let visible = item.is_visible();
+        Self {
+            position: i_slint_core::builtin_functions::item_absolute_position(item.clone()),
+            size: (geometry.size.width, geometry.size.height),
+            visible: item.is_visible(),
+            role: role.unwrap_or_default(),
+            label: label.to_string(),
+        }
+    }
+}
+
+/// `value`, or 0 for a NaN or an infinity, which JSON can't carry as a number.
+fn finite(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+struct Walk<'a> {
+    flat: Vec<Flat>,
+    popups: Vec<OpenPopup>,
+    origin_of: &'a dyn Fn(&slint::Window) -> Option<(i32, i32)>,
+}
+
+impl Walk<'_> {
+    /// Adds the elements of `item` as a chain under `parent` and returns the innermost, which the
+    /// item's children go under; `parent` for an item with compiler-made elements only. `None`
+    /// when the tree is too deep to hold the item, and when there is no `parent` to return.
+    fn item(
+        &mut self,
+        item: &ItemRc,
+        parent: Option<usize>,
+        offset: (f64, f64),
+        opacity: f32,
+    ) -> Option<usize> {
+        let count = item.element_count()?;
+        let mut parent = parent;
+        let mut shared: Option<Shared> = None;
         for index in 0..count {
             let infos = item.element_type_names_and_ids(index).unwrap_or_default();
             let mut names = infos.into_iter();
@@ -315,30 +342,38 @@ impl Walk<'_> {
                 }
                 return None;
             }
+            let shared = shared.get_or_insert_with(|| Shared::of(item));
+            let bases: Vec<String> = names
+                .map(|(name, _)| name)
+                .filter(|name| !name.is_empty())
+                .map(Into::into)
+                .collect();
             let layout = match item.element_layout_kind(index).as_deref() {
                 Some("h-box") => Some("horizontal"),
                 Some("v-box") => Some("vertical"),
                 Some("grid") => Some("grid"),
                 Some("flex-box") => Some("flexbox"),
-                _ => None,
+                _ => bases.iter().find_map(|base| match base.as_str() {
+                    "HorizontalLayout" => Some("horizontal"),
+                    "VerticalLayout" => Some("vertical"),
+                    "GridLayout" => Some("grid"),
+                    "FlexboxLayout" => Some("flexbox"),
+                    _ => None,
+                }),
             };
             let node = TreeNode {
                 type_name: type_name.into(),
-                bases: names
-                    .map(|(name, _)| name)
-                    .filter(|name| !name.is_empty())
-                    .map(Into::into)
-                    .collect(),
+                bases,
                 id: id.rsplit("::").next().unwrap_or_default().to_owned(),
                 layout: layout.map(str::to_owned),
-                x: f64::from(position.x) + offset.0,
-                y: f64::from(position.y) + offset.1,
-                width: f64::from(geometry.size.width),
-                height: f64::from(geometry.size.height),
-                opacity: f64::from(opacity),
-                visible,
-                role: role.clone().unwrap_or_default(),
-                label: label.to_string(),
+                x: finite(f64::from(shared.position.x) + offset.0),
+                y: finite(f64::from(shared.position.y) + offset.1),
+                width: finite(f64::from(shared.size.0)),
+                height: finite(f64::from(shared.size.1)),
+                opacity: finite(f64::from(opacity)),
+                visible: shared.visible,
+                role: shared.role.clone(),
+                label: shared.label.clone(),
                 truncated: false,
                 children: Vec::new(),
             };
@@ -361,7 +396,9 @@ impl Walk<'_> {
         };
         let root_opacity = opacity_of(root, 1.0);
         let first = self.item(root, parent, offset, root_opacity);
-        self.popups_of(root, first);
+        if first.is_some() {
+            self.popups_of(root, first);
+        }
         let mut stack = vec![(root.clone(), first.or(parent), root_opacity)];
         root.visit_descendants(|item| {
             let above = item.parent_item(ParentItemTraversalMode::StopAtPopups);
@@ -373,7 +410,9 @@ impl Walk<'_> {
             };
             let opacity = opacity_of(item, above);
             let last = self.item(item, under, offset, opacity);
-            self.popups_of(item, last);
+            if last.is_some() {
+                self.popups_of(item, last);
+            }
             stack.push((item.clone(), last.or(under), opacity));
             std::ops::ControlFlow::Continue(())
         });
@@ -800,6 +839,91 @@ mod tests {
             .find(|node| node.role == "text-input")
             .unwrap();
         assert_eq!(input.label, "");
+    }
+
+    #[test]
+    fn a_component_that_inherits_a_layout_is_a_layout() {
+        let window = test_window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            import { HorizontalBox } from "std-widgets.slint";
+            component Row inherits HorizontalLayout {
+                in property <string> name;
+                Text { text: root.name; }
+            }
+            component Nested inherits Row { }
+            export component Shown inherits LayerWindow {
+                VerticalLayout {
+                    fact := Row { name: "a"; }
+                    Nested { Rectangle { } }
+                    HorizontalBox { Rectangle { } }
+                    Rectangle { }
+                }
+            }
+            "#,
+        );
+        let root = tree(&window, &no_popups).unwrap();
+        let kinds: Vec<(&str, Option<&str>)> = nodes(&root)
+            .into_iter()
+            .map(|node| (node.type_name.as_str(), node.layout.as_deref()))
+            .collect();
+        assert!(kinds.contains(&("Row", Some("horizontal"))), "{kinds:?}");
+        assert!(kinds.contains(&("Nested", Some("horizontal"))), "{kinds:?}");
+        assert!(
+            kinds.contains(&("HorizontalBox", Some("horizontal"))),
+            "{kinds:?}"
+        );
+        assert!(kinds.contains(&("Rectangle", None)), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_number_json_cannot_carry_is_zero_and_the_answers_still_read_back() {
+        let window = test_window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {
+                property <float> zero: 0;
+                Rectangle {
+                    x: 1px / root.zero;
+                    opacity: root.zero / root.zero;
+                    width: 10px;
+                    height: 10px;
+                    accessible-role: button;
+                }
+            }
+            "#,
+        );
+        let root = tree(&window, &no_popups).unwrap();
+        let inner = nodes(&root)
+            .into_iter()
+            .find(|node| node.role == "button")
+            .unwrap();
+        assert_eq!((inner.x, inner.opacity), (0.0, 0.0));
+        let wire = atria_ipc::Response::tree(atria_ipc::Tree {
+            windows: vec![atria_ipc::TreeWindow {
+                shown: true,
+                root: Some(root),
+                ..atria_ipc::TreeWindow::default()
+            }],
+        });
+        assert_eq!(
+            atria_ipc::Response::from_line(&wire.to_line()).unwrap(),
+            wire
+        );
+        let found: Vec<Element> = find(&window, "test", None, &Selector::default(), &no_popups)
+            .into_iter()
+            .map(|(element, _)| element)
+            .collect();
+        assert!(
+            found
+                .iter()
+                .all(|e| e.x.is_finite() && e.opacity.is_finite())
+        );
+        let wire = atria_ipc::Response::elements(found);
+        assert_eq!(
+            atria_ipc::Response::from_line(&wire.to_line()).unwrap(),
+            wire
+        );
     }
 
     #[test]
