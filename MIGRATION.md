@@ -4,6 +4,20 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Pad.set-grabbed` became the element `PadGrab`
+
+`Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).
+
+```slint
+// fragment: before
+changed modal => { Pad.set-grabbed(root.modal); }
+```
+
+```slint
+// fragment: after
+if root.modal: PadGrab { }
+```
+
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
 `Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
