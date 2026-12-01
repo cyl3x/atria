@@ -356,6 +356,29 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_the_outputs_alone_updates_the_area_of_a_workspace() {
+        let mut state = state(
+            Vec::new(),
+            vec![workspace("1", Some("DP-1"), true)],
+            vec![head("DP-1", 1920, 1080, true)],
+        );
+        state.compositor = Arc::new(compositor_state(&state));
+        assert_eq!(state.compositor.workspaces[0].width, 1920);
+
+        let updates = crate::client::Updates {
+            outputs: Some(OutputsState {
+                heads: vec![head("DP-1", 2560, 1440, true)],
+                ..OutputsState::default()
+            }),
+            ..crate::client::Updates::default()
+        };
+        updates.into_state(&mut state);
+
+        let area = &state.compositor.workspaces[0];
+        assert_eq!((area.width, area.height), (2560, 1440));
+    }
+
+    #[test]
     fn the_global_is_available_while_a_window_protocol_is() {
         let with = |supported| {
             let mut state = state(Vec::new(), Vec::new(), Vec::new());

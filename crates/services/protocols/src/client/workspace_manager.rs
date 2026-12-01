@@ -72,6 +72,14 @@ impl Client {
         }
     }
 
+    pub(super) fn knows_workspace(&self, id: &WorkspaceId) -> bool {
+        self.workspaces.as_ref().is_some_and(|live| {
+            live.book
+                .key_of(id)
+                .is_some_and(|key| live.handles.contains_key(&key))
+        })
+    }
+
     pub(super) fn activate_workspace(&mut self, id: &WorkspaceId) {
         let Some(live) = &mut self.workspaces else {
             return;

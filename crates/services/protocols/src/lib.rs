@@ -1,5 +1,6 @@
-//! The Wayland protocols behind the `Outputs`, `Gamma`, `Clipboard`,
-//! `Capture` and `InputMethod` globals, on any compositor that has them.
+//! The Wayland protocols behind the `Outputs`, `Gamma`, `Clipboard`, `Capture` and
+//! `InputMethod` globals, on any compositor that has them, and behind `Compositor` where no IPC
+//! compositor (sway, Hyprland, niri) answers.
 //!
 //! [`Protocols`] is one service with a Wayland connection of its own, never the UI thread's. The
 //! connection's event queue is read on the services runtime, with no thread of its own. Wayland
@@ -13,8 +14,8 @@
 //!
 //! | Protocol | Bound while |
 //! |---|---|
-//! | windows | `Capture.windows` or `Compositor.windows` is read, `Compositor.workspaces` is read, or a window is the target of a preview or still |
-//! | workspaces | `Compositor.workspaces` is read |
+//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for its target (up to 2 s) |
+//! | workspaces | `Compositor.workspaces` is read, or `activate-workspace` waits for its target |
 //! | outputs | `Outputs.heads` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
 //! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |

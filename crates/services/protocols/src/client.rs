@@ -47,6 +47,9 @@ use crate::state::{
 };
 use crate::{Command, Error, InputMethodPolicy};
 
+/// How long a window or workspace request waits for its protocol's state.
+const HOLD: Duration = Duration::from_secs(2);
+
 /// What the windows of the shell want read now.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[expect(
@@ -55,6 +58,9 @@ use crate::{Command, Error, InputMethodPolicy};
 )]
 pub(crate) struct Demand {
     pub(crate) toplevels: bool,
+    /// Whether a window reads the windows themselves; without one the windows are bound only for
+    /// the output of the focused one, and a title that changes publishes nothing.
+    pub(crate) toplevels_listed: bool,
     pub(crate) workspaces: bool,
     pub(crate) outputs: bool,
     pub(crate) clipboard: bool,
@@ -335,6 +341,48 @@ impl Wayland {
         self.client.command(command);
     }
 
+    /// Sends `command`; one for a window or a workspace whose protocol isn't bound waits for it
+    /// (`waits_for_windows`, `waits_for_workspaces`), up to [`HOLD`]. Whether it waits.
+    pub(crate) fn act(&mut self, command: Command) -> bool {
+        if self.client.needs_binding(&command) {
+            self.client.waiting.push((command, Instant::now() + HOLD));
+            true
+        } else {
+            self.client.command(&command);
+            false
+        }
+    }
+
+    /// Sends the waiting requests whose target is known now, and drops those that waited out.
+    pub(crate) fn run_waiting(&mut self) {
+        let now = Instant::now();
+        for (command, due) in std::mem::take(&mut self.client.waiting) {
+            if self.client.target_known(&command) {
+                self.client.command(&command);
+            } else if now < due {
+                self.client.waiting.push((command, due));
+            } else {
+                tracing::debug!(?command, "dropped: no target by that id");
+            }
+        }
+    }
+
+    /// Whether a window request waits for the windows.
+    pub(crate) fn waits_for_windows(&self) -> bool {
+        self.client
+            .waiting
+            .iter()
+            .any(|(command, _)| !matches!(command, Command::ActivateWorkspace(_)))
+    }
+
+    /// Whether a workspace request waits for the workspaces.
+    pub(crate) fn waits_for_workspaces(&self) -> bool {
+        self.client
+            .waiting
+            .iter()
+            .any(|(command, _)| matches!(command, Command::ActivateWorkspace(_)))
+    }
+
     /// Whether no output change is staged or out.
     pub(crate) fn outputs_idle(&self) -> bool {
         self.client.outputs_idle()
@@ -422,7 +470,8 @@ impl Wayland {
             .capture
             .as_ref()
             .and_then(capture::LiveCapture::deadline);
-        [confirmation, capture].into_iter().flatten().min()
+        let waiting = self.client.waiting.iter().map(|(_, due)| *due).min();
+        [confirmation, capture, waiting].into_iter().flatten().min()
     }
 
     /// Takes back an output change whose confirmation ran out, and goes on with the captures.
@@ -435,6 +484,7 @@ impl Wayland {
             .and_then(|live| live.transaction.expire(now));
         self.client.run(send, false);
         self.client.expire_capture(now);
+        self.run_waiting();
     }
 
     /// The states that changed since the last call.
@@ -498,6 +548,9 @@ pub(crate) struct Client {
     touch: bool,
     /// Whether the seat has a keyboard.
     seat_has_keyboard: bool,
+    /// Window and workspace requests that came while their protocol wasn't bound, with when they
+    /// are given up on: sent once the protocol has the target.
+    waiting: Vec<(Command, Instant)>,
     keys: virtual_keys::Keys,
     /// The policy, while a window wants the input method.
     input_method_wanted: Option<InputMethodPolicy>,
@@ -557,6 +610,7 @@ impl Client {
             copies: tokio::task::JoinSet::new(),
             updates: Updates::default(),
             ended: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 
@@ -582,6 +636,7 @@ impl Client {
             (false, true) => self.stop_toplevels(),
             _ => {}
         }
+        self.list_toplevels(demand.toplevels && demand.toplevels_listed);
         match (demand.workspaces, self.workspaces.is_some()) {
             (true, false) => self.start_workspaces(),
             (false, true) => self.stop_workspaces(),
@@ -612,6 +667,30 @@ impl Client {
     fn bind_seat(&mut self) {
         if self.seat.is_none() {
             self.seat = self.globals.bind(&self.qh, 1..=1, ()).ok();
+        }
+    }
+
+    /// Whether `command` acts through a protocol that isn't bound.
+    fn needs_binding(&self, command: &Command) -> bool {
+        match command {
+            Command::Activate(_)
+            | Command::Close(_)
+            | Command::SetMinimized { .. }
+            | Command::SetFullscreen { .. } => self.toplevels.is_none(),
+            Command::ActivateWorkspace(_) => self.workspaces.is_none(),
+            _ => false,
+        }
+    }
+
+    /// Whether the protocol `command` acts through has its target.
+    fn target_known(&self, command: &Command) -> bool {
+        match command {
+            Command::Activate(id)
+            | Command::Close(id)
+            | Command::SetMinimized { id, .. }
+            | Command::SetFullscreen { id, .. } => self.knows_toplevel(id),
+            Command::ActivateWorkspace(id) => self.knows_workspace(id),
+            _ => true,
         }
     }
 

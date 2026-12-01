@@ -1881,7 +1881,7 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
                 id: atria_protocols::ToplevelId("id-1".into()),
                 minimized: true,
             });
-            // a setter sent again before the first was served replaces it
+            // a setter that follows one not yet served replaces it: the first is served before the second goes
             fake.saw("wlr_handle.set_minimized").await;
             running.commands.send(Command::SetMinimized {
                 id: atria_protocols::ToplevelId("id-1".into()),
@@ -1975,6 +1975,137 @@ async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_t
                     Seen::Request("workspace.activate"),
                     Seen::Request("workspace.commit")
                 ]
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_window_action_with_no_reader_binds_the_windows_until_it_reaches_the_window() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            // nothing reads the windows: a key binding's call
+            running
+                .commands
+                .send(Command::Activate(atria_protocols::ToplevelId(
+                    "id-1".into(),
+                )));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::WlrToplevels).await;
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[]);
+            });
+            fake.saw("wlr_handle.activate").await;
+            // the windows are let go again
+            fake.unbound(Proto::WlrToplevels).await;
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_workspace_action_with_no_reader_binds_the_workspaces_until_it_reaches_the_workspace() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            running
+                .commands
+                .send(Command::ActivateWorkspace(WorkspaceId("w1".into())));
+            fake.bound(Proto::Workspaces).await;
+            fake.call(|state, handle| {
+                let group = state.group(handle, None);
+                state.workspace(handle, Some("w1"), "one", 0, Some(&group));
+                state.workspaces_done();
+            });
+            fake.saw("workspace.activate").await;
+            fake.unbound(Proto::Workspaces).await;
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_action_for_a_window_nobody_lists_is_given_up_on() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            running
+                .commands
+                .send(Command::Close(atria_protocols::ToplevelId("nobody".into())));
+            fake.bound(Proto::WlrToplevels).await;
+            // the windows are let go once the wait ran out, and nothing was sent
+            fake.unbound(Proto::WlrToplevels).await;
+            assert!(!fake.seen().contains(&Seen::Request("wlr_handle.close")));
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn windows_not_read_publish_nothing_for_a_title_and_only_the_focused_output_counts() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            // only the workspaces are read: the windows are bound for the focused output alone
+            running.commands.send(Command::WantWorkspaces(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::WlrToplevels).await;
+            fake.bound(Proto::Workspaces).await;
+            let (ext, wlr) = fake.call(|state, handle| {
+                let group = state.group(handle, Some(A));
+                state.workspace(handle, Some("w1"), "one", WORKSPACE_ACTIVE, Some(&group));
+                let group = state.group(handle, Some(B));
+                state.workspace(handle, Some("w2"), "two", WORKSPACE_ACTIVE, Some(&group));
+                state.workspaces_done();
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED])
+            });
+            until(&mut running.states.compositor, |state| {
+                state.workspaces.iter().any(|workspace| workspace.focused)
+            })
+            .await;
+            settle().await;
+            running.snapshot.borrow_and_update();
+
+            // titles change, and nothing is published
+            for title in ["a", "b", "c"] {
+                let (ext, wlr) = (ext.clone(), wlr.clone());
+                fake.call(move |_, _| {
+                    ext.title(title.into());
+                    ext.done();
+                    wlr.title(title.into());
+                    wlr.done();
+                });
+            }
+            settle().await;
+            assert!(
+                !running.snapshot.has_changed().expect("running"),
+                "a title is no news to the workspaces"
+            );
+
+            // the window moves to the other output: the focused workspace changes
+            fake.call(move |state, _| {
+                let from = state.output_of(A, &wlr).expect("an output");
+                let to = state.output_of(B, &wlr).expect("an output");
+                wlr.output_leave(&from);
+                wlr.output_enter(&to);
+                wlr.done();
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.focused && workspace.output == B)
+            })
+            .await;
+            assert_eq!(
+                state
+                    .workspaces
+                    .iter()
+                    .filter(|workspace| workspace.focused)
+                    .count(),
+                1
             );
             running.shutdown().await;
         })

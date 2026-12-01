@@ -345,11 +345,11 @@ impl Service for Protocols {
 
 impl Protocols {
     fn activate_window(&mut self, action: Activate, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.send(&Command::Activate(ToplevelId(action.window_id)), ctx)
+        self.act(Command::Activate(ToplevelId(action.window_id)), ctx)
     }
 
     fn close_window(&mut self, action: Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.send(&Command::Close(ToplevelId(action.window_id)), ctx)
+        self.act(Command::Close(ToplevelId(action.window_id)), ctx)
     }
 
     fn activate_workspace(
@@ -357,8 +357,8 @@ impl Protocols {
         action: ActivateWorkspace,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
-        self.send(
-            &Command::ActivateWorkspace(WorkspaceId(action.workspace_id)),
+        self.act(
+            Command::ActivateWorkspace(WorkspaceId(action.workspace_id)),
             ctx,
         )
     }
@@ -368,8 +368,8 @@ impl Protocols {
         action: SetFullscreen,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
-        self.send(
-            &Command::SetFullscreen {
+        self.act(
+            Command::SetFullscreen {
                 id: ToplevelId(action.window_id),
                 fullscreen: action.fullscreen,
             },
@@ -382,8 +382,8 @@ impl Protocols {
         action: SetMinimized,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
-        self.send(
-            &Command::SetMinimized {
+        self.act(
+            Command::SetMinimized {
                 id: ToplevelId(action.window_id),
                 minimized: action.minimized,
             },
@@ -680,14 +680,18 @@ impl Protocols {
         }
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
+            toplevels_listed: needs.reads(CaptureView::WINDOWS)
+                || needs.reads(CompositorView::WINDOWS),
             toplevels: needs.reads(CaptureView::WINDOWS)
                 || needs.reads(CompositorView::WINDOWS)
                 || needs.reads(CompositorView::WORKSPACES)
+                || self.wayland.waits_for_windows()
                 || previews
                     .iter()
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
-            workspaces: needs.reads(CompositorView::WORKSPACES),
+            workspaces: needs.reads(CompositorView::WORKSPACES)
+                || self.wayland.waits_for_workspaces(),
             outputs: needs.reads(OutputsView::HEADS)
                 || needs.reads(CompositorView::WORKSPACES)
                 || self.outputs_held,
@@ -716,6 +720,17 @@ impl Protocols {
             input_method: needs.placed::<InputMethodKeyboard>().is_some(),
             input_method_policy: self.policy,
         }
+    }
+
+    /// Sends a request for a window or a workspace. While its protocol isn't bound it is kept,
+    /// and the protocol is bound until the target is known or the request is given up on, so a
+    /// key binding's call works with no window reading the lists.
+    fn act(&mut self, command: Command, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        if self.wayland.act(command) {
+            let wanted = self.wanted(ctx.needs());
+            self.apply_demand(&wanted);
+        }
+        self.settle(ctx)
     }
 
     /// Sends the request, then dispatches, flushes and publishes what that brought.
@@ -748,6 +763,7 @@ impl Protocols {
     /// wakes the actor to send them later: so every handler ends here.
     fn settle(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.wayland.dispatch()?;
+        self.wayland.run_waiting();
         self.wayland.flush()?;
         // a global the compositor adds or withdraws changes what is supported
         let support = self.wayland.support();
@@ -945,6 +961,17 @@ mod tests {
         // `Compositor`'s file lives in its own crate
         check_generated(&Protocols::definition().without_global("Compositor"), &dir)
             .unwrap_or_else(|error| panic!("{error}"));
+        let shared = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../compositor/ui/compositor.slint"),
+        )
+        .unwrap();
+        let definition = Protocols::definition();
+        let global = definition
+            .globals
+            .iter()
+            .find(|global| global.name == "Compositor")
+            .expect("the protocols declare Compositor");
+        assert_eq!(global.slint(), shared, "the shared file is the global's");
     }
 
     #[tokio::test]

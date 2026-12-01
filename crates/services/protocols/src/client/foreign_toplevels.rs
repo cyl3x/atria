@@ -18,7 +18,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_m
     self, ZwlrForeignToplevelManagerV1,
 };
 
-use crate::state::{ToplevelId, ToplevelsState};
+use crate::state::{Toplevel, ToplevelId, ToplevelsState};
 use crate::toplevels::{self, Bound, Flags};
 
 #[derive(Default)]
@@ -28,6 +28,8 @@ pub(super) struct LiveToplevels {
     pub(super) list_handles: HashMap<ObjectId, ExtForeignToplevelHandleV1>,
     pub(super) manager_handles: HashMap<ObjectId, ZwlrForeignToplevelHandleV1>,
     pub(super) book: toplevels::Book<ObjectId>,
+    /// Whether the windows are published whole, or only the focused one's output.
+    pub(super) listed: bool,
 }
 
 impl LiveToplevels {
@@ -37,6 +39,30 @@ impl LiveToplevels {
             wlr: self.manager.is_some(),
         }
     }
+}
+
+/// `windows` as they are when `listed`; else the focused window's output alone, which is all the
+/// workspaces need of them and which a change of title or application id leaves as it is.
+fn reduced_unless(listed: bool, windows: Vec<Toplevel>) -> Vec<Toplevel> {
+    if listed {
+        return windows;
+    }
+    windows
+        .into_iter()
+        .find(|window| window.activated)
+        .map(|window| Toplevel {
+            id: ToplevelId(String::new()),
+            app_id: String::new(),
+            title: String::new(),
+            output: window.output,
+            activated: true,
+            fullscreen: false,
+            maximized: false,
+            minimized: false,
+            controllable: false,
+        })
+        .into_iter()
+        .collect()
 }
 
 impl Client {
@@ -75,6 +101,16 @@ impl Client {
         self.updates.toplevels = Some(ToplevelsState::default());
     }
 
+    /// Publishes the windows whole, or only what the workspaces need of them.
+    pub(super) fn list_toplevels(&mut self, listed: bool) {
+        if let Some(live) = &mut self.toplevels
+            && live.listed != listed
+        {
+            live.listed = listed;
+            self.refresh_toplevels();
+        }
+    }
+
     pub(super) fn refresh_toplevels(&mut self) {
         let outputs = self.output_names();
         if let Some(live) = &self.toplevels {
@@ -82,9 +118,17 @@ impl Client {
             self.updates.toplevels = Some(ToplevelsState {
                 supported: Some(bound.ext || bound.wlr),
                 identified: bound.ext,
-                toplevels: live.book.snapshot(bound, &outputs),
+                toplevels: reduced_unless(live.listed, live.book.snapshot(bound, &outputs)),
             });
         }
+    }
+
+    pub(super) fn knows_toplevel(&self, id: &ToplevelId) -> bool {
+        self.toplevels.as_ref().is_some_and(|live| {
+            live.book
+                .wlr_key(id, live.bound())
+                .is_some_and(|key| live.manager_handles.contains_key(&key))
+        }) && self.seat.is_some()
     }
 
     pub(super) fn control(
