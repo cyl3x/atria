@@ -5,7 +5,7 @@ use atria_core::definition::Shape;
 
 /// The user's well-known directories, as absolute paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Shape)]
-#[shape(name = "SourceUserDirs")]
+#[shape(name = "UserDirs")]
 pub struct UserDirs {
     /// The desktop folder, `~/Desktop` unless the user chose another.
     pub desktop: String,

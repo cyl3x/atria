@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use atria_core::actor::PollNext;
 use atria_core::{Detail, EntryChange, FileEvent, FileWatch, FileWatchError, spawn_blocking};
 use rustix::fs::{Mode, OFlags};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
@@ -75,6 +76,14 @@ pub(crate) enum Change {
     Added(ControllerId, Description),
     Input(ControllerId, Vec<RawEvent>),
     Removed(ControllerId),
+}
+
+impl PollNext for Devices {
+    type Item = Result<Vec<Change>, Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_changes(cx).map(Some)
+    }
 }
 
 /// The controllers of one run.
@@ -539,23 +548,6 @@ fn open_socket(directory: &Path, name: &OsStr) -> io::Result<(Node, Description)
     // a Unix socket connects at once, or fails with a full backlog rather than blocking
     rustix::net::connect(&socket, &SocketAddrUnix::new(directory.join(name))?)?;
     Ok((Node::Socket(socket), description))
-}
-
-/// Resolves once `directory` exists: at once, or when it's created.
-pub(crate) async fn wait_for_directory(directory: &Path) -> Result<(), Error> {
-    let watch_error = |source| Error::Watch {
-        path: directory.to_owned(),
-        source,
-    };
-    let mut watch = FileWatch::new().map_err(watch_error)?;
-    watch
-        .add_name(directory, Detail::Names)
-        .map_err(watch_error)?;
-    // checked after the watch is placed, so a directory created in between isn't missed
-    if directory.is_dir() {
-        return Ok(());
-    }
-    watch.changed().await.map_err(watch_error)
 }
 
 impl AsFd for Node {

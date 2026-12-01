@@ -54,15 +54,6 @@ pub enum Error {
         /// The version Hyprland reports.
         version: String,
     },
-    /// The directory of Hyprland's socket can't be watched for the socket to return.
-    #[error("watching for Hyprland's socket at {path}")]
-    Watch {
-        /// The socket path the service was created with.
-        path: PathBuf,
-        /// Why watching failed.
-        #[source]
-        source: atria_core::FileWatchError,
-    },
 }
 
 impl Recover for Error {
@@ -78,8 +69,7 @@ impl Recover for Error {
             | Self::Read(_)
             | Self::Timeout { .. }
             | Self::Closed
-            | Self::Parse { .. }
-            | Self::Watch { .. } => Recovery::Retry,
+            | Self::Parse { .. } => Recovery::Retry,
         }
     }
 

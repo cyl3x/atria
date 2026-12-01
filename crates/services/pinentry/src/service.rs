@@ -1,13 +1,12 @@
-//! The [`Pinentry`] service, an actor: while a `Logic` window places [`PinentryAgent`] it listens
-//! on a socket for the pinentry program, shows one request at a time, and answers from the
-//! user's actions.
+//! The [`Pinentry`] service: shows gpg-agent's passphrase and PIN requests in the windows and
+//! answers them from the user's actions.
 //!
-//! **What holds the actor up:** nothing waits on a peer: connections, Secret Service visits and
-//! saves are tasks of their own whose results come back as items. Binding the socket is a local
-//! system call.
+//! Nothing waits on a peer: connections, Secret Service visits and saves are tasks of their own
+//! whose results come back as items. Binding the socket is a local system call.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::future::{Future, ready};
 use std::io;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -16,8 +15,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, PollNext, Work};
-use atria_core::definition::service;
+use atria_core::actor::{
+    Attempt, Ctx, Done, Failure, Needs, PollNext, RetryWhen, Service, Surface, Work,
+};
 use atria_core::ui::{LockState, Ui};
 use atria_core::{runtime_dir, spawn_blocking_as};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -71,8 +71,8 @@ struct Kept {
     locked: AtomicBool,
 }
 
-/// What the service keeps across its runs: its backends, and the capability that reaches the UI
-/// thread, where the session lock is reported. A clone shares what is kept.
+/// The service's backends, the [`Ui`] the session lock is reported through, and what outlives a
+/// run. A clone shares what outlives a run.
 #[derive(Debug, Clone)]
 pub struct PinentryConfig {
     backends: Option<Backends>,
@@ -611,23 +611,45 @@ impl Queue {
     }
 }
 
-/// The pinentry service. While [`PinentryAgent`] is placed it listens on [`Backends::socket`]
-/// (mode 0600, and only connections of the same user are served) and handles one request at a
-/// time; more wait in order. A request whose program leaves is dropped, and the requests that
-/// wait when the agent isn't placed any more are refused, so gpg doesn't wait for a dialog nobody
-/// sees. A passphrase request that carries a cache key (gpg-agent allows external caches and names
-/// the key) is first looked up in the Secret Service on the session bus, under schema
-/// `org.gnupg.Passphrase` and attribute `keygrip`, as pinentry-gnome3 does; a stored, unlocked item
-/// answers it without a window. A request for a new passphrase, or one that carries an error (the
-/// last answer was refused), is never looked up. A locked item is unlocked through the password
-/// manager's own prompt, which may show before the request does; the lookup waits for it until the
-/// request's own timeout is up (without end if it has no timeout). A missing Secret Service (one
-/// second to find out), a cancelled unlock or a failure shows the request as usual. A request that
-/// carries an error first deletes the unlocked items stored for its key, through the password
-/// manager's confirmation where it asks for one; the dialog waits a second for that, and the
-/// deletion goes on in the background. While a Secret Service is there, a request for a
-/// passphrase offers to save the typed one ([`Request::store_offered`]); the save runs after the
-/// passphrase went back to gpg-agent, once earlier deletions are done. Fails with:
+/// The socket, as a source of connections.
+struct Listener(UnixListener);
+
+impl PollNext for Listener {
+    type Item = io::Result<(UnixStream, SocketAddr)>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.0.poll_accept(cx).map(Some)
+    }
+}
+
+/// Listens for the pinentry program while [`PinentryAgent`] is placed and shows its requests one
+/// at a time, in the order they are queued; one whose passphrase is stored is answered without
+/// showing it.
+///
+/// The socket is [`Backends::socket`], mode 0600, and only connections of the same user are
+/// served. A request whose program leaves is dropped. Requests that wait when the agent stops
+/// being placed are refused, so gpg doesn't wait for a dialog nobody sees.
+///
+/// A passphrase request that carries a cache key, which gpg-agent sends when it allows external
+/// caches, is first looked up in the Secret Service on the session bus under schema
+/// `org.gnupg.Passphrase` and attribute `keygrip`, as pinentry-gnome3 does. A stored, unlocked
+/// item answers it without a window.
+///
+/// - A request for a new passphrase, or one that carries an error because the last answer was
+///   refused, is never looked up.
+/// - A locked item is unlocked through the password manager's own prompt, which may show before
+///   the request does. The lookup waits for it until the request's timeout is up, without end if
+///   it has none.
+/// - A missing Secret Service (found out within a second), a cancelled unlock or a failure shows
+///   the request as usual.
+/// - A request that carries an error first deletes the unlocked items stored for its key, through
+///   the password manager's confirmation where it asks for one. The dialog waits a second for
+///   that, and the deletion goes on in the background.
+/// - While a Secret Service is there, a passphrase request offers to save the typed one
+///   ([`Request::store_offered`]). The save runs after the passphrase went back to gpg-agent,
+///   once earlier deletions are done.
+///
+/// Fails with:
 ///
 /// - [`Error::NoRuntimeDir`], when the shell has no runtime directory:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), for good;
@@ -637,7 +659,7 @@ pub struct Pinentry {
     lock: mpsc::UnboundedReceiver<LockState>,
     locked: bool,
     /// The socket, while a window places the agent.
-    listener: Option<UnixListener>,
+    listener: Option<Listener>,
     events_sender: mpsc::Sender<Event>,
     events: mpsc::Receiver<Event>,
     connections: JoinSet<()>,
@@ -656,16 +678,31 @@ impl fmt::Debug for Pinentry {
     }
 }
 
-#[service(
-    state = PinentryState,
-    view = PinentryView,
-    failure = PinentryFailureReason,
-    activities(PinentryAgent),
-    queue = 16
-)]
-impl Pinentry {
-    fn start(config: &PinentryConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
-        let backends = config.backends.clone().ok_or(Error::NoRuntimeDir)?;
+impl Service for Pinentry {
+    const NAME: &'static str = "pinentry";
+    type Config = PinentryConfig;
+    type State = PinentryState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<PinentryView>()
+            .failure::<PinentryFailureReason>()
+            .action(Self::answer)
+            .action(Self::confirm)
+            .action(Self::check_quality)
+            .action(Self::stop_timeout)
+            .action(Self::cancel)
+            .activity::<PinentryAgent>();
+    }
+
+    fn start(
+        config: &PinentryConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Error>> {
+        let Some(backends) = config.backends.clone() else {
+            return ready(Err(Error::NoRuntimeDir));
+        };
         let (events_sender, events) = mpsc::channel(EVENT_QUEUE);
         let pinentry = Self {
             backends,
@@ -683,56 +720,53 @@ impl Pinentry {
             queue: Queue::new(Arc::clone(&config.kept)),
         };
         ctx.publish(pinentry.queue.state(pinentry.locked));
-        Ok(pinentry)
+        ready(Ok(pinentry))
     }
 
     /// The lock, always; the socket and what the requests need while it is listening, which is
     /// while a counting `Logic` window places [`PinentryAgent`]: the program's connections, the
     /// lookups and saves in flight, and the quality check once typing pauses.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("lock", |pinentry| &mut pinentry.lock, Self::lock_changed);
+        work.events("lock", |pinentry| &mut pinentry.lock, Self::lock_changed);
         if self.listener.is_some() {
-            work.source(
+            work.events(
                 "incoming",
-                |pinentry: &mut Self, cx: &mut Context<'_>| match &pinentry.listener {
-                    Some(listener) => listener.poll_accept(cx),
-                    None => Poll::Pending,
-                },
+                |pinentry| &mut pinentry.listener,
                 Self::accepted,
             )
-            .stream("requests", |pinentry| &mut pinentry.events, Self::event)
+            .events("requests", |pinentry| &mut pinentry.events, Self::event)
             .at("quality", self.queue.quality_due(), Self::send_quality);
             if !self.connections.is_empty() {
-                work.stream(
+                work.events(
                     "connections",
                     |pinentry| &mut pinentry.connections,
                     Self::task_ended,
                 );
             }
             if !self.lookups.is_empty() {
-                work.stream(
+                work.events(
                     "lookups",
                     |pinentry| &mut pinentry.lookups,
                     Self::lookup_ended,
                 );
             }
             if !self.stores.is_empty() {
-                work.stream("saves", |pinentry| &mut pinentry.stores, Self::task_ended);
+                work.events("saves", |pinentry| &mut pinentry.stores, Self::task_ended);
             }
         }
-        if demand.placed::<PinentryAgent>().is_some() {
-            work.held("agent", Self::listen, Self::leave);
+        if needs.placed::<PinentryAgent>().is_some() {
+            work.hold("agent", Self::listen, Self::leave);
         }
         work
     }
 
-    /// The runtime directory doesn't change under a running shell.
-    async fn wait_for_backend(_config: &PinentryConfig, _cause: &Error) -> Result<(), Error> {
-        std::future::pending().await
+    fn retry_when(_config: &PinentryConfig, _cause: &Error) -> RetryWhen {
+        RetryWhen::never()
     }
+}
 
-    #[action]
+impl Pinentry {
     fn answer(&mut self, answer: Answer, ctx: &mut Ctx<Self>) -> Done<PinentryFailureReason> {
         let Answer {
             request_id,
@@ -756,36 +790,30 @@ impl Pinentry {
         Ok(())
     }
 
-    #[action]
     fn confirm(&mut self, confirm: Confirm, ctx: &mut Ctx<Self>) {
         let Confirm { request_id, ok } = confirm;
         self.queue.confirm(request_number(&request_id), ok);
         self.settle(ctx);
     }
 
-    #[action]
     fn check_quality(&mut self, check: CheckQuality, ctx: &mut Ctx<Self>) {
         self.queue
             .check_quality(request_number(&check.request_id), check.secret);
         self.settle(ctx);
     }
 
-    #[action]
     fn stop_timeout(&mut self, stop: StopTimeout, ctx: &mut Ctx<Self>) {
         let StopTimeout { request_id } = stop;
         self.queue.stop_timeout(request_number(&request_id));
         self.settle(ctx);
     }
 
-    #[action]
     fn cancel(&mut self, cancel: Cancel, ctx: &mut Ctx<Self>) {
         let Cancel { request_id } = cancel;
         self.queue.cancel(request_number(&request_id));
         self.settle(ctx);
     }
-}
 
-impl Pinentry {
     /// Listens for the pinentry program.
     fn listen(&mut self, _ctx: &mut Ctx<Self>) -> Result<(), Error> {
         let socket = &self.backends.socket;
@@ -804,7 +832,7 @@ impl Pinentry {
         std::fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))
             .map_err(bind)?;
         info!(socket = %socket.display(), "listening for pinentry requests");
-        self.listener = Some(listener);
+        self.listener = Some(Listener(listener));
         Ok(())
     }
 
@@ -1044,8 +1072,6 @@ async fn send(write: &mut tokio::net::unix::OwnedWriteHalf, message: &ToProgram)
 
 #[cfg(test)]
 mod tests {
-    use atria_core::actor::{Actor as _, Demand};
-
     use tempfile::TempDir;
 
     use super::*;
@@ -1090,32 +1116,32 @@ mod tests {
         )
     }
 
-    fn placed() -> DemandOf<Pinentry> {
-        Demand::default().place(PinentryAgent)
+    fn placed() -> Needs<Pinentry> {
+        Needs::default().place(PinentryAgent)
     }
 
     #[tokio::test]
-    async fn work_for_listens_only_while_the_agent_is_placed() {
+    async fn work_listens_only_while_the_agent_is_placed() {
         let dir = TempDir::new().unwrap();
         let mut ctx = Ctx::detached();
         let mut pinentry = Pinentry::start(&config(&dir), &mut ctx).await.unwrap();
         assert_eq!(
-            pinentry.work_for(&Demand::default()).described(),
+            pinentry.work(&Needs::default()).described(),
             ["lock"],
             "nothing placed: nothing listens"
         );
         assert_eq!(
-            pinentry.work_for(&placed()).described(),
+            pinentry.work(&placed()).described(),
             ["lock", "agent[()](held, ())"]
         );
 
         pinentry.listen(&mut ctx).unwrap();
         assert_eq!(
-            pinentry.work_for(&placed()).described(),
+            pinentry.work(&placed()).described(),
             ["lock", "incoming", "requests", "agent[()](held, ())"]
         );
         pinentry.leave(&mut ctx).await;
-        assert_eq!(pinentry.work_for(&Demand::default()).described(), ["lock"]);
+        assert_eq!(pinentry.work(&Needs::default()).described(), ["lock"]);
         assert!(!dir.path().join("pinentry.sock").exists());
     }
 

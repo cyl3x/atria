@@ -26,6 +26,9 @@
 //! most 107, so its runtime directory is a short `/tmp/ahy.XXXXXX` that `runtime` links to, removed
 //! by `stop`.
 //!
+//! niri runs in the same sandbox and stack (`files/niri-stack.sh`): with `WAYLAND_DISPLAY` set it
+//! uses its winit backend, never the TTY backend, and the stack never passes `--session`.
+//!
 //! [`measure()`] and [`bench()`] are the numbers of docs/performance.md read from a shell in a
 //! session: the idle window, memory, threads and latencies, and the gates of
 //! `tests/bench/budgets.json`.

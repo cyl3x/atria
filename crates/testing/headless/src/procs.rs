@@ -17,7 +17,7 @@ use crate::error::Error;
 
 /// The variable every process of a session carries, with the session's directory as its value.
 pub(crate) const MARKER: &str = "ATRIA_TEST_HEADLESS";
-/// The compositors of a Hyprland session (the sandbox, labwc, Hyprland) carry this too; `stop`
+/// The compositors of a nested session (the sandbox, labwc, Hyprland or niri) carry this too; `stop`
 /// ends them last.
 const COMPOSITOR: &[u8] = b"ATRIA_TEST_COMPOSITOR=1";
 /// How long a process gets to end after SIGTERM.

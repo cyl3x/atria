@@ -1,8 +1,10 @@
 error[E0277]: the view `ProbeView` doesn't show `()`
-  --> tests/compile_fail/service_view_without_project.rs:24:30
+  --> tests/compile_fail/service_view_without_project.rs:25:26
    |
-24 | #[service(state = (), view = ProbeView)]
-   |                              ^^^^^^^^^ a global's view is projected from the service's state
+25 |         surface.global::<ProbeView>();
+   |                 ------   ^^^^^^^^^ a global's view is projected from the service's state
+   |                 |
+   |                 required by a bound introduced by this call
    |
 help: the trait `Project<()>` is not implemented for `ProbeView`
   --> tests/compile_fail/service_view_without_project.rs:11:1
@@ -10,8 +12,8 @@ help: the trait `Project<()>` is not implemented for `ProbeView`
 11 | struct ProbeView {
    | ^^^^^^^^^^^^^^^^
    = note: implement `Project<()>` for `ProbeView`: `fn project(state: &(), (): &()) -> Self`, or with the view's context in place of `()`
-note: required by a bound in `GlobalDef::new`
-  --> src/definition/mod.rs
+note: required by a bound in `Surface::<S>::global`
+  --> src/actor/service.rs
    |
-   |     pub fn new<V: Project<State>, State: 'static>() -> Self {
-   |                   ^^^^^^^^^^^^^^ required by this bound in `GlobalDef::new`
+   |     pub fn global<V: Project<S::State>>(&mut self) -> Global<'_, S, V> {
+   |                      ^^^^^^^^^^^^^^^^^ required by this bound in `Surface::<S>::global`

@@ -115,6 +115,10 @@ struct JobThatPanics;
 struct Check;
 struct Join(u32);
 struct Tap;
+/// A task that calls out for 20 s, then reports.
+struct TaskCall(u32);
+/// A task that waits for an `until` that never holds.
+struct TaskParked;
 /// A blocking job that waits for the test to send on its gate, started outside the ctx's calls.
 struct HeldJob(Arc<Mutex<std::sync::mpsc::Receiver<()>>>);
 struct Secret(&'static str);
@@ -154,6 +158,12 @@ impl ActionType for Join {
     const WAITS: bool = true;
 }
 impl ActionType for Tap {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskCall {
+    const WAITS: bool = true;
+}
+impl ActionType for TaskParked {
     const WAITS: bool = true;
 }
 impl ActionType for HeldJob {
@@ -201,6 +211,25 @@ impl Probe {
         drop(crate::spawn_blocking(move || {
             gate.lock().unwrap().recv().unwrap_or_default();
         }));
+    }
+
+    fn task_call(&mut self, TaskCall(value): TaskCall, ctx: &mut Ctx<Self>) {
+        ctx.task(async move |actor: ActorRef<Self>| {
+            sleep(Duration::from_secs(20)).await;
+            actor
+                .with(move |probe: &mut Self, ctx| {
+                    probe.seen.slow.push(value);
+                    probe.publish(ctx);
+                    Ok(())
+                })
+                .await;
+        });
+    }
+
+    fn task_parked(&mut self, _: TaskParked, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            actor.until(|_: &Self| None::<()>).await;
+        });
     }
 
     fn tap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
@@ -373,7 +402,6 @@ impl Actor for Probe {
     type Wants = Wants;
     type Query = String;
     type Answer = u32;
-    type Lane = ();
     type Error = ProbeError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -381,6 +409,8 @@ impl Actor for Probe {
             .action(Self::bump)
             .action(Self::set_gamma)
             .action(Self::slow)
+            .action(Self::task_call)
+            .action(Self::task_parked)
             .action(Self::forever)
             .action(Self::fail_b)
             .action(Self::panic)
@@ -400,32 +430,32 @@ impl Actor for Probe {
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source("items", Self::poll_items, Self::item);
-        work.stream("joined", |probe| &mut probe.joins, Self::joined);
+        work.poll("items", Self::poll_items, Self::item);
+        work.events("joined", |probe| &mut probe.joins, Self::joined);
         if !demand.wants.bell {
             // no timer beside the bell: nothing else wakes the actor
-            work.every_with("a", (), PERIOD, self.gamma, Self::tick_a);
+            work.every_with("a", PERIOD, self.gamma, Self::tick_a);
         }
         if demand.wants.b {
             work.every("b", PERIOD, Self::tick_b);
         }
         if demand.wants.held {
-            work.held("lease", Self::take, Self::release);
+            work.hold("lease", Self::take, Self::release);
         }
         if demand.wants.slow_lease {
-            work.held("slow-lease", Self::take_slowly, Self::release_slowly);
+            work.hold("slow-lease", Self::take_slowly, Self::release_slowly);
         }
         if demand.wants.fail_lease {
-            work.held("fail-lease", Self::take_and_fail, Self::release_failed);
+            work.hold("fail-lease", Self::take_and_fail, Self::release_failed);
         }
         if demand.wants.stuck {
-            work.held("stuck", Self::take_stuck, Self::release_never);
+            work.hold("stuck", Self::take_stuck, Self::release_never);
         }
         if demand.wants.bell {
-            work.source("bell", Self::poll_bell, Self::rung);
+            work.poll("bell", Self::poll_bell, Self::rung);
         }
         for ask in &demand.queries {
-            work.every_with("answer", ask.clone(), PERIOD, ask.clone(), Self::answer);
+            work.every_for("answer", ask.clone(), PERIOD, Self::answer);
         }
         work
     }
@@ -638,13 +668,21 @@ fn work_for_is_a_table_of_demand_and_state() {
 #[test]
 fn an_item_declared_twice_is_the_later_declaration() {
     let mut work = Work::<Probe>::new();
-    work.every_with("a", 1, PERIOD, 1, Probe::tick_a)
-        .every_with("a", 2, PERIOD, 1, Probe::tick_a)
-        .every_with("a", 1, PERIOD, 9, Probe::tick_a);
+    work.every_for("a", 1, PERIOD, Probe::tick_a)
+        .every_for("a", 2, PERIOD, Probe::tick_a)
+        .every_for("a", 1, PERIOD, Probe::tick_a);
     assert_eq!(
         work.described(),
-        ["a[1](200ms, 9)", "a[2](200ms, 1)"],
-        "an item is its name and key; the later params win"
+        ["a[1](200ms, 1)", "a[2](200ms, 2)"],
+        "an item is its name and key"
+    );
+    let mut work = Work::<Probe>::new();
+    work.every_with("a", PERIOD, 1, Probe::tick_a)
+        .every_with("a", PERIOD, 9, Probe::tick_a);
+    assert_eq!(
+        work.described(),
+        ["a[()](200ms, 9)"],
+        "an item is its name; the later params win"
     );
 }
 
@@ -659,28 +697,28 @@ async fn the_runtime_keeps_one_of_an_item_declared_twice_with_its_later_params()
     let declared = |items: &[(&'static str, u32)]| {
         let mut work = Work::<Probe>::new();
         for (name, params) in items {
-            work.every_with(name, 1, PERIOD, *params, Probe::tick_a);
+            work.every_with(name, PERIOD, *params, Probe::tick_a);
         }
         work
     };
     let cases = [
         (
             vec![("a", 1), ("b", 1), ("a", 2)],
-            ["a[1](200ms, 2)", "b[1](200ms, 1)"],
+            ["a[()](200ms, 2)", "b[()](200ms, 1)"],
         ),
         // kept slots, one declared again later with other params
         (
             vec![("a", 3), ("b", 1), ("a", 4)],
-            ["a[1](200ms, 4)", "b[1](200ms, 1)"],
+            ["a[()](200ms, 4)", "b[()](200ms, 1)"],
         ),
         // moved, then declared again: the slots keep their order
         (
             vec![("b", 1), ("a", 5), ("a", 6)],
-            ["a[1](200ms, 6)", "b[1](200ms, 1)"],
+            ["a[()](200ms, 6)", "b[()](200ms, 1)"],
         ),
         (
             vec![("a", 7), ("a", 8), ("b", 2)],
-            ["a[1](200ms, 8)", "b[1](200ms, 2)"],
+            ["a[()](200ms, 8)", "b[()](200ms, 2)"],
         ),
     ];
     for (items, expected) in cases {
@@ -984,7 +1022,6 @@ impl Actor for Letting {
     type Wants = LettingWants;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(log: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -997,16 +1034,16 @@ impl Actor for Letting {
         let mut work = Work::new();
         let wants = &demand.wants;
         if wants.hang {
-            work.held("hang", Self::take, Self::hang);
+            work.hold("hang", Self::take, Self::hang);
         }
         if wants.panic {
-            work.held("panic", Self::take, Self::panic);
+            work.hold("panic", Self::take, Self::panic);
         }
         if wants.slow {
-            work.held("slow", Self::take, Self::release_slowly);
+            work.hold("slow", Self::take, Self::release_slowly);
         }
         if wants.plain {
-            work.held("plain", Self::take, Self::release);
+            work.hold("plain", Self::take, Self::release);
         }
         work
     }
@@ -1242,7 +1279,6 @@ impl Actor for Order {
     type Wants = u32;
     type Query = u32;
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -1432,7 +1468,7 @@ impl Chain {
         });
     }
 
-    fn up_keyed(&mut self, _key: &u32, (): &(), ctx: &mut Ctx<Self>) {
+    fn up_keyed(&mut self, _key: &u32, ctx: &mut Ctx<Self>) {
         self.up(ctx);
     }
 
@@ -1449,7 +1485,6 @@ impl Actor for Chain {
     type Wants = u8;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start((): &(), _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -1464,16 +1499,16 @@ impl Actor for Chain {
         let mut work = Work::new();
         match demand.wants {
             1 => {
-                work.held("a", Self::up, Self::down);
+                work.hold("a", Self::up, Self::down);
                 if self.level >= 1 {
-                    work.held("b", Self::up, Self::down);
+                    work.hold("b", Self::up, Self::down);
                 }
                 if self.level >= 2 {
-                    work.held("c", Self::up, Self::down);
+                    work.hold("c", Self::up, Self::down);
                 }
             }
             2 => {
-                work.held_with("spin", self.level, (), Self::up_keyed, Self::down_keyed);
+                work.hold_for("spin", self.level, Self::up_keyed, Self::down_keyed);
             }
             _ => {}
         }
@@ -1565,7 +1600,6 @@ impl Actor for Fair {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &FairEnds, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -1579,7 +1613,7 @@ impl Actor for Fair {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("a", |fair| &mut fair.a, Self::a_said).stream(
+        work.events("a", |fair| &mut fair.a, Self::a_said).events(
             "b",
             |fair| &mut fair.b,
             Self::b_said,
@@ -1614,6 +1648,133 @@ async fn ready_items_take_turns_so_a_busy_one_starves_none() {
     .await;
 }
 
+/// An actor whose start publishes what the windows need when it runs.
+struct Eager;
+
+impl Actor for Eager {
+    const NAME: &'static str = "eager";
+    type Config = ();
+    type State = bool;
+    type Wants = bool;
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    async fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        ctx.publish(*ctx.needs().wants());
+        Ok(Self)
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test]
+async fn start_sees_what_the_windows_need_when_it_runs() {
+    local(async {
+        let running = Local::<Eager>::start(());
+        running.spawned.mailbox.demand(wished(true));
+        let mut snapshot = running.spawned.snapshot.clone();
+        timeout(
+            PATIENCE,
+            snapshot.wait_for(|state| state.value.as_ref() == &true),
+        )
+        .await
+        .expect("start didn't see the demand")
+        .unwrap();
+        running.shutdown().await;
+    })
+    .await;
+}
+
+/// A stream in an `Option` that a handler fills.
+struct Lazy {
+    spare: Option<mpsc::UnboundedReceiver<u32>>,
+    late: Option<mpsc::UnboundedReceiver<u32>>,
+    seen: Vec<u32>,
+}
+
+type LazyEnd = Mutex<Option<mpsc::UnboundedReceiver<u32>>>;
+
+struct Take;
+impl ActionType for Take {
+    const WAITS: bool = true;
+}
+
+impl Lazy {
+    fn take(&mut self, _: Take, _ctx: &mut Ctx<Self>) {
+        self.late = self.spare.take();
+    }
+
+    fn said(&mut self, item: u32, ctx: &mut Ctx<Self>) {
+        self.seen.push(item);
+        ctx.publish(self.seen.clone());
+    }
+}
+
+impl Actor for Lazy {
+    const NAME: &'static str = "lazy";
+    type Config = LazyEnd;
+    type State = Vec<u32>;
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::take);
+    }
+
+    async fn start(config: &LazyEnd, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            spare: config.lock().unwrap().take(),
+            late: None,
+            seen: Vec::new(),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        let mut work = Work::new();
+        work.events("late", |lazy| &mut lazy.late, Self::said);
+        work
+    }
+}
+
+#[tokio::test]
+async fn an_option_of_a_stream_waits_while_none_and_is_followed_once_a_handler_fills_it() {
+    local(async {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        sender.send(1).unwrap();
+        let running = Local::<Lazy>::start(Mutex::new(Some(receiver)));
+        let mut snapshot = running.spawned.snapshot.clone();
+        sleep(Duration::from_millis(50)).await;
+        assert!(
+            snapshot.borrow_and_update().is_empty(),
+            "nothing before it is there"
+        );
+        running.spawned.mailbox.act(Take);
+        timeout(PATIENCE, async {
+            while snapshot.borrow_and_update().is_empty() {
+                snapshot.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        sender.send(2).unwrap();
+        timeout(PATIENCE, async {
+            while snapshot.borrow_and_update().len() < 2 {
+                snapshot.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(*snapshot.borrow().value, [1, 2]);
+        running.shutdown().await;
+    })
+    .await;
+}
+
 /// A timer with a stop hook, held work with params with an update hook and without, a deadline,
 /// and a followed process.
 struct Kinds {
@@ -1630,9 +1791,9 @@ struct KindsWants {
     plain: Option<u32>,
     failing: Option<u32>,
     helper: Option<&'static str>,
-    /// A unit-keyed timer and a held item without params, whose hooks leave the `()` out.
+    /// A timer with params and a held item with a key.
     unit: bool,
-    /// A held item with a `()` key and params, whose hooks leave the key out.
+    /// A held item with params.
     keyless: bool,
 }
 
@@ -1664,20 +1825,24 @@ impl Kinds {
         self.log(format!("tick {params}"));
     }
 
-    fn drop_meter(&mut self, key: &&'static str, _ctx: &mut Ctx<Self>) {
-        self.log(format!("stop {key}"));
+    fn drop_meter(&mut self, _ctx: &mut Ctx<Self>) {
+        self.log("stop".to_owned());
     }
 
-    fn lease(&mut self, output: &&'static str, gamma: &u32, _ctx: &mut Ctx<Self>) {
-        self.log(format!("lease {output} {gamma}"));
+    fn lease(&mut self, gamma: &u32, _ctx: &mut Ctx<Self>) {
+        self.log(format!("lease {gamma}"));
     }
 
-    fn set(&mut self, output: &&'static str, gamma: &u32, _ctx: &mut Ctx<Self>) {
-        self.log(format!("set {output} {gamma}"));
+    fn release(&mut self, _ctx: &mut Ctx<Self>) {
+        self.log("release".to_owned());
     }
 
-    fn release(&mut self, output: &&'static str, _ctx: &mut Ctx<Self>) {
+    fn release_output(&mut self, output: &&'static str, _ctx: &mut Ctx<Self>) {
         self.log(format!("release {output}"));
+    }
+
+    fn release_gamma(&mut self, gamma: &u32, _ctx: &mut Ctx<Self>) {
+        self.log(format!("release {gamma}"));
     }
 
     fn take(&mut self, output: &&'static str, _ctx: &mut Ctx<Self>) {
@@ -1696,13 +1861,8 @@ impl Kinds {
         self.log("release keyless".to_owned());
     }
 
-    fn lease_failing(
-        &mut self,
-        output: &&'static str,
-        gamma: &u32,
-        _ctx: &mut Ctx<Self>,
-    ) -> Result<(), HelperEnded> {
-        self.log(format!("fail {output} {gamma}"));
+    fn lease_failing(&mut self, gamma: &u32, _ctx: &mut Ctx<Self>) -> Result<(), HelperEnded> {
+        self.log(format!("fail {gamma}"));
         Err(HelperEnded)
     }
 
@@ -1725,10 +1885,6 @@ impl Kinds {
 
     fn take_keyless(&mut self, params: &u32, _ctx: &mut Ctx<Self>) {
         self.log(format!("take keyless {params}"));
-    }
-
-    fn set_keyless(&mut self, params: &u32, _ctx: &mut Ctx<Self>) {
-        self.log(format!("set keyless {params}"));
     }
 
     async fn helper(
@@ -1766,7 +1922,6 @@ impl Actor for Kinds {
     type Wants = KindsWants;
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = HelperEnded;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -1785,35 +1940,27 @@ impl Actor for Kinds {
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
         if let Some(rate) = demand.wants.meter {
-            work.every_with("meter", "eth0", Duration::from_secs(3600), rate, Self::tick)
+            work.every_with("meter", Duration::from_secs(3600), rate, Self::tick)
                 .on_stop(Self::drop_meter);
         }
         if let Some(gamma) = demand.wants.gamma {
-            work.held_with("gamma", "DP-1", gamma, Self::lease, Self::release)
-                .on_update(Self::set);
+            work.hold_with("gamma", gamma, Self::lease, Self::release);
         }
         if let Some(gamma) = demand.wants.plain {
-            work.held_with("plain", "HDMI-1", gamma, Self::lease, Self::release);
+            work.hold_for("plain", gamma, Self::lease, Self::release_gamma);
         }
         if let Some(gamma) = demand.wants.failing {
-            work.held_with(
-                "failing",
-                "eDP-1",
-                gamma,
-                Self::lease_failing,
-                Self::release,
-            );
+            work.hold_with("failing", gamma, Self::lease_failing, Self::release);
         }
         work.at("scan", self.deadline, Self::scanned);
         work.at_wall("scan-wall", self.wall_deadline, Self::scanned_wall);
         if demand.wants.keyless {
-            work.held_with("keyless", (), 5, Self::take_keyless, Self::release_keyless)
-                .on_update(Self::set_keyless);
+            work.hold_with("keyless", 5, Self::take_keyless, Self::release_keyless);
         }
         if demand.wants.unit {
-            work.every_with("count", (), Duration::from_secs(3600), 7, Self::tick)
+            work.every_with("count", Duration::from_secs(3600), 7, Self::tick)
                 .on_stop(Self::count_stopped);
-            work.held_with("bare", "eDP-2", (), Self::take, Self::release);
+            work.hold_for("bare", "eDP-2", Self::take, Self::release_output);
         }
         if let Some(command) = demand.wants.helper {
             work.process(
@@ -1877,7 +2024,7 @@ async fn a_timer_runs_its_stop_hook_when_it_leaves_the_work_and_at_the_end() {
         sleep(Duration::from_millis(100)).await;
         kinds.wants(KindsWants::default());
         let log = kinds.logged(|log| log.len() == 2).await;
-        assert_eq!(log, ["tick 1", "stop eth0"]);
+        assert_eq!(log, ["tick 1", "stop"]);
         kinds.wants(KindsWants {
             meter: Some(3),
             ..KindsWants::default()
@@ -1885,16 +2032,13 @@ async fn a_timer_runs_its_stop_hook_when_it_leaves_the_work_and_at_the_end() {
         kinds.logged(|log| log.len() == 3).await;
         let log = Arc::clone(&kinds.log);
         kinds.running.shutdown().await;
-        assert_eq!(
-            *log.lock().unwrap(),
-            ["tick 1", "stop eth0", "tick 3", "stop eth0"]
-        );
+        assert_eq!(*log.lock().unwrap(), ["tick 1", "stop", "tick 3", "stop"]);
     })
     .await;
 }
 
 #[tokio::test]
-async fn a_hook_leaves_out_a_unit_key_or_params() {
+async fn a_timer_with_params_and_a_keyed_hold_run_their_hooks() {
     local(async {
         let kinds = Kinded::start();
         kinds.wants(KindsWants {
@@ -1912,7 +2056,7 @@ async fn a_hook_leaves_out_a_unit_key_or_params() {
 }
 
 #[tokio::test]
-async fn held_params_update_in_place_with_a_hook_and_restart_without_one() {
+async fn held_params_start_again_in_place_and_a_new_key_restarts() {
     local(async {
         let kinds = Kinded::start();
         for gamma in [6500, 6400, 6300] {
@@ -1923,7 +2067,7 @@ async fn held_params_update_in_place_with_a_hook_and_restart_without_one() {
             sleep(Duration::from_millis(20)).await;
         }
         let log = kinds.logged(|log| log.len() == 3).await;
-        assert_eq!(log, ["lease DP-1 6500", "set DP-1 6400", "set DP-1 6300"]);
+        assert_eq!(log, ["lease 6500", "lease 6400", "lease 6300"]);
         kinds.log.lock().unwrap().clear();
         for gamma in [1, 2] {
             kinds.wants(KindsWants {
@@ -1933,15 +2077,7 @@ async fn held_params_update_in_place_with_a_hook_and_restart_without_one() {
             sleep(Duration::from_millis(20)).await;
         }
         let log = kinds.logged(|log| log.len() == 4).await;
-        assert_eq!(
-            log,
-            [
-                "release DP-1",
-                "lease HDMI-1 1",
-                "release HDMI-1",
-                "lease HDMI-1 2"
-            ]
-        );
+        assert_eq!(log, ["release", "lease 1", "release 1", "lease 2"]);
         kinds.running.shutdown().await;
     })
     .await;
@@ -1963,11 +2099,11 @@ async fn a_held_item_that_backs_off_keeps_its_pause_through_new_params() {
         sleep(Duration::from_millis(100)).await;
         assert_eq!(
             *kinds.log.lock().unwrap(),
-            ["fail eDP-1 1", "release eDP-1"],
+            ["fail 1"],
             "the new params wait out the pause of the start that failed"
         );
         let log = kinds.logged(|log| log.len() == 3).await;
-        assert_eq!(log[2], "fail eDP-1 2");
+        assert_eq!(log[1..], ["release", "fail 2"], "then stop, start");
         kinds.running.shutdown().await;
     })
     .await;
@@ -1989,7 +2125,7 @@ async fn a_deadline_fires_once_and_again_when_it_moves() {
 }
 
 #[tokio::test]
-async fn a_held_item_with_a_unit_key_leaves_it_out_of_its_hooks() {
+async fn a_hold_with_params_takes_them_in_its_start() {
     local(async {
         let kinds = Kinded::start();
         kinds.wants(KindsWants {
@@ -2108,7 +2244,7 @@ struct Many {
 }
 
 impl Many {
-    fn hold(&mut self, ask: &Counting, (): &(), ctx: &mut Ctx<Self>) {
+    fn hold(&mut self, ask: &Counting, ctx: &mut Ctx<Self>) {
         ctx.answer_any(ask, ask.0);
     }
 
@@ -2126,7 +2262,6 @@ impl Actor for Many {
     type Wants = ();
     type Query = Counting;
     type Answer = u32;
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -2136,9 +2271,9 @@ impl Actor for Many {
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("events", |many| &mut many.events, Self::event);
+        work.events("events", |many| &mut many.events, Self::event);
         for ask in &demand.queries {
-            work.held_with("hold", ask.clone(), (), Self::hold, Self::let_go);
+            work.hold_for("hold", ask.clone(), Self::hold, Self::let_go);
         }
         work
     }
@@ -2200,7 +2335,6 @@ impl Actor for Channeled {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     async fn start(config: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
@@ -2211,7 +2345,7 @@ impl Actor for Channeled {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("events", |channeled| &mut channeled.events, Self::event);
+        work.events("events", |channeled| &mut channeled.events, Self::event);
         work
     }
 }
@@ -2238,7 +2372,7 @@ async fn a_stream_over_a_channel_without_senders_ends_the_run_as_a_retry() {
             failed,
             Availability::Unavailable {
                 reason: UnavailableReason::Restarting,
-                detail: "every sender of `events` is gone".to_owned(),
+                detail: "`events` ended, so nothing more can come".to_owned(),
             }
         );
         running.shutdown().await;
@@ -2348,7 +2482,6 @@ impl Actor for Copies {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2424,7 +2557,6 @@ impl Actor for Metered {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2568,7 +2700,6 @@ impl Actor for Flaky {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2775,7 +2906,6 @@ impl Actor for Unwatched {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     async fn start(starts: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, FlakyError> {
@@ -2824,7 +2954,6 @@ impl Actor for Unhandled {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(_handlers: &mut Handlers<Self>) {
@@ -2862,7 +2991,6 @@ impl Actor for Brittle {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = FlakyError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2903,6 +3031,164 @@ async fn a_panic_making_the_handlers_or_dropping_the_actor_is_a_failed_run() {
     .await;
 }
 
+/// An actor whose `start` is a plain `fn` that panics, before it returns its future, on its
+/// first run.
+struct PanicsEarly;
+
+impl Actor for PanicsEarly {
+    const NAME: &'static str = "panics-early";
+    type Config = AtomicU32;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn start(
+        runs: &AtomicU32,
+        _ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Self::Error>> {
+        assert!(
+            runs.fetch_add(1, Ordering::SeqCst) > 0,
+            "a start that panics"
+        );
+        ready(Ok(Self))
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_panics_before_it_returns_its_future_restarts_the_service() {
+    local(async {
+        let mut early = Local::<PanicsEarly>::start(AtomicU32::new(0));
+        let failed = until_available(&mut early.spawned.availability, unavailable).await;
+        assert_eq!(
+            failed,
+            Availability::Unavailable {
+                reason: UnavailableReason::Restarting,
+                detail: "panicked: a start that panics".to_owned(),
+            }
+        );
+        until_available(&mut early.spawned.availability, available).await;
+        early.shutdown().await;
+    })
+    .await;
+}
+
+/// An actor that counts its `work_for` calls and starts a task that doesn't touch it.
+struct Reconciled {
+    reconciled: Arc<AtomicU32>,
+}
+
+impl Reconciled {
+    fn nap(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |_: ActorRef<Self>| sleep(Duration::from_secs(1)).await);
+    }
+}
+
+impl Actor for Reconciled {
+    const NAME: &'static str = "reconciled";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::nap);
+    }
+
+    async fn start(reconciled: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            reconciled: Arc::clone(reconciled),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        self.reconciled.fetch_add(1, Ordering::SeqCst);
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_of_a_task_that_never_touches_the_actor_doesnt_reconcile() {
+    local(async {
+        let reconciled = Arc::new(AtomicU32::new(0));
+        let service = Local::<Reconciled>::start(Arc::clone(&reconciled));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        let before = reconciled.load(Ordering::SeqCst);
+        // the task ends in a turn of its own
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(reconciled.load(Ordering::SeqCst), before);
+        service.shutdown().await;
+    })
+    .await;
+}
+
+/// An actor whose action hands its `ActorRef` to a future that no task polls.
+struct Outsider {
+    heard: Arc<AtomicU32>,
+}
+
+impl Outsider {
+    fn hand_out(&mut self, _: Tap, ctx: &mut Ctx<Self>) {
+        ctx.task(async |actor: ActorRef<Self>| {
+            tokio::task::spawn_local(async move {
+                sleep(Duration::from_secs(1)).await;
+                actor
+                    .with(|outsider: &mut Self, _| {
+                        outsider.heard.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await;
+            });
+        });
+    }
+}
+
+impl Actor for Outsider {
+    const NAME: &'static str = "outsider";
+    type Config = Arc<AtomicU32>;
+    type State = ();
+    type Wants = ();
+    type Query = ();
+    type Answer = ();
+    type Error = std::convert::Infallible;
+
+    fn handlers(handlers: &mut Handlers<Self>) {
+        handlers.action(Self::hand_out);
+    }
+
+    async fn start(heard: &Self::Config, _ctx: &mut Ctx<Self>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            heard: Arc::clone(heard),
+        })
+    }
+
+    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+        Work::new()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_with_from_a_future_outside_the_tasks_runs_without_another_event() {
+    local(async {
+        let heard = Arc::new(AtomicU32::new(0));
+        let service = Local::<Outsider>::start(Arc::clone(&heard));
+        service.spawned.mailbox.act(Tap);
+        service.spawned.mailbox.settled().await;
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(heard.load(Ordering::SeqCst), 1);
+        service.shutdown().await;
+    })
+    .await;
+}
+
 /// A stream that is always ready beside actions that wait, and the order they were handled in.
 struct Turns {
     items: mpsc::UnboundedReceiver<()>,
@@ -2928,7 +3214,6 @@ impl Actor for Turns {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -2945,7 +3230,7 @@ impl Actor for Turns {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("items", |turns| &mut turns.items, Self::item);
+        work.events("items", |turns| &mut turns.items, Self::item);
         work
     }
 }
@@ -3014,7 +3299,6 @@ impl Actor for Echo {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = std::convert::Infallible;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -3059,7 +3343,7 @@ async fn the_published_work_shows_the_params_an_item_took_in_place() {
     local(async {
         let kinds = Kinded::start();
         let described = |rate: u32| {
-            let wanted = format!("meter[\"eth0\"](3600s, {rate})");
+            let wanted = format!("meter[()](3600s, {rate})");
             move || {
                 crate::service_metrics()
                     .into_iter()
@@ -3103,6 +3387,32 @@ async fn quiet_waits_for_a_call_in_flight_and_settled_does_not() {
             .await
             .expect("the call ended, so the actor is quiet");
         assert_eq!(probe.seen().slow, [1], "its result was handled first");
+        probe.running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_waits_for_a_tasks_call_and_not_for_its_until() {
+    local(async {
+        let mut probe = probe();
+        probe.until_available(available).await;
+        probe.mailbox().act(TaskCall(1));
+        probe.mailbox().settled().await;
+        assert!(
+            timeout(Duration::from_secs(10), probe.mailbox().quiet())
+                .await
+                .is_err(),
+            "quiet while the task's 20 s call is out"
+        );
+        timeout(Duration::from_secs(30), probe.mailbox().quiet())
+            .await
+            .expect("the call ended");
+        assert_eq!(probe.seen().slow, [1]);
+        probe.mailbox().act(TaskParked);
+        timeout(PATIENCE, probe.mailbox().quiet())
+            .await
+            .expect("a task that waits for the state holds nothing");
         probe.running.shutdown().await;
     })
     .await;
@@ -3209,4 +3519,24 @@ async fn quiet_waits_for_a_blocking_job_the_service_started_by_itself() {
         probe.running.shutdown().await;
     })
     .await;
+}
+
+struct Listed(std::collections::VecDeque<u32>);
+
+impl futures_core::Stream for Listed {
+    type Item = u32;
+
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<u32>> {
+        Poll::Ready(self.0.pop_front())
+    }
+}
+
+#[test]
+fn a_streamed_stream_yields_its_items_and_ends_when_it_does() {
+    let mut cx = Context::from_waker(std::task::Waker::noop());
+    let mut streamed = Streamed(Listed([1, 2].into()));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(Some(1)));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(Some(2)));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(None));
+    const { assert!(<Streamed<Listed> as PollNext>::CLOSED_ENDS) };
 }

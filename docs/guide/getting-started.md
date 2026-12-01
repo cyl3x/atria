@@ -2,7 +2,7 @@
 
 In about fifteen minutes you build a bar with the time and the volume. A click mutes, and the wheel changes the volume.
 
-You need atria installed and a compositor running ([install and start atria](how-to/install.md)): sway 1.11 or later, with its own `bar { }` block removed. Hyprland 0.54 or later works as an alpha. Any other Wayland compositor with layer shell shows the windows, but has no workspaces or window list ([compositors](compositors.md)). A little Slint helps: components, properties and bindings. [Slint for shells](slint-for-shells.md) is one page with the parts a config uses.
+You need atria installed and a compositor running ([install and start atria](how-to/install.md)): sway 1.11 or later, with its own `bar { }` block removed. Hyprland 0.54 or later and niri 25.08 or later work as an alpha. Any other Wayland compositor with layer shell shows the windows, but has no workspaces or window list ([compositors](compositors.md)). A little Slint helps: components, properties and bindings. [Slint for shells](slint-for-shells.md) is one page with the parts a config uses.
 
 Write the config first and start the shell second, so the first thing on screen is the bar and not an error window.
 

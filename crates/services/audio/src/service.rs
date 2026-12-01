@@ -1,5 +1,5 @@
-//! The [`Audio`] service, an actor: a PipeWire thread per run, its reports published as
-//! snapshots, and the volume, mute, default and profile actions passed on to it.
+//! The [`Audio`] service: a PipeWire thread per run, its reports published as snapshots, and the
+//! volume, mute, default and profile actions passed on to it.
 //!
 //! **What keeps the thread running:** the service starts when a counting window reads, asks or
 //! places something of `Audio`, `AudioProfiles` or `Privacy`, and the thread lives as long as the
@@ -15,8 +15,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use tokio::sync::mpsc;
 
 use crate::Error;
@@ -64,10 +63,14 @@ impl AudioConfig {
     }
 }
 
-/// The audio service. A run starts a thread for pipewire-rs, connects to PipeWire's socket, binds
-/// the `default` metadata and the nodes it names as default sink and source with their devices,
-/// and publishes the [`AudioState`] once two round trips and those bindings are done; then again
-/// on every change. Fails with:
+/// The audio service.
+///
+/// A run starts a thread for pipewire-rs, connects to PipeWire's socket, binds the `default`
+/// metadata and the nodes it names as default sink and source with their devices, and publishes
+/// the [`AudioState`] once two round trips and those bindings are done; then again on every
+/// change.
+///
+/// Fails with:
 ///
 /// - [`Error::Connect`] when the socket is missing or refuses connections, and
 ///   [`Error::Disconnected`] when PipeWire goes away:
@@ -91,13 +94,29 @@ impl fmt::Debug for Audio {
     }
 }
 
-#[service(
-    state = AudioState,
-    global(view = AudioView, events(SinkChanged, SourceChanged, SinkMuteChanged, SourceMuteChanged)),
-    global(view = AudioProfilesView),
-    global(view = PrivacyView)
-)]
-impl Audio {
+impl Service for Audio {
+    const NAME: &'static str = "audio";
+    type Config = AudioConfig;
+    type State = AudioState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<AudioView>()
+            .action(Self::set_volume)
+            .action(Self::set_muted)
+            .action(Self::set_default)
+            .action(Self::set_port)
+            .event::<SinkChanged>()
+            .event::<SourceChanged>()
+            .event::<SinkMuteChanged>()
+            .event::<SourceMuteChanged>();
+        surface
+            .global::<AudioProfilesView>()
+            .action(Self::set_profile);
+        surface.global::<PrivacyView>();
+    }
+
     async fn start(config: &AudioConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let socket = config.socket.clone().ok_or(Error::NotConfigured)?;
         let (sender, mut reports) = mpsc::unbounded_channel();
@@ -119,30 +138,35 @@ impl Audio {
 
     /// The thread's reports, always: the defaults and the captures are the same whichever global
     /// a window reads. The devices, the streams and the cards are followed while a window reads them.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("reports", |audio| &mut audio.reports, Self::report);
-        if demand.reads(AudioView::DEVICES) {
-            work.held("devices", Self::follow_devices, Self::unfollow_devices);
+        work.events("reports", |audio| &mut audio.reports, Self::report);
+        if needs.reads(AudioView::DEVICES) {
+            work.hold("devices", Self::follow_devices, Self::unfollow_devices);
         }
-        if demand.reads(AudioView::STREAMS) {
-            work.held("streams", Self::follow_streams, Self::unfollow_streams);
+        if needs.reads(AudioView::STREAMS) {
+            work.hold("streams", Self::follow_streams, Self::unfollow_streams);
         }
-        if demand.reads(AudioProfilesView::CARDS) {
-            work.held("cards", Self::follow_cards, Self::unfollow_cards);
+        if needs.reads(AudioProfilesView::CARDS) {
+            work.hold("cards", Self::follow_cards, Self::unfollow_cards);
         }
         work
     }
 
-    async fn wait_for_backend(config: &AudioConfig, _cause: &Error) -> Result<(), Error> {
-        let Some(socket) = &config.socket else {
+    /// A missing runtime directory can't be watched: the wait fails and the run starts again after
+    /// a backoff.
+    fn retry_when(config: &AudioConfig, _cause: &Error) -> RetryWhen {
+        match config.socket.clone() {
+            Some(socket) => {
+                RetryWhen::from_future(async move { socket::wait_for_socket(&socket).await })
+            }
             // the environment doesn't change under a running shell
-            return std::future::pending().await;
-        };
-        socket::wait_for_socket(socket).await
+            None => RetryWhen::never(),
+        }
     }
+}
 
-    #[action]
+impl Audio {
     fn set_volume(&mut self, SetVolume { node_id, volume }: SetVolume, ctx: &mut Ctx<Self>) {
         if let Some(node) = node_of(ctx.published(), &node_id) {
             self.thread
@@ -150,7 +174,6 @@ impl Audio {
         }
     }
 
-    #[action]
     fn set_muted(&mut self, SetMuted { node_id, muted }: SetMuted, ctx: &mut Ctx<Self>) {
         if let Some(node) = node_of(ctx.published(), &node_id) {
             self.thread
@@ -158,7 +181,6 @@ impl Audio {
         }
     }
 
-    #[action]
     fn set_default(&mut self, SetDefault { device_id }: SetDefault, ctx: &mut Ctx<Self>) {
         if let Some((direction, name)) = default_choice(ctx.published(), &device_id) {
             self.thread.send(Request::Command(Command::SetDefault {
@@ -168,7 +190,6 @@ impl Audio {
         }
     }
 
-    #[action]
     fn set_port(&mut self, SetPort { device_id, port_id }: SetPort, ctx: &mut Ctx<Self>) {
         if let Some(DeviceId::Node(node)) = node_of(ctx.published(), &device_id) {
             self.thread.send(Request::Command(Command::SetPort {
@@ -178,16 +199,13 @@ impl Audio {
         }
     }
 
-    #[action(global = AudioProfilesView)]
     fn set_profile(&mut self, action: SetProfile) {
         self.thread.send(Request::Command(Command::SetProfile {
             card: action.card_id,
             profile: action.profile_id,
         }));
     }
-}
 
-impl Audio {
     /// A window reads the devices: every sink and source is bound from now on, so each is known.
     fn follow_devices(&mut self, _ctx: &mut Ctx<Self>) {
         self.thread.send(Request::Devices(true));
@@ -260,7 +278,7 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use atria_core::actor::{ActionType as _, Actor as _, Demand};
+    use atria_core::actor::{ActionType as _, Demand, Needs};
     use atria_core::definition::{Demanded, Service as _, check_generated};
     use pipewire::loop_::Timeout;
     use pipewire::main_loop::MainLoopRc;
@@ -334,18 +352,18 @@ mod tests {
         }
     }
 
-    fn reading(devices: bool, streams: bool, cards: bool) -> DemandOf<Audio> {
-        let mut demand = Demand::default();
+    fn reading(devices: bool, streams: bool, cards: bool) -> Needs<Audio> {
+        let mut needs = Needs::default();
         if devices {
-            demand = demand.read(AudioView::DEVICES);
+            needs = needs.read(AudioView::DEVICES);
         }
         if streams {
-            demand = demand.read(AudioView::STREAMS);
+            needs = needs.read(AudioView::STREAMS);
         }
         if cards {
-            demand = demand.read(AudioProfilesView::CARDS);
+            needs = needs.read(AudioProfilesView::CARDS);
         }
-        demand
+        needs
     }
 
     #[test]
@@ -378,9 +396,9 @@ mod tests {
     }
 
     #[test]
-    fn work_for_is_a_table_of_demand() {
+    fn work_is_a_table_of_needs() {
         let audio = quiet();
-        for (demand, expected) in [
+        for (needs, expected) in [
             (reading(false, false, false), vec!["reports"]),
             (
                 reading(true, false, false),
@@ -404,7 +422,7 @@ mod tests {
                 ],
             ),
         ] {
-            assert_eq!(audio.work_for(&demand).described(), expected);
+            assert_eq!(audio.work(&needs).described(), expected);
         }
     }
 

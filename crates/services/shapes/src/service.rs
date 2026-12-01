@@ -1,29 +1,33 @@
-//! The shapes service: it publishes nothing and works for nothing.
+//! The shapes service: the path functions of `Shapes`.
 
 use std::convert::Infallible;
+use std::future::{Future, ready};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Service, Surface};
 
 use crate::view::{Arc, ShapesState, ShapesView, Sparkline, SparklineArea};
 
-/// The shapes service. It has no backend, so it never fails.
+/// The shapes service. It has no backend and runs nothing; its functions answer on the UI thread.
 #[derive(Debug)]
 pub struct Shapes;
 
-#[service(
-    state = ShapesState,
-    view = ShapesView,
-    functions(Arc, Sparkline, SparklineArea)
-)]
-impl Shapes {
-    fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-        ctx.publish(ShapesState);
-        Ok(Self)
+impl Service for Shapes {
+    const NAME: &'static str = "shapes";
+    type Config = ();
+    type State = ShapesState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ShapesView>()
+            .function::<Arc, _>()
+            .function::<Sparkline, _>()
+            .function::<SparklineArea, _>();
     }
 
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
-        Work::new()
+    fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> {
+        ctx.publish(ShapesState);
+        ready(Ok(Self))
     }
 }
 
@@ -31,7 +35,7 @@ impl Shapes {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Needs;
     use atria_core::definition::{Callable, Service as _, Value, check_generated};
     use atria_test_support::Running;
     use tokio::task::LocalSet;
@@ -47,7 +51,7 @@ mod tests {
     #[test]
     fn nothing_is_ever_worked_for() {
         assert_eq!(
-            Shapes.work_for(&Demand::default()).described(),
+            Shapes.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }

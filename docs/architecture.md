@@ -45,7 +45,7 @@ The crates sit in four groups under `crates/`; the directory name drops the `atr
 | `runtime/` | `atria-framework` | The config's windows on screen (`Surfaces`), the IPC server and the lock that keeps one instance per display, the settings file, the config watcher, model helpers, and the hand-written part of the `@atria` library (`ui/`). Independent of how a config is compiled. |
 | `runtime/` | `atria-wayland` | The Slint platform on Wayland ([the platform](development/wayland-platform.md)). The only crate with `unsafe` (EGL). |
 | `base/` | `atria-core` | The actor runtime, the definition of a service's surface, the error classes, the shared drivers (`Aligned`, `FileWatch`, `Process`, `spawn_blocking`), images, secrets and bounded text. |
-| `base/` | `atria-macros` | The derives and `#[service]`, re-exported by core. |
+| `base/` | `atria-macros` | The derives and `#[failure_reason]`, re-exported by core. |
 | `base/` | `atria-dbus` | The bus connection, following names, the property mirror, error classification. |
 | `base/` | `atria-ipc` | The IPC protocol, the stats shapes, the socket path and the blocking client. Free of Slint. |
 | `base/` | `atria-lease` | Temporary overrides of a setting that restore only what they changed. |
@@ -94,6 +94,7 @@ flowchart TD
     atria_lock_pam["atria-lock-pam"]
     atria_media["atria-media"]
     atria_network["atria-network"]
+    atria_niri["atria-niri"]
     atria_notifications["atria-notifications"]
     atria_pad["atria-pad"]
     atria_pinentry["atria-pinentry"]
@@ -123,7 +124,7 @@ flowchart TD
     lock_shell["lock-shell"]
   end
 
-  atria --> atria_appearance & atria_applications & atria_audio & atria_backlight & atria_bluetooth & atria_calculator & atria_clock & atria_core & atria_framework & atria_greetd & atria_hyprland & atria_icons & atria_idle & atria_ipc & atria_lock & atria_lock_pam & atria_media & atria_network & atria_notifications & atria_pad & atria_pinentry & atria_polkit & atria_power & atria_protocols & atria_session & atria_shapes & atria_sources & atria_strings & atria_sway & atria_system & atria_tray & atria_wayland
+  atria --> atria_appearance & atria_applications & atria_audio & atria_backlight & atria_bluetooth & atria_calculator & atria_clock & atria_core & atria_framework & atria_greetd & atria_hyprland & atria_icons & atria_idle & atria_ipc & atria_lock & atria_lock_pam & atria_media & atria_network & atria_niri & atria_notifications & atria_pad & atria_pinentry & atria_polkit & atria_power & atria_protocols & atria_session & atria_shapes & atria_sources & atria_strings & atria_sway & atria_system & atria_tray & atria_wayland
   atria_appearance & atria_audio & atria_backlight & atria_bluetooth & atria_lock & atria_network & atria_pinentry & atria_polkit & atria_session & atria_sources --> atria_core & atria_dbus
   atria_applications & atria_media & atria_tray --> atria_core & atria_dbus & atria_pictures
   atria_calculator & atria_clock & atria_compositor & atria_dbus & atria_greetd & atria_ipc & atria_lease & atria_pad & atria_pictures & atria_protocols & atria_shapes & atria_strings & atria_system & atria_test_support --> atria_core
@@ -131,7 +132,7 @@ flowchart TD
   atria_e2e --> atria_headless & atria_headless_input & atria_ipc
   atria_e2e_runner --> atria_headless
   atria_framework --> atria_core & atria_ipc & atria_wayland
-  atria_hyprland & atria_sway --> atria_compositor & atria_core
+  atria_hyprland & atria_niri & atria_sway --> atria_compositor & atria_core
   atria_icons --> atria_core & atria_pictures
   atria_idle --> atria_core & atria_dbus & atria_protocols
   atria_lock_pam --> atria_core & atria_lock
@@ -167,7 +168,7 @@ The bridge connects the windows' globals to the services. Its vocabulary is the 
 | **place** | a window contains a generated element | an activity with joined parameters |
 | **handle** | a window declares a callback named `<global>-<event>` | the event is delivered to it |
 
-A pure callback that the UI thread answers from its arguments alone is a **function** (`Clock.format`): it needs no actor and is never pending. A **query** is answered by the actor: the binding sees the answer type's default until the answer arrives, and runs again when it does. An **ask** is one argument set of a query in a window's demand (`demand.asks::<Q>()` in the code).
+A pure callback that the UI thread answers from its arguments alone is a **function** (`Clock.format`): it needs no actor and is never pending. A **query** is answered by the actor: the binding sees the answer type's default until the answer arrives, and runs again when it does. An **ask** is one argument set of a query in a window's demand (`needs.queries::<Q>()` in the code).
 
 ### Lifetime by reference
 
@@ -206,9 +207,9 @@ An event is a typed window callback: `atria check` verifies its name and signatu
 
 A service is an actor ([ADR 0008](decisions/0008-actor-service-model.md), [ADR 0010](decisions/0010-work-for-reconciliation.md)): a value made from its config, typed action handlers, and the work it does now, declared as a pure function of demand and state. The author's guide is [development/services.md](development/services.md); this is the model.
 
-- **Declaration.** `#[service(state = …, view = …, …)] impl Actor { start, work_for, handlers }` expands to the `Actor` and `Service` implementations. The service's surface, one global with its properties, actions, queries, functions, activities and events, is typed Rust with derives, and `ui/<name>.slint` is generated from it ([ADR 0009](decisions/0009-typed-service-surface.md)).
+- **Declaration.** `impl Service for S { surface, start, work, retry_when }` declares the service; `surface` registers the globals and the action handlers. The service's surface, one global with its properties, actions, queries, functions, activities and events, is typed Rust with derives, and `ui/<name>.slint` is generated from it ([ADR 0009](decisions/0009-typed-service-surface.md)).
 - **Handlers run one at a time** on the services thread's `LocalSet`, so nothing an actor holds has to be `Send`. A slow call goes out on a task of its own (`Ctx::spawn_in`) and its result comes back as a handler; calls for one target run in order and a newer one replaces one that waits. A slow peer never holds the actor up.
-- **`work_for(&demand)`** returns keyed work items (sources, timers, held resources, processes). The runtime reconciles them by kind, name and key after every handler and demand change, and again until the work settles (at most eight rounds): a new item starts, a gone one stops, a kept one takes its new parameters in place. `work_for` reads no clock; a deadline comes from a field.
+- **`work(&needs)`** returns keyed work items (events, timers, held resources, processes). The runtime reconciles them by kind, name and key after every handler and need change, and again until the work settles (at most eight rounds): a new item starts, a gone one stops, a kept one takes its new parameters in place. `work` reads no clock; a deadline comes from a field.
 - **Publishing** moves the new state into the snapshot; an equal state wakes nobody. Answers are kept per ask and dropped when the ask leaves.
 - **Failure.** Every service error classifies its recovery, and a panic is `Retry` ([ADR 0002](decisions/0002-panic-unwind-and-recovery-classes.md); the classes are in [errors and recovery](development/services.md#errors-and-recovery)). The service's availability and its reason reach the config as `available` and `availability` ([`ServiceAvailability`](guide/reference/library/ServiceAvailability.md)).
 - **Cost accounting.** The runtime counts, per service and always, the polls and time of its handlers and work, the blocking jobs and their CPU, and the UI thread's time applying its updates (`atria msg stats`).

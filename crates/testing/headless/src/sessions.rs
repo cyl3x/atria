@@ -151,8 +151,9 @@ impl Session {
             return false;
         };
         let other = other.with_proc_root_of(self);
-        let has_pid_file =
-            other.dir().join("sway.pid").exists() || other.dir().join("hyprland.pid").exists();
+        let has_pid_file = ["sway.pid", "hyprland.pid", "niri.pid"]
+            .iter()
+            .any(|name| other.dir().join(name).exists());
         (has_pid_file && other.running()) || !other.pids().is_empty()
     }
 

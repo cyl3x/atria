@@ -10,7 +10,7 @@ import { Compositor, CompositorWindow } from "@atria/compositor.slint";
 import { Exec } from "@atria/exec.slint";
 import { Images } from "@atria/images.slint";
 import { Notifications, NotificationUrgency } from "@atria/notifications.slint";
-import { Sources } from "@atria/sources.slint";
+import { User } from "@atria/user.slint";
 import { Glyph, ShellWindow } from "widgets.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "theme.slint";
@@ -150,7 +150,7 @@ export component Screenshot inherits ShellWindow {
     }
 
     // the XDG pictures directory
-    property <string> pictures: Sources.user-dirs.pictures;
+    property <string> pictures: User.dirs.pictures;
     property <string> dir: Settings.screenshot-dir != "" ? Settings.screenshot-dir
         : root.pictures != "" ? root.pictures + "/Screenshots" : "~/Pictures/Screenshots";
 

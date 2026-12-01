@@ -22,7 +22,7 @@ use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorState, KeyboardLayout, MoveToWorkspace,
     SetFloating, SetFullscreen, SetKeyboardLayout,
 };
-use atria_core::actor::{Actor as _, Demand, DemandOf};
+use atria_core::actor::{Demand, DemandOf, Service};
 use atria_core::definition::{Demanded, FunctionOver, Service as _, Value};
 use atria_core::{Availability, UnavailableReason};
 use atria_hyprland::{
@@ -1372,7 +1372,9 @@ async fn the_wait_for_hyprland_ends_only_when_both_sockets_exist() {
         let sockets = Sockets::in_dir(dir.path());
         let config = HyprlandConfig::new(Some(sockets.clone()), |_| {});
         let cause = atria_hyprland::Error::Closed;
-        let mut waiting = Box::pin(Hyprland::wait_for_backend(&config, &cause));
+        let mut waiting = <Hyprland as Service>::retry_when(&config, &cause)
+            .into_wait()
+            .unwrap();
         assert!(timeout(Duration::from_secs(1), &mut waiting).await.is_err());
 
         // Hyprland creates the request socket first: the event socket is still missing

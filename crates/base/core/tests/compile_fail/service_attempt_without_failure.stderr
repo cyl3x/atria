@@ -1,5 +1,0 @@
-error[E0080]: evaluation panicked: `ProbeView` has an attempt but its `#[service]` has no `failure`: add `failure = <Global>FailureReason`, the reason type of its attempts
-  --> tests/compile_fail/service_attempt_without_failure.rs:79:31
-   |
-79 |     fn start_it(&mut self, _: Start) {}
-   |                               ^^^^^ evaluation of `_` failed here
