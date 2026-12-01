@@ -183,6 +183,8 @@ impl InputMethodOption {
 }
 
 /// Runs a shell config written in Slint, or sends a command to the running one.
+///
+/// Commands under `msg` ask the running shell; the others work without one.
 #[derive(Debug, clap::Parser)]
 #[command(
     version,

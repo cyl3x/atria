@@ -29,7 +29,9 @@ On sway, `bindsym … nop atria WORDS` hands `WORDS` to the shell without starti
 ## `atria`
 
 ```text
-Runs a shell config written in Slint, or sends a command to the running one
+Runs a shell config written in Slint, or sends a command to the running one.
+
+Commands under `msg` ask the running shell; the others work without one.
 
 Usage: atria [OPTIONS]
        atria <COMMAND>
