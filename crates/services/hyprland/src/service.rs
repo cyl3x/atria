@@ -1,9 +1,10 @@
 //! The [`Hyprland`] service: Hyprland's event socket, one short connection to its request socket
-//! per read, and the actions as `dispatch` requests.
+//! per read or command, and the commands as actions.
 //!
 //! **What it follows:** the workspaces and monitors always, which tell the focused output, and the
-//! windows (`j/clients`) only while a window reads them or calls `windows-of` or `front-of`. What
-//! an event says about the focus and the urgent windows is kept either way, without a read.
+//! windows (`j/clients`) only while a window reads them or the special workspaces, or calls
+//! `windows-of` or `front-of`. What an event says about the focus and the urgent windows is kept
+//! either way, without a read.
 //!
 //! **What holds the actor up:** a read or a request is a connection to Hyprland's socket, bounded
 //! by a 5 s timeout; events and actions wait for it. Both end the run when Hyprland doesn't
@@ -99,10 +100,10 @@ impl HyprlandConfig {
     }
 }
 
-/// The Hyprland service. A run connects to the event socket, reads the version, the windows,
-/// workspaces and monitors, publishes the [`HyprlandState`] they make, and reads them again on
-/// every event that can change it. Events that arrive together are read once; nothing is polled,
-/// so a silent Hyprland wakes nothing. Fails with:
+/// The Hyprland service. A run connects to the event socket, reads the version, the workspaces
+/// and monitors, publishes the [`HyprlandState`] they make, and reads them again on every event
+/// that can change it. Events that arrive together are read once; nothing is polled, so a silent
+/// Hyprland wakes nothing. Fails with:
 ///
 /// - [`Error::NotConfigured`] without sockets: unavailable for good;
 /// - [`Error::Connect`] when a socket is missing: unavailable until it is created again, for good
@@ -211,8 +212,8 @@ impl Service for Hyprland {
     }
 
     /// The events, always: the focused output and the bindings are the runtime's whatever a
-    /// window reads. The windows are read once when a window reads them or calls `windows-of` or
-    /// `front-of`, and followed while one does.
+    /// window reads. The windows are read once when a window reads them or the special
+    /// workspaces, or calls `windows-of` or `front-of`, and followed while one does.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         work.poll(

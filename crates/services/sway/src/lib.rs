@@ -90,9 +90,9 @@
 //!   directory that is missing is retried after a backoff. Every other failure is a retry,
 //!   connecting included: a socket that exists has no event to wait for, whether its backlog is
 //!   full for a moment (`EAGAIN`; sway accepts from its event loop), it's bound but not listening
-//!   yet, or a crashed sway left it behind, which costs a connection attempt per backoff. A broken connection or a malformed reply is a retry too. A
-//!   new sway usually gets a new socket path (its pid is in the name), but keeps the path when
-//!   `SWAYSOCK` names one that doesn't exist yet.
+//!   yet, or a crashed sway left it behind, which costs a connection attempt per backoff. A broken
+//!   connection or a malformed reply is a retry too. A new sway usually gets a new socket path (its
+//!   pid is in the name), but keeps the path when `SWAYSOCK` names one that doesn't exist yet.
 
 mod compositor;
 mod error;
