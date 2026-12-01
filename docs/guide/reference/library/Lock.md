@@ -41,7 +41,7 @@ screen anyone can walk up to.
 | `answerable` | `in` | `bool` | Whether text sent with `answer` would be taken now: `phase` is `locked`, nothing is `checking`, no wait after wrong answers is left, and no other client has the keyboard. A lock window enables its field while this is true. |
 | `prompt` | `in` | `string` | The typed method's question, such as `Password:`; its own label before it asks anything. |
 | `prompt-secret` | `in` | `bool` | Whether the answer to `prompt` is hidden, as a password's is. |
-| `notices` | `in` | \[[`PamNotice`](PamNotice.md)\] | What the typed method's modules said during the attempt, oldest first, such as that an account is locked for ten minutes, each one line of at most 200 characters. Kept after a failure and cleared when the next attempt begins. |
+| `notices` | `in` | \[[`PamNotice`](PamNotice.md)\] | What the typed method's modules said during the attempt, newest first, such as that an account is locked for ten minutes, each one line of at most 200 characters. Kept after a failure and cleared when the next attempt begins. |
 | `methods` | `in` | \[[`LockMethod`](LockMethod.md)\] | The passive methods, by name, for showing how each stands.<br><br>Kept current only while a counting window reads it. |
 
 ## Queries

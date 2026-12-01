@@ -20,8 +20,9 @@ export enum PolkitPhase {
     prompt,
     /// An answer was sent and PAM checks it, which takes seconds after a refusal.
     checking,
-    /// The helper ended without a verdict on an answer, for instance for a locked account: the last
-    /// of `notices` says what it reported. Only `cancel` or another identity ends the request.
+    /// The helper ended without a verdict on an answer, for instance for a locked account: the
+    /// first of `notices` says what it reported. Only `cancel` or another identity ends the
+    /// request.
     failed,
 }
 
@@ -67,7 +68,7 @@ export struct PolkitRequest {
     prompt: string,
     /// Whether the answer to `prompt` is hidden, as a password's is.
     prompt-secret: bool,
-    /// What PAM said during the request, oldest first: what a fingerprint reader or a security key
+    /// What PAM said during the request, newest first: what a fingerprint reader or a security key
     /// asks for, or what went wrong. Empty again once an answer was sent, and after another
     /// identity is picked.
     notices: [PamNotice],
