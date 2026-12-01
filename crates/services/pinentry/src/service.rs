@@ -683,6 +683,7 @@ impl Service for Pinentry {
             .activity::<PinentryAgent>();
     }
 
+    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
     async fn start(config: &PinentryConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let backends = config.backends.clone().ok_or(Error::NoRuntimeDir)?;
         let (events_sender, events) = mpsc::channel(EVENT_QUEUE);
