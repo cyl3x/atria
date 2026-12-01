@@ -25,7 +25,7 @@ export component PanelFooter inherits HorizontalLayout {
         text: root.text;
         clicked => {
             Panels.close();
-            Exec.spawn(["sh", "-c", root.command]);
+            Exec.shell(root.command);
         }
     }
 }

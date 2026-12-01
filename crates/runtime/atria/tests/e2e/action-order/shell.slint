@@ -16,6 +16,6 @@ export component Window inherits LayerWindow {
     callback go();
     go => {
         Exec.spawn(["sh", "-c", "echo spawned >> " + root.file]);
-        Exec.shell("sleep 0.05; echo shell >> " + root.file);
+        Exec.run("order", "sleep 0.05; echo plain >> " + root.file);
     }
 }
