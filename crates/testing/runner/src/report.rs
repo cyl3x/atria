@@ -27,7 +27,7 @@ pub struct Report {
     pub repeat: usize,
     pub load: usize,
     pub build_secs: f64,
-    /// From the sessions starting to their stopping.
+    /// From the sessions starting to the last test ending.
     pub wall_secs: f64,
     pub passed: usize,
     pub flaky: usize,

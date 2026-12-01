@@ -155,8 +155,8 @@ impl DragSource {
 
     /// What the source saw so far, one entry per event in the order they came: `entered` and
     /// `left` for the pointer, `pressed`, `started`, `send:TYPE`, `target:TYPE` (a target accepted
-    /// a type; `target:` for none), `action:copy|move|ask|none`, `dropped`, `finished`, and
-    /// `cancelled`.
+    /// a type; `target:` for none), `action:copy|move|ask|none`, `dropped`, `finished`,
+    /// `cancelled`, and `died` when [`Serves::Dies`] hangs up.
     #[must_use]
     pub fn events(&self) -> Vec<String> {
         self.events
