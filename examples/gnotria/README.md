@@ -25,7 +25,7 @@ It is one config directory written against the `@atria` library only, and `setti
 
 ## Dependencies
 
-atria needs sway 1.11 or later. Each service says `not running` while its daemon is missing, and the shell carries on without that part.
+atria needs sway 1.11 or later. Each service says `not-running` while its daemon is missing, and the shell carries on without that part.
 
 - **Daemons:**
   - NetworkManager for Wi-Fi and the network menu;
