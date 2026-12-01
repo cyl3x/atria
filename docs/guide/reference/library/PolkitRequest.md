@@ -22,5 +22,5 @@ import { PolkitRequest } from "@atria/polkit.slint";
 | `identity-id` | `string` | The `id` of the user being authenticated: the user the shell runs as where the request allows it, else the first identity. |
 | `prompt` | `string` | PAM's question while `prompt`, such as `Password:`; empty otherwise. |
 | `prompt-secret` | `bool` | Whether the answer to `prompt` is hidden, as a password's is. |
-| `notices` | \[[`PolkitNotice`](PolkitNotice.md)\] | What PAM said during the request, oldest first: what a fingerprint reader or a security key asks for, or what went wrong. Empty again once an answer was sent, and after another identity is picked. |
+| `notices` | \[[`PamNotice`](PamNotice.md)\] | What PAM said during the request, oldest first: what a fingerprint reader or a security key asks for, or what went wrong. Empty again once an answer was sent, and after another identity is picked. |
 | `failures` | `int` | How many answers PAM refused since this identity was chosen; 0 again after another identity is picked or the session was locked. The helper asks again after each refusal.<br><br>Polkit's helper sends no message for a refusal, so the config shows its own, translated, while `failures` is above 0 and `phase` isn't `checking`. `answer-attempt` of this request is `failed` as `wrong-secret` meanwhile. |

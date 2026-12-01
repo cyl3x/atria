@@ -6,7 +6,7 @@ import { Armed, ExclusiveZone, Keyboard, KeyboardFocus, Layer, Lists, Surface } 
 import { Polkit, PolkitPhase } from "@atria/polkit.slint";
 import { Strings } from "@atria/strings.slint";
 import { Button, ListGroup, ListRow, TextField } from "../lib/controls.slint";
-import { AuthStatus, FingerprintCue, FingerprintHint } from "../lib/lock-face.slint";
+import { AuthStatus, FingerprintCue, FingerprintHint, PamLines } from "../lib/lock-face.slint";
 import { Label, Prose, SectionLabel } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
@@ -47,15 +47,12 @@ export component PolkitDialog inherits ThemedWindow {
 
     // PAM's latest line of each kind, as the lock shows them: a fingerprint reader adds a pair per
     // touch, and the list empties only once an answer is sent; the reader's cue apart
-    property <[int]> infos: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "false")]);
-    property <[int]> errors: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "true")]);
-    property <[int]> cues: Lists.filter-polkit-notice(Polkit.request.notices, [Lists.equals("error", "false"), Lists.matches("text", FingerprintCue.pattern)]);
-    property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
-    property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
+    lines := PamLines { notices: Polkit.request.notices; }
+    property <[int]> cues: Lists.filter-pam-notice(Polkit.request.notices, [Lists.equals("error", "false"), Lists.matches("text", FingerprintCue.pattern)]);
     property <int> cue: root.cues.length > 0 ? root.cues[root.cues.length - 1] : -1;
     // polkit's helper says nothing of a refusal: the words are ours
     pure function failure() -> string {
-        if root.error >= 0 { return FingerprintCue.short(Polkit.request.notices[root.error].text); }
+        if lines.error >= 0 { return FingerprintCue.short(Polkit.request.notices[lines.error].text); }
         if Polkit.request.phase == PolkitPhase.failed { return @tr("Cannot continue"); }
         if Polkit.request.failures > 0 && Polkit.request.phase != PolkitPhase.checking { return @tr("Wrong password"); }
         return "";
@@ -155,7 +152,7 @@ export component PolkitDialog inherits ThemedWindow {
                 AuthStatus {
                     failure: root.failure();
                     progress: root.progress();
-                    notice: root.info >= 0 && root.info != root.cue ? FingerprintCue.short(Polkit.request.notices[root.info].text) : "";
+                    notice: lines.info >= 0 && lines.info != root.cue ? FingerprintCue.short(Polkit.request.notices[lines.info].text) : "";
                     caps: root.asking && Keyboard.caps-lock;
                 }
             }

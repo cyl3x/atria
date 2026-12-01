@@ -3,7 +3,7 @@
 
 use atria_core::Secret;
 use atria_core::actor::Failure as Refusal;
-use atria_core::definition::{Action, Project, Shape, View, failure_reason};
+use atria_core::definition::{Action, PamNotice, Project, Shape, View, failure_reason};
 
 use crate::{
     Failure, FailureKind, GreetdState, Notice, NoticeKind, PromptKind, Remembered, Stage, User,
@@ -69,15 +69,6 @@ pub enum GreetdFailureReason {
     Cancelled,
 }
 
-/// Something PAM said during the login that needs no answer.
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
-pub struct GreetdNotice {
-    /// Whether it reports a problem, such as a locked account, rather than what to do next.
-    pub error: bool,
-    /// The message.
-    pub text: String,
-}
-
 /// Logging in through greetd, for a greeter config: the users and sessions to choose from, and the
 /// login as PAM asks its questions.
 ///
@@ -104,7 +95,7 @@ pub struct GreetdView {
     /// What PAM said during the login, oldest first: what a security key or a second factor asks
     /// for, or why an account is locked. Kept when the login fails.
     #[view(by_position)]
-    pub notices: Vec<GreetdNotice>,
+    pub notices: Vec<PamNotice>,
     /// The users to choose from, by uid: accounts with a login shell and a uid from 1000 to 60000.
     #[view(key = id)]
     pub users: Vec<GreetdUser>,
@@ -212,8 +203,8 @@ pub(crate) fn failure_of(failure: &Failure) -> Refusal<GreetdFailureReason> {
     Refusal::new(reason, failure.message.clone())
 }
 
-fn shown_notice(notice: &Notice) -> GreetdNotice {
-    GreetdNotice {
+fn shown_notice(notice: &Notice) -> PamNotice {
+    PamNotice {
         error: notice.kind == NoticeKind::Error,
         text: notice.text.clone(),
     }
@@ -379,11 +370,11 @@ mod tests {
         assert_eq!(
             view.notices,
             vec![
-                GreetdNotice {
+                PamNotice {
                     error: false,
                     text: "Touch your security key".into(),
                 },
-                GreetdNotice {
+                PamNotice {
                     error: true,
                     text: "Account locked".into(),
                 },

@@ -66,6 +66,6 @@ pub use state::{
     Remembered, Session, SessionId, Stage, User, UserName,
 };
 pub use view::{
-    Answer, Cancel, GreetdFailureReason, GreetdNotice, GreetdPhase, GreetdSession, GreetdUser,
-    GreetdView, Login, Start,
+    Answer, Cancel, GreetdFailureReason, GreetdPhase, GreetdSession, GreetdUser, GreetdView, Login,
+    Start,
 };
