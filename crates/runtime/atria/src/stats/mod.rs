@@ -1,5 +1,6 @@
 //! The numbers behind `atria msg stats` and `check --stats`. Nothing here runs while nobody asks,
-//! except [`mark`], which a load calls: a few reads of the allocator's books.
+//! except [`mark`], which a load calls: a read of the allocator's counters and of
+//! `/proc/self/statm`.
 //!
 //! The counters live where the work happens (the renderer's frame, the services' updates, the
 //! caches); this module reads them and puts them together.

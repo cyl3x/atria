@@ -1,5 +1,5 @@
-//! The pinentry program gpg-agent runs. A binary of its own, linking none of the shell's
-//! libraries, since it holds a passphrase.
+//! The pinentry program gpg-agent runs: a binary of its own, so it runs apart from the shell's
+//! process.
 
 use std::process::ExitCode;
 

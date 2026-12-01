@@ -11,8 +11,8 @@ use clap::CommandFactory;
 
 use crate::Args;
 
-/// Writes every generated page under `out`, creating directories and replacing files. A page that
-/// an older version wrote and this one doesn't is left where it is.
+/// Writes every generated page under `out`, creating directories and replacing files. It removes
+/// none.
 pub(crate) fn write(out: &Path, shell: &ShellBuilder, examples: Option<&Path>) -> io::Result<()> {
     for page in pages(shell, examples) {
         let path = out.join(&page.path);

@@ -1,7 +1,8 @@
 //! `atria report`: the facts a bug report needs, as Markdown on stdout. Plain blocking I/O, like
 //! `atria msg`, and an in-process `atria check` of the config.
 //!
-//! Nothing but the listed environment variables is read, and `$HOME` is written as `~`.
+//! The report prints the value of no environment variable but `XDG_CURRENT_DESKTOP`, and writes
+//! `$HOME` as `~`.
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -251,7 +252,7 @@ fn render(facts: &Facts) -> String {
     let compositor = match &facts.compositor {
         Some((name, Some(version))) => format!("{name} {version}"),
         Some((name, None)) => format!("{name}, version unknown"),
-        None => "none (neither Hyprland nor sway)".to_owned(),
+        None => "none (neither Hyprland, niri nor sway)".to_owned(),
     };
     let _infallible = write!(
         text,
