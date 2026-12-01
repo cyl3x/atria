@@ -48,7 +48,7 @@ export component Bar inherits LayerWindow {
 - To read a single command or file, use [a command](commands.md) instead.
 
 **Traps**
-- The program runs only while a counting window reads, queries or calls its global; when nothing counts, its process group is killed and it starts again from zero.
+- The program runs while a counting window reads or queries its global; when nothing counts, its process group is killed and it starts again from zero. A call starts it too, and it stops again once the call has taken effect: an interval program after its run, a followed one after it has printed and paused, or after 30 s.
 - Every line wakes the UI thread: no high-rate streams, no images and no secrets (the `script` command line shows in `ps`) ([the limits](../script-services.md#the-limits)).
 - `atria check` reports a malformed `script` or `script-interval` as an error ([problems at load](../script-services.md#problems-at-load)).
 

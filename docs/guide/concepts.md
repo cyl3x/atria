@@ -345,7 +345,7 @@ A reload refills every filled global, and a key removed from the file goes back 
 
 ## Script globals
 
-Most services need no Rust: a small one is a program that prints lines ([decision 0018](../decisions/0018-building-blocks-not-style.md)). A global of your own that declares `out property <[string]> script` is filled by such a program. It follows the rule of every service: the program runs only while a counting window reads, queries or calls something of it, and reads from a `Logic` window count. [Script services](script-services.md) has the protocol.
+Most services need no Rust: a small one is a program that prints lines ([decision 0018](../decisions/0018-building-blocks-not-style.md)). A global of your own that declares `out property <[string]> script` is filled by such a program. It follows the rule of every service: the program runs while a counting window reads or queries something of it, and for a call, and reads from a `Logic` window count. [Script services](script-services.md) has the protocol.
 
 ## Availability
 

@@ -19,7 +19,7 @@ pub(crate) mod program;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -41,6 +41,7 @@ use slint_interpreter::{ComponentDefinition, ComponentInstance, Value, default_v
 use tokio::sync::{oneshot, watch};
 use tracing::{debug, error, info, warn};
 
+use super::hold::{ACTION_BOUND, After};
 use super::linked::Linked;
 use super::{Counts, Read, Tell, Use, convert, live, rate_handler, waiting_for};
 use crate::bridge::{from_toml, same_name};
@@ -483,6 +484,10 @@ impl Scripts {
     }
 }
 
+/// How long a followed program that answered a call must be silent before the call counts as
+/// answered: its lines for several calls come one after the other.
+const ANSWER_GAP: Duration = Duration::from_millis(250);
+
 /// One script global's program as the windows meet it.
 struct Binding {
     declaration: Declaration,
@@ -543,6 +548,10 @@ struct State {
     waiting: Vec<oneshot::Sender<()>>,
     /// The keys a warning went out for since the program started.
     warned: BTreeSet<String>,
+    /// Whether the counting windows read or ask the global, as of the last recompute.
+    demanded: bool,
+    /// The calls that keep the program running until their effect lands, each by its hold.
+    kept: usize,
 }
 
 impl Drop for Binding {
@@ -821,7 +830,12 @@ impl Binding {
                 }
             }
         }
-        let active = !reads.0.is_empty() || !queries.is_empty();
+        let demanded = !reads.0.is_empty() || !queries.is_empty();
+        let active = {
+            let mut state = self.state.borrow_mut();
+            state.demanded = demanded;
+            demanded || state.kept > 0
+        };
         let demand = Demand {
             wants: reads,
             queries,
@@ -949,27 +963,102 @@ impl Binding {
         });
     }
 
-    /// Sends a call of the global to the program; dropped while none runs. Arguments never reach
-    /// the log.
+    /// Sends a call of the global to the program, which a call starts when no read or ask runs it.
+    /// A program that runs for calls stops once the last one's effect has landed: an interval
+    /// program's run has ended, a followed program has printed after it and paused, or [`ACTION_BOUND`] has
+    /// passed. Arguments never reach the log.
     fn call(&self, callback: &str, args: &[Value]) {
         let global = self.declaration.global;
         let args: Result<Vec<_>, _> = args
             .iter()
             .map(slint_interpreter::json::value_to_json)
             .collect();
-        let state = self.state.borrow();
-        let Some(running) = &state.running else {
-            debug!(global, callback, "call dropped: the script isn't running");
+        let Ok(args) = args else {
+            debug!(global, callback, "call dropped: an argument can't be sent");
             return;
         };
-        if let Ok(args) = args {
+        if self.state.borrow().running.is_none() {
+            let spec = self.state.borrow().spec.clone();
+            if let Some(spec) = spec.filter(|spec| !spec.command.is_empty()) {
+                debug!(global, callback, "a call starts the script");
+                self.start(spec);
+                self.show_availability();
+            }
+        }
+        let (quiet, snapshot, follows) = {
+            let state = self.state.borrow();
+            let Some(running) = &state.running else {
+                debug!(global, callback, "call dropped: the script isn't running");
+                return;
+            };
+            // marked before the call is sent: the program's answer may come before the hold's task runs
+            let mut snapshot = running.snapshot.clone();
+            snapshot.mark_unchanged();
             running.mailbox.act(Call {
                 name: callback.to_owned(),
                 args,
             });
-        } else {
-            debug!(global, callback, "call dropped: an argument can't be sent");
+            if state.demanded && state.kept == 0 {
+                return;
+            }
+            (
+                running.mailbox.quiet(),
+                snapshot,
+                running.spec.interval.is_zero(),
+            )
+        };
+        self.state.borrow_mut().kept += 1;
+        let this = Weak::clone(&self.this);
+        let task = async move {
+            let mut snapshot = snapshot;
+            let landed = async {
+                if follows {
+                    // its process is out for as long as it runs, so the actor is never quiet: the
+                    // answer is the program's next lines, which end when it pauses
+                    if snapshot.changed().await.is_ok() {
+                        loop {
+                            let mut gap = pin!(After::new(ANSWER_GAP));
+                            tokio::select! {
+                                () = &mut gap => break,
+                                changed = snapshot.changed() => {
+                                    if changed.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    quiet.await;
+                }
+            };
+            let mut deadline = pin!(After::new(ACTION_BOUND));
+            tokio::select! {
+                () = landed => {}
+                () = &mut deadline => warn!(
+                    global,
+                    "a script's program didn't answer a call in time: it stops"
+                ),
+            }
+            if let Some(binding) = this.upgrade() {
+                binding.apply();
+                ChangeTracker::run_change_handlers();
+                binding.release_call();
+            }
+        };
+        // without an event loop the program stops with the call
+        if slint::spawn_local(task).is_err() {
+            self.release_call();
         }
+    }
+
+    /// Ends one call's hold; the program stops when nothing else runs it.
+    fn release_call(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.kept = state.kept.saturating_sub(1);
+        }
+        self.recompute();
     }
 
     /// Whether its running program is run `run`.
