@@ -1,6 +1,6 @@
 //! Telling when backlight devices change: uevents of the `backlight` subsystem, and of the `leds`
-//! subsystem for keyboard backlights, read through tokio's `AsyncFd`. What changed is read from sysfs afterwards; a uevent only says that something
-//! did.
+//! subsystem for keyboard backlights, read through tokio's `AsyncFd`. What changed is read from
+//! sysfs afterwards; a uevent only says that something did.
 //!
 //! The kernel's backlight class sends a `change` uevent on every brightness write through sysfs,
 //! whoever writes (logind, brightnessctl), and when a driver reports a change made by hotkeys; and

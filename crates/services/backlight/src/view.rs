@@ -59,11 +59,12 @@ impl Project<BacklightState> for BacklightView {
     }
 }
 
-/// Sets the device `device-id`, a screen's or a keyboard's, to `brightness`, absolute: 0 to 1,
-/// rounded to the nearest of the device's steps, so `k / steps` sets step `k` exactly. A brightness
-/// outside 0 to 1 is clamped and NaN is ignored. For a screen, above 0 it never writes step 0,
-/// which switches some panels off; exactly 0 does. A keyboard takes its nearest step, 0 included.
-/// A newer value for a device replaces one that waits.
+/// Sets the device `device-id`, a screen's or a keyboard's, to `brightness`, absolute: 0 to 1.
+///
+/// The brightness is rounded to the nearest of the device's steps, so `k / steps` sets step `k`
+/// exactly. One outside 0 to 1 is clamped and NaN is ignored. For a screen, above 0 never writes
+/// step 0, which switches some panels off; exactly 0 does. A keyboard takes its nearest step, 0
+/// included. A newer value for a device replaces one that waits.
 #[derive(Debug, Action)]
 #[action(setter, target = device_id)]
 pub struct SetBrightness {
@@ -73,8 +74,9 @@ pub struct SetBrightness {
     pub brightness: f64,
 }
 
-/// Moves the device `device-id`, a screen's or a keyboard's, by `steps` of its own hardware steps,
-/// up for a positive number: what a key or the wheel does, one step whatever the device's scale.
+/// Moves the device `device-id`, a screen's or a keyboard's, by `steps` of its own hardware steps.
+///
+/// What a key or the wheel does: one step whatever the device's scale, up for a positive number.
 /// It stops at the highest step and, for a screen, at step 1, so a key never switches a panel off
 /// (`set-brightness` with 0 does); a keyboard goes down to 0. Steps in a row add up, also before
 /// the first one has reached the device.
@@ -97,8 +99,8 @@ pub struct ScreenChanged {
     pub brightness: f64,
 }
 
-/// A keyboard's brightness changed, whoever changed it (a key, the firmware, another program). Never
-/// for the first state after the service starts, or for a keyboard that appeared. Apart from
+/// A keyboard's brightness changed, whoever changed it (a key, the firmware, another program).
+/// Never for the first state after the service starts, or for a keyboard that appeared. Apart from
 /// `backlight-screen-changed`, which a screen's display answers.
 #[derive(Debug, Clone, PartialEq, Event)]
 pub struct KeyboardChanged {
