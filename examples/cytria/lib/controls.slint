@@ -2,7 +2,7 @@
 // cursor is the runtime's key navigation (`key-navigation` on the window): a control with an `id`
 // is one of its stops.
 
-import { ClickArea, Cursor, SliderArea } from "@atria/lib.slint";
+import { ClickArea, KeyNavigation, SliderArea } from "@atria/lib.slint";
 import { Theme } from "theme.slint";
 import { Fmt } from "fmt.slint";
 import { Caption, Glyph, Label } from "text.slint";
@@ -10,13 +10,13 @@ import { Caption, Glyph, Label } from "text.slint";
 export global Lit {
     // the control `id` is lit: under the cursor while keys lead, else under the pointer
     public pure function at(id: string, hovered: bool) -> bool {
-        return Cursor.visible ? id != "" && Cursor.at == id : hovered;
+        return KeyNavigation.visible ? id != "" && KeyNavigation.at == id : hovered;
     }
 
     // the cursor is on row `id` or one of its controls (`id/…`); those are stops only then, so Up
     // and Down go from row to row
     public pure function within(id: string) -> bool {
-        return id != "" && (Cursor.at == id || Cursor.at.starts-with(id + "/"));
+        return id != "" && (KeyNavigation.at == id || KeyNavigation.at.starts-with(id + "/"));
     }
 }
 
@@ -58,7 +58,7 @@ export component Button inherits Rectangle {
     callback clicked();
 
     // the keyboard's cursor on it, not the pointer
-    property <bool> keyed: root.lit && (Cursor.visible || root.highlighted);
+    property <bool> keyed: root.lit && (KeyNavigation.visible || root.highlighted);
     property <color> fg: root.checked ? Theme.background : root.danger && root.lit ? Theme.palette.red : Theme.foreground;
 
     background: root.checked ? (root.lit ? root.accent.brighter(0.12) : root.accent)
@@ -173,7 +173,7 @@ export component Switch inherits Rectangle {
     background: root.on ? (root.lit ? root.accent.brighter(0.12) : root.accent)
         : root.lit ? Theme.highlight.brighter(0.35) : Theme.highlight.brighter(0.1);
     animate background { duration: Theme.animation-duration; }
-    border-width: root.lit && Cursor.visible ? 1.5px : 0;
+    border-width: root.lit && KeyNavigation.visible ? 1.5px : 0;
     border-color: Theme.foreground;
     opacity: root.enabled ? 1 : 0.4;
     accessible-role: switch;
@@ -290,7 +290,7 @@ export component Segment inherits Rectangle {
     // the chosen one's pill is the track's, sliding under it
     background: !root.chosen && root.lit ? Theme.highlight : transparent;
     animate background { duration: Theme.animation-duration; }
-    border-width: root.lit && Cursor.visible ? 1.5px : 0;
+    border-width: root.lit && KeyNavigation.visible ? 1.5px : 0;
     border-color: root.chosen ? Theme.background : Theme.foreground;
     opacity: root.enabled ? 1 : 0.4;
     accessible-role: radio-button;
@@ -401,8 +401,8 @@ export component ListRow inherits Rectangle {
         : root.lit ? Theme.highlight : root.base;
     border-radius: Theme.radius;
     animate background { duration: Theme.animation-duration; }
-    border-width: root.lit && Cursor.visible ? 1.5px : root.selected ? 1px : 0;
-    border-color: root.lit && Cursor.visible ? Theme.foreground : root.accent.with-alpha(0.35);
+    border-width: root.lit && KeyNavigation.visible ? 1.5px : root.selected ? 1px : 0;
+    border-color: root.lit && KeyNavigation.visible ? Theme.foreground : root.accent.with-alpha(0.35);
     opacity: root.dim && !root.lit && !root.selected ? 0.5 : 1;
 
     // the cursor's stop ends where the row's own controls begin, so Right reaches them

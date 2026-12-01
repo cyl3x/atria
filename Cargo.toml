@@ -46,6 +46,7 @@ atria-idle = { path = "crates/services/idle" }
 atria-lock = { path = "crates/services/lock" }
 atria-lock-pam = { path = "crates/services/lock-pam" }
 atria-media = { path = "crates/services/media" }
+atria-niri = { path = "crates/services/niri" }
 atria-network = { path = "crates/services/network" }
 atria-notifications = { path = "crates/services/notifications" }
 atria-pad = { path = "crates/services/pad" }

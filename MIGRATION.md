@@ -21,6 +21,22 @@ property <string> pictures: User.dirs.pictures;
 property <string> who: User.name + "@" + System.host-name;
 ```
 
+### `Cursor` became `KeyNavigation`
+
+The global that says where the keyboard cursor of `key-navigation: true` is, is `KeyNavigation`, as the window's property is. Its members (`at`, `visible`, `x`, `y`, `width`, `height`, `reset()`) are unchanged: rename the import and each use.
+
+```slint
+// fragment: before
+import { Cursor } from "@atria/lib.slint";
+property <bool> under-cursor: Cursor.visible && Cursor.at == root.id;
+```
+
+```slint
+// fragment: after
+import { KeyNavigation } from "@atria/lib.slint";
+property <bool> under-cursor: KeyNavigation.visible && KeyNavigation.at == root.id;
+```
+
 ### `IdleInhibitors` became part of `Idle`
 
 `IdleInhibitors` and its file `@atria/idleinhibitors.slint` are gone. `inhibited`, `inhibitors` and `serving` are on `Idle`, and `Idle.idle-for` is false while anything inhibits, so an idle step no longer combines two globals. `org.freedesktop.ScreenSaver` is served only while a `Logic` window places `IdleInhibitorServer {}`, as `NotificationServer {}` serves its name. `IdleInhibitors.available` is `Idle.inhibitors-available` (the inhibitors can be listed); `Idle.available` still says whether the compositor has `ext-idle-notify-v1`.

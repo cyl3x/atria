@@ -56,6 +56,14 @@ export component Handlers inherits Logic {
   -- hyprland.lua (0.55 and later; 0.57 reads only Lua)
   hl.bind("SUPER + Tab", hl.dsp.event("atria call switcher-next"))
   ```
+- **On niri** a binding can only start a process, so it runs `atria msg`:
+
+  ```kdl
+  // config.kdl
+  binds {
+      Mod+Tab { spawn "atria" "msg" "call" "switcher-next"; }
+  }
+  ```
 - **A handler is a public callback** a window declares, a `Logic` window included. `atria msg call NAME ARG…` calls every window that declares it; arguments are text, converted to the callback's parameter types. `atria msg list` shows what the shell offers. A handler of a `per-output` window runs in the window on the focused output.
 - **A handler that answers later** calls `Ipc.defer()`, keeps the id, and answers with `Ipc.reply(id, value)` or `Ipc.fail(id, message)` from any later event. `atria msg call` waits, without a limit unless `--timeout` says so; `Ctrl-C` cancels it. A binding that starts no process has nobody to answer, so `defer()` returns 0 there.
 - **A handler of a hidden window** reads current data, because a call counts the window's reads until the handler is done ([counting windows](../concepts.md#counting-windows)): a switcher's first call finds the windows. A handler that shows its window keeps the work running into the window's own count.

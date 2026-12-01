@@ -21,14 +21,16 @@ const SYSTEM_BUS: &str = include_str!("files/system-bus.conf");
 const PIPEWIRE: &str = include_str!("files/pipewire.conf");
 const SWAY: &str = include_str!("files/sway.conf");
 const HYPRLAND_LUA: &str = include_str!("files/hyprland.lua");
-const HYPRLAND_SANDBOX: &str = include_str!("files/hyprland-sandbox.sh");
 const HYPRLAND_STACK: &str = include_str!("files/hyprland-stack.sh");
+const NIRI_KDL: &str = include_str!("files/niri.kdl");
+const NIRI_STACK: &str = include_str!("files/niri-stack.sh");
+const SANDBOX: &str = include_str!("files/sandbox.sh");
 
 /// One poll of a wait: the compositor and PipeWire are given 10 s in these.
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 pub(crate) const TICKS: u32 = 100;
 /// The files `stop` removes: what only a running session needs.
-const RUNNING_ONLY: [&str; 12] = [
+const RUNNING_ONLY: [&str; 14] = [
     "runtime",
     "env",
     "sway.env",
@@ -39,6 +41,8 @@ const RUNNING_ONLY: [&str; 12] = [
     "short-runtime",
     "hyprland.pid",
     "hypr.sig",
+    "niri.pid",
+    "niri.sock",
     "home",
     "keep",
 ];
@@ -83,7 +87,8 @@ impl Default for StartOptions {
 /// What the options resolve to on this machine.
 struct Plan {
     gpu: Option<PathBuf>,
-    hyprland: Option<PathBuf>,
+    /// The binary of the nested compositor: Hyprland or niri.
+    nested: Option<PathBuf>,
     labwc: Option<PathBuf>,
 }
 
@@ -145,7 +150,7 @@ impl Plan {
         if options.compositor == Compositor::Sway {
             return Ok(Self {
                 gpu,
-                hyprland: None,
+                nested: None,
                 labwc: None,
             });
         }
@@ -155,20 +160,23 @@ impl Plan {
                 .filter(|path| !path.as_os_str().is_empty())
                 .or_else(|| which(program))
         };
-        let hyprland = find("ATRIA_HYPRLAND", "Hyprland")
+        let (flag, variable, program) = match options.compositor {
+            Compositor::Niri => ("--niri", "ATRIA_NIRI", "niri"),
+            _ => ("--hyprland", "ATRIA_HYPRLAND", "Hyprland"),
+        };
+        let nested = find(variable, program)
             .filter(|path| is_executable(path))
             .ok_or_else(|| {
-                Error::MissingTool(
-                    "start --hyprland: no Hyprland, set ATRIA_HYPRLAND or put it on the PATH"
-                        .into(),
-                )
+                Error::MissingTool(format!(
+                    "start {flag}: no {program}, set {variable} or put it on the PATH"
+                ))
             })?;
         let labwc = find("ATRIA_LABWC", "labwc")
             .filter(|path| is_executable(path))
             .ok_or_else(|| {
-                Error::MissingTool(
-                    "start --hyprland: no labwc, set ATRIA_LABWC or put it on the PATH".into(),
-                )
+                Error::MissingTool(format!(
+                    "start {flag}: no labwc, set ATRIA_LABWC or put it on the PATH"
+                ))
             })?;
         if gpu.is_none() {
             gpu = first_render_node();
@@ -176,7 +184,7 @@ impl Plan {
         // a render node and nothing else: a card is the live desktop's display
         let node = gpu.filter(|node| is_render_node(node)).ok_or_else(|| {
             Error::invalid(format!(
-                "start --hyprland: needs a render node (/dev/dri/renderD*), not {}",
+                "start {flag}: needs a render node (/dev/dri/renderD*), not {}",
                 options
                     .gpu
                     .as_ref()
@@ -187,18 +195,24 @@ impl Plan {
                     .unwrap_or_else(|| "none".to_owned())
             ))
         })?;
-        if !hyprland
-            .parent()
-            .is_some_and(|dir| is_executable(&dir.join("hyprctl")))
+        if options.compositor == Compositor::Hyprland
+            && !nested
+                .parent()
+                .is_some_and(|dir| is_executable(&dir.join("hyprctl")))
         {
             return Err(Error::MissingTool(format!(
                 "start --hyprland: no hyprctl beside {}",
-                hyprland.display()
+                nested.display()
             )));
+        }
+        if options.compositor == Compositor::Niri && options.outputs != 1 {
+            return Err(Error::invalid(
+                "start --niri: niri nested has one output, so --outputs must be 1",
+            ));
         }
         Ok(Self {
             gpu: Some(node),
-            hyprland: Some(hyprland),
+            nested: Some(nested),
             labwc: Some(labwc),
         })
     }
@@ -323,6 +337,7 @@ impl Compositor {
         match self {
             Self::Sway => start_sway(session, startup),
             Self::Hyprland => start_hyprland(session, startup),
+            Self::Niri => start_niri(session, startup),
         }
     }
 }
@@ -390,11 +405,13 @@ fn start_sway(session: &Session, startup: &Startup<'_>) -> Result<(), Error> {
     write(&dir.join("env"), &recorded)
 }
 
-/// The sandbox of a Hyprland session: user, mount and PID namespaces, running the stack. A clean
-/// environment: the compositors get nothing of the session's buses or the caller's display.
+/// The sandbox of a nested session: user, mount and PID namespaces, running the `stack` script on
+/// `config`. A clean environment: the compositors get nothing of the session's buses or the
+/// caller's display. `binary` is named `variable` there.
 fn sandbox_command(
     session: &Session,
-    hyprland: &Path,
+    (variable, binary): (&str, &Path),
+    (stack, config): (&str, &str),
     labwc: &Path,
     node: &Path,
     runtime: &Path,
@@ -416,7 +433,7 @@ fn sandbox_command(
         .env("OUTER_UID", rustix::process::getuid().as_raw().to_string())
         .env("OUTER_GID", rustix::process::getgid().as_raw().to_string())
         .env("LOGDIR", dir.join("log"))
-        .env("HYPRLAND_BIN", hyprland)
+        .env(variable, binary)
         .env("LABWC_BIN", labwc)
         .args([
             "--user",
@@ -428,25 +445,25 @@ fn sandbox_command(
             "--mount-proc",
             "bash",
         ])
-        .arg(dir.join("hyprland-sandbox.sh"))
+        .arg(dir.join("sandbox.sh"))
         .arg(dir)
         .arg("bash")
-        .arg(dir.join("hyprland-stack.sh"))
-        .arg(dir.join("hyprland.lua"));
+        .arg(dir.join(stack))
+        .arg(dir.join(config));
     command
 }
 
 fn start_hyprland(session: &Session, startup: &Startup<'_>) -> Result<(), Error> {
     let dir = session.dir();
     let (Some(hyprland), Some(labwc), Some(node), Some(runtime)) = (
-        &startup.plan.hyprland,
+        &startup.plan.nested,
         &startup.plan.labwc,
         &startup.plan.gpu,
         session.short_runtime(),
     ) else {
         return Err(Error::invalid("start --hyprland: no plan"));
     };
-    write(&dir.join("hyprland-sandbox.sh"), HYPRLAND_SANDBOX)?;
+    write(&dir.join("sandbox.sh"), SANDBOX)?;
     write(&dir.join("hyprland-stack.sh"), HYPRLAND_STACK)?;
     write(
         &dir.join("hyprland.lua"),
@@ -454,7 +471,14 @@ fn start_hyprland(session: &Session, startup: &Startup<'_>) -> Result<(), Error>
     )?;
     let sandbox_log = dir.join("log/sandbox.log");
     let hyprland_log = dir.join("log/hyprland.log");
-    let mut command = sandbox_command(session, hyprland, labwc, node, &runtime);
+    let mut command = sandbox_command(
+        session,
+        ("HYPRLAND_BIN", hyprland),
+        ("hyprland-stack.sh", "hyprland.lua"),
+        labwc,
+        node,
+        &runtime,
+    );
     let sandbox = background(&mut command, &sandbox_log)?;
     write(&dir.join("hyprland.pid"), &format!("{}\n", sandbox.pid))?;
     let signature = dir.join("hypr.sig");
@@ -517,6 +541,78 @@ fn start_hyprland(session: &Session, startup: &Startup<'_>) -> Result<(), Error>
     session.keyboard_hold().map(drop)
 }
 
+fn start_niri(session: &Session, startup: &Startup<'_>) -> Result<(), Error> {
+    let dir = session.dir();
+    let (Some(niri), Some(labwc), Some(node), Some(runtime)) = (
+        &startup.plan.nested,
+        &startup.plan.labwc,
+        &startup.plan.gpu,
+        session.short_runtime(),
+    ) else {
+        return Err(Error::invalid("start --niri: no plan"));
+    };
+    write(&dir.join("sandbox.sh"), SANDBOX)?;
+    write(&dir.join("niri-stack.sh"), NIRI_STACK)?;
+    write(
+        &dir.join("niri.kdl"),
+        &render(NIRI_KDL, dir, startup.options.scale),
+    )?;
+    let sandbox_log = dir.join("log/sandbox.log");
+    let niri_log = dir.join("log/niri.log");
+    let mut command = sandbox_command(
+        session,
+        ("NIRI_BIN", niri),
+        ("niri-stack.sh", "niri.kdl"),
+        labwc,
+        node,
+        &runtime,
+    );
+    let sandbox = background(&mut command, &sandbox_log)?;
+    write(&dir.join("niri.pid"), &format!("{}\n", sandbox.pid))?;
+    let socket_record = dir.join("niri.sock");
+    startup.wait(
+        2 * TICKS,
+        || fs::metadata(&socket_record).is_ok_and(|meta| meta.len() > 0),
+        || !sandbox.exited(),
+        || Error::Sandbox {
+            log: sandbox_log.clone(),
+            output: fs::read_to_string(&sandbox_log).unwrap_or_default(),
+        },
+        || Error::TimedOut {
+            message: "niri did not come up within 20 s".into(),
+            log: sandbox_log.clone(),
+        },
+    )?;
+    let socket = fs::read_to_string(&socket_record)
+        .unwrap_or_default()
+        .trim_end_matches('\n')
+        .to_owned();
+    write(
+        &dir.join("env"),
+        &format!(
+            "WAYLAND_DISPLAY=wayland-1\nNIRI_SOCKET={socket}\nATRIA_TEST_NIRI={}\n\
+             ATRIA_TEST_KEYBOARD_LAYOUTS=us,de\n",
+            niri.display()
+        ),
+    )?;
+    startup.wait(
+        TICKS,
+        || session.running() && is_socket(&runtime.join("wayland-1")),
+        || !sandbox.exited(),
+        || Error::Exited {
+            what: "niri".into(),
+            log: niri_log.clone(),
+            output: String::new(),
+        },
+        || Error::TimedOut {
+            message: "niri does not answer within 10 s".into(),
+            log: niri_log.clone(),
+        },
+    )?;
+    // the nested seat has no keyboard of its own
+    session.keyboard_hold().map(drop)
+}
+
 impl Session {
     /// Starts the session: its buses, PipeWire and the compositor, and waits until each answers.
     /// Returns the names of the stopped sessions it pruned to keep to `HEADLESS_KEEP_MB`.
@@ -526,9 +622,9 @@ impl Session {
     pub fn start(&self, options: &StartOptions) -> Result<Vec<String>, Error> {
         let plan = Plan::resolve(options)?;
         // the sandbox's /dev hides what lies under it, the session's directory included
-        if options.compositor == Compositor::Hyprland && self.dir().starts_with("/dev") {
+        if options.compositor.nested() && self.dir().starts_with("/dev") {
             return Err(Error::invalid(format!(
-                "start --hyprland: the session's directory {} is under /dev, which the sandbox replaces",
+                "start: the session's directory {} is under /dev, which the sandbox replaces",
                 self.dir().display()
             )));
         }
@@ -564,7 +660,7 @@ impl Session {
         for sub in ["log", "state"] {
             fs::create_dir_all(dir.join(sub)).map_err(dir_error)?;
         }
-        let short = if options.compositor == Compositor::Hyprland {
+        let short = if options.compositor.nested() {
             let short = tempfile::Builder::new()
                 .prefix("ahy.")
                 .rand_bytes(6)
@@ -578,7 +674,7 @@ impl Session {
             // the sockets' paths: <runtime>/hypr/<70-character signature>/.socket2.sock
             if !short_runtime_fits(&short) {
                 return Err(Error::invalid(format!(
-                    "start --hyprland: {} is too long: Hyprland's socket paths add 90 bytes, and a socket path is at most 107",
+                    "start: {} is too long: the nested compositor's socket paths add 90 bytes, and a socket path is at most 107",
                     short.display()
                 )));
             }
@@ -730,6 +826,9 @@ mod tests {
         assert!(bus.contains("<listen>unix:path=/r/s/runtime/bus</listen>"));
         let system = render(SYSTEM_BUS, Path::new("/r/s"), 1.0);
         assert!(system.contains("<listen>unix:path=/r/s/system-bus</listen>"));
+        let kdl = render(NIRI_KDL, Path::new("/r/s"), 2.0);
+        assert!(kdl.contains("scale 2\n"));
+        assert!(!kdl.contains('@'));
         let lua = render(HYPRLAND_LUA, Path::new("/r/s"), 2.0);
         assert!(lua.contains(r#"scale = "2" })"#));
         assert!(!lua.contains("@SCALE@"));
@@ -774,10 +873,11 @@ mod tests {
             "sandbox: a seat service visible",
             "sandbox: udev visible",
         ] {
-            assert!(HYPRLAND_SANDBOX.contains(check), "{check}");
+            assert!(SANDBOX.contains(check), "{check}");
         }
-        assert!(HYPRLAND_SANDBOX.contains("exec unshare --user --map-user=\"$OUTER_UID\""));
+        assert!(SANDBOX.contains("exec unshare --user --map-user=\"$OUTER_UID\""));
         assert!(HYPRLAND_STACK.contains("echo \"$signature\" >\"$SESSION/hypr.sig\""));
+        assert!(NIRI_STACK.contains("echo \"$socket\" >\"$SESSION/niri.sock\""));
     }
 
     #[test]
