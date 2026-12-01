@@ -124,7 +124,7 @@ export component OnScreenKeyboardWindow inherits ShellWindow {
             Keyboard.dismiss();
         } else {
             root.pad-name = key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
-                : key == PadKey.confirm ? "confirm" : key == PadKey.next ? "next" : "prev";
+                : key == PadKey.confirm ? "confirm" : key == PadKey.next ? "next" : "previous";
             root.pad-count += 1;
         }
         return EventResult.accept;

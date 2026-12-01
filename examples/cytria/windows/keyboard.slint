@@ -61,7 +61,7 @@ export component OnScreenKeyboardWindow inherits ThemedWindow {
         if !Surface.shown { return EventResult.reject; }
         if key == PadKey.back {
             Keyboards.close();
-        } else if key != PadKey.prev && key != PadKey.next {
+        } else if key != PadKey.previous && key != PadKey.next {
             // L1 and R1 are buttons of their own here
             root.pad(root.key-name(key));
         }

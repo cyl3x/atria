@@ -4,6 +4,22 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `HyprlandSpecialWorkspace.monitor` became `output` and `shown`, `PadKey.prev` became `previous`
+
+`HyprlandSpecialWorkspace.monitor` is `output`, as every other field that names an output, and the row has `shown`, the `shown` that `Hyprland.set-special-shown` sets. `output` is still empty while the workspace is hidden. The `PadKey` variant `prev` is `previous`, as `Media` has it; a config that compares `key == PadKey.prev` or writes the name `"prev"` for the key changes it.
+
+```slint
+// fragment: before
+text: special.monitor == "" ? "hidden" : special.monitor;
+if key == PadKey.prev { }
+```
+
+```slint
+// fragment: after
+text: special.shown ? special.output : "hidden";
+if key == PadKey.previous { }
+```
+
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.

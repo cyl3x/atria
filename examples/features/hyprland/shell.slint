@@ -64,10 +64,10 @@ export component Strip inherits LayerWindow {
                 }
                 for special in Hyprland.special-workspaces: VerticalLayout {
                     Text {
-                        text: special.id + (special.monitor == "" ? " (hidden)" : " (on " + special.monitor + ")");
+                        text: special.id + (special.shown ? " (on " + special.output + ")" : " (hidden)");
                         color: Palette.foreground.transparentize(0.4);
                         font-size: 7.5pt;
-                        TouchArea { clicked => { Hyprland.set-special-shown(special.id, special.monitor == ""); } }
+                        TouchArea { clicked => { Hyprland.set-special-shown(special.id, !special.shown); } }
                     }
                     for window in special.windows: Text {
                         text: "  " + window.app-id + ": " + window.title;

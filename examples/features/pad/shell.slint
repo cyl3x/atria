@@ -62,7 +62,7 @@ export component PadPanel inherits LayerWindow {
     callback pad-wheel-changed(/* open */ bool);
     pure function key-name(key: PadKey) -> string {
         return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
-            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "previous";
     }
     pure function button-name(button: PadButton) -> string {
         return button == PadButton.up ? "up" : button == PadButton.down ? "down" : button == PadButton.left ? "left" : button == PadButton.right ? "right"
