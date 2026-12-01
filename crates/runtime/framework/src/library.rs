@@ -32,6 +32,10 @@ pub const FILES: &[LibraryFile] = &[
         source: include_str!("../ui/input.slint"),
     },
     LibraryFile {
+        path: "pam.slint",
+        source: include_str!("../ui/pam.slint"),
+    },
+    LibraryFile {
         path: "window.slint",
         source: include_str!("../ui/window.slint"),
     },

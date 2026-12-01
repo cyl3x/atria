@@ -43,6 +43,6 @@ pub use state::{
     Detail, Identity, Notice, Phase, PolkitState, Prompt, PromptKind, Request, Secret, UserName,
 };
 pub use view::{
-    Answer, Cancel, PolkitAgent, PolkitDetail, PolkitFailureReason, PolkitIdentity, PolkitNotice,
-    PolkitPhase, PolkitRequest, PolkitView, SelectIdentity,
+    Answer, Cancel, PolkitAgent, PolkitDetail, PolkitFailureReason, PolkitIdentity, PolkitPhase,
+    PolkitRequest, PolkitView, SelectIdentity,
 };

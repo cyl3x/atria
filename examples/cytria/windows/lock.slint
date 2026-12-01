@@ -9,7 +9,7 @@ import { Strings } from "@atria/strings.slint";
 import { Card } from "../lib/card.slint";
 import { KeySizes, TypedKeys } from "../lib/keys.slint";
 import { TextField } from "../lib/controls.slint";
-import { AuthStatus, Backdrop, FingerprintCue, FingerprintHint, LockClock } from "../lib/lock-face.slint";
+import { AuthStatus, Backdrop, FingerprintCue, FingerprintHint, LockClock, PamLines } from "../lib/lock-face.slint";
 import { Theme } from "../lib/theme.slint";
 import { LockBackground } from "lock-background.slint";
 
@@ -22,7 +22,7 @@ export component LockScreen inherits LockWindow {
     pure function failure() -> string {
         if Lock.keyboard-elsewhere { return @tr("Don't type: another program has the keyboard"); }
         if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {}", root.wait-text()); }
-        if root.error >= 0 { return FingerprintCue.short(Lock.notices[root.error].text); }
+        if lines.error >= 0 { return FingerprintCue.short(Lock.notices[lines.error].text); }
         if !root.failed { return ""; }
         return Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret ? @tr("Wrong password") : @tr("The password couldn't be checked");
     }
@@ -31,11 +31,7 @@ export component LockScreen inherits LockWindow {
         if Lock.phase == LockPhase.unlocking { return @tr("Unlocking…"); }
         return "";
     }
-    // the modules' latest line of each kind: they may add one per try until the next attempt
-    property <[int]> infos: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "false")]);
-    property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
-    property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
-    property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
+    lines := PamLines { notices: Lock.notices; }
     // the answer's attempt is busy while PAM checks and failed after a refusal, until the next answer
     property <bool> failed: Lock.answer-attempt().status == AttemptStatus.failed;
 
@@ -177,7 +173,7 @@ export component LockScreen inherits LockWindow {
             width: card.width;
             failure: root.failure();
             progress: root.progress();
-            notice: root.info >= 0 ? FingerprintCue.short(Lock.notices[root.info].text) : "";
+            notice: lines.info >= 0 ? FingerprintCue.short(Lock.notices[lines.info].text) : "";
             caps: Keyboard.caps-lock;
         }
 

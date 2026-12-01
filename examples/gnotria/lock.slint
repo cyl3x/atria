@@ -1,10 +1,10 @@
 // The lock screen, one window per output: a big clock and the date over the wallpaper, dimmed; a
 // click, a key or an upward drag reveals the password field, which has the focus at once. The
 // picture behind can't be blurred: a window can't read what is under it.
-import { AttemptStatus, LockWindow, Screen, Surface } from "@atria/lib.slint";
+import { AttemptStatus, LockWindow, PamNotice, Screen, Surface } from "@atria/lib.slint";
 import { Images } from "@atria/images.slint";
 import { Clock } from "@atria/clock.slint";
-import { Lock, LockFailureReason, LockMethod, LockMethodState, LockNotice, LockPhase } from "@atria/lock.slint";
+import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
 import { Glyph, PasswordField } from "widgets.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "theme.slint";
@@ -216,7 +216,7 @@ export component Locker inherits LockWindow {
                 }
                 // what PAM's modules said, such as a locked account; the last three
                 for index in min(3, Lock.notices.length): Message {
-                    property <LockNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
+                    property <PamNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
                     text: self.notice.text;
                     tint: self.notice.error ? Theme.lock-error : Theme.lock-dim;
                     size: Theme.font-small;
