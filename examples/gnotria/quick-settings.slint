@@ -35,8 +35,6 @@ export component QuickSettings inherits PopoverFrame {
     property <[int]> outputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")]);
     property <[int]> inputs: Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "input")]);
     property <int> night-active: Lists.count-gamma-output(Gamma.outputs, [Lists.equals("active", "true")]);
-    // a keyboard backlight is a device whose name says so
-    property <int> keyboard: Lists.find-backlight-device(Backlight.screens, [Lists.contains("id", "kbd_backlight")]);
     property <bool> bluetooth-on: Bluetooth.has-adapter && Bluetooth.adapter.powered;
     // Airplane Mode switches Wi-Fi and Bluetooth off together: the library has no rfkill switch
     property <bool> airplane: !Network.wireless-enabled && !root.bluetooth-on;
@@ -444,16 +442,16 @@ export component QuickSettings inherits PopoverFrame {
             }
         }
     }
-    if root.keyboard >= 0: GridRow {
+    if Backlight.has-keyboard: GridRow {
         HorizontalLayout {
             QuickToggle {
                 id: "keyboard-backlight";
                 icon: "keyboard-brightness-symbolic";
                 title: "Keyboard";
-                active: Backlight.screens[root.keyboard].brightness > 0;
+                active: Backlight.keyboard.brightness > 0;
                 dimmed: root.menu-open;
                 toggled => {
-                    Backlight.set-brightness(Backlight.screens[root.keyboard].id, Backlight.screens[root.keyboard].brightness > 0 ? 0 : 1);
+                    Backlight.set-brightness(Backlight.keyboard.id, Backlight.keyboard.brightness > 0 ? 0 : 1);
                 }
             }
             Rectangle { horizontal-stretch: 1; }
