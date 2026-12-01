@@ -138,7 +138,7 @@ pub(crate) struct Served<M> {
     tape: Tape,
     /// The well-known names taken, for `vanish` and `back`.
     names: Mutex<Vec<String>>,
-    /// Set while the daemon has left the bus: calls to its connection go unanswered.
+    /// Set while the daemon has left the bus: calls to its connection fail with `ServiceUnknown`.
     vanished: AtomicBool,
     restore: Mutex<Option<Restore<M>>>,
 }
@@ -682,9 +682,11 @@ pub(crate) async fn own(connection: &Connection, name: &str) -> Result<(), Error
     }
 }
 
-/// Answers every call that reaches `served`'s connection, each on a task of its own, so a call
-/// waiting for another peer (BlueZ asking the pairing agent) holds up no other. A call is
-/// recorded first, then the faults a test set decide what happens to it.
+/// Answers every method call that reaches `served`'s connection. The daemon's own calls run each
+/// on a task of its own, so a call waiting for another peer (BlueZ asking the pairing agent)
+/// holds up no other. A call is recorded first (`Introspectable` and `Peer` calls are not), then
+/// the faults a test set decide what happens to it. While the daemon has vanished, every call
+/// fails with `ServiceUnknown` and none is recorded.
 pub(crate) fn serve<M, H, F>(served: Arc<Served<M>>, mut calls: MessageStream, handler: H)
 where
     M: Send + 'static,

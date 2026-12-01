@@ -1,4 +1,4 @@
-//! `headless`: a private sway or Hyprland session for screenshots, input and measurements,
+//! `headless`: a private sway, Hyprland or niri session for screenshots, input and measurements,
 //! invisible to the live desktop. The rules it follows are in docs/testing.md, "Headless session";
 //! the library does the work, this is its command line.
 

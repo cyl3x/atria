@@ -13,8 +13,8 @@ use crate::session::Session;
 /// How long a compositor's IPC may take: a hung compositor must not hang the caller.
 const IPC: Duration = Duration::from_secs(5);
 
-/// A compositor kind. Another one is one more variant: its start (`start.rs`), its readiness and
-/// IPC (here) and its environment (`desktop`).
+/// A compositor kind. Another one is one more variant: its start (`lifecycle.rs`), its readiness
+/// and IPC (here) and its environment (`desktop`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Compositor {
     /// sway with the headless backend, started directly.

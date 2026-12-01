@@ -1,4 +1,4 @@
-//! The headless session: a private sway or Hyprland with its own session and system buses,
+//! The headless session: a private sway, Hyprland or niri with its own session and system buses,
 //! PipeWire, runtime directory and virtual input, invisible to the live desktop. Both the
 //! `headless` command and the end-to-end kit and runner use it (docs/testing.md, "Headless
 //! session"; decision 0035).
