@@ -557,9 +557,10 @@ fn attempts(out: &mut String, global: &GlobalDef) {
             continue;
         };
         let doc = format!(
-            "How the answer of `{}` with the same arguments is, as an `AttemptStatus`, worked out \
-             from the state in the frame that asks: `busy` while the state doesn't hold what it \
-             needs yet. A binding that calls this runs again at every new state.",
+            "How the answer of `{}` with the same arguments is: its `AttemptStatus` and, while it \
+             has `failed`, the `failure`, worked out from the state in the frame that asks; `busy` \
+             while the state doesn't hold what it needs yet. A binding that calls this runs again \
+             at every new state.",
             function.name
         );
         member(
@@ -577,8 +578,9 @@ fn attempts(out: &mut String, global: &GlobalDef) {
             continue;
         };
         let doc = format!(
-            "How the answer of `{}` with the same arguments is, as an `AttemptStatus`: `busy` until \
-             it is answered. Calling this asks the query too.",
+            "How the answer of `{}` with the same arguments is: its `AttemptStatus`, `busy` until it \
+             is answered, and, while it has `failed`, the `failure`. Calling this asks the query \
+             too.",
             query.name
         );
         member(

@@ -24,7 +24,7 @@ pub enum GeneratedError {
         /// What failed.
         error: std::io::Error,
     },
-    /// An exported name is neither the global nor its singular followed by a capital.
+    /// An exported name is neither the global nor its singular, alone or followed by a capital.
     Misnamed {
         /// The global.
         global: &'static str,

@@ -17,7 +17,7 @@ touches the network.
 | Signature | Description |
 |---|---|
 | `pure callback result(expression: string) -> CalculatorResult` | The answer to `expression`: its value, once the helper has evaluated it. Its attempt (`result-attempt`) is `busy` until then, and `failed` when the expression has no value for a reason: `invalid`, `too-long`, `timed-out`, or `unavailable` when the helper ended. The call is the request: the helper starts while a shown window's binding depends on a call, evaluates each expression asked about once, and the binding runs again when the answer arrives. An empty expression is `done` at once with no value; one longer than 1000 characters fails with `too-long`. A binding that calls it with the text of a field asks about each text it passes through, and only the latest one is kept.<br><br>The answer arrives later: until it does, this returns one whose fields are all zero, empty or false. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
-| `pure callback result-attempt(expression: string) -> CalculatorAttempt` | How the answer of `result` with the same arguments is, as an `AttemptStatus`: `busy` until it is answered. Calling this asks the query too. |
+| `pure callback result-attempt(expression: string) -> CalculatorAttempt` | How the answer of `result` with the same arguments is: its `AttemptStatus`, `busy` until it is answered, and, while it has `failed`, the `failure`. Calling this asks the query too. |
 
 ## Use
 

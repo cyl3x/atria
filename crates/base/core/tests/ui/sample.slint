@@ -160,12 +160,13 @@ export global Sample {
     /// How the latest `set-level` call on this id went: its `AttemptStatus` and, while it has
     /// `failed`, the `failure`.
     pure callback set-level-attempt(id: string) -> SampleAttempt;
-    /// How the answer of `search` with the same arguments is, as an `AttemptStatus`, worked out
-    /// from the state in the frame that asks: `busy` while the state doesn't hold what it needs
-    /// yet. A binding that calls this runs again at every new state.
+    /// How the answer of `search` with the same arguments is: its `AttemptStatus` and, while it has
+    /// `failed`, the `failure`, worked out from the state in the frame that asks; `busy` while the
+    /// state doesn't hold what it needs yet. A binding that calls this runs again at every new
+    /// state.
     pure callback search-attempt(text: string) -> SampleAttempt;
-    /// How the answer of `lookup` with the same arguments is, as an `AttemptStatus`: `busy` until
-    /// it is answered. Calling this asks the query too.
+    /// How the answer of `lookup` with the same arguments is: its `AttemptStatus`, `busy` until it
+    /// is answered, and, while it has `failed`, the `failure`. Calling this asks the query too.
     pure callback lookup-attempt(text: string) -> SampleAttempt;
     /// Used by `SampleHold`; not for configs.
     pure callback activity-sample-hold(

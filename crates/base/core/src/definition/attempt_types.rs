@@ -1,6 +1,6 @@
 //! The types an attempt has in a config: the library's `AttemptStatus`, per global its
-//! `<Global>Attempt`, and per service its failure struct and reason enum (`NetworkFailure`,
-//! `NetworkFailureReason`).
+//! `<Global>Attempt`, and per reason enum its failure struct, named after
+//! it (`NetworkFailureReason`, `NetworkFailure`).
 
 use std::borrow::Cow;
 use std::marker::PhantomData;

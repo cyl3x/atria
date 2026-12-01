@@ -533,7 +533,7 @@ impl GlobalDef {
         self
     }
 
-    /// Declares the attempt types of this global, whose calls fail with the service's reason `R`.
+    /// Declares the attempt types of this global, whose calls fail with reason `R`.
     ///
     /// They are `<Global>Attempt`, `<Global>Failure` and `R` itself, or an import of the last two
     /// when another global of the service declares them first ([`Definition::global`]).
