@@ -4,8 +4,8 @@
 //! **What holds the actor up:** the user's operations on an adapter or device go out on calls of
 //! their own, ordered per target ([`Ctx::spawn_in`]), so none of them waits for BlueZ's answer.
 //! Pairing waits for the agent's question on a call of its own, and discovery's calls go out on a
-//! `JoinSet`, so that ending discovery can wait for one that is still starting. These run on the
-//! actor, each call bounded by the 5 s timeout, so actions and signals wait for them:
+//! `JoinSet`, so that ending discovery can wait for one that is still starting. What runs on the
+//! actor, each call bounded by the 5 s timeout, so that actions and signals wait for it:
 //!
 //! - the start;
 //! - the hold that follows the objects (`GetManagedObjects`);
@@ -327,10 +327,10 @@ impl Service for Bluetooth {
     }
 
     /// The owners of BlueZ's name, the mirror, the agent's questions and the discovery's calls,
-    /// always. Without readers nothing else: the objects while a counting window reads them or
-    /// discovery or the agent is placed, rfkill while a window reads it, discovery while it is
-    /// placed, and the agent while it is placed, keyed by BlueZ's owner, which a restarted BlueZ
-    /// doesn't have it registered with.
+    /// always. The rest only while needed: the objects while a counting window reads them or
+    /// discovery or the agent is placed, rfkill while a window reads it and `/dev/rfkill` is open,
+    /// discovery while it is placed, and the agent while it is placed, keyed by BlueZ's owner,
+    /// which a restarted BlueZ doesn't have it registered with.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         work.events(

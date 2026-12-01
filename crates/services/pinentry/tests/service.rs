@@ -644,13 +644,20 @@ async fn a_service_that_stops_answers_the_waiting_requests_with_no_passphrase() 
         waiting.send(&ToShell::Ask(Box::new(pin_ask()))).await;
         until(&mut running.snapshot, |state| state.queued == 1).await;
         running.shutdown().await;
+        // each connection ends, at most after a refusal
         for program in [&mut shown, &mut waiting] {
             let mut lines = String::new();
             timeout(PATIENCE, program.read.read_to_string(&mut lines))
                 .await
                 .unwrap()
                 .unwrap();
-            assert!(!lines.contains("Pin"), "{lines}");
+            for line in lines.lines() {
+                let message: ToProgram = serde_json::from_str(line).unwrap();
+                assert!(
+                    matches!(message, ToProgram::Answer(Reply::Refused(_))),
+                    "{line}"
+                );
+            }
         }
     })
     .await;

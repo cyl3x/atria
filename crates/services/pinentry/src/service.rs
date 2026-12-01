@@ -611,8 +611,9 @@ impl Queue {
     }
 }
 
-/// Listens for the pinentry program while [`PinentryAgent`] is placed and serves its requests one
-/// at a time, in order.
+/// Listens for the pinentry program while [`PinentryAgent`] is placed and shows its requests one
+/// at a time, in the order they are queued; one whose passphrase is stored is answered without
+/// showing it.
 ///
 /// The socket is [`Backends::socket`], mode 0600, and only connections of the same user are
 /// served. A request whose program leaves is dropped. Requests that wait when the agent stops
