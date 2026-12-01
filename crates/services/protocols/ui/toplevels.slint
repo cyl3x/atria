@@ -48,16 +48,17 @@ export global Toplevels {
     ///
     /// Kept current only while a counting window reads it.
     in property <[Toplevel]> toplevels;
-    /// Gives the window the keyboard focus, and shows it if it is minimized. Does nothing for a
-    /// window that isn't `controllable`.
+    /// Gives the window `toplevel-id` the keyboard focus, and shows it if it is minimized. Does
+    /// nothing for a window that isn't `controllable`.
     ///
     /// A command.
     callback activate(toplevel-id: string);
-    /// Asks the window to close. Does nothing for a window that isn't `controllable`.
+    /// Asks the window `toplevel-id` to close. Does nothing for a window that isn't `controllable`.
     ///
     /// A command.
     callback close(toplevel-id: string);
-    /// Minimizes the window, or restores it. Does nothing for a window that isn't `controllable`.
+    /// Minimizes the window `toplevel-id`, or restores it. Does nothing for a window that isn't
+    /// `controllable`.
     ///
     /// A setter on `toplevel-id`.
     callback set-minimized(toplevel-id: string, minimized: bool);

@@ -14,8 +14,8 @@ use crate::gamma::Tint;
 #[shape(transparent)]
 pub struct ToplevelId(pub String);
 
-/// A workspace's identifier: `ext-workspace-v1`'s `id`, which the compositor keeps across
-/// sessions, or its name where the compositor sends none.
+/// A workspace's identifier: `ext-workspace-v1`'s `id`, or, where the compositor sends none, a
+/// made-up one (`ws-` and a number) that holds while the workspaces are bound.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Shape)]
 #[shape(transparent)]
 pub struct WorkspaceId(pub String);
@@ -52,11 +52,11 @@ pub struct Toplevel {
     pub controllable: bool,
 }
 
-/// The windows protocols list.
+/// The windows the compositor lists, joined from the protocols that list them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToplevelsState {
-    /// Whether the compositor has a protocol that lists windows, once the service has read its globals; `None`
-    /// before that, or while it can't connect.
+    /// Whether the compositor has a protocol that lists windows, once the service has read its
+    /// globals; `None` before that, or while it can't connect.
     pub supported: Option<bool>,
     /// The windows, most recently activated first. Windows never activated since the service
     /// began to watch them follow, in the order the compositor announced them.
@@ -66,7 +66,7 @@ pub struct ToplevelsState {
 /// One workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Shape)]
 pub struct Workspace {
-    /// The workspace's identifier: the compositor's own, or its name where it sends none.
+    /// The workspace's identifier: the compositor's own, or a made-up one where it sends none.
     pub id: WorkspaceId,
     /// Its name.
     pub name: String,
@@ -96,8 +96,8 @@ pub struct WorkspacesState {
 /// The gamma tables of the outputs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GammaState {
-    /// Whether the compositor has `wlr-gamma-control-unstable-v1`, once the service has read its globals; `None`
-    /// before that, or while it can't connect.
+    /// Whether the compositor has `wlr-gamma-control-unstable-v1`, once the service has read its
+    /// globals; `None` before that, or while it can't connect.
     pub supported: Option<bool>,
     /// Every output, in name order, with the tint it has now.
     pub outputs: Vec<GammaOutput>,
@@ -118,8 +118,7 @@ pub struct GammaOutput {
     pub tint: Tint,
 }
 
-/// An output's name, such as `DP-1`: unique among the outputs present, and the same for the same
-/// hardware across sessions.
+/// An output's name, such as `DP-1`: unique among the outputs present.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Shape)]
 #[shape(transparent)]
 pub struct OutputId(pub String);
@@ -316,8 +315,8 @@ impl std::fmt::Debug for Text {
     }
 }
 
-/// A history entry's identifier: unique for the connection's life, never reused. History lives
-/// in memory only, so it restarts with every connection.
+/// A history entry's identifier: unique while the process runs, never reused. History lives in
+/// memory only, so it is empty after a restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Shape)]
 #[shape(transparent)]
 pub struct EntryId(pub u64);
@@ -345,8 +344,8 @@ pub struct Selection {
     /// The text of a [`Text`](ClipboardKind::Text) selection once it has been read; `None` while
     /// the owner hasn't answered, and for text over the limit (4 MiB) or unreadable.
     pub text: Option<Text>,
-    /// The size in bytes: of the text, or of an image once counted; `None` before, and for
-    /// [`Other`](ClipboardKind::Other) and [`Secret`](ClipboardKind::Secret).
+    /// The size in bytes: of the text, or of an image of up to 64 MiB once counted; `None`
+    /// before, and for [`Other`](ClipboardKind::Other) and [`Secret`](ClipboardKind::Secret).
     pub size: Option<u64>,
 }
 
@@ -374,8 +373,7 @@ pub struct ClipboardEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClipboardState {
     /// Whether the compositor has `ext-data-control-v1` or `wlr-data-control-unstable-v1` and a
-    /// seat, once the service has read its globals; `None` before
-    /// that, or while it can't connect.
+    /// seat, once the service has read its globals; `None` before that, or while it can't connect.
     pub supported: Option<bool>,
     /// The selection; `None` while nothing is selected.
     pub selection: Option<Selection>,
@@ -388,8 +386,8 @@ pub struct ClipboardState {
 pub enum CaptureTarget {
     /// All of an output, by its name.
     Output(OutputId),
-    /// One window, by the identifier [`Toplevels`](crate::ToplevelsState) lists. Needs
-    /// `ext-foreign-toplevel-list-v1`, so the windows must be wanted too.
+    /// One window, by the identifier [`ToplevelsState`](crate::ToplevelsState) lists. Needs
+    /// `ext-foreign-toplevel-list-v1`; the service binds the windows for it.
     Toplevel(ToplevelId),
 }
 
@@ -459,7 +457,7 @@ pub enum StillStatus {
 
 /// Why `Capture.capture-attempt`, `save-attempt` or `copy-attempt` has failed.
 #[failure_reason(
-    failed = "It didn't work, and the service doesn't say why: a capture dropped before it came.",
+    failed = "It didn't work, and the service doesn't say why: the still was dropped before it came, or a newer `copy` took the clipboard first.",
     unavailable = "The service isn't running, or went away meanwhile.",
     not_found = "The output or window to capture isn't there, or went away meanwhile.",
     timed_out = "The compositor didn't answer in time."
@@ -486,11 +484,11 @@ pub struct CaptureState {
     /// Whether the compositor has a capture protocol, once the service has read its globals;
     /// `None` before that, or while it can't connect.
     pub supported: Option<bool>,
-    /// Whether windows can be captured: `ext-image-copy-capture-v1` is there, which only a
-    /// recent compositor has.
+    /// Whether windows can be captured: the compositor has `ext-image-copy-capture-v1` and its
+    /// window capture source.
     pub toplevels_supported: bool,
-    /// One row for each wanted target that exists, in the order wanted, with its latest frame once it
-    /// has one.
+    /// One row for each wanted target that exists, in the order wanted, with its latest frame
+    /// once it has one.
     pub previews: Vec<Shot>,
     /// The still, at the full resolution of its source; `None` until captured.
     pub still: Option<atria_core::Pixels>,

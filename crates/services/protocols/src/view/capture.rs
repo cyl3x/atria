@@ -70,7 +70,7 @@ pub struct CaptureView {
     /// none does and `capture` hasn't asked for it.
     #[view(watched, has_doc = "Whether `still` holds a picture.")]
     pub still: Option<Image>,
-    /// The still's size in pixels; 0 without `has-still`.
+    /// The still's width in pixels; 0 without `has-still`.
     pub still_width: u32,
     /// The still's height in pixels; 0 without `has-still`.
     pub still_height: u32,
@@ -120,12 +120,13 @@ impl Project<ProtocolsState> for CaptureView {
     }
 }
 
-/// A picture of an output or a window, taken once when it is first asked for and scaled down to
-/// fit a box of `width` by `height` (never enlarged), decoded at the pixels of the window that
-/// shows it: the box is in logical pixels, so the picture has that many times the window's scale
-/// of them. Empty until the first frame arrives, and for a target that is gone or can't be
-/// captured. Another window that asks for the same target
-/// at a larger size makes the picture at least that large.
+/// A picture of an output or a window, scaled down to fit a box of `width` by `height`, never
+/// enlarged.
+///
+/// It is taken once, when first asked for. The box is in logical pixels, so the picture has the
+/// asking window's scale times as many pixels. It is empty until the first frame arrives, and for
+/// a target that is gone or can't be captured. A larger box asked for by any other preview makes
+/// the pictures that large.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct Preview {
@@ -205,12 +206,13 @@ fn pixels(width: Length, height: Length, scale: f32) -> (u32, u32) {
     (side(width), side(height))
 }
 
-/// Captures the target at its full resolution as the still. Its attempt (`capture-attempt`) is
-/// `busy` until the compositor gave the still, then `done`, or `failed`: `not-found` (the output or
-/// window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when `discard`
-/// dropped it first. Needs no read of `still`, so it works before the window that shows the still
-/// is shown: the still is then held until `discard()`, or until a window that read the still
-/// doesn't any more.
+/// Captures the target at its full resolution as the still.
+///
+/// Its attempt (`capture-attempt`) is `busy` until the compositor gave the still, then `done`, or
+/// `failed`: `not-found` (the output or window isn't there), `not-supported`, `compositor`,
+/// `timed-out`, or `failed` when `discard` dropped it first. It needs no read of `still`, so it
+/// works before the window that shows the still is shown: the still is then held until
+/// `discard()`, or until a window that read the still doesn't any more.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Capture {
@@ -218,13 +220,16 @@ pub struct Capture {
     pub target: CaptureTargetRef,
 }
 
-/// Writes the whole still to the path as a PNG that only its owner can read, replacing a file
-/// there (a symlink there is replaced, not followed). Missing directories on the way are
-/// created. A leading `~/` is the home directory. The one place pixels are written to. Its
-/// attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is written,
-/// then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the detail) or
-/// `not-ready` (no still, or a newer one is on its way). A failed save leaves the still where it
-/// was.
+/// Writes the whole still to the path as a PNG that only its owner can read.
+///
+/// A file there is replaced, and a symlink there is replaced, not followed. Missing directories on
+/// the way are created. A leading `~/` is the home directory. This and `save-region` are the only
+/// places pixels are written to.
+///
+/// Its attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is
+/// written, then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the
+/// detail) or `not-ready` (no still, or a newer one is on its way). A failed save leaves the still
+/// where it was.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Save {
@@ -232,7 +237,8 @@ pub struct Save {
     pub path: String,
 }
 
-/// As `save`, for a rectangle of the still, cut to its size; it reports on `save-attempt`.
+/// As `save`, for a rectangle of the still, cut to the still; it reports on `save-attempt`. A
+/// rectangle with nothing left of it fails `write`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, reports = Save)]
 pub struct SaveRegion {
@@ -242,16 +248,18 @@ pub struct SaveRegion {
     pub region: Region,
 }
 
-/// Makes the whole still the clipboard's selection as `image/png`. Needs no read of `Clipboard`;
-/// the service serves the picture until another client copies something, as for
-/// `Clipboard.set-text`, even after the window and the still are gone. Its attempt
-/// (`copy-attempt`, which `copy-region` feeds too) is `busy` until the clipboard has it, then
-/// `done`, or `failed` as `write` or `not-ready`.
+/// Makes the whole still the clipboard's selection as `image/png`.
+///
+/// It needs no read of `Clipboard`. The service serves the picture until another client copies
+/// something, as for `Clipboard.set-text`, even after the window and the still are gone. Its
+/// attempt (`copy-attempt`, which `copy-region` feeds too) is `busy` until the clipboard has it,
+/// then `done`, or `failed`: `write`, `not-ready`, or `failed` when a newer copy took its place.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Copy;
 
-/// As `copy`, for a rectangle of the still; it reports on `copy-attempt`.
+/// As `copy`, for a rectangle of the still; it reports on `copy-attempt`. A rectangle with
+/// nothing left of it fails `write`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, reports = Copy)]
 pub struct CopyRegion {

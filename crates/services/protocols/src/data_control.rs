@@ -3,40 +3,7 @@
 //! The pipes the selection travels through are read and written here, on tasks, so that an owner
 //! that never answers can hold up nothing but its own task.
 //!
-//! # Notes
-//!
-//! - **Clipboard.** The ext and wlr protocols have the same requests and events, so
-//!   `data_control.rs` puts both behind one set of types (ext first) and a macro generates both
-//!   dispatches. The device is made for the first seat while `Clipboard.selection` is read or a
-//!   `ClipboardHistory` is placed; the compositor sends the current selection at once. A `selection` event names an offer
-//!   whose formats came before it, and the service decides from them (`Handling::of`): a password
-//!   manager's `x-kde-passwordManagerHint` means the selection is `secret` and is neither read nor
-//!   kept; else a text format is read (UTF-8 formats first, then `text/plain`, `STRING`), else an
-//!   image's size is counted (`image/png` first), else nothing is read. Reading asks the owner to
-//!   write into a pipe, which wakes it at every copy, so it happens only while the selection is read or the history kept. The pipe is
-//!   read on a task of the connection's `JoinSet` (aborted at the next selection and with the
-//!   connection), with 3 s of patience and a limit (4 MiB of text kept, 64 MiB of an image counted
-//!   and thrown away); text decodes lossily from UTF-8. Results come back over a channel the
-//!   actor follows as the `reads` stream, tagged with the selection's generation so a late read of an
-//!   earlier selection is dropped. **History** is in memory only, newest first, while
-//!   a `ClipboardHistory` is placed: text within the quota of unpinned bytes it names (default
-//!   1 MiB),
-//!   entries without text (images as formats and size, files as formats) bounded by count (100), and unpinned text by count (500) as well as quota; an offer keeps 64 MIME types of at most 256 bytes (the password hint is kept wherever it comes), and at most 8 pipe reads and writes run at once, a further `send` descriptor being closed at once;
-//!   text that is in the history moves to the front and keeps its pin; pinned entries survive
-//!   eviction and `clear-history`; removing the last `ClipboardHistory` drops the history. A `Debug` of any text the
-//!   crate carries prints its length only (`Text`). Setting: `set-text` and `copy(entry-id)` create a
-//!   source offering four text formats and make it the selection; the source's `send` events write
-//!   the text to the reader's pipe on a task. The text is served by the service, so setting works
-//!   with nothing reading the clipboard, and the source then outlives the demand: when the last demand
-//!   ends, `release_clipboard` drops the offers, the selection and the history but keeps the
-//!   manager, the device and the one source, and
-//!   the source's `cancelled` (another client took the selection) ends it and lets them go. In that state (`LiveClipboard::wanted` false) offers are destroyed on arrival,
-//!   selections and reads are ignored and nothing is published; reading the clipboard again
-//!   replaces the device to get the current selection. Memory is one selection (a PNG for a
-//!   screenshot), replaced by the next set. The primary selection isn't read: its offers are
-//!   released (not trivial: a second read per copy, and a second history). No thumbnails: decoding
-//!   an image costs a decoder in the binary, for a preview a config can't ask for without the
-//!   bytes.
+//! The primary selection isn't read: its offers are released.
 
 use std::io;
 use std::os::fd::OwnedFd;

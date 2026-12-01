@@ -2,20 +2,11 @@
 //! connection, for what the input method can't carry (Backspace where a field sent no text, arrows,
 //! Return, Ctrl combinations, text for clients that never enable text input).
 //!
-//! # Notes
-//!
-//! - **Same grant as the input method.** Keys go wherever the seat's keyboard focus is, so they
-//!   work only while the input method is available; without it, a key is dropped.
-//! - **Made on the first key,** not at bind, and destroyed with the input method. Every key and
-//!   modifier still held is released first, so nothing stays down in a client.
-//! - **The seat's own keymap.** Read from `wl_keyboard.keymap` and uploaded as the device's, so a
-//!   client sees the layout it already has. Where the seat has no keyboard, a built-in keymap
-//!   with the keys that aren't text stands in. A new keymap from the seat (a layout switch) is
-//!   uploaded when it arrives, after the held keys are released.
-//! - **Keys are Slint key texts.** One character, or a `Key` value; each becomes the keycode and
-//!   shift level the keymap types it with, and the Shift or `AltGr` of that level is held around it.
-//! - **Modifiers are keys too.** Holding one sets its bit in the device's modifier state; the
-//!   compositor doesn't derive modifiers from the key events of a virtual keyboard.
+//! The device is made on the first key and destroyed with the input method, after every key and
+//! modifier still held is released. It has the seat's own keymap, read from `wl_keyboard.keymap`,
+//! so a client sees the layout it already has; a built-in keymap with the keys that aren't text
+//! stands in where the seat has no keyboard. A new keymap from the seat is uploaded when it
+//! arrives, after the held keys are released.
 
 use std::collections::HashMap;
 use std::io::{self, Write as _};
@@ -297,7 +288,9 @@ struct HeldKey {
     modifiers: ModMask,
 }
 
-/// The keys and modifiers held down, and what the device was last told of them.
+/// The keys and modifiers held down, and what the device was last told of them. A modifier is
+/// held as a key and sent as the device's modifier state: the compositor derives no modifiers from
+/// a virtual keyboard's key events.
 #[derive(Debug, Default)]
 pub(super) struct Held {
     modifiers: Vec<(String, Modifier)>,

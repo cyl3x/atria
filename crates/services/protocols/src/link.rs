@@ -1,6 +1,6 @@
-//! The connection to the compositor and the read loop that goes with it, for the services that
-//! keep a Wayland connection of their own on the services runtime: the event queue is read through
-//! an async descriptor, with no thread.
+//! The connection to the compositor and its read loop, for services that keep a Wayland connection
+//! of their own on the services runtime: the event queue is read through an async descriptor, with
+//! no thread. The descriptor is registered with the runtime [`Link::connect`] runs on.
 //!
 //! libwayland's `read_events` reports a socket with nothing in it as success, so the read asks
 //! the socket (`poll`, zero timeout) and returns `WouldBlock` when it is empty; otherwise the
@@ -50,7 +50,7 @@ impl Link {
         .await
         .map_err(connect_error)?
         .map_err(connect_error)?;
-        // a descriptor of its own, so that the reactor owns what it polls
+        // a duplicate, so that the reactor owns what it polls
         let poll = conn
             .backend()
             .poll_fd()
@@ -71,8 +71,9 @@ impl Link {
         &self.conn
     }
 
-    /// Reads what the compositor has sent into the queue: `Pending` registers the waker with the
-    /// socket. Handle it with `dispatch_pending` on the queue, then [`flush`](Self::flush).
+    /// Reads what the compositor has sent into the queue; `Pending` registers the waker with the
+    /// socket. `Ready` follows a read, or events already queued. Handle them with
+    /// `dispatch_pending` on the queue, then [`flush`](Self::flush).
     ///
     /// # Errors
     ///

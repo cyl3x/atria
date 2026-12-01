@@ -24,9 +24,9 @@ the compositor shows them.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set(output-id: string, temperature: int, brightness: float)` | setter on `output-id` | Tints the output until `reset` or the end of the shell's run. Beats `set-all` and a `GammaLease` for that output. The temperature is in kelvin, 1000 to 10000 (6500 is neutral, lower is warmer), the brightness 0.1 to 1; values outside are brought in. |
-| `callback set-all(temperature: int, brightness: float)` | setter | Tints every output, the ones that appear later too, except those with a tint of their own, until `reset-all` or the end of the shell's run. A `GammaLease` shows over it while it exists. |
-| `callback reset(output-id: string)` | command | Takes the tint off the output, whatever `set-all` says; a later `set` tints it again. |
+| `callback set(output-id: string, temperature: int, brightness: float)` | setter on `output-id` | Tints the output `output-id` until `reset` or the end of the shell's run.<br><br>It beats `set-all` and a `GammaLease` for that output. The temperature is in kelvin, 1000 to 10000 (6500 is neutral, lower is warmer), the brightness 0.1 to 1; values outside are brought in. |
+| `callback set-all(temperature: int, brightness: float)` | setter | Tints every output, the ones that appear later too, except those with a tint of their own, until `reset-all` or the end of the shell's run. A `GammaLease` shows over it while it exists. `temperature` and `brightness` are as for `set`. |
+| `callback reset(output-id: string)` | command | Takes the tint off the output `output-id`, whatever `set-all` says; a later `set` tints it again. |
 | `callback reset-all()` | command | Takes every tint off. |
 
 ## Use

@@ -73,23 +73,31 @@ export global InputMethod {
     in property <string> surrounding-text;
     /// The cursor's offset in `surrounding-text`, in bytes.
     in property <int> cursor;
-    /// Puts text into the field. Does nothing while no field is `active`, and for a text with a
+    /// Puts `text` into the field. Does nothing while no field is `active`, and for a text with a
     /// NUL. A long text goes in parts.
     ///
     /// A command.
     callback commit(text: string);
-    /// Deletes text around the cursor. Does nothing while no field is `active`.
+    /// Deletes `before` bytes before the cursor and `after` bytes after it.
+    ///
+    /// It does nothing while no field is `active`, and for a count that is negative or a million or
+    /// more.
     ///
     /// A command.
     callback delete(before: int, after: int);
-    /// Presses a key on the seat's keyboard, which goes to the client that has the keyboard, and
-    /// holds it until `release`. For what isn't text: Backspace where a field sent no text, arrows,
-    /// Return, Tab, Escape, Ctrl combinations, and text for a client that never enables text input.
-    /// Only while `available`.
+    /// Presses `key` on the seat's keyboard and holds it until `release`.
+    ///
+    /// It goes to the client that has the keyboard, for what isn't text: Backspace where a field
+    /// sent no text, arrows, Return, Tab, Escape, Ctrl combinations, and text for a client that
+    /// never enables text input. `key` is a `Key` value (`Key.Backspace`, `Key.LeftArrow`) or one
+    /// character, typed with the Shift or `AltGr` its place in the layout needs. A modifier
+    /// (`Key.Control`, `Key.Shift`, `Key.Alt`, `Key.AltGr`, `Key.Meta`) is held until its
+    /// `release`, and counts for the keys pressed meanwhile. A key the layout can't type is
+    /// ignored. Only while `available`.
     ///
     /// A command.
     callback press(key: string);
-    /// Releases a key pressed with `press`. Does nothing for a key that isn't held.
+    /// Releases `key`, which `press` held. Does nothing for a key that isn't held.
     ///
     /// A command.
     callback release(key: string);

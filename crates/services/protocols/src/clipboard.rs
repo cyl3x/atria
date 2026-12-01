@@ -9,7 +9,8 @@ use crate::state::{ClipboardEntry, ClipboardKind, EntryId, Text};
 pub(crate) const DEFAULT_QUOTA: u64 = 1 << 20;
 /// Text larger than this isn't read: it stays a selection without text.
 pub(crate) const MAX_TEXT: usize = 4 << 20;
-/// An image is counted, not kept; counting stops here and the size stays unknown.
+/// An image is counted, not kept: decoding it would cost a decoder for a preview a config can't
+/// ask for without the bytes. Counting stops here and the size stays unknown.
 pub(crate) const MAX_IMAGE: u64 = 64 << 20;
 /// Entries without text cost no quota, so their count is bounded instead.
 const MAX_METADATA_ENTRIES: usize = 100;
@@ -143,7 +144,7 @@ impl History {
         self.evict();
     }
 
-    /// Records a copy at `time`. Text already in the history moves to the front and keeps its pin;
+    /// Records a copy. Text already in the history moves to the front and keeps its pin;
     /// text larger than the quota isn't kept.
     pub(crate) fn add(&mut self, mut entry: ClipboardEntry) {
         if entry.kind == ClipboardKind::Text {
