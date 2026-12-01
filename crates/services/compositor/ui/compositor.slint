@@ -33,7 +33,7 @@ export struct CompositorWindow {
     urgent: bool,
     /// Whether it floats.
     floating: bool,
-    /// Whether it is fullscreen itself.
+    /// Whether it is fullscreen itself; always false on niri, which doesn't say.
     fullscreen: bool,
     /// Its tab group: the windows of one tabbed or stacked container share it, so the box of the
     /// front tab can stand for them. A window outside one has a group of its own.
@@ -102,18 +102,16 @@ export struct CompositorKeyboardLayout {
     name: string,
 }
 
-/// The windows on workspaces, on whichever compositor the session runs. The runtime always runs its
-/// backend, for the focused output and the compositor's bindings; `available` is false when there
-/// is none. The backend follows the windows only while a window reads them or calls `windows-of` or
-/// `front-of`; the workspaces are followed whenever one reads them.
+/// The windows on workspaces, on whichever compositor the session runs.
 ///
-/// A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
-/// relative to the workspace's origin, `visible` and `z`; the origin is the workspace's `x` and `y`
-/// on its output. A miniature of a workspace is
+/// A window's place in its workspace is its `x`, `y`, `width` and `height` in logical pixels
+/// relative to the workspace's origin (the workspace's `x` and `y` on its output), `visible` and
+/// `z`. niri 26.04 gives a tiled window no position: its `x` and `y` are 0 and `visible` is false.
+/// A miniature of a workspace is
 /// `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 /// `x: window.x / ws.width * parent.width` and `z: window.z`.
 export global Compositor {
-    /// Whether a compositor's backend reaches its compositor; the rest is empty while it doesn't.
+    /// Whether a compositor answers; the rest is empty while none does.
     in property <bool> available;
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
@@ -160,9 +158,9 @@ export global Compositor {
     /// A setter on `window-id`.
     callback set-floating(window-id: string, floating: bool);
     /// Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`).
-    /// Absolute: a window that already is so stays. An id that isn't listed is ignored. On Hyprland
-    /// with a hyprlang config the window gets the focus first: its dispatcher acts on the focused
-    /// window only.
+    /// Absolute: a window that already is so stays. An id that isn't listed is ignored, and so is
+    /// every id on niri, which can only toggle. On Hyprland with a hyprlang config the window gets
+    /// the focus first: its dispatcher acts on the focused window only.
     ///
     /// A setter on `window-id`.
     callback set-fullscreen(window-id: string, fullscreen: bool);

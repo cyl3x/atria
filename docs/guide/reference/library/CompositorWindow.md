@@ -22,7 +22,7 @@ import { CompositorWindow } from "@atria/compositor.slint";
 | `focused` | `bool` | Whether it has the seat's focus. |
 | `urgent` | `bool` | Whether it asks for attention. |
 | `floating` | `bool` | Whether it floats. |
-| `fullscreen` | `bool` | Whether it is fullscreen itself. |
+| `fullscreen` | `bool` | Whether it is fullscreen itself; always false on niri, which doesn't say. |
 | `group` | `string` | Its tab group: the windows of one tabbed or stacked container share it, so the box of the front tab can stand for them. A window outside one has a group of its own. |
 | `x` | `int` | The left edge of its box in logical pixels, relative to its workspace's origin. Floating and fullscreen windows can reach beyond the workspace's rectangle. |
 | `y` | `int` | The top edge of its box, as `x`. |

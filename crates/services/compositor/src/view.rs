@@ -1,4 +1,4 @@
-//! What the `Compositor` global shows: the view types its `.slint` file is generated from, and the
+//! What the `Compositor` global shows: the view types its `.slint` file is generated from, the
 //! projection from the published [`CompositorState`] onto them, and the actions a config calls.
 
 use atria_core::definition::{Action, FunctionOver, Project, PropertyId, Query, Shape, View};
@@ -37,7 +37,7 @@ pub struct CompositorWindow {
     pub urgent: bool,
     /// Whether it floats.
     pub floating: bool,
-    /// Whether it is fullscreen itself.
+    /// Whether it is fullscreen itself; always false on niri, which doesn't say.
     pub fullscreen: bool,
     /// Its tab group: the windows of one tabbed or stacked container share it, so the box of the
     /// front tab can stand for them. A window outside one has a group of its own.
@@ -66,9 +66,9 @@ pub struct CompositorWindow {
 /// A workspace.
 #[derive(Debug, Clone, PartialEq, Shape)]
 pub struct CompositorWorkspace {
-    /// What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its name
-    /// on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only a
-    /// name; on niri its own id as text, which stays when workspaces are reordered.
+    /// What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its
+    /// name on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only
+    /// a name; on niri its own id as text, which stays when workspaces are reordered.
     pub id: String,
     /// Its name, such as `1` or `2: web`; the same as `id` on sway.
     pub name: String,
@@ -97,14 +97,12 @@ pub struct CompositorWorkspace {
     pub height: i32,
 }
 
-/// The windows on workspaces, on whichever compositor the session runs. The runtime always runs
-/// its backend, for the focused output and the compositor's bindings; `available` is false when
-/// there is none. The backend follows the windows only while a window reads them or calls
-/// `windows-of` or `front-of`; the workspaces are followed whenever one reads them.
+/// The windows on workspaces, on whichever compositor the session runs.
 ///
-/// A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
-/// relative to the workspace's origin, `visible` and `z`; the origin is the workspace's `x` and `y`
-/// on its output. A miniature of a workspace is
+/// A window's place in its workspace is its `x`, `y`, `width` and `height` in logical pixels
+/// relative to the workspace's origin (the workspace's `x` and `y` on its output), `visible` and
+/// `z`. niri 26.04 gives a tiled window no position: its `x` and `y` are 0 and `visible` is false. A
+/// miniature of a workspace is
 /// `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 /// `x: window.x / ws.width * parent.width` and `z: window.z`.
 #[derive(Debug, Clone, Default, PartialEq, View)]
@@ -112,7 +110,7 @@ pub struct CompositorWorkspace {
     global = "Compositor",
     availability,
     needed,
-    available_doc = "Whether a compositor's backend reaches its compositor; the rest is empty while it doesn't."
+    available_doc = "Whether a compositor answers; the rest is empty while none does."
 )]
 pub struct CompositorView {
     /// Most recently focused first: the focused window, then the one before it. Windows the
@@ -243,9 +241,9 @@ pub struct SetFloating {
 }
 
 /// Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`).
-/// Absolute: a window that already is so stays. An id that isn't listed is ignored. On
-/// Hyprland with a hyprlang config the window gets the focus first: its dispatcher acts on the
-/// focused window only.
+/// Absolute: a window that already is so stays. An id that isn't listed is ignored, and so is every
+/// id on niri, which can only toggle. On Hyprland with a hyprlang config the window gets the focus
+/// first: its dispatcher acts on the focused window only.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(setter, target = window_id)]
 pub struct SetFullscreen {
