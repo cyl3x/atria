@@ -15,7 +15,7 @@ pub enum Error {
         reason: String,
     },
     /// The session this process belongs to couldn't be found, so polkit can't be told whose agent
-    /// this is. Unavailable where logind isn't on the bus.
+    /// this is. Unavailable where logind isn't on the bus, until polkitd and logind both are.
     #[error("finding the session to register the agent for")]
     Session {
         /// What failed.
@@ -27,7 +27,8 @@ pub enum Error {
     /// again every 30 s.
     #[error("another authentication agent is registered for this session")]
     AgentExists,
-    /// polkitd failed the registration for another reason, or isn't there (unavailable then).
+    /// polkitd failed the registration for another reason, or isn't there: unavailable then,
+    /// until polkitd and logind are both on the bus.
     #[error("registering the authentication agent with polkit")]
     Register {
         /// What failed.

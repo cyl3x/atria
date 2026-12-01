@@ -5,7 +5,8 @@
 //! answers. The protocol is polkit's own (`polkitagentsession.c`, `polkitagenthelper-pam.c`):
 //! the helper writes one line per event, `PAM_PROMPT_ECHO_OFF <text>`, `PAM_PROMPT_ECHO_ON <text>`,
 //! `PAM_ERROR_MSG <text>`, `PAM_TEXT_INFO <text>`, and finally `SUCCESS` or `FAILURE`, each
-//! escaped with `g_strescape`; the agent writes the cookie first, then one line per answer.
+//! escaped with `g_strescape`; the agent writes the cookie (after the user's name, on the
+//! socket), then one line per answer.
 
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt as _;
