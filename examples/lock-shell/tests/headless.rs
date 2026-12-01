@@ -1151,21 +1151,26 @@ fn five_wrong_passwords_make_the_lock_window_show_a_wait_and_drop_the_next_passw
     let shell = locked_feature_shell(&session);
     refuse_five_times(&session, &shell);
     let retries = lock_fields(&shell, "retry");
+    // the first frame of a count reads 0 s until the clock answers: only a non-zero wait counts
+    let seconds = |retry: &atria_e2e::Locator| {
+        retry
+            .text()
+            .strip_prefix("try again in ")?
+            .strip_suffix(" s")?
+            .parse::<u64>()
+            .ok()
+            .filter(|seconds| *seconds > 0)
+    };
+    let mut shown = 0;
     eventually("the wait to show", || {
+        shown = retries.iter().find_map(seconds).unwrap_or(0);
+        shown > 0
+    });
+    eventually("the wait to count down", || {
         retries
             .iter()
-            .any(|retry| retry.text().starts_with("try again in "))
-    });
-    let shown = retries
-        .iter()
-        .map(atria_e2e::Locator::text)
-        .find(|text| text.starts_with("try again in "))
-        .unwrap_or_default();
-    eventually("the wait to count down", || {
-        retries.iter().any(|retry| {
-            let text = retry.text();
-            text.starts_with("try again in ") && text != shown
-        })
+            .filter_map(seconds)
+            .any(|seconds| seconds < shown)
     });
 
     // dropped, though it is right
