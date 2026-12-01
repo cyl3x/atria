@@ -8,7 +8,7 @@ use std::time::Duration;
 use atria_e2e::{PadKind, Shell, eventually, eventually_within, expect, repo};
 use atria_pinentry::{Ask, Mode, Reply, Secret, ToProgram, ToShell};
 
-use super::SHELL;
+use super::{SHELL, copied_config, edit_shell_slint};
 
 /// An expression the helper can't finish: `…` while it runs, then its reason (the time limit or
 /// the helper's memory limit, whichever comes first), and an expression numbat refuses fails at
@@ -238,6 +238,32 @@ fn the_pads_grab_takes_the_controller() {
     panel.role("button").with_label("grab").click();
     eventually("the controller to be grabbed", || {
         pad.status().contains("grabbed=true")
+    });
+}
+
+/// A placed `PadGrab` grabs again after a reload, and a reload whose config no longer places it
+/// gives the controller back: the grab follows the element, not a flag the old window set.
+#[test]
+#[ignore = "end-to-end: runs in a headless session with the fakes (docs/testing.md)"]
+fn the_grab_follows_the_placed_element_across_a_reload() {
+    let config = copied_config("crates/runtime/atria/tests/e2e/pad-grab");
+    let shell = Shell::start(SHELL, config.path());
+    shell.wait_until_available("Pad");
+    let pad = shell.fakes().pad();
+    pad.plug(PadKind::Playstation);
+    eventually("the controller to be grabbed", || {
+        pad.status().contains("grabbed=true")
+    });
+
+    shell.reload().unwrap();
+    eventually("the controller to be grabbed after the reload", || {
+        pad.status().contains("grabbed=true")
+    });
+
+    edit_shell_slint(config.path(), "PadGrab { }", "");
+    shell.reload().unwrap();
+    eventually("the controller to be given back", || {
+        pad.status().contains("grabbed=false")
     });
 }
 

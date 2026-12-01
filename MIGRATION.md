@@ -4,6 +4,20 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Pad.set-grabbed` became the element `PadGrab`
+
+`Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).
+
+```slint
+// fragment: before
+changed modal => { Pad.set-grabbed(root.modal); }
+```
+
+```slint
+// fragment: after
+if root.modal: PadGrab { }
+```
+
 ### `HyprlandSpecialWorkspace.monitor` became `output` and `shown`, `PadKey.prev` became `previous`
 
 `HyprlandSpecialWorkspace.monitor` is `output`, as every other field that names an output, and the row has `shown`, the `shown` that `Hyprland.set-special-shown` sets. `output` is still empty while the workspace is hidden. The `PadKey` variant `prev` is `previous`, as `Media` has it; a config that compares `key == PadKey.prev` or writes the name `"prev"` for the key changes it.

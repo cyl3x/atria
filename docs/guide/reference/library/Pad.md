@@ -49,7 +49,6 @@ declares one, on the output with the focus for a per-output kind.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set-grabbed(grabbed: bool)` | setter | Takes the controllers exclusively while the shell shows something they drive, so that a game reading the controller's input device doesn't get the same presses; `false` gives them back. Programs that read the controller's raw HID reports, such as Steam Input or SDL's HIDAPI drivers, still get them. A controller another program grabbed already stays with it, and a grab that fails is logged. While the session is locked nothing is grabbed. |
 | `callback close-wheel()` | command | The shell closed the wheel: the stick is no longer followed, and the next long press opens it again. |
 
 ## Events

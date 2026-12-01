@@ -195,14 +195,6 @@ export global Pad {
     in property <bool> has-desktop-failure;
     /// Why desktop mode failed; meaningful while `has-desktop-failure`.
     in property <PadFailure> desktop-failure;
-    /// Takes the controllers exclusively while the shell shows something they drive, so that a game
-    /// reading the controller's input device doesn't get the same presses; `false` gives them back.
-    /// Programs that read the controller's raw HID reports, such as Steam Input or SDL's HIDAPI
-    /// drivers, still get them. A controller another program grabbed already stays with it, and a
-    /// grab that fails is logged. While the session is locked nothing is grabbed.
-    ///
-    /// A setter.
-    callback set-grabbed(grabbed: bool);
     /// The shell closed the wheel: the stick is no longer followed, and the next long press opens
     /// it again.
     ///
@@ -212,6 +204,8 @@ export global Pad {
     pure callback activity-pad-pointer() -> bool;
     /// Used by `PadKeysToShell`; not for configs.
     pure callback activity-pad-keys-to-shell() -> bool;
+    /// Used by `PadGrab`; not for configs.
+    pure callback activity-pad-grab() -> bool;
 }
 
 /// Desktop mode while it exists: a virtual pointer and keyboard the controllers drive. The left
@@ -237,5 +231,18 @@ export component PadPointer {
 /// It acts while it exists in a counting window.
 export component PadKeysToShell {
     property <bool> active: Pad.activity-pad-keys-to-shell();
+    changed active => {}
+}
+
+/// Takes the controllers exclusively while it exists, so that a game reading the controller's input
+/// device doesn't get the same presses the shell reacts to. Place it where something the pad drives
+/// is shown: it counts while its window counts, shown or a `Logic` window. Programs that read the
+/// controller's raw HID reports, such as Steam Input or SDL's HIDAPI drivers, still get them. A
+/// controller another program grabbed already stays with it, and a grab that fails is logged. While
+/// the session is locked nothing is grabbed.
+///
+/// It acts while it exists in a counting window.
+export component PadGrab {
+    property <bool> active: Pad.activity-pad-grab();
     changed active => {}
 }
