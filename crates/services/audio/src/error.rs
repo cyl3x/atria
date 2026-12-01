@@ -26,10 +26,10 @@ pub enum Error {
     /// PipeWire closed the connection, usually because it exited.
     #[error("PipeWire closed the connection")]
     Disconnected,
-    /// PipeWire reported a fatal error on one of the service's objects.
+    /// PipeWire reported an error on the service's connection, the core or the client object.
     #[error("PipeWire reported an error on object {object}: {message}")]
     Pipewire {
-        /// The object's id on the service's connection.
+        /// The object's id: 0 for the core, 1 for the client.
         object: u32,
         /// PipeWire's description.
         message: String,

@@ -76,7 +76,7 @@ impl AudioConfig {
 ///   [`Error::Disconnected`] when PipeWire goes away:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until the socket takes connections or is
 ///   created again;
-/// - every other error, such as a fatal error PipeWire reports or the thread panicking:
+/// - every other error, such as an error PipeWire reports on the connection or the thread panicking:
 ///   [`Recovery::Retry`](atria_core::Recovery).
 ///
 /// An action for a node that isn't bound (a default sink or source, or while a window reads

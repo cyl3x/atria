@@ -121,9 +121,10 @@
 //!   open into a source its own process may read, and so does a client's stream with no source of
 //!   its own beside it, whatever qualified class it sets. Relays drop one at a time, so a chain of
 //!   them leaves the application at its end.
-//! - **Errors:** core errors with `ENOENT` aren't fatal; PipeWire sends them for objects that are
-//!   gone. Every other core error ends the run: `EPIPE` on the core (PipeWire went away) as
-//!   [`Error::Disconnected`], the rest as [`Error::Pipewire`].
+//! - **Errors:** only an error on the connection, the core or the client object, ends the run:
+//!   `EPIPE` on the core (PipeWire went away) as [`Error::Disconnected`], the rest as
+//!   [`Error::Pipewire`]. An error on any other object, such as a node whose transport failed, is
+//!   logged and the run goes on.
 //! - **Reconnect:** a missing or refusing socket and a lost connection are unavailable. The
 //!   service then watches the socket's directory with inotify and resolves once the socket takes
 //!   connections or is created again; a socket left behind by a killed PipeWire refuses
