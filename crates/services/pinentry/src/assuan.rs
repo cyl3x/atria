@@ -297,9 +297,9 @@ impl Session {
                     return Step::Reply(vec![error(BAD_PARAMETER, "Invalid parameter")]);
                 }
             }
+            "SETKEYINFO" => settings.cache_key = keyinfo(&text),
             // accepted and unused: the tooltip texts and generated passphrases are the config's
             // business, or nobody's
-            "SETKEYINFO" => settings.cache_key = keyinfo(&text),
             "SETREPEATOK" | "SETQUALITYBAR_TT" | "SETGENPIN" | "SETGENPIN_TT" => {}
             _ => return Step::Reply(vec![error(UNKNOWN_COMMAND, "Unknown IPC command")]),
         }
@@ -386,7 +386,7 @@ fn bounded(mut ask: Ask) -> Ask {
 /// The longest keyinfo kept: gpg-agent's is a type letter, a slash and a 40-digit keygrip.
 const MAX_KEYINFO: usize = 128;
 
-/// What `SETKEYINFO` sets: `None` for `--clear`, an empty text and one that is no keygrip's size.
+/// What `SETKEYINFO` sets: `None` for `--clear`, an empty text and one over [`MAX_KEYINFO`].
 fn keyinfo(text: &str) -> Option<String> {
     let text = text.trim();
     (text != "--clear" && !text.is_empty() && text.len() <= MAX_KEYINFO).then(|| text.to_owned())

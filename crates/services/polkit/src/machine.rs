@@ -4,16 +4,13 @@
 //!
 //! # Notes
 //!
-//! - **The state machine** (`machine.rs`, no I/O): `begin`, `cancel`, `answer`, `select`, `heard`,
-//!   `cancel_all`, each returning effects (`Start`, `Stop`, `Send`, `Done`) that the service
-//!   carries out in order. A helper's lines carry its generation, so a stopped helper's last words
-//!   are dropped. The phases: `Starting`, `Prompt` (kind and text), `Checking`, `Failed`.
+//! - **Generations:** a helper's lines carry its generation, so a stopped helper's last words are
+//!   dropped.
 //! - **No helper unless the request was seen:** a helper starts only after the dialog was
 //!   presented on an output ([`Machine::presented`]) and while the session isn't locking or
-//!   locked, since polkit-1's PAM stack can hold a fingerprint or a security key that a touch
-//!   approves without a password. A request that arrives under a lock waits, publishes nothing
-//!   (so no dialog shows), and is published after the unlock; a lock that begins stops the
-//!   helper that runs, and its request starts over after the unlock.
+//!   locked. A request that arrives under a lock waits, publishes nothing (so no dialog shows),
+//!   and is published after the unlock; a lock that begins stops the helper that runs, and its
+//!   request starts over after the unlock.
 //! - **A cancel can come before its call:** polkitd's `CancelAuthentication` may overtake the
 //!   `BeginAuthentication` it belongs to, which is still looking up accounts; the machine
 //!   remembers the cookies cancelled that way, and answers their calls as cancelled.
@@ -274,8 +271,8 @@ impl Machine {
         })
     }
 
-    /// The user cancels request `id`, which is dropped unless it is the active one: the dialog
-    /// may still show a request that polkitd has replaced.
+    /// The user cancels request `id`; nothing happens unless it is the active one, since the
+    /// dialog may still show a request that polkitd has replaced.
     pub(crate) fn cancel_active(&mut self, id: u64) -> Vec<Effect> {
         if self.active.is_none() || !self.is_front(id) {
             return Vec::new();
@@ -339,8 +336,8 @@ impl Machine {
         self.queue.front().map(|entry| entry.cookie.clone())
     }
 
-    /// The user picks another identity of request `id`, which starts over with it; dropped unless
-    /// `id` is the active request.
+    /// The user picks another identity of request `id`, which starts over with it; nothing
+    /// happens unless `id` is the active request.
     pub(crate) fn select(&mut self, id: u64, user: &UserName) -> Vec<Effect> {
         let allowed = self.queue.front().is_some_and(|entry| {
             entry.id == id
