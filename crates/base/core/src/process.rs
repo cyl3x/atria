@@ -128,13 +128,13 @@ impl Process {
         }
     }
 
-    /// Text for the process's stdin, closed after it; without it stdin is `/dev/null`. It is the
-    /// place for a secret: stdin can't be read through `/proc`, nothing here prints it, and the
-    /// copy this description keeps is wiped when it is dropped (the caller's `input` stays the
-    /// caller's to wipe).
-    #[must_use]
+    /// Text for the process's stdin, closed after it; without it stdin is `/dev/null`.
     ///
-    /// The later of `input` and [`keep_stdin`](Self::keep_stdin) wins.
+    /// It is the place for a secret: stdin can't be read through `/proc`, nothing here prints it,
+    /// and the copy this description keeps is wiped when it is dropped (the caller's `input`
+    /// stays the caller's to wipe). The later of `input` and [`keep_stdin`](Self::keep_stdin)
+    /// wins.
+    #[must_use]
     pub fn input(mut self, input: &str) -> Self {
         self.stdin = if input.is_empty() {
             StdinChoice::Closed
@@ -144,10 +144,10 @@ impl Process {
         self
     }
 
-    /// Keeps stdin open for the caller: [`follow`](Self::follow) doesn't write or close it, and
-    /// [`Followed::take_stdin`] hands it over. [`run`](Self::run) ignores this, as a run waits for
-    /// the process to end and needs its stdin closed. The later of [`input`](Self::input) and
-    /// this call wins.
+    /// Keeps stdin open for the caller, who takes it with [`Followed::take_stdin`].
+    ///
+    /// [`follow`](Self::follow) doesn't write or close it. [`run`](Self::run) ignores this, as a
+    /// run waits for the process to end and needs its stdin closed.
     #[must_use]
     pub fn keep_stdin(mut self) -> Self {
         self.stdin = StdinChoice::Kept;
@@ -189,9 +189,10 @@ impl Process {
         }
     }
 
-    /// Runs the process to its end and returns what it printed. The process is killed with its
-    /// group when it takes longer than `limit`, prints more than [`MAX_OUTPUT`], or when the
-    /// returned future is dropped.
+    /// Runs the process to its end and returns what it printed.
+    ///
+    /// The process is killed with its group when it takes longer than `limit`, prints more than
+    /// [`MAX_OUTPUT`], or when the returned future is dropped.
     ///
     /// A process that exits with a failure code still returns its output; only a shell's 126 and
     /// 127 are errors.
@@ -325,10 +326,12 @@ impl Process {
     }
 }
 
-/// Starts `command` on the blocking pool. A spawn returns only once the child has called `exec`
-/// (the parent waits for it), and loading the program can wait on a busy disk, so it never runs on
-/// the services runtime. A program that is busy is tried again for half a second. A child whose
-/// future was dropped meanwhile is killed.
+/// Starts `command` on the blocking pool.
+///
+/// A spawn returns only once the child has called `exec` (the parent waits for it), and loading
+/// the program can wait on a busy disk, so it never runs on the services runtime. A program that
+/// is busy is tried again for half a second. A child whose future was dropped meanwhile is
+/// killed.
 ///
 /// # Errors
 ///
@@ -462,16 +465,19 @@ impl fmt::Debug for Started {
 
 impl Followed {
     /// The process's stdin, once, when the process was built with
-    /// [`keep_stdin`](Process::keep_stdin); `None` otherwise and after the first call. Dropping
-    /// it closes the process's stdin. It is tokio's [`ChildStdin`]: writing to it from a task of
-    /// its own keeps a slow reader from blocking [`next_line`](Self::next_line).
+    /// [`keep_stdin`](Process::keep_stdin); `None` otherwise and after the first call.
+    ///
+    /// Dropping it closes the process's stdin. It is tokio's [`ChildStdin`]: writing to it from a
+    /// task of its own keeps a slow reader from blocking [`next_line`](Self::next_line).
     pub fn take_stdin(&mut self) -> Option<ChildStdin> {
         self.stdin.take()
     }
 
     /// The next line of stdout without its line break, cut at [`MAX_LINE`] bytes, invalid UTF-8
-    /// replaced. Cancel-safe: a dropped future loses nothing. Stderr is read meanwhile, so the
-    /// process never blocks on a full pipe.
+    /// replaced.
+    ///
+    /// Cancel-safe: a dropped future loses nothing. Stderr is read meanwhile, so the process never
+    /// blocks on a full pipe.
     ///
     /// # Errors
     ///

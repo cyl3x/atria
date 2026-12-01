@@ -31,33 +31,39 @@ pub trait Platform {
     fn unlock_session(&self);
 
     /// Calls `report` on the UI thread with the current state of the lock at once, then with
-    /// every state it goes through, until it returns [`ControlFlow::Break`]: a watch of a run
-    /// that ended breaks at the next report, as the channel it reports into is closed, and is
-    /// dropped then.
+    /// every state it goes through.
+    ///
+    /// It stops when `report` returns [`ControlFlow::Break`]: a watch of a run that ended breaks
+    /// at the next report, as the channel it reports into is closed, and is dropped then.
     fn watch_lock(&self, report: Box<dyn FnMut(LockState) -> ControlFlow<()> + Send>);
 
     /// Calls `report` on the UI thread with every change of what the lock windows have of the
-    /// keyboard and the screen ([`LockScreen`]), from now on, until it returns
-    /// [`ControlFlow::Break`] (see [`watch_lock`](Self::watch_lock)).
+    /// keyboard and the screen ([`LockScreen`]), from now on.
+    ///
+    /// It stops as [`watch_lock`](Self::watch_lock) does.
     fn watch_lock_screen(&self, report: Box<dyn FnMut(LockScreen) -> ControlFlow<()> + Send>);
 
     /// Calls `report` on the UI thread when a key, pointer or touch event reaches a lock window
-    /// while the session is locking or locked, at most twice a second, from now on, until it
-    /// returns [`ControlFlow::Break`] (see [`watch_lock`](Self::watch_lock)).
+    /// while the session is locking or locked, at most twice a second, from now on.
+    ///
+    /// It stops as [`watch_lock`](Self::watch_lock) does.
     fn watch_lock_activity(&self, report: Box<dyn FnMut() -> ControlFlow<()> + Send>);
 
     /// From now on arms systemd's watchdog while the session is locking or locked, and disarms it
-    /// after: a UI thread or services thread that hangs behind the lock gets the shell restarted,
-    /// which locks again. Nothing happens outside systemd (no `NOTIFY_SOCKET`), and a second call
-    /// adds nothing.
+    /// after.
+    ///
+    /// A UI thread or services thread that hangs behind the lock gets the shell restarted, which
+    /// locks again. Nothing happens outside systemd (no `NOTIFY_SOCKET`), and a second call adds
+    /// nothing.
     fn watchdog_while_locked(&self);
 
     /// Tells the platform whether the config has a lock window, which decides whether a lock may
     /// start while no output shows one.
     fn set_lock_window_kind(&self, present: bool);
 
-    /// Runs what follows `nop atria` in a compositor's keybinding: the words of an `atria msg`
-    /// request (`toggle panel`, `call volume-up`), queued for the runtime.
+    /// Runs what follows `nop atria` in a compositor's keybinding, queued for the runtime.
+    ///
+    /// They are the words of an `atria msg` request (`toggle panel`, `call volume-up`).
     ///
     /// # Errors
     ///
@@ -65,18 +71,20 @@ pub trait Platform {
     fn request(&self, line: &str) -> Result<(), String>;
 
     /// Calls `done` once every shown window whose definition references `global` has had a frame
-    /// drawn from now on presented on an output: for a request a person must have seen before it
-    /// is acted on, such as an authentication dialog. At once with [`Presented::NotShown`] when no
-    /// such window is shown.
+    /// drawn from now on presented on an output.
+    ///
+    /// For a request a person must have seen before it is acted on, such as an authentication
+    /// dialog. At once with [`Presented::NotShown`] when no such window is shown.
     fn after_presented(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>);
 
     /// Asks the runtime to quit, as `atria msg quit` does: refused, and logged, while the session
     /// is locked.
     fn quit(&self);
 
-    /// Where the shell on this display keeps its sockets and markers,
-    /// `$XDG_RUNTIME_DIR/atria/<display>/` ([`runtime_dir`](crate::runtime_dir)); `None` without
+    /// Where the shell on this display keeps its sockets and markers; `None` without
     /// `XDG_RUNTIME_DIR`.
+    ///
+    /// It is `$XDG_RUNTIME_DIR/atria/<display>/` ([`runtime_dir`](crate::runtime_dir)).
     fn runtime_dir(&self) -> Option<PathBuf>;
 }
 

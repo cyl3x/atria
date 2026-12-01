@@ -1,8 +1,10 @@
 //! What a service declares about itself, as plain data the runtime's Slint bridge consumes, without
-//! naming Slint: the service's [`Definition`], its globals ([`GlobalDef`]) with their properties,
+//! naming Slint.
+//!
+//! That is the service's [`Definition`], its globals ([`GlobalDef`]) with their properties,
 //! actions, queries, activities and events, the [`Value`]s they convert to and from, the generated
-//! `.slint` text of each global, and the [`Tables`](crate::runtime::Tables) that map elements and events to globals and
-//! globals to services.
+//! `.slint` text of each global, and the [`Tables`](crate::runtime::Tables) that map elements and
+//! events to globals and globals to services.
 //!
 //! A service crate writes Rust types and derives the rest:
 //! - [`Shape`] for the structs and enums that cross to a config;
@@ -110,7 +112,8 @@ impl Definition {
         self
     }
 
-    /// Adds `global`.
+    /// Adds `global` after the others. The failure types an earlier global declares are imported
+    /// from its file, not declared again.
     #[must_use]
     pub fn global(mut self, mut global: GlobalDef) -> Self {
         // the service's failure types are declared by the first global that has attempts; the
@@ -132,9 +135,10 @@ impl Definition {
         self
     }
 
-    /// Leaves out the global called `name`, with its library file and its `Needed`: for a service
-    /// that serves a global of which only one service may be registered. The service's handlers
-    /// for the global's actions stay and are never called.
+    /// Leaves out the global called `name`, with its library file and its `Needed`.
+    ///
+    /// For a service that serves a global of which only one service may be registered. The
+    /// service's handlers for the global's actions stay and are never called.
     #[must_use]
     pub fn without_global(mut self, name: &str) -> Self {
         self.globals.retain(|global| global.name != name);
@@ -151,15 +155,18 @@ impl Definition {
         self
     }
 
-    /// The internal action called `name`, to parse a call of it into the service's mailbox.
+    /// The internal action called `name`, to parse a call of it into the service's mailbox; `None`
+    /// for a name no internal action has.
     pub fn internal_action(&self, name: &str) -> Option<&ActionDef> {
         self.internal.iter().find(|action| action.name == name)
     }
 
-    /// The actor's demand from what the counting windows do: the rate-driven properties at the
-    /// shortest interval asked (a plain read asking for the default), the watched ones read, the
-    /// placed activities with their parameters joined, and the queries asked, each once. A call
-    /// whose arguments don't parse is left out and handed to `refused`.
+    /// The actor's demand from what the counting windows do.
+    ///
+    /// It holds the rate-driven properties at the shortest interval asked (a plain read asking for
+    /// the default), the watched ones read, the placed activities with their parameters joined,
+    /// and the queries asked, each once. A call whose arguments don't parse is left out and handed
+    /// to `refused`.
     pub fn demand(
         &self,
         demanded: &Demanded,
@@ -251,7 +258,8 @@ impl Definition {
     }
 
     /// The attempts the counting windows watch: each call of an action's `-attempt` callback,
-    /// once. A call whose arguments aren't a target is left out, as it reads `idle`.
+    /// once. A call whose arguments aren't a target is kept, and reads `idle`: no action call
+    /// makes its key.
     pub fn watched(&self, demanded: &Demanded) -> Vec<AttemptKey> {
         let mut keys = Vec::new();
         for global in &self.globals {
@@ -279,8 +287,10 @@ impl Definition {
     }
 
     /// The handler `event` calls and its arguments, for delivery; `None` for an event of a type
-    /// none of the globals declares. `event` is the event itself, `&*event` of one that
-    /// [`Events`](crate::runtime::Events) hands over: a box of it is another type.
+    /// none of the globals declares.
+    ///
+    /// `event` is the event itself, `&*event` of one that [`Events`](crate::runtime::Events) hands
+    /// over: a box of it is another type.
     pub fn event(&self, event: &dyn Any) -> Option<(&EventDef, Vec<Value>)> {
         let id = event.type_id();
         self.globals
@@ -443,16 +453,17 @@ impl GlobalDef {
     }
 
     /// Why this global can't work in `state`, the service's published state, though the service
-    /// runs ([`Project::unavailable`]).
+    /// runs ([`Project::unavailable`]); `None` while it can, and for a global without availability.
     pub fn unavailable(&self, state: &dyn Any) -> Option<UnavailableReason> {
         (self.availability.is_some())
             .then(|| (self.narrow)(state))
             .flatten()
     }
 
-    /// Adds function `F`, which the UI thread answers at once with the context `C`: from its
-    /// arguments ([`Function`]), or from them and the service's latest `State` too
-    /// ([`FunctionOver`]).
+    /// Adds function `F`, which the UI thread answers at once with the context `C`.
+    ///
+    /// It answers from its arguments ([`Function`]), or from them and the service's latest
+    /// `State` too ([`FunctionOver`]).
     #[must_use]
     pub fn function<F, State, C>(self) -> Self
     where
@@ -499,9 +510,10 @@ impl GlobalDef {
         self
     }
 
-    /// What the global's view and functions share, one context of each type, the view's first:
-    /// for the UI thread to make once per global and hand to every [`show_with`](Self::show_with)
-    /// and [`FunctionDef::call`].
+    /// What the global's view and functions share, one context of each type, the view's first.
+    ///
+    /// For the UI thread to make once per global and hand to every
+    /// [`show_with`](Self::show_with) and [`FunctionDef::call`].
     pub fn contexts(&self) -> Contexts {
         let mut contexts = Contexts::default();
         let functions = self.functions.iter().map(|function| function.context);
@@ -521,9 +533,10 @@ impl GlobalDef {
         self
     }
 
-    /// Declares the attempt types of this global, whose calls fail with the service's reason `R`:
-    /// `<Global>Attempt`, `<Global>Failure` and `R` itself, or an import of the last two when
-    /// another global of the service declares them first ([`Definition::global`]).
+    /// Declares the attempt types of this global, whose calls fail with reason `R`.
+    ///
+    /// They are `<Global>Attempt`, `<Global>Failure` and `R` itself, or an import of the last two
+    /// when another global of the service declares them first ([`Definition::global`]).
     #[must_use]
     pub fn attempts<V: View, R: FailureReason>(mut self) -> Self {
         AttemptType::<V, R>::declare(&mut self.declarations);
@@ -647,8 +660,8 @@ impl GlobalDef {
             .collect()
     }
 
-    /// The names of callbacks that end in `-attempt` without being an action's or a query's
-    /// attempt: a config would take them for one.
+    /// The names of callbacks that end in `-attempt` without being an action's, a query's or a
+    /// function's attempt: a config would take them for one.
     pub fn stray_attempts(&self) -> Vec<&'static str> {
         let own: Vec<&str> = self
             .actions
@@ -721,15 +734,16 @@ impl GlobalDef {
             .map(Callable::Activity)
     }
 
-    /// Projects `state`, the service's state, to the view with the global's `contexts`
-    /// ([`contexts`](Self::contexts)) and calls `set` with each property that changed since
-    /// `shown`, by index; every one the first time. `None` shows the view's default: before the
-    /// first state, and while the service is unavailable for a global with availability. The
-    /// availability properties are the runtime's to set.
+    /// Projects `state`, the service's state, to the view and calls `set` with each property that
+    /// changed since `shown`, by index; every one the first time. UI thread.
+    ///
+    /// `contexts` are the global's ([`contexts`](Self::contexts)). `None` shows the view's
+    /// default: before the first state, and while the service is unavailable for a global with
+    /// availability. The availability properties are the runtime's to set.
     ///
     /// `contexts` keep `state` for the functions over it ([`FunctionDef::over_state`]), whose
     /// bindings are to run again now, and the pass of every cache in them ends after the
-    /// projection ([`Context::caches`]). UI thread.
+    /// projection ([`Context::caches`]).
     pub fn show_with(
         &self,
         state: Option<&Arc<dyn Any + Send + Sync>>,
@@ -973,9 +987,11 @@ impl fmt::Debug for FunctionDef {
 
 impl FunctionDef {
     /// The answer to a call with `arguments`, worked out with the global's `contexts`
-    /// ([`GlobalDef::contexts`]) and, for a function over the state, the state they keep: the one
-    /// [`GlobalDef::show_with`] showed last, the state's default before it showed one or while it
-    /// shows none. A context they lack is made for this call alone. UI thread.
+    /// ([`GlobalDef::contexts`]). UI thread.
+    ///
+    /// A function over the state gets the state they keep: the one [`GlobalDef::show_with`]
+    /// showed last, the state's default before it showed one or while it shows none. A context
+    /// they lack is made for this call alone.
     ///
     /// # Errors
     ///
@@ -1113,9 +1129,10 @@ impl ContextDef {
     }
 }
 
-/// What a global's view and functions share on the UI thread ([`Context`]), one of each type, and
-/// the state it showed last, for its functions over the state: [`GlobalDef::contexts`] makes
-/// them, [`GlobalDef::show_with`] keeps the state.
+/// What a global's view and functions share on the UI thread ([`Context`]), one of each type.
+///
+/// It also holds the state the view showed last, for the functions over the state:
+/// [`GlobalDef::contexts`] makes it, [`GlobalDef::show_with`] keeps the state.
 #[derive(Default)]
 pub struct Contexts {
     entries: Vec<(ContextDef, Box<dyn Any>)>,
@@ -1175,7 +1192,8 @@ impl fmt::Debug for Contexts {
     }
 }
 
-/// A query.
+/// A query of a global: a pure callback with arguments that the actor answers, as its file
+/// declares it.
 #[derive(Debug)]
 pub struct QueryDef {
     /// Its name.
@@ -1212,8 +1230,10 @@ impl QueryDef {
     }
 
     /// The answer in `answers`, a snapshot's, to a call with `arguments`; `None` while it is
-    /// pending. A hash lookup, without an [`AnyQuery`] made of the call: a binding calls this at
-    /// every evaluation.
+    /// pending.
+    ///
+    /// A hash lookup, without an [`AnyQuery`] made of the call: a binding calls this at every
+    /// evaluation.
     ///
     /// # Errors
     ///

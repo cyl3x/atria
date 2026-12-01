@@ -8,10 +8,10 @@ use zeroize::Zeroizing;
 /// A password, passphrase or PIN the user typed. Its memory is overwritten when it is dropped, its
 /// `Debug` doesn't show it so it can't reach a log, and it has no `Display` and no `Deref`.
 ///
-/// It protects the copies this type owns, and nothing else: a copy made through [`expose`](Self::expose)
-/// (a `String`, a line written to a socket) is the caller's to wipe, and copies held elsewhere
-/// (a UI toolkit's text input, the kernel's socket buffers, PAM, greetd, gpg-agent) are out of
-/// reach. A secret never enters a state or a log.
+/// It protects the copies this type owns, and nothing else: a copy made through
+/// [`expose`](Self::expose) (a `String`, a line written to a socket) is the caller's to wipe, and
+/// copies held elsewhere (a UI toolkit's text input, the kernel's socket buffers, PAM, greetd,
+/// gpg-agent) are out of reach. A secret never enters a state or a log.
 ///
 /// It serialises as a plain string, for the sockets that carry one. Deserializing copies the text
 /// into a wiped buffer, but a deserializer's own scratch buffer for an escaped string (`serde_json`

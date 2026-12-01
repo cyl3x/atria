@@ -195,9 +195,8 @@ impl Filter {
 /// Watches directories with one inotify descriptor, and reports what changes in them.
 ///
 /// Lives on the services runtime: it starts no thread, and its descriptor is polled by the
-/// runtime's IO driver, so the runtime needs IO enabled (`enable_io`, or `enable_all`); without it
-/// tokio panics at [`new`](Self::new). Every method that waits is cancel-safe: events are read into
-/// the watch itself, so a dropped future loses none. Not for the UI thread.
+/// runtime's IO driver. Every method that waits is cancel-safe: events are read into the watch
+/// itself, so a dropped future loses none. Not for the UI thread.
 ///
 /// A watch placed after something changed doesn't see that change: place the watches first, then
 /// look at the state, then wait.
@@ -216,6 +215,10 @@ impl FileWatch {
     ///
     /// [`FileWatchError::InstanceLimit`] when the user's inotify instances are used up,
     /// [`FileWatchError::Init`] for any other reason inotify can't be set up.
+    ///
+    /// # Panics
+    ///
+    /// Outside a tokio runtime, or in one without IO enabled (`enable_io`, or `enable_all`).
     pub fn new() -> Result<Self, FileWatchError> {
         let inotify = Inotify::init().map_err(|source| match Errno::from_io_error(&source) {
             Some(Errno::MFILE) => FileWatchError::InstanceLimit(source),
@@ -249,7 +252,9 @@ impl FileWatch {
     }
 
     /// Watches the name of `path` in its parent directory, which has to exist: `path` itself
-    /// needn't. A file, a directory or a socket that appears, disappears, is replaced or (with
+    /// needn't.
+    ///
+    /// A file, a directory or a socket that appears, disappears, is replaced or (with
     /// [`Detail::Contents`]) is written is an [`FileEvent::Entry`] with its name, and the only kind
     /// of event this watch reports on that directory. Calls for several names of one directory
     /// add up.

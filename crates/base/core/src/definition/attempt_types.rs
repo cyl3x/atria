@@ -1,5 +1,6 @@
-//! The types an attempt has in a config: the library's `AttemptStatus`, and per global its
-//! `<Global>Attempt`, `<Global>Failure` and `<Global>FailureReason`.
+//! The types an attempt has in a config: the library's `AttemptStatus`, per global its
+//! `<Global>Attempt`, and per reason enum its failure struct, named after
+//! it (`NetworkFailureReason`, `NetworkFailure`).
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
@@ -165,9 +166,10 @@ impl<R: FailureReason> Shape for Failure<R> {
     }
 }
 
-/// How the latest call of an action on a target went, as a global's config type: its status, and
-/// the failure while it has failed. Named after the global's singular: `NetworkAttempt`,
-/// `CalculatorAttempt` for `Calculator`.
+/// How the latest call of an action on a target went, as a global's config type.
+///
+/// It holds the status, and the failure while it has failed. It is named after the global's
+/// singular: `NetworkAttempt`, `CalculatorAttempt` for `Calculator`.
 #[derive(Debug)]
 pub struct AttemptType<V, R> {
     marker: PhantomData<fn() -> (V, R)>,
@@ -293,8 +295,10 @@ pub struct AttemptDecl {
 }
 
 /// The attempt an action reports through, when it has none of its own
-/// (`#[action(reports = Save)]`): a call of it begins that action's attempt at the
-/// call, as a call of that action does, and its handler ends it.
+/// (`#[action(reports = Save)]`).
+///
+/// A call of it begins that action's attempt, as a call of that action does, and its handler ends
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeedDecl {
     /// The name of the action whose attempt it is.

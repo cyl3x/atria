@@ -10,17 +10,20 @@ use super::{Definition, GlobalDef, Needed};
 pub struct Element {
     /// The element's name.
     pub name: &'static str,
-    /// The global it starts and asks: importing only the element must start its service, and
-    /// its name says nothing reliable about the global's (`NotificationServer` is
-    /// `Notifications`').
+    /// The global it starts and asks.
+    ///
+    /// Importing only the element must start its service, and its name says nothing reliable
+    /// about the global's (`NotificationServer` is `Notifications`').
     pub global: &'static str,
     /// Whether it is placed only in `Logic` windows.
     pub logic_only: bool,
 }
 
-/// The runtime's lookups across the definitions of every service: element to global, event
-/// handler to global, global to service, and the globals it runs though nothing references them.
-/// Every name is unique across them, or [`Tables::new`] refuses them.
+/// The runtime's lookups across the definitions of every service.
+///
+/// They map element to global, event handler to global, global to service, and list the globals it
+/// runs though nothing references them. Every name is unique across them, or [`Tables::new`]
+/// refuses them.
 #[derive(Debug, Clone, Default)]
 pub struct Tables {
     globals: Vec<(&'static str, &'static str)>,
@@ -171,14 +174,14 @@ impl Tables {
         Ok(tables)
     }
 
-    /// The service behind `global`.
+    /// The service behind `global`; `None` for a name no definition declares.
     pub fn service(&self, global: &str) -> Option<&'static str> {
         self.globals
             .iter()
             .find_map(|(known, service)| (*known == global).then_some(*service))
     }
 
-    /// The element called `name`.
+    /// The element called `name`; `None` for a name no definition declares.
     pub fn element(&self, name: &str) -> Option<Element> {
         self.elements
             .iter()
@@ -186,7 +189,8 @@ impl Tables {
             .copied()
     }
 
-    /// The global whose event calls the handler `callback`.
+    /// The global whose event calls the handler `callback`; `None` for a name no definition
+    /// declares.
     pub fn event(&self, callback: &str) -> Option<&'static str> {
         self.events
             .iter()

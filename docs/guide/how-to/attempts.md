@@ -35,6 +35,8 @@ export component Connections inherits LayerWindow {
 - To show a failure, decide on `failure.reason` and show `failure.detail` to a person. Write the last arm as a catch-all: a service may add reasons ([`AttemptStatus`](../reference/library/AttemptStatus.md)).
 - To show a state that outlasts the call, read it from the service (`active` here); the attempt shows what the last call did.
 
+**Setters and commands.** The reference pages' Kind column says which an action is. A setter sets a target's value: a newer call replaces one that hasn't ended. A command does something once per call: an identical call while one is under way joins it, unless the command repeats.
+
 **Traps**
 - Call `-attempt` in a binding, in the row's own property, not in a handler.
 

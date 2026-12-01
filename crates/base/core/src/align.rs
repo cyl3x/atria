@@ -104,9 +104,10 @@ pub async fn sleep_until_next(period: Duration) {
     wait_wall(until_next(period)).await;
 }
 
-/// The time until the next multiple of `period` since the epoch, a little past it so a clock read
-/// then shows the new second or minute: for a sleep that something else may cut short, such as a
-/// timer whose period changes.
+/// The time until the next multiple of `period` since the epoch, a little past it.
+///
+/// A clock read then shows the new second or minute. For a sleep that something else may cut
+/// short, such as a timer whose period changes.
 pub fn until_next(period: Duration) -> Duration {
     until_next_from(wall(), period)
 }

@@ -12,9 +12,10 @@ use std::{
     sync::Arc,
 };
 
-/// Decoded pixels: 8 bits per channel, RGBA, premultiplied, `width * height * 4` bytes. Plain
-/// data, so a worker can decode them and a state can carry them to the UI thread; the picture
-/// the config sees is made from them there ([`Picture`]).
+/// Decoded pixels: 8 bits per channel, RGBA, premultiplied, `width * height * 4` bytes.
+///
+/// Plain data, so a worker can decode them and a state can carry them to the UI thread; the
+/// picture the config sees is made from them there ([`Picture`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pixels {
     width: u32,
@@ -71,9 +72,10 @@ impl Pixels {
         &self.rgba
     }
 
-    /// These pixels shrunk to at most `side` pixels on the longer side, each new pixel the average
-    /// of the old ones it covers; a copy that shares the bytes when they fit. Premultiplied in,
-    /// premultiplied out, which is what makes averaging right. `None` for a `side` of 0.
+    /// These pixels shrunk to at most `side` pixels on the longer side; `None` for a `side` of 0.
+    ///
+    /// Each new pixel is the average of the old ones it covers, premultiplied in and out, which
+    /// is what makes averaging right. A copy that shares the bytes when they fit.
     ///
     /// Takes time in proportion to the pixels: run it off the services thread for a large image.
     pub fn shrunk(&self, side: u32) -> Option<Self> {
@@ -130,9 +132,11 @@ impl Pixels {
     }
 }
 
-/// Pixels as the UI thread holds them. The runtime makes its own image from them the first time
-/// the picture is an answer, keeps that in place of the pixels, and hands out the same image
-/// from then on, so a picture answered again is the image it was, not a new upload.
+/// Pixels as the UI thread holds them.
+///
+/// The runtime makes its own image from them the first time the picture is an answer, keeps that
+/// in place of the pixels, and hands out the same image from then on, so a picture answered again
+/// is the image it was, not a new upload.
 #[derive(Clone)]
 pub struct Picture(Rc<PictureInner>);
 
@@ -197,16 +201,19 @@ impl PartialEq for Picture {
     }
 }
 
-/// An image in a view, a Slint `image`: the picture the UI thread made from decoded pixels
-/// ([`ImageCache`]); the empty image, the default, shows nothing. UI thread only. A config never
-/// passes an image back.
+/// An image in a view, a Slint `image`.
+///
+/// It is the picture the UI thread made from decoded pixels ([`ImageCache`]); the empty image, the
+/// default, shows nothing. UI thread only. A config never passes an image back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Image(pub Option<Picture>);
 
 /// A picture as an ask's answer: decoded pixels that cross threads, which the UI thread shows as
-/// an `image`. Equal while the pixels share their data. Each conversion makes a new [`Picture`];
-/// the runtime converts an answer once and keeps the picture for as long as the answer stays, so
-/// a binding that runs again doesn't upload a new texture.
+/// an `image`.
+///
+/// Equal while the pixels share their data. Each conversion makes a new [`Picture`]; the runtime
+/// converts an answer once and keeps the picture for as long as the answer stays, so a binding
+/// that runs again doesn't upload a new texture.
 #[derive(Debug, Clone, Default)]
 pub struct ImageAnswer(pub Option<Pixels>);
 
@@ -286,8 +293,9 @@ impl<K: Ord> ImageCache<K> {
         }
     }
 
-    /// The picture of `pixels` (premultiplied, as [`Pixels`] always are) for `key`: the one made
-    /// before while `pixels` share their data with the ones it was made from, otherwise a new one.
+    /// The picture of `pixels` for `key`: the one made before while `pixels` share their data
+    /// with the ones it was made from, otherwise a new one.
+    ///
     /// The key stays in the cache until a pass of the view doesn't ask for it.
     pub fn picture(&self, key: K, pixels: &Pixels) -> Picture {
         let pass = self.pass.get();

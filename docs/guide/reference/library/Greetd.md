@@ -30,7 +30,7 @@ which. A question PAM leaves blank is a `prompt` phase with an empty `prompt`.
 
 | Signature | Description |
 |---|---|
-| `pure callback login-attempt() -> GreetdAttempt` | How the latest `login` call went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
+| `pure callback login-attempt() -> GreetdAttempt` | How the latest `login` call went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
 
 ## Actions
 

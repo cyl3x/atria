@@ -331,9 +331,10 @@ pub struct PartMetrics {
     pub cpu_max_us: u64,
 }
 
-/// The counters of every running service, two instances of one name added up, in the order they
-/// started; then those of the labels of [`spawn_blocking_as`] and of [`OTHER`], by label. Any
-/// thread.
+/// The counters of every running service, in the order they started. Any thread.
+///
+/// Two instances of one name are added up. Those of the labels of [`spawn_blocking_as`] and of
+/// [`OTHER`] follow, by label.
 #[must_use]
 pub fn service_metrics() -> Vec<ServiceMetrics> {
     let mut rows: Vec<ServiceMetrics> = Vec::new();
@@ -569,7 +570,9 @@ fn current() -> Arc<Counters> {
 }
 
 /// Wraps `job` so that running it counts (number, wall time, CPU time) for the service whose task
-/// calls this. For spawners that don't take part in [`spawn_blocking`], such as
+/// calls this.
+///
+/// For spawners that don't take part in [`spawn_blocking`], such as
 /// [`JoinSet::spawn_blocking`](tokio::task::JoinSet::spawn_blocking).
 ///
 /// Counts under [`OTHER`] outside a service's own task; a job that panics isn't counted. The job

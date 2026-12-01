@@ -17,17 +17,20 @@ use crate::Cached;
 use crate::UnavailableReason;
 use crate::actor::{ActionType, Unreported, failed_of};
 
-/// A global's properties: the struct a service's state is projected to ([`Project`]), whose
-/// fields are the properties and whose doc comments are the file's docs. Derived
-/// (`#[derive(View)]`).
+/// A global's properties, derived with `#[derive(View)]`.
+///
+/// It is the struct a service's state is projected to ([`Project`]); its fields are the
+/// properties and its doc comments are the file's docs.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a view",
     note = "derive it: `#[derive(View)]` with `#[view(global = \"Name\")]`"
 )]
 pub trait View: Default + PartialEq + 'static {
-    /// What the projection gets besides the state ([`Project::project`]), such as the
-    /// [`ImageCache`](crate::ImageCache) its pictures come from: `#[view(context = …)]`, `()` by
-    /// default. The global's functions with a context of this type share it.
+    /// What the projection gets besides the state ([`Project::project`]): `#[view(context = …)]`,
+    /// `()` by default.
+    ///
+    /// Such as the [`ImageCache`](crate::ImageCache) its pictures come from. The global's
+    /// functions with a context of this type share it.
     type Context: Context;
 
     /// The global's name.
@@ -37,8 +40,9 @@ pub trait View: Default + PartialEq + 'static {
     const DOC: &'static str;
 
     /// The doc of the global's `available` property, empty for the standard one; `None` for a
-    /// global without `available` and `availability`. With them, those are its first two
-    /// properties.
+    /// global without `available` and `availability`.
+    ///
+    /// With them, those are its first two properties.
     const AVAILABILITY: Option<&'static str>;
 
     /// When the runtime runs the service whatever the config references.
@@ -65,32 +69,37 @@ pub trait Project<State>: View {
     /// join, convert and filter, and be tested without a window. UI thread.
     fn project(state: &State, context: &Self::Context) -> Self;
 
-    /// The name of the output that has the focus, when `state` says: the runtime delivers an
-    /// event, and runs a handler `atria msg call` names, in the window on that output. Only a
-    /// compositor's global overrides it.
+    /// The name of the output that has the focus, when `state` says.
+    ///
+    /// The runtime delivers an event, and runs a handler `atria msg call` names, in the window on
+    /// that output. Only a compositor's global overrides it.
     fn focused_output(_state: &State) -> Option<String> {
         None
     }
 
-    /// Why this global can't work though its service runs, when `state` says: `NotSupported` for
-    /// a protocol the compositor lacks, `Starting` while it hasn't said. The runtime then shows
-    /// `available` false and this reason as `availability`, with the view's default in place of
-    /// its projection, so `if Global.available:` is the one guard. Only a global with
-    /// availability reads it. None by default.
+    /// Why this global can't work though its service runs, when `state` says.
+    ///
+    /// `NotSupported` for a protocol the compositor lacks, `Starting` while it hasn't said. The
+    /// runtime then shows `available` false and this reason as `availability`, with the view's
+    /// default in place of its projection, so `if Global.available:` is the one guard. Only a
+    /// global with availability reads it. None by default.
     fn unavailable(_state: &State) -> Option<UnavailableReason> {
         None
     }
 }
 
 /// What a global's view and functions share on the UI thread, such as an
-/// [`ImageCache`](crate::ImageCache) or the locale: made once per global
-/// ([`GlobalDef::contexts`](super::GlobalDef::contexts)), one of each type, and handed to the
-/// projection ([`View::Context`]) and to every function whose context is of its type. `()` is the
-/// context of none.
+/// [`ImageCache`](crate::ImageCache) or the locale.
+///
+/// It is made once per global ([`GlobalDef::contexts`](super::GlobalDef::contexts)), one of each
+/// type, and handed to the projection ([`View::Context`]) and to every function whose context is
+/// of its type. `()` is the context of none.
 pub trait Context: Default + 'static {
-    /// Hands each cache it holds to `each`: every cache's pass ends after each pass of the
-    /// global's view ([`Cached::end_of_pass`]), so an image cache drops the pictures that pass and
-    /// the functions' calls since the one before didn't ask for. None by default.
+    /// Hands each cache it holds to `each`. None by default.
+    ///
+    /// Every cache's pass ends after each pass of the global's view ([`Cached::end_of_pass`]), so
+    /// an image cache drops the pictures that pass and the functions' calls since the one before
+    /// didn't ask for.
     fn caches(&self, _each: &mut dyn FnMut(&dyn Cached)) {}
 }
 
@@ -119,11 +128,13 @@ pub trait Callback: ActionType + Sized {
     /// `connect-access-point`).
     const NAME: &'static str;
 
-    /// The callback's doc.
+    /// The callback's doc comment, which the generated file shows to config authors.
     const DOC: &'static str;
 
     /// Whether the window asks the compositor for an xdg-activation token before the action is
-    /// sent, and hands it to [`parse`](Self::parse): for an action that starts or raises another
+    /// sent.
+    ///
+    /// The window hands it to [`parse`](Self::parse). For an action that starts or raises another
     /// application.
     const ACTIVATES: bool = false;
 
@@ -182,16 +193,17 @@ pub trait Query: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {
     /// (`#[query(attempt)]`).
     const ATTEMPT: Option<&'static str> = None;
 
-    /// The pure callback's doc.
+    /// The pure callback's doc comment, which the generated file shows to config authors.
     const DOC: &'static str;
 
     /// Adds the arguments, in order, to `arguments`, and the declarations of their types and of
     /// the answer's to `declarations`.
     fn arguments(arguments: &mut Vec<Argument>, declarations: &mut Declarations);
 
-    /// The query a call with `arguments` stands for, made in a window at `window_scale`: a field
-    /// marked `#[query(window_scale)]` takes it, so the same call in windows of two scales is two
-    /// queries.
+    /// The query a call with `arguments` stands for, made in a window at `window_scale`.
+    ///
+    /// A field marked `#[query(window_scale)]` takes it, so the same call in windows of two scales
+    /// is two queries.
     ///
     /// # Errors
     ///
@@ -240,19 +252,22 @@ pub trait FunctionOver<State, C: Context = (), R = Unreported>: Query {
     /// one: false only for a [`Function`].
     const OVER_STATE: bool = true;
 
-    /// The view properties the answer reads (`View::FIELD`, of watched or rate-driven ones): a
-    /// counting window that calls the function reads them, as one whose binding reads the
-    /// property does, so the service keeps them followed while the call stands. None by default.
+    /// The view properties the answer reads (`View::FIELD`, of watched or rate-driven ones). None
+    /// by default.
+    ///
+    /// A counting window that calls the function reads them, as one whose binding reads the
+    /// property does, so the service keeps them followed while the call stands.
     const READS: &'static [PropertyId] = &[];
 
     /// The answer to the call `self` stands for, from `state`. UI thread; it must not block.
     fn answer_over(&self, state: &State, context: &C) -> Self::Answer;
 
     /// How the answer is, for a function that says `#[query(attempt)]`: `busy` while the state
-    /// doesn't hold what it needs yet, `done`, or `failed` with the reason. It is worked out from
-    /// `state` as the answer is, and a binding that calls the attempt runs again at every new
-    /// state. `done` by default. `R` is the reason of the global's `failure`, which a global
-    /// with an attempt names in the impl: `impl FunctionOver<State, Context, Reason>`.
+    /// doesn't hold what it needs yet, `done`, or `failed` with the reason. `done` by default.
+    ///
+    /// It is worked out from `state` as the answer is, and a binding that calls the attempt runs
+    /// again at every new state. `R` is the reason of the global's `failure`, which a global with
+    /// an attempt names in the impl: `impl FunctionOver<State, Context, Reason>`.
     fn attempt_over(&self, _state: &State, _context: &C) -> Progress<R> {
         Progress::Done
     }
@@ -299,9 +314,10 @@ impl<F: Function<C>, State, C: Context, R> FunctionOver<State, C, R> for F {
     }
 }
 
-/// An activity: the generated element `<Element> { … }` that makes the service act while it
-/// exists in a counting window, with parameters joined over every element that is placed.
-/// Derived (`#[derive(Activity)]`).
+/// An activity, derived with `#[derive(Activity)]`: the generated element `<Element> { … }`.
+///
+/// It makes the service act while it exists in a counting window, with parameters joined over
+/// every element that is placed.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't an activity",
     note = "derive it: `#[derive(Activity)]`, with a `#[join(…)]` on each parameter"
@@ -313,7 +329,7 @@ pub trait Activity: Clone + PartialEq + fmt::Debug + Default + Send + Sync + 'st
     /// The pure callback of the global that the element's probe calls.
     const CALLBACK: &'static str;
 
-    /// The element's doc.
+    /// The element's doc comment, which the generated file shows to config authors.
     const DOC: &'static str;
 
     /// Whether it is placed only in a `Logic` window: servers and agents, which must keep
@@ -349,12 +365,13 @@ pub trait Event: Send + 'static {
     /// The event's name, the type's in kebab case; the handler adds the global's in front.
     const NAME: &'static str;
 
-    /// The handler's doc.
+    /// The handler's doc comment, which the generated file shows to config authors.
     const DOC: &'static str;
 
-    /// Whether the event answers the window that last called an action of its global, such as
-    /// the menu a window asked for (`#[event(reply)]`), rather than going to the window on the
-    /// output with the focus.
+    /// Whether the event answers the window that last called an action of its global
+    /// (`#[event(reply)]`), rather than going to the window on the output with the focus.
+    ///
+    /// Such as the menu a window asked for.
     const REPLY: bool = false;
 
     /// Whether the event is someone's input at a device (`#[event(input)]`): while the session
@@ -383,8 +400,9 @@ pub enum Needed {
     WithKind(&'static str),
 }
 
-/// A property whose reads the service hears: rate-driven or watched. Each such field of a view
-/// has one as an associated constant (`SystemView::CPU`), for
+/// A property whose reads the service hears: rate-driven or watched.
+///
+/// Each such field of a view has one as an associated constant (`SystemView::CPU`), for
 /// [`Demand::reads`](crate::actor::Demand::reads) and [`Demand::rate`](crate::actor::Demand::rate).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PropertyId {
@@ -410,8 +428,9 @@ pub struct PropertyDef {
     pub doc: Cow<'static, str>,
     /// The Slint type.
     pub slint_type: Cow<'static, str>,
-    /// Whether a counting window's read of it reaches the service; a field's `has-…` property
-    /// shares the field's, and a read of it is a
+    /// Whether a counting window's read of it reaches the service.
+    ///
+    /// A field's `has-…` property shares the field's, and a read of it is a
     /// [`Demanded::read_presence`](super::Demanded::read_presence).
     pub read: Option<ReadDef>,
     /// How a list's rows are matched when it changes; `None` for a property that isn't a list.

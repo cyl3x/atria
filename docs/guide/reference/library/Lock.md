@@ -48,8 +48,8 @@ screen anyone can walk up to.
 
 | Signature | Description |
 |---|---|
-| `pure callback lock-attempt() -> LockAttempt` | How the latest `lock` call went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
-| `pure callback answer-attempt() -> LockAttempt` | How the latest `answer` call went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
+| `pure callback lock-attempt() -> LockAttempt` | How the latest `lock` call went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
+| `pure callback answer-attempt() -> LockAttempt` | How the latest `answer` call went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
 
 ## Actions
 

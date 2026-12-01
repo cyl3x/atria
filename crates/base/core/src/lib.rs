@@ -1,10 +1,14 @@
-//! The foundation every service crate shares, without a UI library: the [`actor`] runtime
-//! services run on, the [`definition`] of what a service shows a config (its globals and the
-//! generated Slint text), what a failure means ([`Recovery`], [`UnavailableReason`],
-//! [`Availability`]), the drivers periodic and external work shares ([`Aligned`], [`FileWatch`],
-//! [`Process`], [`spawn_blocking`]), what each service costs ([`service_metrics`]), and the helpers for text,
-//! images and secrets that come from outside, and the [`ui`] capability a service reaches the UI
-//! thread's platform through.
+//! The foundation every service crate shares, without a UI library.
+//!
+//! It owns:
+//! - the [`actor`] runtime services run on;
+//! - the [`definition`] of what a service shows a config: its globals and the generated Slint text;
+//! - what a failure means: [`Recovery`], [`UnavailableReason`], [`Availability`];
+//! - the drivers periodic and external work shares: [`Aligned`], [`FileWatch`], [`Process`],
+//!   [`spawn_blocking`];
+//! - what each service costs ([`service_metrics`]);
+//! - helpers for text, images and secrets that come from outside;
+//! - the [`ui`] capability a service reaches the UI thread's platform through.
 //!
 //! It doesn't own helpers for particular backends.
 
@@ -19,9 +23,10 @@ mod image;
 mod memory;
 mod metrics;
 mod process;
-/// What the runtime and the test kit use of the actor and the definition: the mailbox and the
-/// services thread, the table of attempts, the tables that map elements and events to services.
-/// A service crate doesn't name them.
+/// What the runtime and the test kit use of the actor and the definition.
+///
+/// The mailbox and the services thread, the table of attempts, the tables that map elements and
+/// events to services. A service crate doesn't name them.
 pub mod runtime {
     pub use crate::actor::events::{BoxedEvent, Events};
     pub use crate::actor::handlers::{Async, BoxedAction, Plain};

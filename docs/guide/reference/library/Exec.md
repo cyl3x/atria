@@ -10,7 +10,7 @@ systemd it outlives the shell in its scope.
 | Signature | Description |
 |---|---|
 | `pure callback result(id: string) -> ExecResult` | What the command started by the last `run` with this `id` did. The call is the request: the result is kept while a counting window's binding calls `Exec.result` with the id, and goes when none does; a `run` whose id nobody asks about still runs, and its result goes when it ends. The output is published once, when the command ends, not streamed, and the binding runs again when the answer changes.<br><br>The answer arrives later: until it does, this returns one whose fields are all zero, empty or false. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
-| `pure callback run-attempt(id: string) -> ExecAttempt` | How the latest `run` call on this id went, as any window, key binding and `atria msg` made it: `idle` while nothing was called or after it ended and nothing watched it, `waiting` while the service is unavailable, `busy`, then `done` or `failed` with the `failure`. It holds nothing in the config, so rows made again lose nothing. A call that asks for what is already under way joins it. |
+| `pure callback run-attempt(id: string) -> ExecAttempt` | How the latest `run` call on this id went: its `AttemptStatus` and, while it has `failed`, the `failure`. |
 
 ## Actions
 

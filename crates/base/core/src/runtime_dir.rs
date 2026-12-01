@@ -48,8 +48,10 @@ pub fn display_dir_from_env() -> Option<PathBuf> {
 }
 
 /// Creates `dir`, a [`display_dir`], and its parent where they are missing, and makes both the
-/// user's own: a real directory each, owned by this process's user, with mode `0700`. A directory
-/// of the user's that others may read is made private; that is how a file another program wrote
+/// user's own.
+///
+/// Each becomes a real directory, owned by this process's user, with mode `0700`. A directory of
+/// the user's that others may read is made private; that is how a directory another program made
 /// there with a looser mode is fixed.
 ///
 /// Call it before anything is put in the directory: whoever else could write to it could replace
