@@ -4,8 +4,10 @@ To turn on do-not-disturb for an hour, or hold a power profile or a tint until r
 
 ```slint
 import { LayerWindow, Logic } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
 import { Notifications } from "@atria/notifications.slint";
 import { Power } from "@atria/power.slint";
+import { Strings } from "@atria/strings.slint";
 import { GammaLease } from "@atria/gamma.slint";
 
 export global State {
@@ -25,7 +27,7 @@ export component Overrides inherits LayerWindow {
     VerticalLayout {
         padding: 6pt;
         Text {
-            text: Notifications.do-not-disturb-leased ? @tr("do not disturb until {}", Notifications.do-not-disturb-lease-end) : @tr("do not disturb for an hour");
+            text: Notifications.do-not-disturb-leased ? @tr("do not disturb, {} left", Strings.duration(Clock.remaining(Notifications.do-not-disturb-lease-end))) : @tr("do not disturb for an hour");
             color: white;
             TouchArea {
                 clicked => {
@@ -54,7 +56,7 @@ export component Overrides inherits LayerWindow {
 **Adapting it**
 - To override for a time, call `Notifications.lease-do-not-disturb(enabled, duration)` or `Power.lease-profile(profile, duration)`; a duration of `0ms` is until released, and Slint has no `h` unit: an hour is `3600s`.
 - To end it now, call `release-do-not-disturb()` or `release-profile()`.
-- To show it, read `…-leased` and, for a countdown, `…-lease-end` while `has-…-lease-end` (`Notifications.do-not-disturb-lease-end`, `Power.profile-lease-end`).
+- To show it, read `…-leased` and, for a countdown, `Strings.duration(Clock.remaining(…-lease-end))` while `has-…-lease-end` (`Notifications.do-not-disturb-lease-end`, `Power.profile-lease-end`).
 - To tint every output, place `GammaLease { temperature, brightness }` in a `Logic` window while it should last ([dim and lock when idle](idle.md)); `Gamma.set-all` and `reset-all` are for the run of the shell.
 
 **Traps**

@@ -22,7 +22,7 @@ bound until they are applied or discarded.
 | `heads` | `in` | \[[`OutputHead`](OutputHead.md)\] | Every output, switched on or off, in the order the compositor announced them. The `id`s stay put.<br><br>Kept current only while a counting window reads it. |
 | `staged` | `in` | `bool` | Whether changes are staged and not yet applied. |
 | `status` | `in` | [`OutputStatus`](OutputStatus.md) | Whether the new setup waits for its confirmation, or was taken back. |
-| `confirm-timeout` | `in` | `duration` | While `status` is `confirming`: the time `apply` gave to confirm. A config counts down from the moment `status` becomes `confirming`. |
+| `confirm-end` | `in` | `float` | While `status` is `confirming`: when the confirmation runs out, in seconds since the Unix epoch (`Clock.now`'s unit); 0 otherwise. `Clock.remaining(confirm-end)` counts it down. |
 
 ## Queries
 

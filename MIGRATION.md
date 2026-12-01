@@ -4,6 +4,20 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Lock.retry-in` and `Outputs.confirm-timeout` became moments
+
+`Lock.retry-in` was the wait left when the state was published, and a binding on it never counted down. `Lock.has-retry-end` and `Lock.retry-end` give the moment answers are taken again, and `Outputs.confirm-end` the moment the confirmation of `confirming` runs out (0 otherwise), both as seconds since the Unix epoch like `Clock.now`. The new `Clock.remaining(end)` is the time left, in whole seconds and never below 0; while a window asks it, the clock ticks on each second of `end` and stops at it. `Lock.retry-in > 0ms` is `Lock.has-retry-end`.
+
+```slint
+// fragment: before
+text: Lock.retry-in > 0ms ? @tr("try again in {} s", Math.round(Lock.retry-in / 1s)) : "";
+```
+
+```slint
+// fragment: after
+text: Lock.has-retry-end ? @tr("try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))) : "";
+```
+
 ### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
 
 The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.
