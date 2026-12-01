@@ -136,18 +136,18 @@ export component DisplaySection inherits VerticalLayout {
 
     Heading { text: "Outputs"; }
     if !Outputs.available: Caption { text: "no output management"; }
-    for head in Outputs.heads: VerticalLayout {
+    for output in Outputs.outputs: VerticalLayout {
         spacing: Theme.spacing / 2;
         Caption {
-            text: head.id + (head.enabled ? ": " + head.width + "x" + head.height + ", scale " + head.scale : " (off)");
+            text: output.id + (output.enabled ? ": " + output.width + "x" + output.height + ", scale " + output.scale : " (off)");
             overflow: elide;
         }
         HorizontalLayout {
             spacing: Theme.spacing;
             alignment: start;
-            TextButton { id: "display/" + head.id + "/scale-1"; text: "1"; active: head.scale == 1; clicked => { Outputs.set-scale(head.id, 1); } }
-            TextButton { id: "display/" + head.id + "/scale-1.5"; text: "1.5"; active: head.scale == 1.5; clicked => { Outputs.set-scale(head.id, 1.5); } }
-            TextButton { id: "display/" + head.id + "/scale-2"; text: "2"; active: head.scale == 2; clicked => { Outputs.set-scale(head.id, 2); } }
+            TextButton { id: "display/" + output.id + "/scale-1"; text: "1"; active: output.scale == 1; clicked => { Outputs.set-scale(output.id, 1); } }
+            TextButton { id: "display/" + output.id + "/scale-1.5"; text: "1.5"; active: output.scale == 1.5; clicked => { Outputs.set-scale(output.id, 1.5); } }
+            TextButton { id: "display/" + output.id + "/scale-2"; text: "2"; active: output.scale == 2; clicked => { Outputs.set-scale(output.id, 2); } }
         }
     }
     if Outputs.staged || Outputs.status == OutputStatus.confirming: HorizontalLayout {

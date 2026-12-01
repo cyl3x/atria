@@ -8,54 +8,6 @@
 
 import { ServiceAvailability } from "availability.slint";
 
-/// An output's mode.
-export struct SwayMode {
-    /// Its width in physical pixels, before the rotation.
-    width: int,
-    /// Its height in physical pixels, before the rotation.
-    height: int,
-    /// Its refresh rate in hertz; 0 when the output doesn't say.
-    refresh: float,
-}
-
-/// An output (a monitor). Non-desktop outputs, such as VR headsets, aren't listed.
-export struct SwayOutput {
-    /// The connector's name, such as `eDP-1`.
-    id: string,
-    /// The manufacturer as the monitor reports it; `Unknown` when it doesn't.
-    make: string,
-    /// The model as the monitor reports it; `Unknown` when it doesn't.
-    model: string,
-    /// The serial number as the monitor reports it; `Unknown` when it doesn't.
-    serial: string,
-    /// Whether it is enabled.
-    active: bool,
-    /// Whether it's powered on; sway can power an enabled output off.
-    powered: bool,
-    /// Whether it has the seat's focus.
-    focused: bool,
-    /// The left edge of its logical rectangle in the layout.
-    x: int,
-    /// The top edge of its logical rectangle in the layout.
-    y: int,
-    /// The width of its logical rectangle.
-    width: int,
-    /// The height of its logical rectangle.
-    height: int,
-    /// Its scale; 1 for a disabled output.
-    scale: float,
-    /// Its current mode; all zero for a disabled output.
-    mode: SwayMode,
-    /// Its rotation in degrees as sway's `transform` names it: 0, 90, 180, or 270.
-    rotation: int,
-    /// Whether sway's `transform` flips it.
-    flipped: bool,
-    /// Whether it shows a workspace; `current-workspace-id` is meaningful while it does.
-    has-current-workspace-id: bool,
-    /// The id of the workspace shown on it.
-    current-workspace-id: string,
-}
-
 /// A window's relation to the scratchpad.
 export enum SwayScratchpad {
     /// It doesn't belong to the scratchpad.
@@ -108,15 +60,13 @@ export struct SwayWindow {
     scratchpad: SwayScratchpad,
 }
 
-/// What only sway has: the outputs, the scratchpad, the binding mode, raw commands. A config that
-/// imports `Sway` is sway-specific; windows and workspaces are `Compositor`'s.
+/// What only sway has: the scratchpad, the binding mode, raw commands. A config that imports `Sway`
+/// is sway-specific; windows and workspaces are `Compositor`'s.
 export global Sway {
     /// Whether the service reaches sway; the rest is empty while it doesn't.
     in property <bool> available;
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
-    /// The outputs in sway's order, disabled ones included. Rows keep their place by `id`.
-    in property <[SwayOutput]> outputs;
     /// The windows that belong to the scratchpad: the hidden ones first, then those shown on a
     /// workspace. Rows keep their place by `id`.
     ///
@@ -129,10 +79,10 @@ export global Sway {
     ///
     /// A command.
     callback run(command: string);
-    /// Reads sway's tree, workspaces and outputs again. sway sends no event when a layer surface's
-    /// exclusive zone changes the workspaces' rectangles. The shell reads again by itself when the
-    /// zone of one of its own windows takes effect, so a config calls this only for the zones of
-    /// other programs' surfaces.
+    /// Reads sway's tree and workspaces again. sway sends no event when a layer surface's exclusive
+    /// zone changes the workspaces' rectangles. The shell reads again by itself when the zone of
+    /// one of its own windows takes effect, so a config calls this only for the zones of other
+    /// programs' surfaces.
     ///
     /// A command.
     callback refresh();
