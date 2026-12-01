@@ -304,7 +304,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## sources.slint
 
-- [`SourceUserDirs`](SourceUserDirs.md): The user's well-known directories, as absolute paths.
 - [`Source`](Source.md): Something to read a value from.
 - [`SourceOutput`](SourceOutput.md): What a source printed: the answer to `Sources.output`.
 - [`Sources`](Sources.md): Values from commands and files, for what no service covers (a custom bar module).
@@ -353,6 +352,11 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`TrayMenu`](TrayMenu.md): The answer to `Tray.menu`: the entries of an item's menu.
 - [`Tray`](Tray.md): The system tray, from the tray service: the session's status notifier items (KDE's specification, and libappindicator's items such as nm-applet's) and their menus.
 - [`TrayWatcher`](TrayWatcher.md): Makes the shell the session's tray host while it exists: it owns `org.kde.StatusNotifierWatcher` (or registers with the watcher that does) and follows the items, also while every bar is hidden.
+
+## user.slint
+
+- [`UserDirs`](UserDirs.md): The user's well-known directories, as absolute paths.
+- [`User`](User.md): Who runs the shell: the login and the name to show, the picture, and the well-known folders.
 
 ## window.slint
 

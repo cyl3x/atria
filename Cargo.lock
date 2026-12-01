@@ -946,6 +946,7 @@ dependencies = [
  "atria-core",
  "atria-dbus",
  "atria-test-support",
+ "nix 0.29.0",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",

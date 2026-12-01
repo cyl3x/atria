@@ -89,7 +89,7 @@ time-format = "%H:%M"
 date-format = "%A, %x"
 
 # --- avatar ---
-# a picture for the user card; empty is ~/.face
+# a picture for the user card; empty is the account picture
 avatar-path = ""
 circular-avatar = true
 # the name on the user card; empty is the system's name for the user

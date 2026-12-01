@@ -129,6 +129,9 @@ pub enum SystemFailureReason {}
 #[derive(Debug, Default, PartialEq, View)]
 #[view(global = "System")]
 pub struct SystemView {
+    /// The machine's name, as `hostname` prints it. Read when the service starts: a change while
+    /// the shell runs shows after a restart.
+    pub host_name: String,
     /// CPU usage; meaningful while `has-cpu`, one interval after it is first read.
     #[view(
         rate = "2s",
@@ -210,6 +213,7 @@ pub struct Sensors {
 impl Project<SystemState> for SystemView {
     fn project(state: &SystemState, (): &()) -> Self {
         Self {
+            host_name: state.host_name.clone(),
             cpu: state.cpu.as_ref().map(cpu),
             memory: state.memory.as_ref().map(memory),
             load: state.load.map(load),
@@ -342,6 +346,7 @@ mod tests {
 
     fn state() -> SystemState {
         SystemState {
+            host_name: "workstation".into(),
             cpu: Some(CpuUsage {
                 total: 0.25,
                 cores: vec![0.5, 0.0],
