@@ -19,7 +19,7 @@
 //!   rtnetlink: NetworkManager's `IP4Config` and `IP6Config` objects follow the kernel's addresses,
 //!   its own or not, and signal every change.
 //! - **Following:** `Owners::follow` on `org.freedesktop.NetworkManager`, the service's
-//!   `wait_for_backend` (`wait_any`). No owner at the start is `NotRunning`; no owner afterwards is
+//!   `retry_when` (`any_bus_name`). No owner at the start is `NotRunning`; no owner afterwards is
 //!   `Left`, both `Unavailable`; another owner of the name is followed as a new one: the old one's
 //!   objects are forgotten and read again.
 //! - **Reading:** the state is made of objects: the manager, the saved connections' list
@@ -93,7 +93,7 @@
 //!   never holds a secret; the values are [`Secret`](atria_core::Secret)s wiped after the answer.
 //!   An identity can't be asked: an agent returns secrets only.
 //! - **Recovery:** NetworkManager missing at the start, or leaving the bus, is `Unavailable`;
-//!   `wait_for_backend` is `wait_any` on the name. Everything else is `Retry`.
+//!   `retry_when` is `any_bus_name` on the name. Everything else is `Retry`.
 
 mod agent;
 mod dbus;
@@ -107,7 +107,7 @@ mod traffic;
 mod view;
 
 pub use error::Error;
-pub use service::{Backends, Lane, Network, NetworkConfig};
+pub use service::{Backends, Network, NetworkConfig};
 pub use state::{
     AccessPoint, ActiveConnection, ActiveState, Address, Band, ConnectionKind, ConnectionRef,
     ConnectionUuid, Connectivity, Device, DeviceKind, DeviceState, GlobalState, InterfaceName,

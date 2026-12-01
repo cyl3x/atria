@@ -1,7 +1,7 @@
 //! A small service on the actor runtime, to learn from: a backlight whose backend reports changes
 //! and takes writes slowly. It shows the parts every service has (a view of its state, an action,
-//! an activity a window places; `start`; `work_for`; the handlers, plain `fn`s here) and the three
-//! ways to test them: a handler called as a plain method, `work_for` as a table, and the actor
+//! an activity a window places; `start`; `work`; the handlers, plain `fn`s here) and the three
+//! ways to test them: a handler called as a plain method, `work` as a table, and the actor
 //! running against a fake backend.
 
 use std::convert::Infallible;
@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use atria_core::actor::{Actor as _, Ctx, Demand, DemandOf, Work};
-use atria_core::definition::{Action, Activity, Project, View, Wants, service};
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
+use atria_core::definition::{Action, Activity, Project, View};
 use atria_core::runtime::Local;
 use tokio::sync::mpsc;
 use tokio::task::LocalSet;
@@ -97,8 +97,19 @@ struct Brightness {
     changes: mpsc::UnboundedReceiver<()>,
 }
 
-#[service(state = Level, view = BrightnessView, activities(BrightnessFade))]
-impl Brightness {
+impl Service for Brightness {
+    const NAME: &'static str = "brightness";
+    type Config = Arc<Backlight>;
+    type State = Level;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<BrightnessView>()
+            .action(Self::set_percent)
+            .activity::<BrightnessFade>();
+    }
+
     #[expect(
         clippy::unused_async_trait_impl,
         reason = "a real backend is connected here"
@@ -113,18 +124,19 @@ impl Brightness {
         Ok(service)
     }
 
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("changes", |service| &mut service.changes, Self::changed);
-        if demand.placed::<BrightnessFade>().is_some() {
+        work.events("changes", |service| &mut service.changes, Self::changed);
+        if needs.placed::<BrightnessFade>().is_some() {
             work.every("fade", Duration::from_millis(100), Self::sample);
         }
         work
     }
+}
 
+impl Brightness {
     /// The write goes out on a task of its own, ordered with the writes before it, and the
     /// change it causes confirms it.
-    #[action]
     fn set_percent(&mut self, SetPercent { percent }: SetPercent, ctx: &mut Ctx<Self>) {
         let raw = percent.min(100) * Backlight::MAX / 100;
         ctx.detach_in((), Arc::clone(&self.backlight).write(raw));
@@ -164,24 +176,20 @@ async fn a_handler_is_a_plain_method() {
 }
 
 #[test]
-fn work_for_is_a_table_of_demand() {
+fn work_is_a_table_of_needs() {
     let backlight = Arc::new(Backlight::default());
     let service = Brightness {
         changes: backlight.watch(),
         backlight,
     };
-    for (wants, expected) in [
-        (Wants::default(), vec!["changes"]),
+    for (needs, expected) in [
+        (Needs::default(), vec!["changes"]),
         (
-            Wants::default().place(BrightnessFade),
+            Needs::default().place(BrightnessFade),
             vec!["changes", "fade[()](100ms, ())"],
         ),
     ] {
-        let demand = Demand {
-            wants,
-            queries: Vec::new(),
-        };
-        assert_eq!(service.work_for(&demand).described(), expected);
+        assert_eq!(service.work(&needs).described(), expected);
     }
 }
 

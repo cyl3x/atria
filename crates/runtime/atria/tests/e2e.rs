@@ -1829,6 +1829,45 @@ fn a_screen_saver_inhibitor_shows_and_ends_with_its_client() {
     expect(watch.id("inhibit-state")).to_have_text("not inhibited");
 }
 
+/// `User` is the account of the shell's uid (the test machine's is in `/etc/passwd`), and
+/// `System.host-name` the kernel's hostname.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn user_and_the_host_name_are_the_accounts_and_the_kernels() {
+    let status = fs::read_to_string("/proc/self/status").expect("status");
+    let uid = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("a uid")
+        .to_owned();
+    let passwd = fs::read_to_string("/etc/passwd").expect("passwd");
+    let (login, comment) = passwd
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>())
+        .find(|fields| fields.get(2) == Some(&uid.as_str()))
+        .map(|fields| {
+            (
+                fields[0].to_owned(),
+                fields.get(4).copied().unwrap_or("").to_owned(),
+            )
+        })
+        .expect("the uid's account");
+    let name = comment
+        .split(',')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&login)
+        .to_owned();
+    let host = fs::read_to_string("/proc/sys/kernel/hostname").expect("hostname");
+
+    let shell = Shell::start(SHELL, repo("examples/features/user"));
+    let card = shell.window("test-user");
+    expect(card.id("user-id")).to_have_text(&login);
+    expect(card.id("user-name")).to_have_text(&name);
+    expect(card.id("user-host")).to_have_text(host.trim());
+}
+
 /// Sets the fake backlight's brightness, a step of 0 to 400, and sends the uevent the kernel does:
 /// what a brightness key does.
 fn set_backlight(session: &Session, step: u32) {
@@ -2490,7 +2529,7 @@ fn down_reaches_a_nearer_row_beside_the_column_before_a_wide_one_in_line() {
     }
 }
 
-/// A handler that swaps the window's content and calls `Cursor.reset()` restarts the cursor: the
+/// A handler that swaps the window's content and calls `KeyNavigation.reset()` restarts the cursor: the
 /// next arrow places it on the new content's first element, not from the old one's last rectangle.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -4164,6 +4203,9 @@ mod lifecycle;
 
 #[path = "e2e/lazy_programs.rs"]
 mod lazy_programs;
+
+#[path = "e2e/niri.rs"]
+mod niri;
 
 #[path = "e2e/outputs.rs"]
 mod outputs;

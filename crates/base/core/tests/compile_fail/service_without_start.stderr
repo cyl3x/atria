@@ -1,5 +1,7 @@
-error: a `#[service]` needs `async fn start(config: &<Config>, ctx: &mut Ctx<Self>) -> Result<Self, <Error>>`, or a plain `fn` for one that awaits nothing
-  --> tests/compile_fail/service_without_start.rs:30:6
+error[E0046]: not all trait items implemented, missing: `start`
+  --> tests/compile_fail/service_without_start.rs:24:1
    |
-30 | impl Probe {
-   |      ^^^^^
+24 | impl Service for Probe {
+   | ^^^^^^^^^^^^^^^^^^^^^^ missing `start` in implementation
+   |
+   = help: implement the missing item: `fn start(_: &<Self as atria_core::actor::Service>::Config, _: &mut Ctx<Self>) -> impl Future<Output = Result<Self, <Self as atria_core::actor::Service>::Error>> { todo!() }`

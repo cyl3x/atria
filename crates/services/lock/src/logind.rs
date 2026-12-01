@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use atria_core::actor::PollNext;
 use atria_dbus::{Bus, own_session};
 use futures_core::Stream;
 use tokio::sync::watch;
@@ -149,5 +150,14 @@ async fn send_hints(session: SessionProxy<'static>, mut wanted: watch::Receiver<
                 "logind refused LockedHint: apps that follow it won't see the lock"
             );
         }
+    }
+}
+
+/// `None` is the connection ended, which the handler takes as an item.
+impl PollNext for Logind {
+    type Item = Option<Event>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_event(cx).map(Some)
     }
 }

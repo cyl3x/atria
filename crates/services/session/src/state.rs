@@ -1,7 +1,7 @@
 //! The published state: each power action and whether logind allows it. The state is also the
 //! `Session` global's view.
 
-use atria_core::definition::{FunctionOver, Project, PropertyId, Query, Shape, View};
+use atria_core::definition::{FunctionOver, PropertyId, Query, Shape, View};
 
 /// A power action of the machine.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Shape)]
@@ -137,12 +137,6 @@ pub struct SessionState {
     /// actions stay put.
     #[view(key = id, watched)]
     pub actions: Vec<SessionAction>,
-}
-
-impl Project<SessionState> for SessionState {
-    fn project(state: &SessionState, (): &()) -> Self {
-        state.clone()
-    }
 }
 
 /// The row of `Session.actions` for the action `kind`, answered in the frame from the state: a

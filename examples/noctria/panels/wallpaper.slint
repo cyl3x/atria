@@ -4,6 +4,7 @@
 import { Surface } from "@atria/lib.slint";
 import { Images } from "@atria/images.slint";
 import { Source, Sources } from "@atria/sources.slint";
+import { User } from "@atria/user.slint";
 import { Strings } from "@atria/strings.slint";
 import { ListView } from "std-widgets.slint";
 import { PanelAlign, Panel } from "../panel.slint";
@@ -93,7 +94,7 @@ export component WallpaperPanel inherits Panel {
     // the folder on the first line and the pictures after it; the folder, the pictures directory and the filter go in through stdin
     property <Source> listing: {
         command: "read -r dir; read -r pictures; read -r q; [ -n \"$dir\" ] || dir=\"$pictures/Wallpapers\"; case \"$dir\" in \"~/\"*) dir=\"$HOME/${dir#\"~/\"}\";; esac; shown=\"$dir\"; case \"$dir\" in \"$HOME\"/*) shown=\"~/${dir#\"$HOME\"/}\";; esac; printf '%s\\n' \"$shown\"; find -L \"$dir\" -maxdepth 2 -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) 2>/dev/null | sort | grep -i -F -- \"$q\"",
-        input: Pref.wallpaper-dir + "\n" + Sources.user-dirs.pictures + "\n" + self.filter,
+        input: Pref.wallpaper-dir + "\n" + User.dirs.pictures + "\n" + self.filter,
     };
     property <[string]> lines: Strings.split(Sources.output(self.listing).text, "\n");
     property <int> count: max(0, self.lines.length - 1);

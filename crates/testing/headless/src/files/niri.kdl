@@ -1,0 +1,22 @@
+// written by headless start --niri: no animations, no hot corners, no startup overlay, two layouts
+input {
+    keyboard {
+        xkb {
+            layout "us,de"
+        }
+    }
+}
+animations {
+    off
+}
+gestures {
+    hot-corners {
+        off
+    }
+}
+hotkey-overlay {
+    skip-at-startup
+}
+output "winit" {
+    scale @SCALE@
+}

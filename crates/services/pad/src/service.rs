@@ -1,6 +1,5 @@
-//! The [`Pad`] service, an actor: it follows the controllers, feeds their events to the state
-//! machine, wakes at its deadlines, and makes the virtual pointer and keyboard while a
-//! [`PadPointer`] is placed.
+//! The [`Pad`] service: follows the controllers, feeds their events to the state machine, wakes
+//! at its deadlines, and makes the virtual pointer and keyboard while a [`PadPointer`] is placed.
 //!
 //! **What holds the actor up:** the start waits for the first open of the controllers' nodes (a
 //! job on the blocking pool: opening a node can wake a suspended device), so the service is
@@ -14,22 +13,19 @@
 //! a counting window places `PadPointer`, and not while the session is locked.
 
 use std::ffi::OsString;
-use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::{LockState, Ui};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
 
-use crate::devices::{self, Change, Controllers, Devices};
+use crate::devices::{Change, Controllers, Devices};
 use crate::events;
 use crate::machine::{Machine, Out};
 use crate::view::{CloseWheel, PadKeysToShell, PadPointer, PadView, SetGrabbed};
@@ -163,10 +159,14 @@ fn is_locked(state: LockState) -> bool {
     matches!(state, LockState::Locking | LockState::Locked)
 }
 
-/// The pad service. A run watches the device directory, opens every game controller in it and each
-/// one that appears, and reads them; their presses become [`Event`](crate::Event)s, the wheel and
-/// desktop mode its [`PadState`]. It has a timer only while something is due: a PS button held
-/// towards the long press, a D-pad key repeating, a stick moving the pointer. Fails with:
+/// The pad service.
+///
+/// A run watches the device directory, opens every game controller in it and each one that
+/// appears, and reads them; their presses become [`Event`](crate::Event)s, the wheel and desktop
+/// mode its [`PadState`]. It has a timer only while something is due: a PS button held towards the
+/// long press, a D-pad key repeating, a stick moving the pointer.
+///
+/// Fails with:
 ///
 /// - [`Error::NoDirectory`] when the device directory is missing:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until it exists;
@@ -189,14 +189,24 @@ pub struct Pad {
     desktop: Desktop,
 }
 
-#[service(
-    state = PadState,
-    view = PadView,
-    activities(PadPointer, PadKeysToShell),
-    events(events::KeyPressed, events::ButtonChanged, events::WheelChanged),
-    queue = 16
-)]
-impl Pad {
+impl Service for Pad {
+    const NAME: &'static str = "pad";
+    type Config = PadConfig;
+    type State = PadState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<PadView>()
+            .action(Self::set_grabbed)
+            .action(Self::close_wheel)
+            .activity::<PadPointer>()
+            .activity::<PadKeysToShell>()
+            .event::<events::KeyPressed>()
+            .event::<events::ButtonChanged>()
+            .event::<events::WheelChanged>();
+    }
+
     async fn start(config: &PadConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let backends = config.backends.clone().ok_or(Error::NotConfigured)?;
         // the watch reports the lock at once; until then the pad counts as locked
@@ -229,60 +239,55 @@ impl Pad {
     /// `PadPointer` and the session isn't locked; where the keys go while one places
     /// `PadKeysToShell`; the wheel's event while it is open, so that its end is told whenever it
     /// comes, the run's end included.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
+        work.events(
             "controllers",
-            |pad: &mut Self, cx: &mut Context<'_>| pad.controllers.poll_changes(cx),
+            |pad| &mut pad.controllers,
             Self::controllers_changed,
         )
-        .stream("lock", |pad| &mut pad.lock, Self::lock_changed)
+        .events("lock", |pad| &mut pad.lock, Self::lock_changed)
         .at("deadline", self.machine.next_deadline(), Self::tick);
         if self.pointer.is_some() {
-            work.source(
+            work.events(
                 "pointer-events",
-                |pad: &mut Self, cx: &mut Context<'_>| match pad.pointer.as_mut() {
-                    Some(virtual_devices) => virtual_devices.poll_wait(cx),
-                    None => Poll::Pending,
-                },
+                |pad| &mut pad.pointer,
                 Self::pointer_events,
             );
         }
         if self.machine.wheel().is_some() {
-            work.held("wheel", Self::wheel_opened, Self::wheel_closed);
+            work.hold("wheel", Self::wheel_opened, Self::wheel_closed);
         }
-        if demand.placed::<PadPointer>().is_some() && !self.locked {
-            work.held("pointer", Self::make_pointer, Self::end_pointer);
+        if needs.placed::<PadPointer>().is_some() && !self.locked {
+            work.hold("pointer", Self::make_pointer, Self::end_pointer);
         }
-        if demand.placed::<PadKeysToShell>().is_some() {
-            work.held("keys-to-shell", Self::keys_to_shell, Self::keys_to_apps);
+        if needs.placed::<PadKeysToShell>().is_some() {
+            work.hold("keys-to-shell", Self::keys_to_shell, Self::keys_to_apps);
         }
         work
     }
 
-    async fn wait_for_backend(config: &PadConfig, _cause: &Error) -> Result<(), Error> {
-        let Some(backends) = &config.backends else {
+    fn retry_when(config: &PadConfig, _cause: &Error) -> RetryWhen {
+        match &config.backends {
+            Some(backends) => RetryWhen::directory(backends.controllers.directory()),
             // the environment doesn't change under a running shell
-            return pending().await;
-        };
-        devices::wait_for_directory(backends.controllers.directory()).await
+            None => RetryWhen::never(),
+        }
     }
+}
 
-    #[action]
+impl Pad {
     fn set_grabbed(&mut self, action: SetGrabbed, ctx: &mut Ctx<Self>) {
         self.kept.grab.store(action.grabbed, Ordering::Relaxed);
         self.controllers.set_grab(action.grabbed && !self.locked);
         self.publish(ctx);
     }
 
-    #[action]
     fn close_wheel(&mut self, _: CloseWheel, ctx: &mut Ctx<Self>) {
         self.machine.close_wheel(Instant::now());
         self.publish(ctx);
     }
-}
 
-impl Pad {
     fn controllers_changed(
         &mut self,
         changes: Result<Vec<Change>, Error>,
@@ -456,7 +461,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::{Demand, Needs};
     use atria_core::definition::{Demanded, Service as _, check_generated};
     use atria_core::{Recover as _, Recovery, UnavailableReason};
     use tempfile::TempDir;
@@ -488,15 +493,15 @@ mod tests {
         (pad, ctx)
     }
 
-    fn demand(pointer: bool, keys_to_shell: bool) -> DemandOf<Pad> {
-        let mut demand = Demand::default();
+    fn needs(pointer: bool, keys_to_shell: bool) -> Needs<Pad> {
+        let mut needs = Needs::default();
         if pointer {
-            demand = demand.place(PadPointer);
+            needs = needs.place(PadPointer);
         }
         if keys_to_shell {
-            demand = demand.place(PadKeysToShell);
+            needs = needs.place(PadKeysToShell);
         }
-        demand
+        needs
     }
 
     #[test]
@@ -649,22 +654,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn work_for_follows_the_demand_and_the_state() {
+    async fn work_follows_the_needs_and_the_state() {
         let directory = TempDir::new().unwrap();
         let (mut pad, mut ctx) = started(&directory).await;
         let always = ["controllers", "lock"];
         let pointer = "pointer[()](held, ())";
         let keys = "keys-to-shell[()](held, ())";
         let table = [
-            (demand(false, false), vec![]),
-            (demand(true, false), vec![pointer]),
-            (demand(false, true), vec![keys]),
-            (demand(true, true), vec![pointer, keys]),
+            (needs(false, false), vec![]),
+            (needs(true, false), vec![pointer]),
+            (needs(false, true), vec![keys]),
+            (needs(true, true), vec![pointer, keys]),
         ];
-        for (demand, extra) in &table {
+        for (needs, extra) in &table {
             let mut expected: Vec<String> = always.map(str::to_owned).to_vec();
             expected.extend(extra.iter().map(|&item| item.to_owned()));
-            assert_eq!(pad.work_for(demand).described(), expected);
+            assert_eq!(pad.work(needs).described(), expected);
         }
 
         // a button held towards the long press is due at its end, and the open wheel is held
@@ -678,20 +683,20 @@ mod tests {
             &mut ctx,
         );
         assert_eq!(
-            pad.work_for(&demand(false, false)).described(),
+            pad.work(&needs(false, false)).described(),
             ["controllers", "lock", "deadline(at)"]
         );
         tokio::time::advance(Duration::from_millis(400)).await;
         pad.tick(&mut ctx);
         assert_eq!(
-            pad.work_for(&demand(false, false)).described(),
+            pad.work(&needs(false, false)).described(),
             ["controllers", "lock", "wheel[()](held, ())"]
         );
 
         // a lock ends the virtual devices
         pad.lock_changed(LockState::Locked, &mut ctx);
         assert_eq!(
-            pad.work_for(&demand(true, false)).described(),
+            pad.work(&needs(true, false)).described(),
             ["controllers", "lock"]
         );
     }

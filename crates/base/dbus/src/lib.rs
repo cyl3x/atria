@@ -36,7 +36,7 @@ pub use bus::{Bus, METHOD_TIMEOUT, answered, call_no_autostart};
 pub use error::{Error, absent, broken, error_name, failure, timed_out};
 pub use launcher::{Launched, Launcher, clear_unit_environment};
 pub use mirror::{Changes, Key, Mirror, Props};
-pub use owners::{Name, Owners, activate, wait_any};
+pub use owners::{Name, Owners, activate, any_bus_name, every_bus_name, wait_any};
 pub use sandbox::{Sandbox, flatpak_app_id, is_sandboxed, sandbox_of};
 pub use session::own_session;
 pub use variant::{Lenient, VARIANT, VARIANT_FIELDS, lenient};

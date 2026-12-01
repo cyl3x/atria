@@ -18,6 +18,8 @@ enum Read {
     Watched,
     /// Read every so many milliseconds, or at a rate ask's interval.
     Rate(u64),
+    /// A copy of another field: a read of it counts as a read of that one.
+    From(Ident),
 }
 
 /// A field as the View derive reads it.
@@ -68,6 +70,13 @@ impl Field {
                     return Err(meta.error("a field takes `rate` or `watched`, not both"));
                 }
                 read = Read::Watched;
+            } else if meta.path.is_ident("from") {
+                if !matches!(read, Read::Not) {
+                    return Err(
+                        meta.error("a field takes `from`, `rate` or `watched`, one of them")
+                    );
+                }
+                read = Read::From(attrs::ident(meta)?);
             } else if meta.path.is_ident("rate") {
                 if !matches!(read, Read::Not) {
                     return Err(meta.error("a field takes `rate` or `watched`, not both"));
@@ -77,7 +86,7 @@ impl Field {
             } else {
                 return Err(meta.error(
                     "unknown `view` attribute: a field takes `rename`, `has_doc`, `key`, \
-                     `by_position`, `long`, `rate`, `watched` and `activity`",
+                     `by_position`, `long`, `rate`, `watched`, `from` and `activity`",
                 ));
             }
             Ok(())
@@ -198,6 +207,26 @@ fn global(input: &DeriveInput) -> syn::Result<Global> {
     })
 }
 
+/// That each `from` names another field of the view that is `watched`.
+fn check_from(fields: &[Field]) -> syn::Result<()> {
+    for field in fields {
+        let Read::From(target) = &field.read else {
+            continue;
+        };
+        let counted = fields
+            .iter()
+            .find(|other| other.ident == *target)
+            .is_some_and(|other| matches!(other.read, Read::Watched));
+        if !counted {
+            return Err(syn::Error::new_spanned(
+                target,
+                "`from` names another field of this view that is `watched`",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     attrs::no_generics(input)?;
     let ident = &input.ident;
@@ -208,6 +237,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .iter()
         .map(Field::parse)
         .collect::<syn::Result<Vec<_>>>()?;
+    check_from(&fields)?;
     // with availability, `available` and `availability` come first
     let mut index = if global.availability { 2 } else { 0 };
     let mut parts = Vec::new();
@@ -268,6 +298,82 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
+/// The constant of a field whose reads count for itself: `watched` or `rate`.
+fn read_constant(
+    field: &Field,
+    global: &str,
+    vis: &syn::Visibility,
+    value_index: usize,
+) -> TokenStream {
+    if !matches!(field.read, Read::Watched | Read::Rate(_)) {
+        return TokenStream::new();
+    }
+    let name = &field.name;
+    let constant = constant_of(&field.ident);
+    let doc = format!("The reads of `{name}`, for `Needs::reads` and `Needs::rate` in `work`.");
+    quote! {
+        #[doc = #doc]
+        #vis const #constant: ::atria_core::definition::PropertyId =
+            ::atria_core::definition::PropertyId::new(#global, #value_index);
+    }
+}
+
+fn constant_of(ident: &Ident) -> Ident {
+    format_ident!(
+        "{}",
+        ident.to_string().trim_start_matches("r#").to_uppercase()
+    )
+}
+
+/// Whether the field is a copy of another that its reads count for.
+const fn copy_of(field: &Field) -> bool {
+    matches!(field.read, Read::From(_))
+}
+
+/// What a read of the field or its `has-…` property tells the service: `copy` for the field
+/// itself when it copies another.
+fn read_def(field: &Field, copy: bool) -> TokenStream {
+    let (property, rate) = match &field.read {
+        Read::Not => return quote! { ::std::option::Option::None },
+        Read::From(target) => {
+            let target = constant_of(target);
+            (
+                quote! { Self::#target },
+                quote! { ::std::option::Option::None },
+            )
+        }
+        Read::Watched => {
+            let own = constant_of(&field.ident);
+            (
+                quote! { Self::#own },
+                quote! { ::std::option::Option::None },
+            )
+        }
+        Read::Rate(milliseconds) => {
+            let own = constant_of(&field.ident);
+            let ask = format!("{}-every", field.name);
+            (
+                quote! { Self::#own },
+                quote! {
+                    ::std::option::Option::Some(::atria_core::definition::RateDef {
+                        default: ::atria_core::definition::__private::Duration::from_millis(
+                            #milliseconds,
+                        ),
+                        ask: #ask,
+                    })
+                },
+            )
+        }
+    };
+    quote! {
+        ::std::option::Option::Some(::atria_core::definition::ReadDef {
+            property: #property,
+            rate: #rate,
+            copy: #copy,
+        })
+    }
+}
+
 fn field_parts(field: &Field, global: &str, vis: &syn::Visibility, index: usize) -> Parts {
     let Field {
         ident: member,
@@ -278,42 +384,9 @@ fn field_parts(field: &Field, global: &str, vis: &syn::Visibility, index: usize)
     } = field;
     let mut parts = Parts::default();
     let value_index = if field.optional { index + 1 } else { index };
-    let constant = format_ident!(
-        "{}",
-        member.to_string().trim_start_matches("r#").to_uppercase()
-    );
-    let read = match field.read {
-        Read::Not => quote! { ::std::option::Option::None },
-        Read::Watched | Read::Rate(_) => {
-            let rate = if let Read::Rate(milliseconds) = field.read {
-                let ask = format!("{name}-every");
-                quote! {
-                    ::std::option::Option::Some(::atria_core::definition::RateDef {
-                        default: ::atria_core::definition::__private::Duration::from_millis(
-                            #milliseconds,
-                        ),
-                        ask: #ask,
-                    })
-                }
-            } else {
-                quote! { ::std::option::Option::None }
-            };
-            let constant_doc = format!(
-                "The reads of `{name}`, for `Demand::reads` and `Demand::rate` in `work_for`."
-            );
-            parts.constant = quote! {
-                #[doc = #constant_doc]
-                #vis const #constant: ::atria_core::definition::PropertyId =
-                    ::atria_core::definition::PropertyId::new(#global, #value_index);
-            };
-            quote! {
-                ::std::option::Option::Some(::atria_core::definition::ReadDef {
-                    property: Self::#constant,
-                    rate: #rate,
-                })
-            }
-        }
-    };
+    parts.constant = read_constant(field, global, vis, value_index);
+    let read = read_def(field, copy_of(field));
+    let has_read = read_def(field, false);
     let list = list(field, &mut parts.check);
     let long = field.long;
     let activity = activity_element(field);
@@ -324,7 +397,7 @@ fn field_parts(field: &Field, global: &str, vis: &syn::Visibility, index: usize)
                 name: #has,
                 doc: ::atria_core::definition::__private::Cow::Borrowed(#has_doc),
                 slint_type: ::atria_core::definition::__private::Cow::Borrowed("bool"),
-                read: #read,
+                read: #has_read,
                 list: ::std::option::Option::None,
                 long: false,
                 activity: #activity,
