@@ -5,7 +5,7 @@
 //! [`Notifications`] is an actor on atria-core's runtime and publishes one
 //! [`NotificationsState`] snapshot. The server runs on zbus on the services runtime, on the bus
 //! address the service is given, while a `Logic` window places [`NotificationServer`].
-//! How notifications look, icon-theme lookup and sounds are the config's, not this crate's.
+//! How notifications look and sound is the config's; icon-theme lookup is the `Icons` global's.
 //! The crate also owns the `Notifications` global of the `@atria` library: [`NotificationsView`]
 //! is what it shows, and `ui/notifications.slint` is generated from it.
 //!

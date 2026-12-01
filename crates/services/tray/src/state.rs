@@ -60,8 +60,9 @@ pub struct Item {
     /// Whether it has a dbusmenu, which a placed `Tray.menu` call opens. Without one, a right
     /// click is the `Tray.context-menu` action.
     pub has_menu: bool,
-    /// Whether the item only offers its menu (`ItemIsMenu`): `Tray.activate` opens the menu
-    /// instead of activating the item.
+    /// Whether the item only offers its menu (`ItemIsMenu`): `Tray.activate` emits
+    /// [`MenuRequested`](crate::MenuRequested), or sends `ContextMenu` without a dbusmenu, instead
+    /// of activating it.
     pub item_is_menu: bool,
 }
 
