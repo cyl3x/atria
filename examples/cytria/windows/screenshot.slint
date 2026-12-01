@@ -8,7 +8,7 @@ import { Capture, CaptureKind, CaptureRegion } from "@atria/capture.slint";
 import { Clock } from "@atria/clock.slint";
 import { Compositor, CompositorWorkspace } from "@atria/compositor.slint";
 import { Exec } from "@atria/exec.slint";
-import { Sources } from "@atria/sources.slint";
+import { User } from "@atria/user.slint";
 import { Button, Segment, SegmentTrack } from "../lib/controls.slint";
 import { Caption } from "../lib/text.slint";
 import { Hint } from "../lib/hints.slint";
@@ -97,7 +97,7 @@ export component Screenshot inherits ThemedWindow {
     }
 
     // the XDG pictures directory
-    property <string> pictures: Sources.user-dirs.pictures;
+    property <string> pictures: User.dirs.pictures;
     property <string> dir: Settings.screenshot-dir != "" ? Settings.screenshot-dir
         : root.pictures != "" ? root.pictures : "~/Pictures";
 

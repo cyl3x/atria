@@ -161,6 +161,13 @@ impl Failure {
     }
 }
 
+/// A file's watch, which a source places before its first read.
+#[derive(Debug)]
+pub(crate) struct Watched {
+    pub(crate) watch: FileWatch,
+    pub(crate) id: WatchId,
+}
+
 /// The path a source's `file` names: a leading `~/` is `home`, which is empty when `$HOME` isn't
 /// set and then leaves the text as it is. Nothing else is expanded.
 pub(crate) fn file_path(file: &str, home: &str) -> PathBuf {

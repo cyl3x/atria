@@ -6,6 +6,8 @@ use std::time::Duration;
 /// processes each fill in while a window reads them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SystemState {
+    /// The machine's name, read when the service starts.
+    pub host_name: String,
     /// CPU usage over the last interval; `None` until the second sample after usage is read.
     pub cpu: Option<CpuUsage>,
     /// Memory and swap; `None` unless usage is read.

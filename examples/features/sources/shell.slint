@@ -17,6 +17,7 @@
 import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
 import { Exec, ExecAttempt, ExecResult } from "@atria/exec.slint";
 import { Source, SourceOutput, Sources } from "@atria/sources.slint";
+import { User } from "@atria/user.slint";
 import { Palette } from "std-widgets.slint";
 
 component Module inherits Rectangle {
@@ -108,9 +109,9 @@ export component Bar inherits LayerWindow {
             label: "followed (click: exec)";
             clicked => { Exec.shell("touch \"$XDG_RUNTIME_DIR/atria-exec\""); }
         }
-        // the folders from user-dirs.dirs, which `Sources.user-dirs` follows while this is drawn
+        // the folders from user-dirs.dirs, which `User.dirs` follows while this is drawn
         Text {
-            text: "pictures: " + Sources.user-dirs.pictures + ", downloads: " + Sources.user-dirs.downloads;
+            text: "pictures: " + User.dirs.pictures + ", downloads: " + User.dirs.downloads;
             accessible-role: text;
             accessible-label: "user directories";
             color: Palette.foreground;
