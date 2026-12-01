@@ -15,8 +15,7 @@ const RECURRING: u64 = 2;
 /// suspect; the idle budget is 0 for the shell as a whole.
 const WAKEUPS_PER_SECOND: f64 = 2.0;
 /// CPU of one service, per minute, that nothing shown explains: its polls, blocking jobs and the
-/// UI thread's work applying its updates. The idle budget of the whole process is about 10 ms per
-/// minute.
+/// UI thread's work applying its updates.
 const UNEXPLAINED_CPU_US_PER_MINUTE: f64 = 30_000.0;
 
 /// The names of the threads that run services: the runtime's and its blocking pool's.

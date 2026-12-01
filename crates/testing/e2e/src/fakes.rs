@@ -757,7 +757,7 @@ impl Pad {
         self.run("unplug", &[node]);
     }
 
-    /// Presses a button of the only controller and lets it go.
+    /// Presses a button of the first controller and lets it go.
     pub fn tap(&self, button: PadButton) {
         self.run("tap", &[button.name()]);
     }

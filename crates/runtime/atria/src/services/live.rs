@@ -57,7 +57,7 @@ pub(crate) type Wait = Pin<Box<dyn Future<Output = ()> + Send>>;
 pub(crate) trait Live {
     /// What it published last.
     fn latest(&self) -> Latest;
-    /// Whether it reaches its backend.
+    /// What it published last of whether it reaches its backend.
     fn availability(&self) -> Availability;
     /// Sends an action.
     fn send(&self, action: BoxedAction);
@@ -66,8 +66,9 @@ pub(crate) trait Live {
     /// Resolves once it has handled the demand and the actions sent before the call and what else
     /// was ready, so its snapshot holds what that demand starts.
     fn settled(&self) -> Wait;
-    /// Resolves once it has handled what was sent before the call and has no call or blocking
-    /// job out: an action it started is done.
+    /// Resolves once it has handled what was sent before the call, and the calls, blocking jobs
+    /// and tasks it started after the latest action have ended: an action it started is done.
+    /// What it started earlier isn't waited for ([`Mailbox::quiet`]).
     fn quiet(&self) -> Wait;
     /// Tells it to stop; [`Update::Stopped`] follows once it has.
     fn stop(&self);

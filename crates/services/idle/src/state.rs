@@ -61,6 +61,7 @@ pub struct IdleView {
     /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind can be
     /// asked for its idle blocks. `inhibited` and `inhibitors` are empty while it isn't, and
     /// `idle-for` then follows the compositor alone.
+    #[view(watched)]
     pub inhibitors_available: bool,
     /// Whether the shell serves `org.freedesktop.ScreenSaver`: only while an `IdleInhibitorServer`
     /// is placed, and false while another program owns the name, which then gets the programs'

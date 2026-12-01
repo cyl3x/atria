@@ -25,13 +25,9 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`AudioPort`](AudioPort.md): One of a sink's or source's ports, such as headphones or speakers: a route of its sound card that can serve it.
 - [`AudioDevice`](AudioDevice.md): A sink or source.
 - [`AudioStream`](AudioStream.md): An application playing or recording.
-- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
-
-## audioprofiles.slint
-
 - [`AudioProfile`](AudioProfile.md): A profile of a card, as PipeWire lists it.
-- [`AudioProfileCard`](AudioProfileCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
-- [`AudioProfiles`](AudioProfiles.md): The profiles of the sound cards, such as a Bluetooth headset's A2DP and headset (HFP) profiles, from the audio service on PipeWire.
+- [`AudioCard`](AudioCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
+- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
 
 ## availability.slint
 

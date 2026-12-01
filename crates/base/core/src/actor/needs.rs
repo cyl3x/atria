@@ -38,7 +38,9 @@ impl<S: Actor<Wants = Wants, Query = AnyQuery>> Needs<S> {
         self.demand.reads(field)
     }
 
-    /// How often a window wants the rate-driven `field` refreshed; `None` while none shows it.
+    /// How often the rate-driven `field` is read: the shortest interval a window asks, the
+    /// field's default for a plain read. `None` for a field that is only watched, or that no
+    /// window shows.
     #[must_use]
     pub fn rate(&self, field: PropertyId) -> Option<Duration> {
         self.demand.rate(field)

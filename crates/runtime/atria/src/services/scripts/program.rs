@@ -62,7 +62,7 @@ pub(crate) struct ScriptState {
     pub(crate) values: Object,
     /// The answer to each live ask that the program gave.
     pub(crate) answers: HashMap<ScriptQuery, Json>,
-    /// Whether the program has printed a line, an empty object included.
+    /// Whether the program has printed a JSON object line, `{}` included.
     pub(crate) printed: bool,
 }
 
@@ -168,7 +168,7 @@ pub(crate) struct Program {
     /// The id each live ask was asked by, in this run.
     ids: Vec<(u64, ScriptQuery)>,
     next_id: u64,
-    /// The reads of a window are held: the next ones are a change.
+    /// Whether `reads` has started: the next ones are a change.
     reads_held: bool,
     /// An interval program's calls since its last run.
     calls: String,
@@ -410,7 +410,6 @@ fn merge(object: Object, ctx: &mut Ctx<Program>) {
 
 impl Actor for Program {
     const NAME: &'static str = "script";
-    /// Calls wait for the program: a queue of 64.
     const QUEUE: usize = 64;
     type Config = Spec;
     type State = ScriptState;

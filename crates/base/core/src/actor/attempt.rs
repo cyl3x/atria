@@ -24,10 +24,11 @@ pub enum Fail<R, E = Never> {
     Run(E),
 }
 
-/// What a handler of an action with an attempt returns: `Ok(())` when it worked, or ended later
-/// through [`Ctx::attempt`]; `Err(failure)` to fail the attempt and go on. `Done<R, Error>` is for
-/// a handler that also `?`s the service's own error, which ends the run as it always did: it
-/// returns `Result<(), Fail<R, Error>>`, and a failure converts with `.into()`.
+/// What a handler of an action with an attempt returns: `Ok(())` when it worked or ends later
+/// ([`Ctx::attempt`]), `Err(failure)` to fail the attempt and go on.
+///
+/// `Done<R, Error>`, for a handler that also uses `?` on the service's own `Error`, returns
+/// `Result<(), Fail<R, Error>>`: that error ends the run, and a failure converts with `.into()`.
 pub type Done<R, E = Never> = <E as DoneOf<R>>::Result;
 
 /// The `Result` a [`Done`] stands for: a plain `Result<(), Failure<R>>` for a handler with no
@@ -154,9 +155,10 @@ pub(super) type Outbox = Arc<Mutex<Vec<(Call, Ended)>>>;
 
 /// An attempt that ends later than its handler: kept in the actor's state or moved into a call's
 /// closure, and resolved with [`done`](Self::done), [`fail`](Self::fail) or [`end`](Self::end).
-/// One dropped unresolved fails, so a forgotten one shows, after the state of the turn it was dropped in. It
-/// is inert for an action without an attempt. `R` is the reason it fails with: a field or a
-/// call's output that keeps one names it, and a reason of another enum is refused.
+///
+/// One dropped unresolved fails, so a forgotten one shows, after the state of the turn it was
+/// dropped in. It is inert for an action without an attempt. `R` is the reason it fails with: a
+/// field or a call's output that keeps one names it, and a reason of another enum is refused.
 pub struct Attempt<R> {
     call: Option<Call>,
     attempts: Arc<Attempts>,
@@ -192,7 +194,7 @@ impl<R> Attempt<R> {
         self.finish(Ended::Done);
     }
 
-    /// The attempt failed.
+    /// The attempt failed with `failure`. Shown once the state that caused it is published.
     pub fn fail(mut self, failure: Failure<R>)
     where
         R: FailureReason,

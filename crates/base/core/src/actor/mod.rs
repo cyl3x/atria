@@ -1,22 +1,23 @@
 //! The actor runtime every service runs on.
 //!
-//! A service is an [`Actor`]: a value that [`start`](Actor::start) makes from its config, typed
-//! action handlers ([`Handlers`]), and the long-running work it does now, declared as a function of
-//! demand and state ([`Actor::work_for`]). The runtime reconciles that work by name and key after
-//! every handler and every demand change, so a service writes no event loop: it says which
-//! sources it follows, which timers tick and what it holds, and the runtime starts, updates and
-//! stops them. Slow calls go out on tasks of their own ([`Ctx::spawn_in`]), and their results come
-//! back as handlers, so a slow peer never holds the actor up.
+//! A service author implements [`Service`], which the runtime runs as an [`Actor`]: a value that
+//! [`start`](Actor::start) makes from its config, typed action handlers ([`Handlers`]) and the
+//! [`Work`] it declares for what the windows need. The runtime starts, updates and stops that work
+//! as the needs and the state change, so a service writes no event loop. Slow calls go out beside
+//! the actor ([`Ctx::spawn_in`]) and their results come back as handlers, so a slow peer never
+//! holds the actor up.
 //!
-//! **Threads:** actors run on the services thread's `LocalSet` ([`ServicesThread`](crate::runtime::ServicesThread)), on its one
-//! current-thread runtime, so nothing an actor holds has to be `Send`. Handlers run one at a time.
-//! The UI thread talks to an actor through its [`Mailbox`](crate::runtime::Mailbox) and reads what it publishes from
-//! [`Spawned`](crate::runtime::Spawned); it drives each service's [`Lifecycle`](crate::runtime::Lifecycle).
+//! **Threads:** actors run on the services thread's `LocalSet`
+//! ([`ServicesThread`](crate::runtime::ServicesThread)), on its one current-thread runtime, so
+//! nothing an actor holds has to be `Send`. Handlers run one at a time. The UI thread talks to an
+//! actor through its [`Mailbox`](crate::runtime::Mailbox), reads what it publishes from
+//! [`Spawned`](crate::runtime::Spawned) and drives each service's
+//! [`Lifecycle`](crate::runtime::Lifecycle).
 //!
 //! **Failures:** an error says how to recover ([`Recover`]): a work item's
 //! [`Recovery::Backoff`](crate::Recovery::Backoff) backs off that item alone; any other error, or a
 //! panic in a handler, a source or a work item, ends the run, and the runtime restarts it after a
-//! backoff or once the backend is back ([`Actor::wait_for_backend`]), publishing the service's
+//! backoff or once the backend is back ([`Service::retry_when`]), publishing the service's
 //! [`Availability`](crate::Availability) on the way.
 
 mod attempt;
@@ -69,36 +70,30 @@ use crate::definition::Failed;
 /// A boxed future that may borrow and needn't be `Send`.
 pub type LocalBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
-/// A service as an actor: a value that [`start`](Self::start) makes, typed action handlers
-/// ([`handlers`](Self::handlers)), and work declared by [`work_for`](Self::work_for).
+/// A [`Service`] as the runtime runs it: a value that [`start`](Self::start) makes, typed action
+/// handlers ([`handlers`](Self::handlers)), and work declared by [`work_for`](Self::work_for).
 ///
-/// The actor lives for one run: an error or a panic drops it, and the next run starts from
-/// [`start`](Self::start) again, so every restart begins from fresh state. What outlives a run is
-/// the [`Config`](Self::Config), the state last published, and the actions that wait.
+/// Every [`Service`] is an actor, and its docs say how a run lives and what outlives it. An actor
+/// can also be written without one, as the runtime's own services and tests do.
 ///
 /// [`Wants`](Self::Wants), [`Query`](Self::Query) and [`Answer`](Self::Answer) are what the windows
-/// state and query of the service. The service's Slint surface derives them; until a service has
-/// one, any types with the bounds will do (`()` for none).
+/// state and query of the service. A [`Service`] has [`Wants`](crate::definition::Wants),
+/// [`AnyQuery`](crate::definition::AnyQuery) and [`Answer`](crate::definition::Answer); an actor
+/// of its own may use any types with the bounds (`()` for none).
 pub trait Actor: Sized + 'static {
-    /// The service's name in logs and `msg stats`.
+    /// As [`Service::NAME`].
     const NAME: &'static str;
 
-    /// How many actions may wait for the actor, across its restarts; a full queue drops the
-    /// newest action, logged.
+    /// As [`Service::QUEUE`].
     const QUEUE: usize = 16;
 
-    /// How long an action waits while the service isn't available, before it is refused and its
-    /// attempt fails as `unavailable`.
-    ///
-    /// Every action waits except a `no_wait` command, which is refused at once. Ten seconds cover
-    /// a start and a quick restart of a daemon.
+    /// As [`Service::WAIT`].
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// Where the service finds its backends, kept across restarts.
+    /// As [`Service::Config`].
     type Config: Send + 'static;
 
-    /// What the service publishes: [`Default`] until the first run publishes, and the last state
-    /// stays while the service is unavailable.
+    /// As [`Service::State`].
     type State: Clone + PartialEq + Default + Send + Sync + 'static;
 
     /// What the windows wish for, joined across them.
@@ -110,17 +105,14 @@ pub trait Actor: Sized + 'static {
     /// The answer to a [`Query`](Self::Query).
     type Answer: Clone + PartialEq + Send + Sync + 'static;
 
-    /// The service's error, whose [`Recover`] classification decides what follows a failure.
+    /// As [`Service::Error`].
     type Error: StdError + Recover + 'static;
 
     /// Registers the action handlers, one per action type ([`Handlers::action`]). The default
     /// registers none.
     fn handlers(_handlers: &mut Handlers<Self>) {}
 
-    /// Connects to the backends and reads the first state into `ctx`. The runtime publishes what
-    /// `ctx` holds, starts the work, and marks the service available once both are done.
-    ///
-    /// Runs on the services thread, as a handler does; it may await, and a stop cuts it short.
+    /// As [`Service::start`].
     ///
     /// # Errors
     ///
@@ -137,19 +129,18 @@ pub trait Actor: Sized + 'static {
     /// again after any start, stop or update of a work item changed the state, until the work
     /// settles (at most 8 times in a row, then a warning). Items are matched by kind, name and
     /// key: a new one starts, a gone one stops, and a kept one takes its new params in place.
-    /// Keep it a plain function of its inputs, quick and without side effects, that never reads
-    /// the clock: a deadline comes from the state ([`Work`]).
+    /// It is a plain function of its inputs, quick and without side effects, that never reads
+    /// the clock: a deadline comes from the state.
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>;
 
     /// [`work_for`](Self::work_for) for the needs as the runtime holds them, which a service
-    /// that takes them ([`Needs`]) shares instead of copying.
+    /// that takes [`Needs`] shares instead of copying. The runtime calls this one.
     fn work_for_needs(&self, needs: &Needs<Self>) -> Work<Self> {
         self.work_for(&needs.demand)
     }
 
-    /// When a run that ended as unavailable starts again, if
-    /// [`wait_for_backend`](Self::wait_for_backend) isn't to say: [`RetryWhen::backoff`], which
-    /// leaves it to that.
+    /// When a run that ended as unavailable starts again. [`RetryWhen::backoff`], the default,
+    /// leaves it to [`wait_for_backend`](Self::wait_for_backend).
     fn retry_when(_config: &Self::Config, _cause: &Self::Error) -> RetryWhen {
         RetryWhen::backoff()
     }
@@ -158,8 +149,7 @@ pub trait Actor: Sized + 'static {
     /// [`Recovery::Unavailable`](crate::Recovery::Unavailable) is back: its D-Bus name has an
     /// owner, its socket exists. `cause` is the error that ended the run, so a service with
     /// several backends waits for the one that was missing. The default resolves at once, so a
-    /// service that can't watch its backend tries again after a backoff: at once, then after
-    /// 500 ms, doubling up to 30 s.
+    /// service that can't watch its backend restarts as [`RetryWhen::backoff`] says.
     ///
     /// The runtime restarts the service when it resolves, so it must resolve at once when the
     /// backend is already back: subscribe to the change before checking the current state, or a
@@ -198,9 +188,10 @@ impl<W: Default, A> Default for Demand<W, A> {
 /// [`Demand`] of actor `S`.
 pub type DemandOf<S> = Demand<<S as Actor>::Wants, <S as Actor>::Query>;
 
-/// What an actor publishes: its state, and the answers to the live queries. Both are shared, so
-/// a snapshot is cheap to clone: a reader clones it and lets go of the watch's borrow before it
-/// works with it, since the actor's next publish waits for that borrow.
+/// What an actor publishes: its state, the answers to the live queries and why a query failed.
+///
+/// All three are shared, so a snapshot is cheap to clone: a reader clones it and lets go of the
+/// watch's borrow before it works with it, since the actor's next publish waits for that borrow.
 #[derive(Debug)]
 pub struct Snapshot<T, A, R> {
     /// The state.

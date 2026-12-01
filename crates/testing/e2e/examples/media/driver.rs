@@ -559,7 +559,8 @@ fn own_entries(programs: &[String], applications: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The curated desktop of the run: twelve ordinary applications and the system's icon themes.
+/// The curated desktop of the run: the applications of `tools/media/applications` and the
+/// system's icon themes.
 fn desktop(inner: &Inner, home: &Path, data: &Path) -> Result<(), String> {
     let work = &inner.work;
     let applications = repo_root().join("tools/media/applications");
@@ -906,8 +907,8 @@ impl Desktop<'_> {
     }
 
     /// Three tiled windows, as the shell is meant to be used: a terminal on the left, the editor
-    /// and the file manager stacked on the right. The tour has a terminal on the left that runs
-    /// the shells and the editor on the right.
+    /// and the file manager stacked on the right. The tour has the terminal that runs the shells,
+    /// the editor and the music player side by side.
     fn windows_up(&self) -> Result<(), String> {
         let work = &self.inner.work;
         if self.inner.tour {

@@ -130,7 +130,8 @@ struct Inner {
 /// One registered service on the UI thread.
 struct Entry {
     life: Lifecycle,
-    /// The current run's number: what a run that ended still tells is dropped.
+    /// The current run's number: what an earlier run tells once a newer one has started is
+    /// dropped.
     run: u64,
     live: Option<Box<dyn Live>>,
     /// The windows' uses of the service's globals.
@@ -481,8 +482,9 @@ impl Services {
         }
     }
 
-    /// Handles what the services thread told of the service at `service`'s run `run`. An event
-    /// comes back as a delivery for the windows, after the latest state is shown.
+    /// Handles what the services thread told of run `run` of the service at `service`; what an
+    /// earlier run tells once a newer one has started is dropped. An event comes back as a
+    /// delivery for the windows, after the latest state is shown.
     pub(crate) fn update(&self, service: usize, run: u64, update: Update) -> Option<Delivery> {
         if self.script(service).is_some() {
             self.0.scripts.update(run, &update);
@@ -1527,8 +1529,9 @@ impl Services {
         }
     }
 
-    /// Begins the attempt of `action` called with `values`, when it has one: its key, and what
-    /// became of the call. A bound a service waits within starts counting.
+    /// Begins the attempt of `action` called with `values`, when it has one or feeds another's:
+    /// its key, and what became of the call; `None` for an action without. A call that doesn't
+    /// join one in flight arms the wait timer ([`arm_wait`](Self::arm_wait)).
     fn begin_attempt(
         &self,
         service: usize,
@@ -1609,8 +1612,8 @@ impl Services {
         }
     }
 
-    /// Starts the timer that ends the calls waiting for the service past its bound, for the
-    /// first one that does.
+    /// Sets the timer that ends the calls waiting for the service past its bound to the first one
+    /// that does, or stops it when none waits.
     fn arm_wait(&self, service: usize) {
         let entries = self.0.entries.borrow();
         let Some(entry) = entries.get(service) else {
@@ -1651,8 +1654,8 @@ impl Services {
         self.arm_wait(service);
     }
 
-    /// Each global's service as `msg status` shows it: the globals of the services that run or
-    /// are wanted, in registration order.
+    /// Each global as `msg status` shows it: the globals of the services that run or are wanted, in
+    /// registration order, then the config's script globals.
     pub(crate) fn status(&self) -> Vec<ipc::Service> {
         let now = Instant::now();
         let ago = |at: Option<Instant>| {
@@ -1938,7 +1941,7 @@ struct Counts {
     apply_max_ns: u64,
     /// When the availability last changed.
     since: Option<Instant>,
-    /// Runs that failed, each of which the supervisor restarts or waits to restart.
+    /// How often the availability turned unavailable; a repeat of the failure counts once.
     restarts: u32,
     /// Whether the last availability was a failure, so a repeated one counts once.
     failed: bool,
@@ -2248,7 +2251,7 @@ fn function_handler(
 }
 
 /// A function's attempt: worked out at once from the state the windows show, as the function's
-/// answer is, so the binding runs again at every new state.
+/// answer is; a function over the state runs its binding again at every new state.
 fn function_attempt_handler(
     instance: &ComponentInstance,
     definition: &Rc<Definition>,

@@ -100,7 +100,7 @@ struct DeviceScenario {
     trusted: Option<bool>,
     #[serde(default)]
     connected: bool,
-    /// Whether BlueZ has it from the start; paired ones it always has.
+    /// Whether BlueZ has it from the start; paired and connected ones it always has.
     #[serde(default)]
     known: bool,
     /// Whether it answers; out of range, connecting and pairing time out.

@@ -1,9 +1,9 @@
 //! IPC calls whose handler answered later (`Ipc.defer`): which calls wait, whose window deferred
 //! each, and the answer once it comes. UI thread only.
 //!
-//! A deferral ends by an answer (`Ipc.reply`, `Ipc.fail`), by its window going away, or by its
-//! client leaving. Nothing here blocks: the IPC server holds the connection, and this holds the
-//! way back to it.
+//! A deferral ends by an answer (`Ipc.reply`, `Ipc.fail`), by its window going away, by its client
+//! leaving, or because the call it belongs to failed. Nothing here blocks: the IPC server holds the
+//! connection, and this holds the way back to it.
 
 use std::{
     cell::RefCell,
@@ -84,8 +84,8 @@ impl Deferrals {
         id
     }
 
-    /// Hands the way back to the client to call `id`, which is answered at once when its answer
-    /// came already.
+    /// Gives call `id` the way back to its client, and answers it at once when its answer came
+    /// first. An `id` that isn't waiting drops `pending` unanswered.
     pub(crate) fn attach(&self, id: i64, pending: Pending) {
         let early = {
             let mut state = self.0.borrow_mut();
@@ -124,8 +124,8 @@ impl Deferrals {
         pending.send(response);
     }
 
-    /// Stops waiting for `id` without answering: its client left, or another window's deferral of
-    /// the same call won.
+    /// Stops waiting for `id` without answering: its client left, its call failed, or another
+    /// deferral of the same call came first.
     pub(crate) fn forget(&self, id: i64) {
         self.0.borrow_mut().waiting.remove(&id);
     }
@@ -137,7 +137,8 @@ impl Deferrals {
     }
 }
 
-/// A window's deferrals; dropping it answers the calls it deferred with an error.
+/// A window's deferrals; dropping it answers the calls it deferred, once handed their client's
+/// way back ([`Deferrals::attach`]), with an error.
 #[derive(Debug)]
 pub(crate) struct Scope {
     id: u64,

@@ -1,6 +1,6 @@
-//! The config's own state, shared between its windows. The properties of a `State` global the
-//! config exports are the same in every window and keep their values across reloads; those of a
-//! `Saved` global also across restarts, in `$XDG_STATE_HOME/atria/saved.json`.
+//! The config's own state, shared between its windows. The `in-out` properties of a `State` global
+//! the config exports are the same in every window and keep their values across reloads; those of
+//! a `Saved` global also across restarts, in `$XDG_STATE_HOME/atria/saved.json`.
 //!
 //! Each property has one common property, and every window's copy is linked to it with
 //! `Property::link_two_way` when the window is created, as the service globals are. A write in
@@ -182,7 +182,8 @@ fn schedule_save(inner: &Rc<Inner>) {
     }
 }
 
-/// `Saved`'s values as the file's JSON; values JSON can't hold are left out, and so is nothing.
+/// `Saved`'s values as the file's JSON, with the file's values no window has claimed yet; a value
+/// JSON can't hold is left out. `None`, logged, when serializing fails.
 fn saved_json(inner: &Inner) -> Option<String> {
     let mut object = serde_json::Map::new();
     // values from the file no window has claimed yet stay in it

@@ -1,13 +1,14 @@
 //! A fake logind on the system bus, as far as a greeter's power actions go: its manager answers
 //! `CanPowerOff`, `CanReboot`, `CanSuspend`, and `CanHibernate` from the scenario, and logs
 //! `PowerOff`, `Reboot`, `Suspend`, and `Hibernate` without doing anything. It also knows one
-//! session, session `1`, which `GetSessionByPID` and `GetSession` answer for any process: what the polkit agent
-//! asks to register itself. `headless-fakes logind sleep|wake` sends the manager's
+//! session, session `1`, which `GetSessionByPID` and `GetSession` answer for any process: what the
+//! polkit agent asks to register itself. `headless-fakes logind sleep|wake` sends the manager's
 //! `PrepareForSleep` as a suspend and a resume do. `Inhibit` hands out a descriptor, and
 //! `headless-fakes logind suspend` waits until the delay inhibitors of sleep are released, at most
-//! the scenario's delay, and prints `inhibitors released` or `the delay ran out`. The manager's `BlockInhibited` is the `what` of the `block` inhibitors held
-//! (`sleep:idle`), announced with `PropertiesChanged` as they come and go, and `ListInhibitors`
-//! lists them all: what a config's idle inhibition reads. `headless-fakes logind holders [WHAT WHO
+//! the scenario's delay, and prints `inhibitors released` or `the delay ran out`. The manager's
+//! `BlockInhibited` is the `what` of the `block` and `hidden` inhibitors held (`sleep:idle`),
+//! announced with `PropertiesChanged` as they come and go, and `ListInhibitors` lists all but the
+//! `hidden` ones: what a config's idle inhibition reads. `headless-fakes logind holders [WHAT WHO
 //! WHY MODE]…` takes those inhibitors in place of every one held, with none to release them.
 //!
 //! The services' tests serve the same fake on their own bus with [`Logind`]: it also has a second

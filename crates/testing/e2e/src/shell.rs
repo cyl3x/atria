@@ -156,7 +156,8 @@ impl ShellBuilder {
         self
     }
 
-    /// Starts the shell and waits until its IPC answers and its config is loaded.
+    /// As [`Shell::start`]; with [`config_may_fail`](Self::config_may_fail) it doesn't wait for the
+    /// config.
     pub fn start(self) -> Shell {
         Shell::launch(&self)
     }

@@ -400,7 +400,7 @@ pub(crate) fn tail(text: &str, lines: usize) -> String {
     kept
 }
 
-/// The text between the last `from` of a line and the number after its last `elapsed_ms=`.
+/// The text before the last `elapsed_ms=` of a line, and the number after it.
 fn elapsed_ms(line: &str) -> Option<(&str, u64)> {
     let at = line.rfind("elapsed_ms=")?;
     let digits: String = line

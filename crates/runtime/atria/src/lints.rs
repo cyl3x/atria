@@ -6,7 +6,7 @@
 //!
 //! The walk touches these compiler types, which a Slint upgrade may change: `object_tree`'s
 //! `Document`, `Component`, `Element`, `BindingExpression` and `PropertyAnimation`;
-//! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`; and
+//! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`;
 //! `diagnostics`' `SourceLocation`; and `parser`'s `syntax_nodes::PropertyAnimation`.
 
 use std::{

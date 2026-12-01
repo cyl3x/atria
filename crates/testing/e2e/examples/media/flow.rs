@@ -20,8 +20,8 @@ pub(crate) struct Flow {
     /// sway on a render node; the stills stay on the software renderer.
     #[serde(default = "default_gpu")]
     pub(crate) gpu: bool,
-    /// How many times faster than written the recordings run: every wait, glide, dwell and typing
-    /// pause divides by it. Stills and the shell's own animations keep their time.
+    /// How many times faster than written the recordings run. Stills and the shell's own
+    /// animations keep their time.
     #[serde(default = "default_pace")]
     pub(crate) pace: f64,
     /// A plain colour (`#rrggbb`) the session's wallpaper draws instead of the picture, for a shell
@@ -314,8 +314,8 @@ pub(crate) enum Step {
     },
     /// Puts a text on the clipboard.
     Copy(String),
-    /// Runs a program when the most recent notification's button `key` is pressed, as the script
-    /// that sent the notification would (`notify-send` waits for the button and prints its key).
+    /// Runs a program when a notification's button `key` is pressed, as the script that sent the
+    /// notification would (`notify-send` waits for the button and prints its key).
     WhenAction(String, Vec<String>),
     Record,
     Stop,
