@@ -1,17 +1,18 @@
-//! The [`Bluetooth`] service, an actor: it follows BlueZ's name and, while the windows need them,
-//! its adapters and devices through the property mirror, and publishes the state made of what it
-//! holds. What costs work (following the objects, discovery, the pairing agent, rfkill) is
-//! declared by [`work_for`](atria_core::actor::Actor::work_for) from what the windows read and
-//! place.
+//! The [`Bluetooth`] service: BlueZ's adapters and devices, discovery and the pairing agent. It
+//! follows the objects through the property mirror only while the windows need them.
 //!
 //! **What holds the actor up:** the user's operations on an adapter or device go out on calls of
-//! their own, ordered per target ([`Ctx::spawn_in`]), so none of them waits for BlueZ's answer,
-//! and pairing waits for the agent's question on a call of its own. Discovery's calls go out on
-//! a `JoinSet` the actor polls, so that ending discovery can wait for one that is still
-//! starting. The start, the hold that follows the objects (`GetManagedObjects`), the agent's
-//! registration, and an action that names an object while nothing follows them (it reads the
-//! objects once) run on the actor, each call bounded by the 5 s timeout; ending discovery waits
-//! at most 500 ms for BlueZ.
+//! their own, ordered per target ([`Ctx::spawn_in`]), so none of them waits for BlueZ's answer.
+//! Pairing waits for the agent's question on a call of its own, and discovery's calls go out on a
+//! `JoinSet`, so that ending discovery can wait for one that is still starting. These run on the
+//! actor, each call bounded by the 5 s timeout, so actions and signals wait for them:
+//!
+//! - the start;
+//! - the hold that follows the objects (`GetManagedObjects`);
+//! - the agent's registration;
+//! - an action that names an object while nothing follows them, which reads the objects once.
+//!
+//! Ending discovery waits at most 500 ms for BlueZ.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
@@ -24,8 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::error_chain;
 use atria_dbus::{Bus, Changes, Mirror, Name, Owners};
 use tokio::sync::{mpsc, oneshot};
@@ -89,9 +89,8 @@ impl Backends {
     }
 }
 
-/// What the service keeps across its runs: its backends, and the number of the last pairing
-/// question, so that ids don't repeat. A clone shares that number, so the runs a clone starts
-/// don't repeat ids either.
+/// The service's backends and the number of the last pairing question. A clone shares that
+/// number, so the runs a clone starts don't repeat ids.
 #[derive(Debug, Clone)]
 pub struct BluetoothConfig {
     backends: Backends,
@@ -109,10 +108,11 @@ impl BluetoothConfig {
     }
 }
 
-/// What a call to BlueZ is about: calls for one target run in order, and a newer one replaces one
+/// What a call to BlueZ is about. Calls for one target run in order and a newer one replaces one
 /// that waits, so a target ends at the last value asked; calls for different targets run at once.
-/// Different operations on one object are different targets, so a pairing waiting for a question
-/// holds nothing else on the device up.
+///
+/// Different operations on one object are different targets, so a pairing that waits for a
+/// question holds nothing else on the device up.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Lane {
     /// An operation on an adapter.
@@ -121,15 +121,18 @@ pub enum Lane {
     Device(DeviceId, Operation),
 }
 
-/// The bluetooth service. A run connects to the system bus, follows who owns `org.bluez`, and
-/// serves the pairing agent's object. Fails with:
+/// BlueZ's adapters and devices, the discovery of new devices and the pairing agent.
 ///
-/// - [`Error::NoBluez`], [`Error::BluezGone`], and [`Error::NoAdapter`]:
+/// A run connects to the system bus, follows who owns `org.bluez` and serves the pairing agent's
+/// object. BlueZ isn't started through D-Bus activation: systemd starts it when an adapter
+/// appears.
+///
+/// Fails with:
+///
+/// - [`Error::NoBluez`], [`Error::BluezGone`] and [`Error::NoAdapter`]:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until BlueZ runs with an adapter;
 /// - every other error, such as a bus that closes the connection:
 ///   [`Recovery::Retry`](atria_core::Recovery).
-///
-/// BlueZ isn't started through D-Bus activation: systemd starts it when an adapter appears.
 pub struct Bluetooth {
     bus: Bus,
     owners: Owners,
@@ -253,14 +256,32 @@ struct Discovered {
     result: Result<(), Failure<BluetoothFailureReason>>,
 }
 
-#[service(
-    state = BluetoothState,
-    view = BluetoothView,
-    failure = BluetoothFailureReason,
-    activities(BluetoothPairingAgent, BluetoothDiscovery),
-    lane = Lane
-)]
-impl Bluetooth {
+impl Service for Bluetooth {
+    const NAME: &'static str = "bluetooth";
+    type Config = BluetoothConfig;
+    type State = BluetoothState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<BluetoothView>()
+            .failure::<BluetoothFailureReason>()
+            .action(Self::set_powered)
+            .action(Self::set_discoverable)
+            .action(Self::pair)
+            .action(Self::trust)
+            .action(Self::set_alias)
+            .action(Self::set_blocked)
+            .action(Self::set_connected)
+            .action(Self::forget)
+            .action(Self::accept)
+            .action(Self::reject)
+            .action(Self::enter_passkey)
+            .action(Self::enter_pin_code)
+            .activity::<BluetoothPairingAgent>()
+            .activity::<BluetoothDiscovery>();
+    }
+
     async fn start(config: &BluetoothConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let bus = Bus::connect(&config.backends.system_bus)
             .await
@@ -306,37 +327,37 @@ impl Bluetooth {
     }
 
     /// The owners of BlueZ's name, the mirror, the agent's questions and the discovery's calls,
-    /// always, and nothing else without readers: the objects while a counting window reads them
-    /// or an element needs them, rfkill while a window reads it, discovery while it is placed,
-    /// and the agent while it is placed, keyed by BlueZ's owner, which a restarted BlueZ doesn't
-    /// have it registered with.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// always. Without readers nothing else: the objects while a counting window reads them or
+    /// discovery or the agent is placed, rfkill while a window reads it, discovery while it is
+    /// placed, and the agent while it is placed, keyed by BlueZ's owner, which a restarted BlueZ
+    /// doesn't have it registered with.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream(
+        work.events(
             "owners",
             |bluetooth| &mut bluetooth.owners,
             Self::owner_moved,
         )
-        .stream(
+        .events(
             "mirror",
             |bluetooth| &mut bluetooth.mirror,
             Self::mirror_changed,
         )
-        .stream(
+        .events(
             "agent-questions",
             |bluetooth| &mut bluetooth.agent_events,
             Self::agent_event,
         )
-        .stream(
+        .events(
             "discovery-calls",
             |bluetooth| &mut bluetooth.discovery_calls,
             Self::discovery_done,
         );
-        if Self::follows_objects(demand) {
-            work.held("objects", Self::follow_objects, Self::unfollow_objects);
+        if Self::follows_objects(needs) {
+            work.hold("objects", Self::follow_objects, Self::unfollow_objects);
         }
-        if demand.reads(BluetoothView::RFKILL) && self.rfkill.is_some() {
-            work.source(
+        if needs.reads(BluetoothView::RFKILL) && self.rfkill.is_some() {
+            work.poll(
                 "rfkill",
                 |bluetooth: &mut Self, cx: &mut Context<'_>| match bluetooth.rfkill.as_mut() {
                     Some(rfkill) => rfkill.poll_changed(cx),
@@ -345,10 +366,10 @@ impl Bluetooth {
                 Self::rfkill_changed,
             );
         }
-        if demand.placed::<BluetoothDiscovery>().is_some() {
-            work.held("discovery", Self::start_discovery, Self::stop_discovery);
+        if needs.placed::<BluetoothDiscovery>().is_some() {
+            work.hold("discovery", Self::start_discovery, Self::stop_discovery);
         }
-        if demand.placed::<BluetoothPairingAgent>().is_some() {
+        if needs.placed::<BluetoothPairingAgent>().is_some() {
             work.hold_for(
                 "agent",
                 self.bluez.clone(),
@@ -359,47 +380,51 @@ impl Bluetooth {
         work
     }
 
-    async fn wait_for_backend(config: &BluetoothConfig, _cause: &Error) -> Result<(), Error> {
-        let bus = Bus::connect(&config.backends.system_bus)
-            .await
-            .map_err(Error::Bus)?;
-        let mut owners = Owners::follow(&bus, &[Name::Exact(BLUEZ)])
-            .await
-            .map_err(Error::Bus)?;
-        let mut mirror = mirror(&bus);
-        let mut followed: Option<OwnedUniqueName> = None;
-        loop {
-            let owner = owners.owner(BLUEZ).cloned();
-            if owner != followed {
-                if let Some(old) = &followed {
-                    mirror.forget(old.inner());
-                }
-                if let Some(owner) = &owner {
-                    mirror
-                        .manage(owner.inner(), &root(), &names())
-                        .await
-                        .map_err(Error::Bus)?;
-                }
-                followed = owner;
+    fn retry_when(config: &BluetoothConfig, _cause: &Error) -> RetryWhen {
+        RetryWhen::from_future(adapter_appears(config.backends.system_bus.clone()))
+    }
+}
+
+/// Resolves once BlueZ is on the bus at `address` with an adapter.
+async fn adapter_appears(address: String) -> Result<(), Error> {
+    let bus = Bus::connect(&address).await.map_err(Error::Bus)?;
+    let mut owners = Owners::follow(&bus, &[Name::Exact(BLUEZ)])
+        .await
+        .map_err(Error::Bus)?;
+    let mut mirror = mirror(&bus);
+    let mut followed: Option<OwnedUniqueName> = None;
+    loop {
+        let owner = owners.owner(BLUEZ).cloned();
+        if owner != followed {
+            if let Some(old) = &followed {
+                mirror.forget(old.inner());
             }
-            if let Some(owner) = &followed {
-                mirror.settle().await.map_err(Error::Bus)?;
-                if !Objects::read(&mirror, owner.inner()).adapters.is_empty() {
-                    return Ok(());
-                }
+            if let Some(owner) = &owner {
+                mirror
+                    .manage(owner.inner(), &root(), &names())
+                    .await
+                    .map_err(Error::Bus)?;
             }
-            tokio::select! {
-                moved = poll_fn(|cx| owners.poll_changed(cx)) => {
-                    moved.map_err(Error::Bus)?;
-                }
-                changes = poll_fn(|cx| mirror.poll_changed(cx)) => {
-                    changes.map_err(Error::Bus)?;
-                }
+            followed = owner;
+        }
+        if let Some(owner) = &followed {
+            mirror.settle().await.map_err(Error::Bus)?;
+            if !Objects::read(&mirror, owner.inner()).adapters.is_empty() {
+                return Ok(());
+            }
+        }
+        tokio::select! {
+            moved = poll_fn(|cx| owners.poll_changed(cx)) => {
+                moved.map_err(Error::Bus)?;
+            }
+            changes = poll_fn(|cx| mirror.poll_changed(cx)) => {
+                changes.map_err(Error::Bus)?;
             }
         }
     }
+}
 
-    #[action]
+impl Bluetooth {
     async fn set_powered(
         &mut self,
         SetPowered {
@@ -449,7 +474,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn set_discoverable(
         &mut self,
         SetDiscoverable {
@@ -480,7 +504,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn pair(
         &mut self,
         Pair { device_id }: Pair,
@@ -500,7 +523,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn trust(
         &mut self,
         SetTrusted { device_id, trusted }: SetTrusted,
@@ -525,7 +547,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn set_alias(
         &mut self,
         SetAlias { adapter_id, alias }: SetAlias,
@@ -559,7 +580,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn set_blocked(
         &mut self,
         SetBlocked { device_id, blocked }: SetBlocked,
@@ -592,7 +612,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn set_connected(
         &mut self,
         SetConnected {
@@ -635,7 +654,6 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     async fn forget(
         &mut self,
         Forget { device_id: text }: Forget,
@@ -668,14 +686,12 @@ impl Bluetooth {
         Ok(())
     }
 
-    #[action]
     fn accept(&mut self, Accept { request_id: id }: Accept, ctx: &mut Ctx<Self>) {
         if let Some(request) = request_id(&id) {
             self.answer(request, Answer::Accept, ctx);
         }
     }
 
-    #[action]
     fn reject(&mut self, Reject { request_id: id }: Reject, ctx: &mut Ctx<Self>) {
         if let Some(request) = request_id(&id) {
             self.answer(request, Answer::Reject, ctx);
@@ -683,7 +699,6 @@ impl Bluetooth {
     }
 
     /// An answer that isn't a passkey sends nothing, and the question stays open.
-    #[action]
     fn enter_passkey(
         &mut self,
         EnterPasskey {
@@ -699,7 +714,6 @@ impl Bluetooth {
 
     /// A code BlueZ would refuse sends nothing, and the question stays open: a refused code fails
     /// the whole pairing.
-    #[action]
     fn enter_pin_code(
         &mut self,
         EnterPinCode {
@@ -714,12 +728,10 @@ impl Bluetooth {
             self.answer(request, Answer::PinCode(pin_code.expose().to_owned()), ctx);
         }
     }
-}
 
-impl Bluetooth {
     /// Whether the mirror follows BlueZ's objects: a counting window reads what they make, or
     /// discovery and the agent, which need them, are placed.
-    fn follows_objects(demand: &DemandOf<Self>) -> bool {
+    fn follows_objects(needs: &Needs<Self>) -> bool {
         [
             BluetoothView::ADAPTERS,
             BluetoothView::ADAPTER,
@@ -727,9 +739,9 @@ impl Bluetooth {
             BluetoothView::DISCOVERING,
         ]
         .into_iter()
-        .any(|property| demand.reads(property))
-            || demand.placed::<BluetoothDiscovery>().is_some()
-            || demand.placed::<BluetoothPairingAgent>().is_some()
+        .any(|property| needs.reads(property))
+            || needs.placed::<BluetoothDiscovery>().is_some()
+            || needs.placed::<BluetoothPairingAgent>().is_some()
     }
 
     fn connection(&self) -> &Connection {
@@ -1235,7 +1247,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Demand;
     use atria_core::definition::{Demanded, Service as _, check_generated};
     use atria_test_support::PrivateBus;
     use tempfile::TempDir;
@@ -1810,14 +1822,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_follows_the_demand_and_nothing_at_rest() {
+    async fn work_follows_the_needs_and_nothing_at_rest() {
         let bus = PrivateBus::start();
         let mut bluetooth = idle(&bus, &Arc::default()).await;
         let dir = TempDir::new().unwrap();
         let (_kernel, device) = rfkill_socket(&dir);
         let owner = format!("{:?}", bluetooth.bluez);
         let demand = |reads: &[atria_core::definition::PropertyId], discovery, agent| {
-            let mut demand = Demand::default();
+            let mut demand = Needs::<Bluetooth>::default();
             for &property in reads {
                 demand = demand.read(property);
             }
@@ -1864,7 +1876,7 @@ mod tests {
         for (demand, extra) in cases {
             let mut expected: Vec<String> = always.map(str::to_owned).to_vec();
             expected.extend(extra);
-            assert_eq!(bluetooth.work_for(&demand).described(), expected);
+            assert_eq!(bluetooth.work(&demand).described(), expected);
         }
 
         // with a device to read, a window that reads the block follows it
@@ -1873,12 +1885,12 @@ mod tests {
         expected.push("rfkill".to_owned());
         assert_eq!(
             bluetooth
-                .work_for(&demand(&[BluetoothView::RFKILL], false, false))
+                .work(&demand(&[BluetoothView::RFKILL], false, false))
                 .described(),
             expected
         );
         assert_eq!(
-            bluetooth.work_for(&demand(&[], false, false)).described(),
+            bluetooth.work(&demand(&[], false, false)).described(),
             always
         );
     }
