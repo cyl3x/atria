@@ -1832,7 +1832,7 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
                 ("foot", "shell", A)
             );
             assert!(shell.focused && shell.fullscreen && !shell.minimized);
-            assert!(shell.workspace.0.is_empty());
+            assert_eq!(shell.workspace.0, "");
             assert_eq!(state.windows[1].id.0, "id-2");
 
             running
@@ -1896,9 +1896,7 @@ async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_t
     LocalSet::new()
         .run_until(async {
             let (_dir, fake, mut running) = rig(&everything()).await;
-            running
-                .commands
-                .send(Command::WantCompositorWorkspaces(true));
+            running.commands.send(Command::WantWorkspaces(true));
             fake.bound(Proto::Workspaces).await;
             fake.bound(Proto::ExtToplevels).await;
             fake.bound(Proto::Outputs).await;
@@ -1928,7 +1926,7 @@ async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_t
 
             running
                 .commands
-                .send(Command::CompositorActivateWorkspace("w2".into()));
+                .send(Command::ActivateWorkspace(WorkspaceId("w2".into())));
             let seen = fake
                 .seen_until(|seen| seen.contains(&Seen::Request("workspace.commit")))
                 .await;

@@ -16,8 +16,7 @@ pub struct ToplevelId(pub String);
 
 /// A workspace's identifier: `ext-workspace-v1`'s `id`, or, where the compositor sends none, a
 /// made-up one (`ws-` and a number) that holds while the workspaces are bound.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Shape)]
-#[shape(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WorkspaceId(pub String);
 
 /// One window.
@@ -64,7 +63,7 @@ pub struct ToplevelsState {
 }
 
 /// One workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workspace {
     /// The workspace's identifier: the compositor's own, or a made-up one where it sends none.
     pub id: WorkspaceId,
@@ -73,9 +72,6 @@ pub struct Workspace {
     /// The first coordinate `ext-workspace-v1` gives it, `None` where it has none.
     pub number: Option<i32>,
     /// The name of the first output of the workspace's group, such as `HDMI-A-1`.
-    #[shape(
-        has_doc = "Whether `output` is known: the workspace belongs to a group that has an output."
-    )]
     pub output: Option<String>,
     /// Whether the workspace is the one shown (on its output, where each has its own).
     pub active: bool,

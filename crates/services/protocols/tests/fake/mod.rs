@@ -30,7 +30,6 @@ use atria_protocols::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use atria_protocols::view::gamma::{self, GammaLease, GammaView};
 use atria_protocols::view::outputs::{self, OutputsView};
 use atria_protocols::view::toplevels::{self, ToplevelsView};
-use atria_protocols::view::workspaces::{self, WorkspacesView};
 use atria_protocols::{
     CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, InputMethodPolicy,
     InputMethodState, OutputChange, OutputId, OutputsState, Protocols, ProtocolsConfig,
@@ -286,11 +285,10 @@ impl<T: Send + 'static> Drop for Fake<T> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Command {
     WantToplevels(bool),
+    /// `Compositor.workspaces` read, or not.
     WantWorkspaces(bool),
     /// `Compositor.windows` read, or not.
     WantCompositorWindows(bool),
-    /// `Compositor.workspaces` read, or not.
-    WantCompositorWorkspaces(bool),
     WantOutputs(bool),
     WantClipboard(bool),
     WantClipboardHistory(bool),
@@ -344,7 +342,6 @@ pub(crate) enum Command {
         id: String,
         fullscreen: bool,
     },
-    CompositorActivateWorkspace(String),
     CompositorMoveToWorkspace {
         window: String,
         workspace: String,
@@ -384,7 +381,6 @@ struct Wanting {
     toplevels: bool,
     workspaces: bool,
     compositor_windows: bool,
-    compositor_workspaces: bool,
     outputs: bool,
     clipboard: bool,
     history: bool,
@@ -402,9 +398,8 @@ impl Wanting {
         let mut wants = Wants::default();
         for (wanted, property) in [
             (self.toplevels, ToplevelsView::TOPLEVELS),
-            (self.workspaces, WorkspacesView::WORKSPACES),
+            (self.workspaces, CompositorView::WORKSPACES),
             (self.compositor_windows, CompositorView::WINDOWS),
-            (self.compositor_workspaces, CompositorView::WORKSPACES),
             (self.outputs, OutputsView::HEADS),
             (self.clipboard, ClipboardView::SELECTION),
             (self.still, CaptureView::STILL),
@@ -500,7 +495,6 @@ impl Commands {
             Command::WantToplevels(on) => wanting.toplevels = on,
             Command::WantWorkspaces(on) => wanting.workspaces = on,
             Command::WantCompositorWindows(on) => wanting.compositor_windows = on,
-            Command::WantCompositorWorkspaces(on) => wanting.compositor_workspaces = on,
             Command::WantOutputs(on) => wanting.outputs = on,
             Command::WantClipboard(on) => wanting.clipboard = on,
             Command::WantClipboardHistory(on) => wanting.history = on,
@@ -545,7 +539,9 @@ impl Commands {
                 minimized,
             }),
             Command::ActivateWorkspace(workspace_id) => {
-                mailbox.act(workspaces::Activate { workspace_id });
+                mailbox.act(atria_compositor::ActivateWorkspace {
+                    workspace_id: workspace_id.0,
+                });
             }
             Command::CompositorActivate(window_id) => {
                 mailbox.act(atria_compositor::Activate { window_id });
@@ -564,9 +560,6 @@ impl Commands {
                     window_id: id,
                     fullscreen,
                 });
-            }
-            Command::CompositorActivateWorkspace(workspace_id) => {
-                mailbox.act(atria_compositor::ActivateWorkspace { workspace_id });
             }
             Command::CompositorMoveToWorkspace { window, workspace } => {
                 mailbox.act(atria_compositor::MoveToWorkspace {

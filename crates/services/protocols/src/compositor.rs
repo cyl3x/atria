@@ -339,7 +339,7 @@ mod tests {
             vec![workspace("1", None, true)],
             Vec::new(),
         ));
-        assert!(shown.keyboard_layouts.is_empty());
+        assert_eq!(shown.keyboard_layouts, []);
         assert_eq!(view(&shown).keyboard_layout, None);
         let state = ProtocolsState {
             compositor: Arc::new(shown),

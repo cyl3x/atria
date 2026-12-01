@@ -337,12 +337,6 @@ after `current`, and the first one when `current` isn't there.
 | `pure callback sort-tray-menu-entry(items: [TrayMenuEntry], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-tray-menu-entry(items: [TrayMenuEntry], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-tray-menu-entry(items: [TrayMenuEntry], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
-| `pure callback count-workspace(items: [Workspace], conditions: [ListCondition]) -> int` | How many `Workspace` rows of `items` meet every condition. |
-| `pure callback filter-workspace(items: [Workspace], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
-| `pure callback find-workspace(items: [Workspace], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
-| `pure callback sort-workspace(items: [Workspace], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
-| `pure callback distinct-workspace(items: [Workspace], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
-| `pure callback aggregate-workspace(items: [Workspace], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure function equals(field: string, value: string) -> ListCondition` | `field` equals `value`. |
 | `pure function differs(field: string, value: string) -> ListCondition` | `field` differs from `value`. |
 | `pure function less(field: string, value: string) -> ListCondition` | `field` is less than `value`. |

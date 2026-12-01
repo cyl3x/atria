@@ -18,7 +18,6 @@ import { Notifications } from "@atria/notifications.slint";
 import { Power, PowerChargeState } from "@atria/power.slint";
 import { Toplevels } from "@atria/toplevels.slint";
 import { Tray, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
-import { Workspaces } from "@atria/workspaces.slint";
 import { Caption, Glyph, Label, ShellWindow, TextButton } from "widgets.slint";
 import { Theme } from "theme.slint";
 import { State } from "state.slint";
@@ -183,7 +182,7 @@ export component Bar inherits ShellWindow {
     }
 
     // whether workspaces of another output exist: the sign of a second output, without asking for the outputs
-    property <bool> several-outputs: Lists.filter-workspace(Workspaces.workspaces, [Lists.equals("output", Screen.name)]).length < Workspaces.workspaces.length;
+    property <bool> several-outputs: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]).length < Compositor.workspaces.length;
 
     // the windows on this output, in the compositor's order
     property <[int]> windows: Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("output", Screen.name)]);
@@ -197,10 +196,10 @@ export component Bar inherits ShellWindow {
 
         Label { text: "atria"; font-weight: 700; }
 
-        for index in Lists.filter-workspace(Workspaces.workspaces, [Lists.equals("output", Screen.name)]): TextButton {
-            text: Workspaces.workspaces[index].name;
-            active: Workspaces.workspaces[index].active;
-            clicked => { Workspaces.activate(Workspaces.workspaces[index].id); }
+        for index in Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]): TextButton {
+            text: Compositor.workspaces[index].name;
+            active: Compositor.workspaces[index].visible;
+            clicked => { Compositor.activate-workspace(Compositor.workspaces[index].id); }
         }
 
         for index in root.windows: TextButton {

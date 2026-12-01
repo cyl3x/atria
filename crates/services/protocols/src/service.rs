@@ -39,7 +39,6 @@ use crate::view::gamma::{self, GammaLease, GammaView};
 use crate::view::input_method::{self, InputMethodKeyboard, InputMethodView};
 use crate::view::outputs::{self, OutputsView};
 use crate::view::toplevels::{self, ToplevelsView};
-use crate::view::workspaces::{self, WorkspacesView};
 
 /// The socket of the compositor this process runs under: `$WAYLAND_DISPLAY`, relative to
 /// `$XDG_RUNTIME_DIR` unless it is an absolute path. `None` when either is unset.
@@ -222,13 +221,10 @@ impl Service for Protocols {
             .action(Self::close)
             .action(Self::set_minimized);
         surface
-            .global::<WorkspacesView>()
-            .action(Self::activate_workspace);
-        surface
             .global::<CompositorView>()
             .action(Self::activate_window)
             .action(Self::close_window)
-            .action(Self::activate_workspace_of_compositor)
+            .action(Self::activate_workspace)
             .action(Self::move_to_workspace)
             .action(Self::set_floating)
             .action(Self::set_window_fullscreen)
@@ -380,14 +376,6 @@ impl Protocols {
         )
     }
 
-    fn activate_workspace(
-        &mut self,
-        action: workspaces::Activate,
-        ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        self.send(&Command::ActivateWorkspace(action.workspace_id), ctx)
-    }
-
     fn activate_window(&mut self, action: Activate, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::Activate(ToplevelId(action.window_id)), ctx)
     }
@@ -396,7 +384,7 @@ impl Protocols {
         self.send(&Command::Close(ToplevelId(action.window_id)), ctx)
     }
 
-    fn activate_workspace_of_compositor(
+    fn activate_workspace(
         &mut self,
         action: ActivateWorkspace,
         ctx: &mut Ctx<Self>,
@@ -731,8 +719,7 @@ impl Protocols {
                     .iter()
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
-            workspaces: needs.reads(WorkspacesView::WORKSPACES)
-                || needs.reads(CompositorView::WORKSPACES),
+            workspaces: needs.reads(CompositorView::WORKSPACES),
             outputs: needs.reads(OutputsView::HEADS)
                 || needs.reads(CompositorView::WORKSPACES)
                 || self.outputs_held,
@@ -1010,7 +997,7 @@ mod tests {
         );
         for read in [
             ToplevelsView::TOPLEVELS,
-            WorkspacesView::WORKSPACES,
+            CompositorView::WORKSPACES,
             OutputsView::HEADS,
             ClipboardView::SELECTION,
             CaptureView::STILL,
@@ -1240,6 +1227,6 @@ mod tests {
         let joined = definition.demand(&demanded, &mut |error| panic!("{error}"));
         assert!(joined.reads(ToplevelsView::TOPLEVELS));
         assert!(joined.reads(CaptureView::STILL));
-        assert!(!joined.reads(WorkspacesView::WORKSPACES));
+        assert!(!joined.reads(CompositorView::WORKSPACES));
     }
 }

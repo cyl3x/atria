@@ -8,7 +8,6 @@ pub mod gamma;
 pub mod input_method;
 pub mod outputs;
 pub mod toplevels;
-pub mod workspaces;
 
 use atria_core::UnavailableReason;
 

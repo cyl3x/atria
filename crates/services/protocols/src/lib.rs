@@ -125,4 +125,3 @@ pub use view::gamma::{GammaLease, GammaView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};
 pub use view::outputs::{OutputHead, OutputMode, OutputsView};
 pub use view::toplevels::ToplevelsView;
-pub use view::workspaces::WorkspacesView;

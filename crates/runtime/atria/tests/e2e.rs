@@ -404,7 +404,6 @@ fn a_guard_on_a_protocol_globals_availability_holds_and_the_data_read_inside_it_
     let shell = Shell::start(SHELL, repo("examples/features/protocol-availability"));
     let probe = shell.window("test-protocol-availability");
     expect(&probe).to_be_shown();
-    expect(probe.id("workspaces")).to_have_text("workspaces available");
     // the read inside the guard wants the list, and the windows listed are the ones of the session
     expect(probe.id("toplevels")).to_be_visible();
     eventually("the list inside the guard to count", || {

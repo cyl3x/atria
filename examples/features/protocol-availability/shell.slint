@@ -8,7 +8,6 @@
 
 import { LayerWindow } from "@atria/lib.slint";
 import { Toplevels } from "@atria/toplevels.slint";
-import { Workspaces } from "@atria/workspaces.slint";
 import { Palette } from "std-widgets.slint";
 
 export component Probe inherits LayerWindow {
@@ -25,13 +24,6 @@ export component Probe inherits LayerWindow {
             accessible-role: text;
             accessible-id: "toplevels";
             accessible-label: "windows: " + Toplevels.toplevels.length;
-        }
-        if Workspaces.available: Text {
-            text: "workspaces available";
-            color: Palette.foreground;
-            accessible-role: text;
-            accessible-id: "workspaces";
-            accessible-label: "workspaces available";
         }
     }
 }

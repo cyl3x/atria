@@ -381,11 +381,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`DragContent`](DragContent.md): What a drag carries that a program can take: a text, the absolute paths of files, or both.
 - [`DragData`](DragData.md): What a `data-transfer` carries, for the drops a `DropArea` takes and the drags a `DragArea` offers.
 
-## workspaces.slint
-
-- [`Workspace`](Workspace.md): One workspace.
-- [`Workspaces`](Workspaces.md): The workspaces the compositor lists, on any compositor with `ext-workspace-v1`, from the protocols service.
-
 ## Elements for a `Logic` window
 
 These elements must work while no layer window is shown, so a config places them in a `Logic` window.
