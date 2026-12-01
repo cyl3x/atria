@@ -19,8 +19,8 @@ use std::process::Command as Process;
 use std::time::{Duration, SystemTime};
 
 use atria_audio::{
-    Audio, AudioConfig, AudioProfilesView, AudioState, Device, DeviceBus, DeviceId, DeviceKind,
-    SetMuted, SetProfile, SetVolume, SinkChanged, SinkMuteChanged, Use, UseKind,
+    Audio, AudioConfig, AudioState, AudioView, Device, DeviceBus, DeviceId, DeviceKind, SetMuted,
+    SetProfile, SetVolume, SinkChanged, SinkMuteChanged, Use, UseKind,
 };
 use atria_core::actor::{ActionType, Demand};
 use atria_core::spawn_blocking;
@@ -379,7 +379,7 @@ async fn private_pipewire_has_no_cards_to_list() {
 
         running
             .mailbox
-            .demand(Demand::default().read(AudioProfilesView::CARDS));
+            .demand(Demand::default().read(AudioView::CARDS));
         running.mailbox.act(SetProfile {
             card_id: "bluez_card.AA_BB_CC_DD_EE_FF".into(),
             profile_id: "headset-head-unit".into(),

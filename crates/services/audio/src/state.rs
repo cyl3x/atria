@@ -117,7 +117,7 @@ impl AudioState {
 #[shape(name = "AudioProfile")]
 pub struct CardProfile {
     /// The profile's name, such as `a2dp-sink`, `headset-head-unit` or `off`, which
-    /// `AudioProfiles.set-profile` takes.
+    /// `Audio.set-profile` takes.
     #[shape(rename = "id")]
     pub name: String,
     /// Such as `High Fidelity Playback (A2DP Sink)`.
@@ -130,10 +130,10 @@ pub struct CardProfile {
 
 /// A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Shape)]
-#[shape(name = "AudioProfileCard")]
+#[shape(name = "AudioCard")]
 pub struct Card {
     /// The device's `device.name`, such as `bluez_card.AA_BB_CC_DD_EE_FF`, which
-    /// `AudioProfiles.set-profile` takes.
+    /// `Audio.set-profile` takes.
     #[shape(rename = "id")]
     pub name: String,
     /// The device's `device.description`, else its name.
