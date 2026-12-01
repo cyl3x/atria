@@ -11,17 +11,17 @@
 //!   or with the run, whichever comes first; a file is read on the blocking pool after a check
 //!   that it is a regular file. A tick or a change that finds the previous read running waits for
 //!   it; `Sources.refresh` and a change of a watched file read once more when it ends.
-//! - **Failures** are logged at `warn`, once for each reason a source fails with; its value stays. A command that isn't there
-//!   waits for a refresh, a file that isn't there for its name to appear, a followed command that
+//! - **Failures** are logged at `warn`, once for each reason a source fails with; its value
+//!   stays. A command that isn't there waits for a refresh, a file that isn't there for its name to appear, a followed command that
 //!   ends starts again after a backoff, and a read that failed another way is tried again after
 //!   one (500 ms, doubling up to 30 s).
 
 use std::collections::HashMap;
+use std::future::{Future, ready};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, ProcessEvent, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, ProcessEvent, Service, Surface, Work};
 use atria_core::{EntryChange, FileEvent, FileWatch, FileWatchError, Process, Recover, Recovery};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -81,29 +81,36 @@ pub struct Sources {
     home: String,
 }
 
-#[service(
-    state = SourcesState,
-    view = SourcesView,
-    queries(Output)
-)]
-impl Sources {
-    fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+impl Service for Sources {
+    const NAME: &'static str = "sources";
+    type Config = ();
+    type State = SourcesState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<SourcesView>()
+            .action(Self::refresh)
+            .query::<Output>();
+    }
+
+    fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Error>> {
         ctx.publish(SourcesState);
-        Ok(Self {
+        ready(Ok(Self {
             home: std::env::var("HOME").unwrap_or_default(),
             ..Self::default()
-        })
+        }))
     }
 
     /// Each source asked about is held, with what its kind needs: a process for a followed
     /// command, a timer for an interval that isn't parked. The watches of files are one source,
     /// and a retry timer waits for the earliest failed read.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if self.rows.values().any(|row| row.watch.is_some()) {
-            work.source("files", Self::poll_watches, Self::watched);
+            work.poll("files", Self::poll_watches, Self::watched);
         }
-        for ask in demand.queries::<Output>() {
+        for ask in needs.queries::<Output>() {
             let spec = &ask.source;
             work.hold_for("source", spec.clone(), Self::begin, Self::end);
             let row = self.rows.get(spec);
@@ -129,8 +136,9 @@ impl Sources {
         );
         work
     }
+}
 
-    #[action]
+impl Sources {
     fn refresh(&mut self, Refresh { source }: Refresh, ctx: &mut Ctx<Self>) {
         let Some(row) = self.rows.get_mut(&source) else {
             return;
@@ -145,9 +153,7 @@ impl Sources {
         row.parked = false;
         self.read(&source, ctx);
     }
-}
 
-impl Sources {
     /// A source is asked about: its row is made and its first read starts, once its watch is
     /// placed, so a change in between isn't missed. A source with nothing to read isn't started.
     fn begin(&mut self, spec: &Spec, ctx: &mut Ctx<Self>) {
@@ -427,8 +433,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::{AnyQuery, Demanded, Service as _, Value, Wants, check_generated};
+    use atria_core::definition::{Demanded, Service as _, Value, check_generated};
 
     use super::*;
     use crate::source::Interval;
@@ -444,18 +449,10 @@ mod tests {
         }
     }
 
-    fn asking(sources: &[&Spec]) -> DemandOf<Sources> {
-        Demand {
-            wants: Wants::default(),
-            queries: sources
-                .iter()
-                .map(|source| {
-                    AnyQuery::new(Output {
-                        source: (*source).clone(),
-                    })
-                })
-                .collect(),
-        }
+    fn asking(sources: &[&Spec]) -> Needs<Sources> {
+        sources.iter().fold(Needs::default(), |needs, source| {
+            needs.query(output(source))
+        })
     }
 
     fn output(source: &Spec) -> Output {
@@ -504,7 +501,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_rows() {
+    async fn work_is_a_table_of_needs_and_rows() {
         let (mut sources, mut ctx) = started().await;
         let command = spec("echo 1");
         let nothing = spec("");
@@ -537,8 +534,8 @@ mod tests {
                 ],
             ),
         ];
-        for (demand, expected) in cases {
-            assert_eq!(sources.work_for(&demand).described(), expected);
+        for (needs, expected) in cases {
+            assert_eq!(sources.work(&needs).described(), expected);
         }
 
         // a source whose command isn't there waits for a refresh: its timer is gone
@@ -550,7 +547,7 @@ mod tests {
             },
         );
         assert_eq!(
-            sources.work_for(&asking(&[&ticking])).described(),
+            sources.work(&asking(&[&ticking])).described(),
             vec![held(&ticking)]
         );
         // a source that ended for good starts again under a new key, and a failed read has a retry
@@ -562,9 +559,9 @@ mod tests {
                 ..Row::default()
             },
         );
-        ctx.set_demand(asking(&[&followed]));
+        ctx.set_needs(&asking(&[&followed]));
         assert_eq!(
-            sources.work_for(&asking(&[&followed])).described(),
+            sources.work(&asking(&[&followed])).described(),
             vec![
                 held(&followed),
                 format!("follower[({followed:?}, 3)](process)"),
@@ -598,30 +595,27 @@ mod tests {
             watch: true,
             ..spec("")
         };
-        ctx.set_demand(asking(&[&watched]));
+        ctx.set_needs(&asking(&[&watched]));
         assert!(
             !sources
-                .work_for(&asking(&[]))
+                .work(&asking(&[]))
                 .described()
                 .contains(&"files".to_owned())
         );
         sources.begin(&watched, &mut ctx);
         assert_eq!(
-            sources.work_for(&asking(&[])).described(),
+            sources.work(&asking(&[])).described(),
             vec!["files".to_owned()]
         );
         sources.end(&watched, &mut ctx);
-        assert_eq!(
-            sources.work_for(&asking(&[])).described(),
-            Vec::<String>::new()
-        );
+        assert_eq!(sources.work(&asking(&[])).described(), Vec::<String>::new());
     }
 
     #[tokio::test]
     async fn a_source_is_starting_when_asked_and_has_its_value_once_read() {
         let (mut sources, mut ctx) = started().await;
         let echo = spec("echo ' 5 '");
-        ctx.set_demand(asking(&[&echo]));
+        ctx.set_needs(&asking(&[&echo]));
         sources.begin(&echo, &mut ctx);
         assert!(
             ctx.answer_of(&output(&echo)).is_none(),
@@ -637,7 +631,7 @@ mod tests {
     async fn the_result_of_a_read_that_was_ended_is_dropped() {
         let (mut sources, mut ctx) = started().await;
         let slow = spec("sleep 60; echo late");
-        ctx.set_demand(asking(&[&slow]));
+        ctx.set_needs(&asking(&[&slow]));
         sources.begin(&slow, &mut ctx);
         // the source leaves while its command runs, and comes back before the old read's
         // result: the new row is the new read's
@@ -662,7 +656,7 @@ mod tests {
         let runs = dir.path().join("runs");
         let (mut sources, mut ctx) = started().await;
         let counting = spec(&format!("echo run >> {}; echo ok", runs.display()));
-        ctx.set_demand(asking(&[&counting]));
+        ctx.set_needs(&asking(&[&counting]));
         sources.begin(&counting, &mut ctx);
         sources.refresh(
             Refresh {
@@ -687,7 +681,7 @@ mod tests {
             follow: true,
             ..spec("atria-no-such-command")
         };
-        ctx.set_demand(asking(&[&followed]));
+        ctx.set_needs(&asking(&[&followed]));
         sources.begin(&followed, &mut ctx);
         let refresh = || Refresh {
             source: followed.clone(),
@@ -722,7 +716,7 @@ mod tests {
             file: file.display().to_string(),
             ..spec("")
         };
-        ctx.set_demand(asking(&[&reading]));
+        ctx.set_needs(&asking(&[&reading]));
         sources.begin(&reading, &mut ctx);
         Ctx::settle(&mut sources, &mut ctx).await.unwrap();
         let text = |ctx: &Ctx<Sources>| ctx.answer_of(&output(&reading)).map(|o| o.text.clone());
@@ -773,7 +767,7 @@ mod tests {
     async fn a_source_with_nothing_to_read_has_no_row_and_no_answer() {
         let (mut sources, mut ctx) = started().await;
         let nothing = spec("");
-        ctx.set_demand(asking(&[&nothing]));
+        ctx.set_needs(&asking(&[&nothing]));
         sources.begin(&nothing, &mut ctx);
         assert!(sources.rows.is_empty());
         assert!(ctx.answer_of(&output(&nothing)).is_none());
