@@ -238,7 +238,7 @@ fn work(&self, needs: &Needs<Self>) -> Work<Self> {
 
 | Item | Runs | Handler |
 |---|---|---|
-| `events(name, \|s\| &mut s.field, h)` | each item of a `PollNext` field: a channel, `JoinSet`, `Mirror`, `Owners`, a `Streamed` foreign `Stream`, or an `Option` of one, which waits while `None` | `h(&mut self, item, ctx)` |
+| `events(name, \|s\| &mut s.field, h)` | each item of a `PollNext` field: a channel, `JoinSet`, `Mirror`, `Owners`, `FileWatch`, a `Streamed` foreign `Stream`, or an `Option` of one, which waits while `None` | `h(&mut self, item, ctx)` |
 | `poll(name, \|s, cx\| …, h)` | each `Ready` of a poll function over more than one field; it keeps its waker in the actor's state, and a future made inside it loses its waker | `h(&mut self, item, ctx)` |
 | `every(name, period, h)` | at each multiple of `period`, the first at once; a new period in place | `h(&mut self, ctx)` |
 | `every_with(name, period, params, h)` | as `every`; new params at the next tick | `h(&mut self, &params, ctx)` |

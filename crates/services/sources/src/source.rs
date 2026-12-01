@@ -4,9 +4,8 @@ use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use atria_core::actor::PollNext;
 use atria_core::definition::{Shape, Value};

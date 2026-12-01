@@ -50,14 +50,15 @@ impl<S: Actor> Debug for Work<S> {
 /// what [`Work::events`] follows.
 ///
 /// `Ready(None)` says nothing is there: an empty [`JoinSet`], which waits until a handler changes
-/// the actor, after which the runtime polls it again. For a channel it says every sender is
-/// gone ([`CLOSED_ENDS`](Self::CLOSED_ENDS)).
+/// the actor, after which the runtime polls it again. For a channel or a [`Streamed`] stream it
+/// says the source has ended ([`CLOSED_ENDS`](Self::CLOSED_ENDS)).
 pub trait PollNext {
     /// What it yields.
     type Item;
 
     /// Whether `Ready(None)` ends the run (as [`Recovery::Retry`](crate::Recovery::Retry), with a
-    /// warning): the source is a channel whose senders are gone, so nothing will ever come.
+    /// warning): the source has ended (a channel whose senders are gone, a [`Streamed`] stream
+    /// that finished), so nothing will ever come.
     const CLOSED_ENDS: bool = false;
 
     /// The next item, or `Pending` with `cx`'s waker kept in `self` until one comes.
@@ -104,15 +105,12 @@ impl<C: PollNext> PollNext for Option<C> {
     }
 }
 
-/// A [`futures_core::Stream`] as a [`PollNext`] field, for a type that isn't ours to implement it
-/// on: a zbus signal stream, or one a shell author makes. A finished stream ends the run, as a
-/// channel does.
+/// A [`futures_core::Stream`] of a type the crate can't implement [`PollNext`] on, such as zbus's
+/// `SignalStream<'static>`, as a field: `signals: Streamed<SignalStream<'static>>`. A stream type
+/// of the crate's own implements [`PollNext`] itself.
 ///
-/// ```ignore
-/// struct Changes { signals: Streamed<SettingChangedStream> }
-///
-/// work.events("changes", |s| &mut s.signals, Self::changed);
-/// ```
+/// Its end is final and ends the run, as a channel's does; a set that empties and refills is a
+/// [`JoinSet`].
 #[derive(Debug)]
 pub struct Streamed<S>(pub S);
 
@@ -167,9 +165,10 @@ impl<S: Actor> Work<S> {
 
     /// Something that yields items, polled through `poll`: `handler` takes each.
     ///
+    /// It is for a poll over more than one field, such as the first ready one of many watches.
+    ///
     /// **The waker lives in the source.** `poll` is called anew at every wake and must keep
-    /// `cx`'s waker in the actor's state, as `poll_recv`, a property mirror's `poll_changed` or
-    /// `FileWatch::poll_event` do. A future made and dropped inside `poll` (`Notify::notified`,
+    /// `cx`'s waker in the actor's state, as `poll_recv` or `FileWatch::poll_event` do. A future made and dropped inside `poll` (`Notify::notified`,
     /// `watch::Receiver::changed`, a `Sleep`) takes its waker with it: such a source is
     /// unsupported, as its items then wait until something else wakes the actor. A timer is
     /// [`every`](Self::every) or [`at`](Self::at), and a field that is a [`PollNext`] is
@@ -196,9 +195,10 @@ impl<S: Actor> Work<S> {
 
     /// Follows the [`PollNext`] that `field` finds in the actor: `handler` takes each item.
     ///
-    /// A channel from another thread, a [`JoinSet`], a [`Streamed`] stream or an `Option` of one.
-    /// `handler` runs on the actor when an item comes. A channel whose senders are all gone ends
-    /// the run, which starts again after a backoff: nothing would come.
+    /// A channel from another thread, a [`JoinSet`], a [`FileWatch`](crate::FileWatch), a
+    /// [`Streamed`] stream or an `Option` of one. `handler` runs on the actor when an item comes.
+    /// A source that has ended ([`PollNext::CLOSED_ENDS`]) ends the run, which starts again after
+    /// a backoff.
     pub fn events<C, H, M>(
         &mut self,
         name: &'static str,
@@ -760,8 +760,8 @@ where
         match self.ready.take() {
             Some(Next::Item(item)) => self.handler.call(actor, item, ctx),
             Some(Next::Closed) => {
-                warn!(item = self.name, "every sender is gone, so the run ends");
-                ctx.end_run(format!("every sender of `{}` is gone", self.name));
+                warn!(item = self.name, "the source ended, so the run ends");
+                ctx.end_run(format!("`{}` ended, so nothing more can come", self.name));
                 Box::pin(async { Ok(()) })
             }
             None => Box::pin(async { Ok(()) }),

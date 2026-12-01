@@ -2372,7 +2372,7 @@ async fn a_stream_over_a_channel_without_senders_ends_the_run_as_a_retry() {
             failed,
             Availability::Unavailable {
                 reason: UnavailableReason::Restarting,
-                detail: "every sender of `events` is gone".to_owned(),
+                detail: "`events` ended, so nothing more can come".to_owned(),
             }
         );
         running.shutdown().await;
