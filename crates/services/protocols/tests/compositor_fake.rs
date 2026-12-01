@@ -124,6 +124,9 @@ struct Compositor {
     ext_lists: Vec<ExtForeignToplevelListV1>,
     wlr_managers: Vec<ZwlrForeignToplevelManagerV1>,
     workspace_managers: Vec<ExtWorkspaceManagerV1>,
+    /// Windows the compositor announces as soon as a client binds the window managers: an
+    /// identifier, an application id and a title.
+    preload: Vec<(String, String, String)>,
     notifiers: Vec<ExtIdleNotifierV1>,
     notifications: Vec<(u32, ExtIdleNotificationV1)>,
 }
@@ -512,13 +515,16 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
 impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for State {
     fn bind(
         state: &mut Self,
-        _handle: &DisplayHandle,
+        handle: &DisplayHandle,
         _client: &Client,
         resource: New<ZwlrForeignToplevelManagerV1>,
         (): &(),
         init: &mut DataInit<'_, Self>,
     ) {
         state.inner.wlr_managers.push(init.init(resource, ()));
+        for (identifier, app_id, title) in std::mem::take(&mut state.inner.preload) {
+            state.window(handle, &identifier, &app_id, &title, &[]);
+        }
     }
 }
 
@@ -1988,17 +1994,15 @@ async fn a_window_action_with_no_reader_binds_the_windows_until_it_reaches_the_w
     LocalSet::new()
         .run_until(async {
             let (_dir, fake, running) = rig(&everything()).await;
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-1".into(), "foot".into(), "shell".into())];
+            });
             // nothing reads the windows: a key binding's call
             running
                 .commands
                 .send(Command::Activate(atria_protocols::ToplevelId(
                     "id-1".into(),
                 )));
-            fake.bound(Proto::ExtToplevels).await;
-            fake.bound(Proto::WlrToplevels).await;
-            fake.call(|state, handle| {
-                state.window(handle, "id-1", "foot", "shell", &[]);
-            });
             fake.saw("wlr_handle.activate").await;
             // the windows are let go again
             fake.unbound(Proto::WlrToplevels).await;
@@ -2012,16 +2016,16 @@ async fn actions_in_a_burst_with_no_reader_all_reach_the_window_in_order() {
     LocalSet::new()
         .run_until(async {
             let (_dir, fake, running) = rig(&everything()).await;
+
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-1".into(), "foot".into(), "shell".into())];
+            });
             let id = || atria_protocols::ToplevelId("id-1".into());
             running.commands.send(Command::SetMinimized {
                 id: id(),
                 minimized: false,
             });
             running.commands.send(Command::Activate(id()));
-            fake.bound(Proto::WlrToplevels).await;
-            fake.call(|state, handle| {
-                state.window(handle, "id-1", "foot", "shell", &[]);
-            });
             fake.saw("wlr_handle.activate").await;
             let requests: Vec<_> = fake
                 .seen()
@@ -2034,6 +2038,30 @@ async fn actions_in_a_burst_with_no_reader_all_reach_the_window_in_order() {
                 requests,
                 ["wlr_handle.unset_minimized", "wlr_handle.activate"].map(Seen::Request)
             );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_action_on_a_target_nobody_lists_doesnt_hold_back_the_next() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-2".into(), "foot".into(), "shell".into())];
+            });
+            let id = |id: &str| atria_protocols::ToplevelId(id.into());
+            let began = std::time::Instant::now();
+            // a window that closed, then a listed one
+            running.commands.send(Command::Close(id("nobody")));
+            running.commands.send(Command::Activate(id("id-2")));
+            fake.saw("wlr_handle.activate").await;
+            assert!(
+                began.elapsed() < Duration::from_millis(500),
+                "the unknown target is dropped once the windows are in, not after the wait"
+            );
+            assert!(!fake.seen().contains(&Seen::Request("wlr_handle.close")));
             running.shutdown().await;
         })
         .await;
@@ -2068,9 +2096,8 @@ async fn an_action_for_a_window_nobody_lists_is_given_up_on() {
             running
                 .commands
                 .send(Command::Close(atria_protocols::ToplevelId("nobody".into())));
-            fake.bound(Proto::WlrToplevels).await;
-            // the windows are let go once the wait ran out, and nothing was sent
-            fake.unbound(Proto::WlrToplevels).await;
+            // the windows are let go as soon as they are in, and nothing was sent
+            fake.saw("wlr_manager.stop").await;
             assert!(!fake.seen().contains(&Seen::Request("wlr_handle.close")));
             running.shutdown().await;
         })

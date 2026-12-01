@@ -358,7 +358,7 @@ impl Wayland {
         while let Some((command, due)) = waiting.next() {
             if self.client.target_known(&command) {
                 self.client.command(&command);
-            } else if now < due {
+            } else if now < due && !self.client.settled_for(&command) {
                 self.client.waiting.push((command, due));
                 self.client.waiting.extend(waiting);
                 return;
@@ -680,6 +680,15 @@ impl Client {
             | Command::SetFullscreen { id, .. } => self.knows_toplevel(id),
             Command::ActivateWorkspace(id) => self.knows_workspace(id),
             _ => true,
+        }
+    }
+
+    /// Whether the protocol `command` acts through has sent what it had, so that a target not
+    /// known by now never will be.
+    fn settled_for(&self, command: &Command) -> bool {
+        match command {
+            Command::ActivateWorkspace(_) => self.workspaces_settled(),
+            _ => self.toplevels_settled(),
         }
     }
 

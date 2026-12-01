@@ -24,6 +24,8 @@ pub(super) struct LiveWorkspaces {
     groups: HashMap<ObjectId, ExtWorkspaceGroupHandleV1>,
     book: workspaces::Book<ObjectId>,
     commit_pending: bool,
+    /// Whether the first batch of the manager arrived, or there is no manager to send one.
+    pub(super) settled: bool,
 }
 
 impl Client {
@@ -31,6 +33,7 @@ impl Client {
         let manager = self.globals.bind(&self.qh, 1..=1, ()).ok();
         debug!(manager = manager.is_some(), "watching workspaces");
         self.workspaces = Some(LiveWorkspaces {
+            settled: manager.is_none(),
             manager,
             ..LiveWorkspaces::default()
         });
@@ -70,6 +73,10 @@ impl Client {
         {
             manager.commit();
         }
+    }
+
+    pub(super) fn workspaces_settled(&self) -> bool {
+        self.workspaces.as_ref().is_some_and(|live| live.settled)
     }
 
     pub(super) fn knows_workspace(&self, id: &WorkspaceId) -> bool {
@@ -128,7 +135,12 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Client {
                 None => workspace.destroy(),
             },
             // the batch of changes since the last `done` is complete
-            ext_workspace_manager_v1::Event::Done => state.refresh_workspaces(),
+            ext_workspace_manager_v1::Event::Done => {
+                if let Some(live) = &mut state.workspaces {
+                    live.settled = true;
+                }
+                state.refresh_workspaces();
+            }
             _ => {}
         }
     }

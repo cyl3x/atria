@@ -85,6 +85,8 @@ pub struct ShellBuilder {
     protocols: Option<atria_protocols::ProtocolsConfig>,
     /// The configs of the services that can serve `Compositor`, registered by `build`.
     compositor: CompositorServices,
+    /// Whether `register_compositor` ran: a config given after it replaces the registered one.
+    compositor_registered: bool,
     renderer: Renderer,
 }
 
@@ -213,7 +215,7 @@ impl ShellBuilder {
     where
         S::Config: Clone,
     {
-        if self.compositor.take(&config, true).is_some() {
+        if !self.compositor_registered && self.compositor.take(&config, true).is_some() {
             return self;
         }
         if let Err(problem) = self.registry.replace::<S>(config) {
@@ -258,6 +260,7 @@ impl ShellBuilder {
     /// Registers the services of `compositor`, the one that serves the session with
     /// `Compositor`.
     fn register_compositor(&mut self) {
+        self.compositor_registered = true;
         let services = std::mem::take(&mut self.compositor);
         let serving = services.serving();
         let alone = |definition: atria_core::definition::Definition| {
@@ -493,6 +496,7 @@ impl Shell {
             lock: None,
             protocols: None,
             compositor: CompositorServices::default(),
+            compositor_registered: false,
             renderer: Renderer::default(),
         }
     }
@@ -2082,6 +2086,22 @@ mod tests {
             .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
             .build();
         assert!(replaced.is_ok());
+    }
+
+    #[test]
+    fn a_compositor_config_replaced_after_the_library_was_asked_for_replaces_the_registered_one() {
+        let mut builder = Shell::builder();
+        // the library registers the compositor services, whose slots are empty afterwards
+        let _library = builder.library_files();
+        let shell = builder
+            .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .replace::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::new(
+                "/nonexistent/wayland-0",
+                InputMethodPolicy::Off,
+            ))
+            .build();
+        let shell = shell.expect("registered once");
+        assert_eq!(declaring_compositor(&shell).len(), 1);
     }
 
     #[test]

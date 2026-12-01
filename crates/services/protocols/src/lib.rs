@@ -14,7 +14,7 @@
 //!
 //! | Protocol | Bound while |
 //! |---|---|
-//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for its target (up to 2 s) |
+//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for the windows to arrive (a target not in them is dropped then; 2 s at most) |
 //! | workspaces | `Compositor.workspaces` is read, or `activate-workspace` waits for its target |
 //! | outputs | `Outputs.heads` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
