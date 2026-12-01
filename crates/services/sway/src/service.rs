@@ -10,7 +10,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::Context;
 
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
@@ -173,11 +172,7 @@ impl Service for Sway {
     /// calls `windows-of` or `front-of`, and followed while one does.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.poll(
-            "events",
-            |sway: &mut Self, cx: &mut Context<'_>| sway.events.poll_frame(cx),
-            Self::event,
-        );
+        work.events("events", |sway| &mut sway.events, Self::event);
         if needs.reads(CompositorView::WINDOWS) || needs.reads(SwayView::SCRATCHPAD) {
             work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }
