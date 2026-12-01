@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::convert::Infallible;
+use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::{PropertyId, service};
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
+use atria_core::definition::PropertyId;
 use tokio::time::Instant;
 use tracing::{debug, warn};
 
@@ -79,7 +80,7 @@ struct Busy {
 }
 
 /// The system service. A run has nothing to connect to: it publishes at once, and reads only what
-/// the demand names, each part on the blocking pool, since some hwmon drivers ask their hardware
+/// the windows need, each part on the blocking pool, since some hwmon drivers ask their hardware
 /// and a process scan reads a file per process.
 #[derive(Debug)]
 pub struct System {
@@ -92,7 +93,7 @@ pub struct System {
     cpu_history: VecDeque<f64>,
     /// The used share of memory of the last samples.
     memory_history: VecDeque<f64>,
-    /// The sensors the selectors matched; it outlives the demand, so that a later one finds the
+    /// The sensors the selectors matched; it outlives the need, so that a later one finds the
     /// sensors again with what this one learned of the slow ones.
     selection: Option<Selection>,
     /// The selectors changed: the next read finds the sensors again.
@@ -128,22 +129,33 @@ type UsageRead = (
 );
 
 /// The shortest rate any of `fields` is read at.
-fn shortest(demand: &DemandOf<System>, fields: &[PropertyId]) -> Option<Duration> {
+fn shortest(needs: &Needs<System>, fields: &[PropertyId]) -> Option<Duration> {
     fields
         .iter()
-        .filter_map(|field| demand.rate(*field))
+        .filter_map(|field| needs.rate(*field))
         .min()
         .map(|rate| rate.min(LONGEST))
 }
 
-#[service(
-    state = SystemState,
-    view = SystemView,
-    failure = SystemFailureReason,
-    queries(Sensors, Disk)
-)]
-impl System {
-    fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for System {
+    const NAME: &'static str = "system";
+    type Config = Backends;
+    type State = SystemState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<SystemView>()
+            .failure::<SystemFailureReason>()
+            .action(Self::signal)
+            .query::<Sensors>()
+            .query::<Disk>();
+    }
+
+    fn start(
+        backends: &Backends,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         // a procfs file never waits, so the one read at the start doesn't hold the runtime
         let host_name = std::fs::read_to_string(backends.proc.join("sys/kernel/hostname"))
             .map(|name| name.trim().to_owned())
@@ -152,7 +164,7 @@ impl System {
             host_name,
             ..SystemState::default()
         });
-        Ok(Self {
+        ready(Ok(Self {
             backends: backends.clone(),
             uid: rustix::process::getuid().as_raw(),
             last_cpu: None,
@@ -163,20 +175,20 @@ impl System {
             sampler: None,
             busy: Busy::default(),
             unreadable: BTreeSet::new(),
-        })
+        }))
     }
 
     /// One timer for each part that is read: usage at the shortest rate of its four properties,
     /// the sensors at that rate too (every 3 s without usage) for all the selectors asked, and
     /// the processes at the shortest rate of the two lists. Nothing without a reader.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        let usage = shortest(demand, &USAGE);
+        let usage = shortest(needs, &USAGE);
         if let Some(rate) = usage {
             work.every("usage", rate, Self::sample_usage)
                 .on_stop(Self::stop_usage);
         }
-        let selectors = selectors(demand);
+        let selectors = selectors(needs);
         if !selectors.is_empty() {
             // a new set is a new item, which reads at once
             work.every_for(
@@ -187,20 +199,21 @@ impl System {
             )
             .on_stop(Self::stop_sensors);
         }
-        let paths = disk_paths(demand);
+        let paths = disk_paths(needs);
         if !paths.is_empty() {
             // a new set is a new item, which reads at once
             work.every_for("disks", paths, DISKS_EVERY, Self::sample_disks);
         }
-        if let Some(rate) = shortest(demand, &PROCESS_LISTS) {
+        if let Some(rate) = shortest(needs, &PROCESS_LISTS) {
             work.every("processes", rate, Self::sample_processes)
                 .on_stop(Self::stop_processes);
         }
         work
     }
+}
 
+impl System {
     /// Sends `signal` to the process, if it's still running and the user owns it.
-    #[action]
     fn signal(
         &mut self,
         Signal {
@@ -224,9 +237,7 @@ impl System {
         );
         Ok(())
     }
-}
 
-impl System {
     fn sample_usage(&mut self, ctx: &mut Ctx<Self>) {
         if std::mem::replace(&mut self.busy.usage, true) {
             return;
@@ -238,7 +249,7 @@ impl System {
     fn usage_read(&mut self, read: UsageRead, ctx: &mut Ctx<Self>) {
         self.busy.usage = false;
         // a result that comes after the last reader left would fill what was just emptied
-        if shortest(ctx.demand(), &USAGE).is_none() {
+        if shortest(ctx.needs(), &USAGE).is_none() {
             return;
         }
         let (cpu, memory, load, uptime) = read;
@@ -300,7 +311,7 @@ impl System {
         let selectors = selectors.clone();
         let selection = self.selection.take();
         let reselect = std::mem::take(&mut self.reselect);
-        let interval = shortest(ctx.demand(), &USAGE).unwrap_or(SENSORS_EVERY);
+        let interval = shortest(ctx.needs(), &USAGE).unwrap_or(SENSORS_EVERY);
         ctx.spawn_blocking(
             move || {
                 let (selection, readings) =
@@ -337,7 +348,7 @@ impl System {
             );
         }
         // the selectors changed while this pass ran, and the tick of the new set found it busy
-        let asked = self::selectors(ctx.demand());
+        let asked = self::selectors(ctx.needs());
         if !asked.is_empty() && asked != selectors {
             self.sample_sensors(&asked, ctx);
         }
@@ -387,7 +398,7 @@ impl System {
             done.insert(query.path);
         }
         // the paths changed while this pass ran, and the tick of the new set found it busy
-        let asked = disk_paths(ctx.demand());
+        let asked = disk_paths(ctx.needs());
         if !asked.is_empty() && asked != done {
             self.sample_disks(&asked, ctx);
         }
@@ -425,7 +436,7 @@ impl System {
     fn processes_read(&mut self, read: (Sampler, Option<Ranked>), ctx: &mut Ctx<Self>) {
         self.busy.processes = false;
         // a sampler kept past the last reader would compare with a sample from long ago
-        if shortest(ctx.demand(), &PROCESS_LISTS).is_none() {
+        if shortest(ctx.needs(), &PROCESS_LISTS).is_none() {
             return;
         }
         let (sampler, ranked) = read;
@@ -461,16 +472,16 @@ impl System {
 }
 
 /// The selectors the windows ask with, each once.
-fn selectors(demand: &DemandOf<System>) -> BTreeSet<String> {
-    demand
+fn selectors(needs: &Needs<System>) -> BTreeSet<String> {
+    needs
         .queries::<Sensors>()
         .map(|ask| ask.selector.clone())
         .collect()
 }
 
 /// The paths the windows ask the disk of, each once.
-fn disk_paths(demand: &DemandOf<System>) -> BTreeSet<String> {
-    demand
+fn disk_paths(needs: &Needs<System>) -> BTreeSet<String> {
+    needs
         .queries::<Disk>()
         .map(|ask| ask.path.clone())
         .collect()
@@ -542,8 +553,7 @@ mod tests {
     use std::path::Path;
 
     use crate::signal::SignalKind;
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::{AnyQuery, Demanded, Service as _, Value, Wants, check_generated};
+    use atria_core::definition::{Demanded, Service as _, Value, check_generated};
     use inotify::{Inotify, WatchMask};
     use tempfile::TempDir;
 
@@ -588,25 +598,17 @@ mod tests {
         usage: Option<Duration>,
         processes: Option<Duration>,
         selectors: &[&str],
-    ) -> DemandOf<System> {
-        let mut wants = Wants::default();
+    ) -> Needs<System> {
+        let mut needs = Needs::default();
         if let Some(rate) = usage {
-            wants = wants.read(SystemView::CPU, Some(rate));
+            needs = needs.read_every(SystemView::CPU, rate);
         }
         if let Some(rate) = processes {
-            wants = wants.read(SystemView::PROCESSES, Some(rate));
+            needs = needs.read_every(SystemView::PROCESSES, rate);
         }
-        Demand {
-            wants,
-            queries: selectors
-                .iter()
-                .map(|selector| {
-                    AnyQuery::new(Sensors {
-                        selector: (*selector).into(),
-                    })
-                })
-                .collect(),
-        }
+        selectors
+            .iter()
+            .fold(needs, |needs, name| needs.query(selector(name)))
     }
 
     fn selector(selector: &str) -> Sensors {
@@ -622,7 +624,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand() {
+    async fn work_is_a_table_of_needs() {
         let (_dir, backends) = fixture();
         let mut ctx = Ctx::detached();
         let system = System::start(&backends, &mut ctx).await.unwrap();
@@ -649,19 +651,19 @@ mod tests {
                 vec!["usage[()](1s, ())", "sensors[{\"cpu\"}](1s, {\"cpu\"})"],
             ),
         ];
-        for (demand, expected) in cases {
-            assert_eq!(system.work_for(&demand).described(), expected);
+        for (needs, expected) in cases {
+            assert_eq!(system.work(&needs).described(), expected);
         }
     }
 
     #[test]
     fn the_shortest_rate_of_a_sample_s_properties_wins() {
-        let demand = Demand::default()
+        let needs = Needs::default()
             .read_every(SystemView::MEMORY, 5 * SECOND)
             .read_every(SystemView::UPTIME, 2 * SECOND)
             .read_every(SystemView::PROCESSES_BY_MEMORY, 7 * SECOND);
-        assert_eq!(shortest(&demand, &USAGE), Some(2 * SECOND));
-        assert_eq!(shortest(&demand, &PROCESS_LISTS), Some(7 * SECOND));
+        assert_eq!(shortest(&needs, &USAGE), Some(2 * SECOND));
+        assert_eq!(shortest(&needs, &PROCESS_LISTS), Some(7 * SECOND));
     }
 
     #[test]
@@ -687,7 +689,7 @@ mod tests {
         let (_dir, backends) = fixture();
         let mut ctx = Ctx::detached();
         let mut system = System::start(&backends, &mut ctx).await.unwrap();
-        ctx.set_demand(reading(Some(SECOND), None, &[]));
+        ctx.set_needs(&reading(Some(SECOND), None, &[]));
         system.sample_usage(&mut ctx);
         system.sample_usage(&mut ctx);
         Ctx::settle(&mut system, &mut ctx).await.unwrap();
@@ -699,7 +701,7 @@ mod tests {
             "the second tick found the first read running"
         );
 
-        ctx.set_demand(reading(None, None, &[]));
+        ctx.set_needs(&reading(None, None, &[]));
         system.stop_usage(&mut ctx);
         system.sample_usage(&mut ctx);
         Ctx::settle(&mut system, &mut ctx).await.unwrap();
@@ -711,7 +713,7 @@ mod tests {
         let (dir, backends) = fixture();
         let mut ctx = Ctx::detached();
         let mut system = System::start(&backends, &mut ctx).await.unwrap();
-        ctx.set_demand(reading(Some(SECOND), None, &["cpu"]));
+        ctx.set_needs(&reading(Some(SECOND), None, &["cpu"]));
         let cpu = BTreeSet::from(["cpu".to_owned()]);
         system.sample_sensors(&cpu, &mut ctx);
         Ctx::settle(&mut system, &mut ctx).await.unwrap();
@@ -742,12 +744,12 @@ mod tests {
         let (_dir, backends) = fixture();
         let mut ctx = Ctx::detached();
         let mut system = System::start(&backends, &mut ctx).await.unwrap();
-        ctx.set_demand(reading(None, None, &["cpu"]));
+        ctx.set_needs(&reading(None, None, &["cpu"]));
         let cpu = BTreeSet::from(["cpu".to_owned()]);
         system.sample_sensors(&cpu, &mut ctx);
         // the old set stops and the new set's tick finds the pass busy
         system.stop_sensors(&cpu, &mut ctx);
-        ctx.set_demand(reading(None, None, &["cpu", "nvme"]));
+        ctx.set_needs(&reading(None, None, &["cpu", "nvme"]));
         system.sample_sensors(
             &BTreeSet::from(["cpu".to_owned(), "nvme".to_owned()]),
             &mut ctx,
@@ -756,18 +758,12 @@ mod tests {
         assert_eq!(ctx.answer_of(&selector("nvme")).map(Vec::len), Some(1));
     }
 
-    fn disk_demand(paths: &[&str]) -> DemandOf<System> {
-        Demand {
-            wants: Wants::default(),
-            queries: paths
-                .iter()
-                .map(|path| {
-                    AnyQuery::new(Disk {
-                        path: (*path).into(),
-                    })
-                })
-                .collect(),
-        }
+    fn disk_demand(paths: &[&str]) -> Needs<System> {
+        paths.iter().fold(Needs::default(), |needs, path| {
+            needs.query(Disk {
+                path: (*path).into(),
+            })
+        })
     }
 
     #[tokio::test]
@@ -779,7 +775,7 @@ mod tests {
         let paths = disk_paths(&disk_demand(&["/", "/home", "/"]));
         assert_eq!(paths, BTreeSet::from(["/".to_owned(), "/home".to_owned()]));
         assert_eq!(
-            system.work_for(&disk_demand(&["/", "/"])).described(),
+            system.work(&disk_demand(&["/", "/"])).described(),
             vec!["disks[{\"/\"}](30s, {\"/\"})"]
         );
     }
@@ -791,8 +787,8 @@ mod tests {
         let mut system = System::start(&backends, &mut ctx).await.unwrap();
         let here = dir.path().to_str().unwrap().to_owned();
         let gone = dir.path().join("none").to_str().unwrap().to_owned();
-        ctx.set_demand(disk_demand(&[&here, &gone]));
-        let paths = disk_paths(ctx.demand());
+        ctx.set_needs(&disk_demand(&[&here, &gone]));
+        let paths = disk_paths(ctx.needs());
         system.sample_disks(&paths, &mut ctx);
         system.sample_disks(&paths, &mut ctx);
         Ctx::settle(&mut system, &mut ctx).await.unwrap();
