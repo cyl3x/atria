@@ -10,7 +10,7 @@ import { ServiceAvailability } from "availability.slint";
 
 /// One workspace.
 export struct Workspace {
-    /// The workspace's identifier: the compositor's own, or its name where it sends none.
+    /// The workspace's identifier: the compositor's own, or a made-up one where it sends none.
     id: string,
     /// Its name.
     name: string,
@@ -39,8 +39,8 @@ export global Workspaces {
     ///
     /// Kept current only while a counting window reads it.
     in property <[Workspace]> workspaces;
-    /// Asks the compositor to show the workspace. The compositor decides; the list changes when it
-    /// agreed.
+    /// Asks the compositor to show the workspace `workspace-id`. The compositor decides; the list
+    /// changes when it agreed. Does nothing for an `id` that isn't in the list.
     ///
     /// A command.
     callback activate(workspace-id: string);

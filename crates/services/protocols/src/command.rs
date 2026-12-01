@@ -69,8 +69,7 @@ pub(crate) enum Command {
     ReleaseKey(Text),
 }
 
-/// How a call ended that the connection works on beyond the call: what the service tells the
-/// attempt of the action.
+/// How a call ended, as the service tells the attempt of the action.
 pub(crate) type Outcome<R> = Result<(), Failure<R>>;
 
 /// The end of a call that wasn't over when its request was sent.

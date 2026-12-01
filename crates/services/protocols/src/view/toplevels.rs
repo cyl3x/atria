@@ -34,8 +34,8 @@ impl Project<ProtocolsState> for ToplevelsView {
     }
 }
 
-/// Gives the window the keyboard focus, and shows it if it is minimized. Does nothing for a
-/// window that isn't `controllable`.
+/// Gives the window `toplevel-id` the keyboard focus, and shows it if it is minimized. Does
+/// nothing for a window that isn't `controllable`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Activate {
@@ -43,7 +43,7 @@ pub struct Activate {
     pub toplevel_id: ToplevelId,
 }
 
-/// Asks the window to close. Does nothing for a window that isn't `controllable`.
+/// Asks the window `toplevel-id` to close. Does nothing for a window that isn't `controllable`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Close {
@@ -51,7 +51,8 @@ pub struct Close {
     pub toplevel_id: ToplevelId,
 }
 
-/// Minimizes the window, or restores it. Does nothing for a window that isn't `controllable`.
+/// Minimizes the window `toplevel-id`, or restores it. Does nothing for a window that isn't
+/// `controllable`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = toplevel_id)]
 pub struct SetMinimized {

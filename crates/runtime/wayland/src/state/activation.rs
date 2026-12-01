@@ -18,7 +18,8 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
 /// that comes later is dropped.
 const TOKEN_TIMEOUT: Duration = Duration::from_millis(200);
 
-/// How long after a press, key press or touch down its serial still goes into a token request. The
+/// How long after a button press, key press or touch down its serial still goes into a token
+/// request. The
 /// compositor keeps the serials it sent a client for as long as other events don't push them out,
 /// and a request with a serial it no longer has gets a token that activates nothing.
 const PRESS_FRESH: Duration = Duration::from_secs(10);
@@ -30,7 +31,7 @@ pub(super) struct PendingToken {
     done: Box<dyn FnOnce(Option<String>)>,
 }
 
-/// The last press, key press or touch down.
+/// The last button press, key press or touch down.
 pub(super) struct Press {
     pub(super) serial: u32,
     pub(super) at: Instant,

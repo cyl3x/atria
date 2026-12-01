@@ -26,8 +26,8 @@ pub(crate) enum Candidate {
     App(String),
 }
 
-/// Finds and decodes the first of `candidates` that has a file, at `size` pixels, a theme named
-/// `theme` for the names, a theme's directory name. Runs on the blocking pool.
+/// Finds and decodes the first of `candidates` that has a file, at `size` pixels. Names are looked
+/// up in `theme`, a theme's directory name. Blocks on file I/O: call it from the blocking pool.
 pub(crate) fn load_first(
     candidates: &[Candidate],
     size: u32,

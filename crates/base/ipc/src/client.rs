@@ -17,11 +17,12 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 ///
 /// # Errors
 ///
-/// [`Error::NotRunning`] when no instance listens on the display, [`Error::NoRuntimeDir`] when
-/// there's no place to look for one, [`Error::Connect`] when connecting fails otherwise,
-/// [`Error::Exchange`] when sending or receiving fails, [`Error::TimedOut`] when the response
-/// doesn't come in time, and
-/// [`Error::Malformed`] when the response isn't one.
+/// - [`Error::NoRuntimeDir`]: there's no place to look for an instance.
+/// - [`Error::NotRunning`]: no instance listens on the display.
+/// - [`Error::Connect`]: connecting fails otherwise.
+/// - [`Error::Exchange`]: sending or receiving fails.
+/// - [`Error::TimedOut`]: the response doesn't come in time.
+/// - [`Error::Malformed`]: the response isn't a [`Response`].
 pub fn send(request: &Request) -> Result<Response, Error> {
     exchange(
         &Endpoint::from_env().ok_or(Error::NoRuntimeDir)?,
@@ -57,7 +58,7 @@ pub fn send_waiting(
 ///
 /// # Errors
 ///
-/// As [`send`].
+/// As [`send`], except [`Error::NoRuntimeDir`]: the endpoint is given.
 pub fn exchange(
     endpoint: &Endpoint,
     request: &Request,
@@ -115,8 +116,8 @@ pub fn exchange(
     }
 }
 
-/// The directory of the shell on `WAYLAND_DISPLAY`, `$XDG_RUNTIME_DIR/atria/<display>/`, where
-/// its services keep their sockets and markers (the lock's marker, pinentry's socket).
+/// The directory of the shell on `WAYLAND_DISPLAY`, [`Endpoint::dir`], where its services keep
+/// their sockets and markers (the lock's marker, pinentry's socket).
 ///
 /// # Errors
 ///

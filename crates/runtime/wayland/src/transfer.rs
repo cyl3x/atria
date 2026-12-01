@@ -29,7 +29,8 @@ const READ_BUDGET: usize = 64 * 1024;
 /// The most a copy waits for a reader to drain its pipe, in total.
 pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How many writes wait on the loop at once; a request past that gets an empty pipe.
+/// How many writes wait on the loop at once; a request past that gets only what its pipe took at
+/// once.
 const MAX_WRITES: usize = 16;
 
 /// Why a transfer gave up.

@@ -11,7 +11,7 @@ pub struct Backends {
     /// The user's languages, most preferred first, as `de_DE` or `sr_RS@latin`: the names are
     /// taken in the first of them an entry has, then its language alone (`de`).
     pub locales: Vec<String>,
-    /// The current desktops, `OnlyShowIn` and `NotShowIn` are compared with.
+    /// The current desktops that `OnlyShowIn` and `NotShowIn` are compared with.
     pub desktops: Vec<String>,
     /// The directories of `PATH`, where a `TryExec` is looked for.
     pub path: Vec<PathBuf>,
@@ -21,8 +21,8 @@ pub struct Backends {
     pub terminal: Option<String>,
     /// The file the launch counts are kept in; without one they aren't kept.
     pub state_file: Option<PathBuf>,
-    /// The file the starts of a config's own items (`LaunchSearch.record-launch`) are kept in; without
-    /// one they aren't kept.
+    /// The file the starts of a config's own items (`LaunchSearch.record-launch`) are kept in;
+    /// without one they aren't kept.
     pub launches_file: Option<PathBuf>,
 }
 

@@ -117,8 +117,8 @@ impl Dispatch2<WpFractionalScaleV1, State> for ScaleData {
 }
 
 impl State {
-    /// The scale a toplevel's first frame is drawn at: the compositor tells a window's scale only
-    /// after it maps, and not which output it maps on.
+    /// The scale a toplevel's first frame is drawn at, the largest of the outputs' (at least 1):
+    /// the compositor tells a window's scale only after it maps, and not which output it maps on.
     pub(super) fn first_toplevel_scale(&self) -> f64 {
         self.shared
             .outputs

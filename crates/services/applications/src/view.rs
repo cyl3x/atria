@@ -52,18 +52,15 @@ pub struct ApplicationAction {
 /// The applications come from the desktop entries in `$XDG_DATA_HOME/applications` and the
 /// `applications` directory of each of `$XDG_DATA_DIRS`. Entries that are hidden, that aren't for
 /// this desktop (`OnlyShowIn`, `NotShowIn`), whose `TryExec` isn't installed, or that aren't
-/// applications are left out. Nothing is read until a counting window wants the
-/// applications: one that reads `applications` or calls `search` does. The directories are read each time that turns on and followed while it stays
-/// on.
+/// applications are left out. Nothing is read until a counting window wants the applications: one
+/// that reads `applications` or calls `search` does. The directories are read each time that turns
+/// on and followed while it stays on.
 ///
-/// `search` is for a binding over a text field, `Applications.search(field.text, 8)`: it is
-/// answered at once from the list as last read, and asks again when the list changes. It ranks by
-/// how well the text matches and by how often and how lately the user launched an application,
-/// as `LaunchSearch.search` does.
+/// `search` is for a binding over a text field, `Applications.search(field.text, 8)`.
 ///
-/// `entry-for` and `launch` don't need the list: a dock that shows its windows' applications
-/// always asks `Applications.entry-for(window.app-id)` and calls `launch` without wanting every
-/// application in every window.
+/// `entry-for` and `launch` don't need the list: a dock that shows its windows' applications asks
+/// `Applications.entry-for(window.app-id)` and calls `launch` without wanting every application
+/// in every window.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(global = "Applications")]
 pub struct ApplicationsView {
@@ -82,13 +79,14 @@ impl Project<ApplicationsState> for ApplicationsView {
     }
 }
 
-/// Starts an application, or one of its actions, outside the shell's own process so it
-/// outlives a restart, and counts the launch. While no window wants the applications, the one
-/// entry is read for the launch; while one does, the list is used. An `id` that has no entry
-/// is ignored, as is a launch that fails (the log says why). The application gets an
-/// xdg-activation token for the window that called, in `XDG_ACTIVATION_TOKEN`, so the
-/// compositor places its first window where the user was and a running application can raise
-/// its window.
+/// Starts the application `application-id`, an `id` of `Applications.applications`, or its action
+/// `action-id`, an `id` of its `actions` (empty for the application itself). It starts outside the
+/// shell's own process, so it outlives a restart, and the launch is counted. While no window wants
+/// the applications, the one entry is read for the launch; while one does, the list is used. An
+/// `application-id` that has no entry is ignored, as is a launch that fails (the log says why).
+/// The application gets an xdg-activation token for the window that called, in
+/// `XDG_ACTIVATION_TOKEN`, so the compositor places its first window where the user was and a
+/// running application can raise its window.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub struct Launch {
@@ -102,11 +100,14 @@ pub struct Launch {
     pub token: Option<String>,
 }
 
-/// The applications that match `text`, best first. By the title first (an exact match, then a
-/// prefix, then the start of a word), then by the match and the launches, then by the title. Every
-/// word of `text` has to match a name, generic name, keyword, program name or comment (fuzzily:
-/// `ffx` finds Firefox), the name counting most and the comment least; what was launched often and
-/// lately ranks higher. An empty `text` lists all, the most launched first.
+/// The applications that match `text`, best first, at most `limit` of them (0 for all). By the
+/// title first (an exact match, then a prefix, then the start of a word), then by the match and the
+/// launches, then by the title. Every word of `text` has to match a name, generic name, keyword,
+/// program name or comment (fuzzily: `ffx` finds Firefox), the name counting most and the comment
+/// least; what was launched often and lately ranks higher. An empty `text` lists all, the most
+/// launched first.
+///
+/// Answered from the applications as last read.
 #[derive(Debug, Clone, PartialEq, Eq, Query)]
 #[query(answer = Vec<ApplicationEntry>)]
 pub(crate) struct Search {
@@ -116,12 +117,13 @@ pub(crate) struct Search {
     pub limit: i32,
 }
 
-/// The desktop entry of the application whose windows carry `app-id` (a window's `app-id`),
-/// found without the list of applications: the entry named after the id (also in lower case),
-/// else the one whose `StartupWMClass` is the id in any case. An empty `ApplicationEntry`
-/// (empty `id`) while it is looked up, and when there is none, such as for an entry that is
-/// `NoDisplay` or `Hidden`. `launches` is the shell's count.
-/// `Applications.entry-for(window.app-id).name`.
+/// The desktop entry of the application whose windows carry `app-id`, a window's `app-id`, found
+/// without the list of applications: the entry named after the id (also in lower case), else the
+/// one whose `StartupWMClass` is the id in any case. `launches` is the shell's count. An entry with
+/// an empty `id` while it is looked up, and when there is none, such as for an entry that is
+/// `NoDisplay` or `Hidden`.
+///
+/// `Applications.entry-for(window.app-id).name` is the name of a window's application.
 #[derive(Debug, Clone, PartialEq, Eq, Query)]
 #[query(answer = ApplicationEntry)]
 pub struct EntryFor {

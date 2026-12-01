@@ -31,13 +31,9 @@ pub struct AudioDevice {
     pub volume: f32,
     /// Whether it is muted.
     pub muted: bool,
-    /// What it is, from PipeWire's `device.form-factor` and `device.icon-name` and the direction:
-    /// `headphones` for `headphone`; `headset` for `headset`, `hands-free` and `handset`; `hdmi`
-    /// for `tv` or an icon naming `HDMI` or `DisplayPort`; `speaker` for an output of `internal`,
-    /// `speaker`, `hifi`, `car`, `portable` or `computer`, and `microphone` for an input of those
-    /// and of `microphone` and `webcam`. Without a form factor the icon decides (`headphone`,
-    /// `headset`, `speaker`, `microphone` in its name); `other` for the rest, and for a device
-    /// that isn't read: PipeWire tells these only of a device that is read.
+    /// What it is, from PipeWire's form factor, icon name and the direction; `other` when they
+    /// say nothing, and for a device that isn't read: PipeWire tells these only of a device that
+    /// is read.
     pub kind: DeviceKind,
     /// How it is connected, from `device.bus`; `other` when it says nothing or for a device that
     /// isn't read.
@@ -46,8 +42,8 @@ pub struct AudioDevice {
     /// `Icons.icon`; empty when PipeWire gives none or for a device that isn't read.
     pub icon_name: String,
     /// The ports of its sound card that serve it, such as headphones and speakers, in PipeWire's
-    /// order; the ids stay put. Empty for a device that isn't read and for a device without ports, such
-    /// as a Bluetooth sink or a virtual one.
+    /// order; the ids stay put. Empty for a device that isn't read and for a device without ports,
+    /// such as a Bluetooth sink or a virtual one.
     pub ports: Vec<Port>,
 }
 
@@ -86,8 +82,10 @@ pub struct AudioView {
         has_doc = "Whether PipeWire names a default output that exists and whose volume is known."
     )]
     pub sink: Option<AudioDevice>,
-    /// PipeWire's default input, likewise; meaningful while `has-source`.
-    #[view(has_doc = "Whether `source` is known: it is meaningful only while this is true.")]
+    /// PipeWire's default input, a copy of its row of `devices`; meaningful while `has-source`.
+    #[view(
+        has_doc = "Whether PipeWire names a default input that exists and whose volume is known."
+    )]
     pub source: Option<AudioDevice>,
     /// The applications playing, and the applications recording from a microphone or another
     /// source (not a sink's monitor); oldest first.
@@ -106,9 +104,10 @@ impl Project<AudioState> for AudioView {
     }
 }
 
-/// Sets the volume of a device or stream, absolute, as a fraction like `AudioDevice.volume`:
-/// 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their balance. A NaN is ignored,
-/// and so is a node that isn't known. A newer value for a node replaces one that waits.
+/// Sets the volume of the device or stream `node-id` to `volume`, a fraction like
+/// `AudioDevice.volume`: 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their balance.
+/// A `volume` that isn't a number is ignored, and so is a `node-id` that isn't known. A newer value
+/// for a node replaces one that waits.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = node_id)]
 pub struct SetVolume {
@@ -119,8 +118,8 @@ pub struct SetVolume {
     pub volume: f32,
 }
 
-/// Mutes or unmutes a device or stream; the volume stays. A node that isn't known is ignored. A
-/// newer value for a node replaces one that waits.
+/// Mutes or unmutes the device or stream `node-id`; the volume stays. A `node-id` that isn't known
+/// is ignored. A newer value for a node replaces one that waits.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = node_id)]
 pub struct SetMuted {
@@ -131,8 +130,9 @@ pub struct SetMuted {
     pub muted: bool,
 }
 
-/// Chooses a device as the default of its direction, as `wpctl set-default` does; `sink` or
-/// `source` follows once PipeWire has made the change. Ignored for a stream and for a monitor.
+/// Chooses the device `device-id` as the default of its direction, as `wpctl set-default` does;
+/// `sink` or `source` follows once PipeWire has made the change. Ignored for a stream and for a
+/// monitor.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = none)]
 pub struct SetDefault {
@@ -140,11 +140,11 @@ pub struct SetDefault {
     pub device_id: String,
 }
 
-/// Switches a device to one of its ports, such as from the speakers to the headphones, and
-/// PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows once PipeWire
-/// has made the change. The port keeps the volume and mute it has. A device or port that isn't
-/// listed, the port in use, an unplugged port, and a device whose ports are read again are
-/// ignored.
+/// Switches the device `device-id` to its port `port-id`, such as from the speakers to the
+/// headphones, and PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows
+/// once PipeWire has made the change. The port keeps the volume and mute it has. A device or port
+/// that isn't listed, the port in use, an unplugged port, and a device whose ports are read again
+/// are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(setter, target = device_id)]
 pub struct SetPort {

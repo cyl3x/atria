@@ -19,4 +19,4 @@ import { ClipboardHistory } from "@atria/clipboard.slint";
 
 | Name | Direction | Type | Default | Description |
 |---|---|---|---|---|
-| `quota` | `in` | `float` | `1048576` | The most bytes of unpinned text the history keeps, in bytes; older entries go to fit it. The largest of every element's. Elements in several windows join at the largest. |
+| `quota` | `in` | `float` | `1048576` | The most unpinned text the history keeps, in bytes; older entries go to fit it. The largest of every element's. A quota that is negative, not a number or a petabyte or more is 1 MiB. Elements in several windows join at the largest. |

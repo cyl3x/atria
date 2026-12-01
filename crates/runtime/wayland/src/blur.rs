@@ -2,8 +2,8 @@
 
 use crate::Rect;
 
-/// The largest corner radius, in logical pixels, that is followed: a region sends two rectangles
-/// per row of its corners.
+/// The largest corner radius, in logical pixels, that is followed; a larger one is cut to it. A
+/// region sends one rectangle per row of its top and of its bottom corners.
 pub const MAX_RADIUS: u32 = 256;
 
 /// A rectangle of a surface whose background is blurred, with rounded corners.
@@ -11,8 +11,8 @@ pub const MAX_RADIUS: u32 = 256;
 pub struct BlurRegion {
     /// The rectangle, in logical pixels from the surface's top-left corner.
     pub rect: Rect,
-    /// The radii of the corners, clockwise from the top left; each at most half the shorter
-    /// side and [`MAX_RADIUS`].
+    /// The radii of the corners, clockwise from the top left; a radius over half the shorter side
+    /// or [`MAX_RADIUS`] is cut to it.
     pub radii: [u32; 4],
 }
 

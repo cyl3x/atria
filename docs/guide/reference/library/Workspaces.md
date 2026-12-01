@@ -17,7 +17,7 @@ protocols service.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback activate(workspace-id: string)` | command | Asks the compositor to show the workspace. The compositor decides; the list changes when it agreed. |
+| `callback activate(workspace-id: string)` | command | Asks the compositor to show the workspace `workspace-id`. The compositor decides; the list changes when it agreed. Does nothing for an `id` that isn't in the list. |
 
 ## Use
 

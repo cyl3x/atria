@@ -85,8 +85,8 @@ pub struct Request {
     pub id: u64,
     /// What polkit asks to authorize, such as `org.freedesktop.policykit.exec`.
     pub action_id: String,
-    /// The text polkit gives for the action, such as `Authentication is needed to run `/bin/true`
-    /// as the super user`.
+    /// The text polkit gives for the action, such as "Authentication is needed to run /bin/true
+    /// as the super user".
     pub message: String,
     /// The action's icon name; empty without one.
     pub icon: String,
@@ -100,10 +100,11 @@ pub struct Request {
     /// Where the request stands.
     pub phase: Phase,
     /// What PAM said that needs no answer, oldest first, such as `Place your finger on the
-    /// reader`; empty until it says something, and again after an answer was sent.
+    /// reader`; empty until it says something, and again after an answer was sent or another
+    /// identity was picked.
     pub notices: Vec<Notice>,
-    /// What PAM last said about a problem, such as `Authentication failure`; cleared like
-    /// `notices`.
+    /// What PAM last said about a problem, such as `Authentication failure`, or why the helper
+    /// ended; cleared like `notices`.
     pub error: String,
     /// How many answers PAM refused since this identity was chosen; 0 again after another identity
     /// is picked or the session was locked.

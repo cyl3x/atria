@@ -8,7 +8,8 @@ type Source = Box<dyn std::error::Error + Send + Sync>;
 /// An action logind refuses isn't one: it's logged, and the service keeps running.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The system bus or logind can't be asked which actions are allowed.
+    /// The system bus or logind can't be asked which actions are allowed. A logind that isn't on
+    /// the bus makes the service unavailable; anything else is retried.
     #[error("asking logind what {method} answers")]
     Logind {
         /// The `Can…` method that failed.

@@ -16,8 +16,8 @@ pub enum LockPhase {
     /// The compositor locked the session: it shows nothing but the `LockWindow`s, and the
     /// authentication methods run.
     Locked,
-    /// A method accepted and the compositor is unlocking the session. The only phase that
-    /// unlocks.
+    /// A method accepted and the compositor is unlocking the session. The service unlocks the
+    /// compositor only in this phase.
     Unlocking,
 }
 
@@ -25,8 +25,8 @@ pub enum LockPhase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Shape)]
 #[shape(name = "LockMethodState")]
 pub enum MethodState {
-    /// Nothing runs: no window shows the methods, the session isn't locked, or the method waits
-    /// out the time between two of its conversations.
+    /// Nothing runs: the session isn't locked or the machine sleeps, or the method waits out the
+    /// time between two of its conversations.
     #[default]
     Idle,
     /// A conversation runs; `message` is its last message.
@@ -37,7 +37,8 @@ pub enum MethodState {
     /// The method can't check now (no reader, nothing enrolled, in use, a broken stack): tried
     /// again when an answer is sent or the machine wakes up.
     Unavailable,
-    /// Three conversations were refused in this lock: the other methods unlock now.
+    /// Three conversations were refused in this lock: it doesn't start again before the next
+    /// lock.
     Exhausted,
 }
 
@@ -103,8 +104,8 @@ pub struct LockState {
     pub phase: LockPhase,
     /// Whether the typed method is checking what was sent.
     pub checking: bool,
-    /// Whether the typed method waits for an answer to `prompt` at a later question: the first
-    /// answer starts it, so this is false before it.
+    /// Whether the typed method waits at a later question than its first: the first answer starts
+    /// it, so this is false before it.
     pub awaiting: bool,
     /// Why the last lock or attempt failed; `None` after a new one began.
     pub failure: Option<LockFailure>,

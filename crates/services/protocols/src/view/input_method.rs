@@ -76,8 +76,8 @@ impl Project<ProtocolsState> for InputMethodView {
 #[activity(logic)]
 pub struct InputMethodKeyboard;
 
-/// Puts text into the field. Does nothing while no field is `active`, and for a text with a NUL.
-/// A long text goes in parts.
+/// Puts `text` into the field. Does nothing while no field is `active`, and for a text with a
+/// NUL. A long text goes in parts.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Commit {
@@ -85,7 +85,10 @@ pub struct Commit {
     pub text: Text,
 }
 
-/// Deletes text around the cursor. Does nothing while no field is `active`.
+/// Deletes `before` bytes before the cursor and `after` bytes after it.
+///
+/// It does nothing while no field is `active`, and for a count that is negative or a million or
+/// more.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Delete {
@@ -95,22 +98,22 @@ pub struct Delete {
     pub after: i32,
 }
 
-/// Presses a key on the seat's keyboard, which goes to the client that has the keyboard, and
-/// holds it until `release`. For what isn't text: Backspace where a field sent no text, arrows,
-/// Return, Tab, Escape, Ctrl combinations, and text for a client that never enables text input.
-/// Only while `available`.
+/// Presses `key` on the seat's keyboard and holds it until `release`.
+///
+/// It goes to the client that has the keyboard, for what isn't text: Backspace where a field sent
+/// no text, arrows, Return, Tab, Escape, Ctrl combinations, and text for a client that never
+/// enables text input. `key` is a `Key` value (`Key.Backspace`, `Key.LeftArrow`) or one character,
+/// typed with the Shift or `AltGr` its place in the layout needs. A modifier (`Key.Control`,
+/// `Key.Shift`, `Key.Alt`, `Key.AltGr`, `Key.Meta`) is held until its `release`, and counts for
+/// the keys pressed meanwhile. A key the layout can't type is ignored. Only while `available`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Press {
-    /// A key as `Keyboard` takes it: a `Key` value (`Key.Backspace`, `Key.LeftArrow`) or one
-    /// character, which is typed with the Shift or `AltGr` its place in the layout needs. A
-    /// modifier (`Key.Control`, `Key.Shift`, `Key.Alt`, `Key.AltGr`, `Key.Meta`) is held until
-    /// its `release`, and counts for the keys pressed meanwhile. A key the layout can't type is
-    /// ignored.
+    /// The key, as `Keyboard` takes it.
     pub key: Text,
 }
 
-/// Releases a key pressed with `press`. Does nothing for a key that isn't held.
+/// Releases `key`, which `press` held. Does nothing for a key that isn't held.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Release {

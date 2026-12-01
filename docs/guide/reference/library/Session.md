@@ -22,7 +22,7 @@ The machine's power actions.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback perform(action-id: SessionActionKind)` | command | Asks logind to take the action `action-id`. Not checked against `actions`: logind decides, and an action it refuses is logged and does nothing. A blocked action (see `inhibitors`) asks polkit for `-ignore-inhibit`, by default the administrator's password, through the session's agent. |
+| `callback perform(action-id: SessionActionKind)` | command | Asks logind to take the action `action-id`. Not checked against `actions`: logind decides, and an action it refuses is logged and does nothing. A blocked action (see `SessionAction.inhibitors`) asks polkit for `-ignore-inhibit`, by default the administrator's password, through the session's agent. |
 
 ## Use
 

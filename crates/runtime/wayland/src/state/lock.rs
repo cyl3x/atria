@@ -56,9 +56,9 @@ pub(super) struct LockRole {
     pub(super) surface: SessionLockSurface,
 }
 
-/// Whether a window with or without a lock surface gets no keys and no pointer input while the
-/// session is `locking`: a key, a press, a release or a scroll is dropped, and entering or moving
-/// over it is leaving.
+/// Whether a window gets no keys and no pointer input: the session is `locking` and it isn't a
+/// lock window. A key, a press, a release or a scroll is dropped, and entering or moving over it
+/// is leaving.
 pub(super) fn input_barred(locking: bool, lock_window: bool) -> bool {
     locking && !lock_window
 }

@@ -361,7 +361,7 @@ impl Driver {
     }
 
     /// One line a helper printed. A question of the typed method returns the answer that waits for
-    /// it; otherwise the question is kept for `answer` to answer.
+    /// it; otherwise the question is kept for [`Driver::answer_typed`] to answer.
     pub(crate) fn line(&mut self, index: usize, serial: u64, line: &str) -> Option<Secret> {
         self.run_mut(index, serial)?;
         let slot = self.slots.get_mut(index)?;
