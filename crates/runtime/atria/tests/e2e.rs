@@ -4216,6 +4216,9 @@ mod overview;
 #[path = "e2e/pictures.rs"]
 mod pictures;
 
+#[path = "e2e/protocols_compositor.rs"]
+mod protocols_compositor;
+
 #[path = "e2e/raster.rs"]
 mod raster;
 
