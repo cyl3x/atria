@@ -29,8 +29,8 @@ use xkbcommon::xkb::{KeyDirection, Keycode};
 use crate::keyboard::{self, Keyboard, chord_key_name};
 use crate::{Error, session_socket};
 
-/// Time for clients to bind the new devices and load the keymap: an earlier harness lost keys
-/// sent within ~150 ms of a new keyboard.
+/// Time for clients to bind the new devices and load the keymap: keys sent within ~150 ms of a
+/// new keyboard are lost.
 const SETTLE: Duration = Duration::from_millis(200);
 
 /// One wheel detent in `wl_pointer.axis` units, as libinput reports it.
@@ -64,7 +64,8 @@ impl Button {
 ///
 /// Every call is blocking: it sends its events, flushes, and waits for the compositor's answer to a
 /// roundtrip, so events reach the compositor in the order of the calls before it returns. The keys
-/// are those of the us layout whatever the compositor's own layout is.
+/// are those of the first layout of the session's keymap, `us` unless
+/// `ATRIA_TEST_KEYBOARD_LAYOUTS` says otherwise, whatever layout the compositor has active.
 pub struct Devices {
     connection: Connection,
     queue: EventQueue<Outputs>,
@@ -203,7 +204,7 @@ impl Devices {
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownKeysym`] or [`Error::NoKey`] for a name no key of the us layout has, or
+    /// [`Error::UnknownKeysym`] or [`Error::NoKey`] for a name no key of the layout has, or
     /// [`Error::Dispatch`] when the connection breaks.
     pub fn press(&mut self, keysym_name: &str) -> Result<(), Error> {
         let key = self.xkb.keycode(keysym_name)?;
@@ -264,8 +265,7 @@ impl Devices {
         self.sync()
     }
 
-    /// Types `text`, one key per character of the us layout, with Shift held for the characters
-    /// that need it (`*` is Shift and `8`, `A` is Shift and `a`).
+    /// Types `text`, one key per character, with Shift held for the characters that need it (`*` is Shift and `8`, `A` is Shift and `a`).
     ///
     /// # Errors
     ///
