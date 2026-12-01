@@ -4,18 +4,18 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
-### PAM's `notices` are newest first
+### `Pad.set-grabbed` became the element `PadGrab`
 
-`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`, newest on top), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
+`Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).
 
 ```slint
 // fragment: before
-property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+changed modal => { Pad.set-grabbed(root.modal); }
 ```
 
 ```slint
 // fragment: after
-property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
+if root.modal: PadGrab { }
 ```
 
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
@@ -30,6 +30,20 @@ for head in Outputs.heads: Text { text: head.id; }
 ```slint
 // fragment: after
 for output in Outputs.outputs: Text { text: output.id; }
+```
+
+### PAM's `notices` are newest first
+
+`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`, newest on top), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
+
+```slint
+// fragment: before
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+```
+
+```slint
+// fragment: after
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
 ```
 
 ### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
