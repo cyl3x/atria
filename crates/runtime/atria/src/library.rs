@@ -33,7 +33,7 @@ pub(crate) const RUNTIME_GLOBALS: &[&str] = &[
     "Screen",
     "Surface",
     "FrameClock",
-    "Cursor",
+    "KeyNavigation",
     "Shell",
     "Ipc",
     "Keyboard",
