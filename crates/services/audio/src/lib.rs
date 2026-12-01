@@ -1,10 +1,10 @@
 //! The audio service: PipeWire's sinks, sources and streams with their volume and mute, the sound
 //! cards' profiles, and who captures a microphone, a camera or a screen.
 //!
-//! [`Audio`] is an actor that publishes one [`AudioState`], which three globals of the `@atria`
-//! library show: `Audio` ([`AudioView`]), `AudioProfiles` ([`AudioProfilesView`]) and `Privacy`
-//! ([`PrivacyView`]). The state is plain data; PipeWire's types stay inside the crate. Volumes live
-//! where PipeWire keeps them and are written the way its own tools write them.
+//! [`Audio`] is an actor that publishes one [`AudioState`], which two globals of the `@atria`
+//! library show: `Audio` ([`AudioView`]) and `Privacy` ([`PrivacyView`]). The state is plain data;
+//! PipeWire's types stay inside the crate. Volumes live where PipeWire keeps them and are written
+//! the way its own tools write them.
 //!
 //! # Notes
 //!
@@ -37,7 +37,7 @@
 //!   exports every ALSA and Bluetooth card, PipeWire asks the client for the changed params and
 //!   drops the asynchronous answer (`emit_params` in `impl-device.c`). Node params come from a
 //!   cache on PipeWire's side, so node subscriptions work.
-//! - **Card profiles on demand:** while a window reads `AudioProfiles.cards`, every device of media
+//! - **Card profiles on demand:** while a window reads `Audio.cards`, every device of media
 //!   class `Audio/Device` (a sound card: `device.name`, `device.description`, and for Bluetooth
 //!   `device.api` and the bound device's `api.bluez5.address`) is bound, whether or not a node of
 //!   it is shown, and its `EnumProfile` and `Profile` params are read; otherwise none of them is
@@ -143,7 +143,6 @@ mod kind;
 mod model;
 mod pod;
 mod privacy;
-mod profiles;
 mod service;
 mod socket;
 mod state;
@@ -153,13 +152,12 @@ mod volume;
 
 pub use error::Error;
 pub use privacy::{PrivacyUse, PrivacyView};
-pub use profiles::{AudioProfilesView, SetProfile};
 pub use service::{Audio, AudioConfig};
 pub use state::{
     AudioState, Card, CardProfile, Device, DeviceBus, DeviceId, DeviceKind, Direction, NodeId,
     Port, Stream, Use, UseKind,
 };
 pub use view::{
-    AudioDevice, AudioStream, AudioView, SetDefault, SetMuted, SetPort, SetVolume, SinkChanged,
-    SinkMuteChanged, SourceChanged, SourceMuteChanged,
+    AudioDevice, AudioStream, AudioView, SetDefault, SetMuted, SetPort, SetProfile, SetVolume,
+    SinkChanged, SinkMuteChanged, SourceChanged, SourceMuteChanged,
 };
