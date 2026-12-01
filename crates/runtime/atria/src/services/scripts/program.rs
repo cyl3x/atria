@@ -440,9 +440,10 @@ impl Actor for Program {
 
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        // the demand before the first one is the default: a run then would start without the reads
-        // that follow, and the reads would run it a second time
-        if demand.wants.0.is_empty() && demand.queries.is_empty() {
+        // an interval program at rest runs on a call only. The demand before the first one is the
+        // default too: a tick then would run without the reads that follow, and they would run it
+        // a second time
+        if !self.follows() && demand.wants.0.is_empty() && demand.queries.is_empty() {
             return work;
         }
         if self.follows() {
@@ -545,20 +546,82 @@ mod tests {
         assert_eq!(reads.fastest(), Some(Duration::from_millis(2500)));
     }
 
+    fn spec(interval: Duration) -> Spec {
+        Spec {
+            global: "Weather",
+            command: vec!["true".into()],
+            interval,
+        }
+    }
+
+    fn reading() -> DemandOf<Program> {
+        let mut demand = DemandOf::<Program>::default();
+        demand.wants.read("summary", None);
+        demand
+    }
+
     /// The actor reads its demand from a watch that holds the default until the first one is
     /// sent, so it can reconcile its work with that default first.
     #[tokio::test]
-    async fn an_interval_program_does_no_work_until_something_is_read_or_asked() {
-        let spec = Spec {
-            global: "Weather",
-            command: vec!["true".into()],
-            interval: Duration::from_secs(3600),
+    async fn an_interval_program_does_no_work_while_nothing_is_read_or_asked() {
+        let program = Program::start(&spec(Duration::from_secs(3600)), &mut Ctx::detached())
+            .await
+            .unwrap();
+        assert_eq!(
+            program
+                .work_for(&DemandOf::<Program>::default())
+                .described()
+                .len(),
+            0
+        );
+        assert_ne!(program.work_for(&reading()).described().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_followed_program_keeps_its_process_while_nothing_is_read_or_asked() {
+        let program = Program::start(&spec(Duration::ZERO), &mut Ctx::detached())
+            .await
+            .unwrap();
+        assert_ne!(
+            program
+                .work_for(&DemandOf::<Program>::default())
+                .described()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_reaches_a_followed_program_that_nothing_reads() {
+        let mut program = Program::start(&spec(Duration::ZERO), &mut Ctx::detached())
+            .await
+            .unwrap();
+        let call = Call {
+            name: "refresh".into(),
+            args: Vec::new(),
         };
-        let program = Program::start(&spec, &mut Ctx::detached()).await.unwrap();
-        let mut demand = DemandOf::<Program>::default();
-        assert_eq!(program.work_for(&demand).described().len(), 0);
-        demand.wants.read("summary", None);
-        assert_ne!(program.work_for(&demand).described().len(), 0);
+        program.call(call, &mut Ctx::detached());
+        let line = program
+            .unwritten
+            .as_mut()
+            .and_then(|lines| lines.try_recv().ok());
+        assert_eq!(
+            line.as_deref(),
+            Some("{\"call\":\"refresh\",\"args\":[]}\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_runs_an_interval_program_that_nothing_reads() {
+        let mut program = Program::start(&spec(Duration::from_secs(3600)), &mut Ctx::detached())
+            .await
+            .unwrap();
+        let call = Call {
+            name: "refresh".into(),
+            args: Vec::new(),
+        };
+        program.call(call, &mut Ctx::detached());
+        assert_eq!(program.runs, Runs::Out);
     }
 
     #[test]

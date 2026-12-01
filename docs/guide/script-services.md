@@ -40,7 +40,7 @@ The global can sit in any file of the config: the runtime reaches every `export 
 
 The program runs while a counting window reads one of the global's properties, queries one of its pure callbacks, or calls one of its callbacks ([counting windows](concepts.md#counting-windows)). Reads from a `Logic` window count, so a script global that must keep running is read there. When nothing counts, the program's whole process group is killed, and it starts again from zero when something does. A change of `script` restarts it, and an empty `script` is not running. `script` and `script-interval` themselves are no reads.
 
-`script-interval`, an `out property <duration>`, runs the program once at each multiple of the interval on the wall clock and on every call, instead of keeping it running. A periodic program also runs at the fastest rate any window asks of a property, when that is faster than the interval.
+`script-interval`, an `out property <duration>`, runs the program once at each multiple of the interval on the wall clock and on every call, instead of keeping it running. While nothing reads or asks its global it has no timer, and runs only for a call it is sent. A periodic program also runs at the fastest rate any window asks of a property, when that is faster than the interval.
 
 ## Lines out
 
