@@ -13,15 +13,15 @@ export struct Source {
     command: string,
     /// A regular file whose contents, trimmed, are the value; read instead of running `command`. A
     /// leading `~/` is the home directory (`$HOME`); no other expansion. A named pipe, a device and
-    /// a directory are refused.
+    /// a directory are refused. A file that isn't there is read once it appears, even under a
+    /// directory that isn't there yet; `watch` isn't needed for that.
     file: string,
     /// How often it's read again, at the multiples of the interval on the wall clock (so reads
     /// share wakeups with other timers, and a refresh doesn't move them); zero reads it once, and
     /// again on `Sources.refresh`.
     interval: duration,
     /// Reads `file` again when it changes (inotify on its directory, so a file replaced by a rename
-    /// counts, and a file that doesn't exist yet, even in a directory that doesn't, is read once it
-    /// appears), without polling; `interval` still applies beside it, if set. Only regular files
+    /// counts), without polling; `interval` still applies beside it, if set. Only regular files
     /// announce changes: the kernel doesn't for `/proc` and `/sys`, which need an `interval`.
     watch: bool,
     /// Keeps `command` running and takes every line it prints as the new value.
@@ -40,20 +40,17 @@ export struct SourceOutput {
 }
 
 /// Values from commands and files, for what no service covers (a custom bar module). A source runs
-/// while a counting window's binding calls `Sources.output` with it: the call is the request, so a
-/// hidden window reads nothing.
+/// only while a counting window's binding calls `Sources.output` with it, so a hidden window reads
+/// nothing.
 export global Sources {
     /// Reads the source again now, as when what it shows may have changed. Does nothing for a
-    /// source that no counting window asks about.
+    /// source that no counting window asks about, or for a followed command that runs.
     ///
     /// A command.
     callback refresh(source: Source);
     /// What the source prints; its `text` is empty until the source has a value. A source that
-    /// fails keeps its last value, and the log says why. The call is the request: the source runs
-    /// while a counting window's binding depends on the call, the same source in several windows
-    /// runs once, and the binding runs again when the answer changes. Call it with the same
-    /// `source` each time: two equal ones are one source, and one that differs in any field is
-    /// another.
+    /// fails keeps its last value, and the log says why. The same source in several windows runs
+    /// once: two equal ones are one source, and one that differs in any field is another.
     ///
     /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
     /// or false. A binding that calls this asks while its window counts, and runs again when the

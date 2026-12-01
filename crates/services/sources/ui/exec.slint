@@ -11,15 +11,17 @@ import { AttemptStatus } from "attempt.slint";
 /// How a command that `run` started ended and what it wrote. The values are those of the last call:
 /// empty until it ends.
 export struct ExecResult {
-    /// The exit code; 0 when a signal ended it, and 127 when `sh` could not be started.
+    /// The exit code; 0 when a signal ended it, and 127 when `sh` could not be started or waited
+    /// for.
     exit-code: int,
     /// The number of the signal that ended it; 0 when it exited.
     signal: int,
-    /// The last 16 KiB or less of what it wrote to stdout, from the start of a line, without the
-    /// final newline.
+    /// The last 16 KiB or less of what it wrote to stdout, from the start of a line unless that is
+    /// one long line, without trailing whitespace.
     stdout: string,
-    /// The last 16 KiB or less of what it wrote to stderr, from the start of a line, without the
-    /// final newline; the OS error when `sh` could not be started.
+    /// The last 16 KiB or less of what it wrote to stderr, from the start of a line unless that is
+    /// one long line, without trailing whitespace; the OS error when `sh` could not be started or
+    /// waited for.
     stderr: string,
 }
 
@@ -27,7 +29,7 @@ export struct ExecResult {
 /// and exited with a code is not a failure: its attempt is `done` and `exit-code` says how it
 /// ended.
 export enum ExecFailureReason {
-    /// The shell started but its end couldn't be waited for.
+    /// The shell couldn't be started another way, or its end couldn't be waited for.
     failed,
     /// The service isn't running, or went away meanwhile.
     unavailable,
@@ -58,28 +60,31 @@ export struct ExecAttempt {
     failure: ExecFailure,
 }
 
-/// Runs commands. Stopping the service leaves what `shell` and `spawn` started running; under
-/// systemd it outlives the shell in its scope.
+/// Runs commands and programs in the background. Stopping the service leaves what `shell` and
+/// `spawn` started running; under systemd it outlives the shell in its scope.
 export global Exec {
-    /// Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in
-    /// a scope of its own under systemd, so an application started from a command string outlives a
-    /// restart of the shell, and with an xdg-activation token for the window that called, so it
-    /// gets focus. What it prints is dropped. Pass text from outside (a window title, a
-    /// notification) as an argument of `spawn`, never inside `command`: the shell would run what it
-    /// contains.
+    /// Runs a shell command (`sh -c`) in the background, as `spawn(["sh", "-c", command])` does.
+    ///
+    /// An application started from a command string gets a scope of its own under systemd, so it
+    /// outlives a restart of the shell, and the xdg-activation token of the window that called, so
+    /// it gets focus. An empty `command` does nothing, and what it prints is dropped. Pass text
+    /// from outside (a window title, a notification) as an argument of `spawn`, never inside
+    /// `command`: the shell would run what it contains.
     ///
     /// A command.
     callback shell(command: string);
     /// Runs a shell command (`sh -c`) in the background and keeps what it did under `id`, for
-    /// `result`: it gets the shell's environment without the variables of the shell's own systemd
-    /// unit, and its stdin is closed. A `run` with an id whose command still runs replaces that
-    /// id's result: the earlier command goes on, and its output is dropped. Text from outside (a
-    /// window title, a notification) never goes into the command line: it is an argument of
-    /// `spawn`. The attempt (`run-attempt`) of an id is `busy` while the command runs and `done`
-    /// when it ended, whatever its exit code; it is `failed` when the command couldn't start, or is
-    /// empty. The same command called again while it runs joins that run, and another command
-    /// replaces it. A command's result is kept only while a window asks `result` with its id, so a
-    /// window that wants it asks before the command ends.
+    /// `result`.
+    ///
+    /// The command gets the shell's environment without the variables of the shell's own systemd
+    /// unit, and its stdin is closed. Text from outside (a window title, a notification) never goes
+    /// into the command line: pass it to `spawn`.
+    ///
+    /// The attempt (`run-attempt`) of an id is `busy` while the command runs and `done` when it
+    /// ended, whatever its exit code; `failed` when the command is empty or couldn't start. The
+    /// same command called again while it runs joins that run. Another command replaces it: the
+    /// earlier one goes on and its output is dropped. The result is kept only while a window asks
+    /// `result` with the id, so ask before the command ends.
     ///
     /// A command.
     callback run(id: string, command: string);
@@ -98,11 +103,10 @@ export global Exec {
     ///
     /// A command.
     callback spawn(argv: [string]);
-    /// What the command started by the last `run` with this `id` did. The call is the request: the
-    /// result is kept while a counting window's binding calls `Exec.result` with the id, and goes
-    /// when none does; a `run` whose id nobody asks about still runs, and its result goes when it
-    /// ends. The output is published once, when the command ends, not streamed, and the binding
-    /// runs again when the answer changes.
+    /// What the command started by the last `run` with this `id` did. The result is kept while a
+    /// counting window's binding calls `Exec.result` with the id, and goes when none does; a `run`
+    /// whose id nobody asks about still runs, and its result goes when it ends. It is published
+    /// once, when the command ends, not streamed.
     ///
     /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
     /// or false. A binding that calls this asks while its window counts, and runs again when the
