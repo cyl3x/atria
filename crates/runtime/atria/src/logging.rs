@@ -1,6 +1,6 @@
 //! The log subscriber a binary installs: journald when the journal captures our output, stderr
-//! otherwise. Levels come from `RUST_LOG`, `info` by default. Warnings and errors also go to
-//! [`crate::recent_log`], whatever `RUST_LOG` says.
+//! otherwise. Levels come from `RUST_LOG`, `info` by default. Warnings and errors are also kept
+//! for the IPC request `log`, which `atria report` prints, whatever `RUST_LOG` says.
 
 use std::io::IsTerminal;
 
