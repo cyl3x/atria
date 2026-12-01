@@ -14,12 +14,14 @@ Row { window: Toplevels.toplevels[index] }`. The lists a callback returns stay t
 while their arguments do, and change in place, so a `for` over one keeps the components of
 rows that remain.
 
-A config has the callbacks of the row types of the files whose names it imports.
+A config has the callbacks of the row types declared in the library files it imports a name
+from.
 
-`sorted`, `index-of`, `with` and `without` work on a list of strings: `sorted` orders it (and keeps
-it as it is while it doesn't change), `with` and `without` add a value once or remove it, as a list
-of pins needs (`Saved.pins = Lists.with(Saved.pins, id)`), and `index-of` steps through it: `items[Math.mod(Lists.index-of(items, current) + 1,
-items.length)]` is the item after `current`, and the first one when `current` isn't there.
+`sorted`, `index-of`, `with` and `without` work on a list of strings: `sorted` orders it (and
+keeps it as it is while it doesn't change), `with` and `without` add a value once or remove it,
+as a list of pins needs (`Saved.pins = Lists.with(Saved.pins, id)`), and `index-of` steps
+through it: `items[Math.mod(Lists.index-of(items, current) + 1, items.length)]` is the item
+after `current`, and the first one when `current` isn't there.
 
 ## Queries
 

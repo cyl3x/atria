@@ -143,7 +143,7 @@ impl Registry {
         &self.tables
     }
 
-    /// The service at `index`.
+    /// The service at `index`; `None` past the last.
     pub(crate) fn get(&self, index: usize) -> Option<&Registered> {
         self.services.get(index)
     }
@@ -153,14 +153,15 @@ impl Registry {
         self.services.len()
     }
 
-    /// The index of the service called `name` ([`Actor::NAME`](atria_core::actor::Actor::NAME)).
+    /// The index of the service called `name` ([`Actor::NAME`](atria_core::actor::Actor::NAME));
+    /// `None` when none is registered under it.
     pub(crate) fn index(&self, name: &str) -> Option<usize> {
         self.services
             .iter()
             .position(|service| service.definition.service == name)
     }
 
-    /// The index of the service behind `global`.
+    /// The index of the service behind `global`; `None` for a global no definition declares.
     pub(crate) fn service_of(&self, global: &str) -> Option<usize> {
         self.index(self.tables.service(global)?)
     }
