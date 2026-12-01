@@ -13,6 +13,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::timeout;
 
+use atria_core::actor::PollNext;
+
 use crate::Error;
 use crate::events::Lines;
 
@@ -198,6 +200,14 @@ impl Events {
                 return Poll::Ready(Err(Error::Closed));
             }
         }
+    }
+}
+
+impl PollNext for Events {
+    type Item = Result<Vec<String>, Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_batch(cx).map(Some)
     }
 }
 
