@@ -108,7 +108,7 @@ impl BenchOptions {
         }
         if options.rounds < 3 {
             return Err(Error::invalid(
-                "bench: --rounds needs at least 3, the growth gate takes the median of the steps between rounds",
+                "bench: --rounds needs at least 3, the growth gate takes the lower median of the slopes between the readings after the first",
             ));
         }
         Ok(options)
