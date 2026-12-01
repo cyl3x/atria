@@ -94,7 +94,8 @@ pub(crate) fn rows_into(
     slint_interpreter::Value::Model(ModelRc::from(Rc::clone(model)))
 }
 
-/// A callback's argument; `None` for an image or anything else a definition can't take.
+/// A callback's argument; `None` for an image or anything else a definition can't take, and for a
+/// list or struct holding one.
 pub(crate) fn from_slint(value: &slint_interpreter::Value) -> Option<Value> {
     match value {
         slint_interpreter::Value::Bool(value) => Some(Value::Bool(*value)),

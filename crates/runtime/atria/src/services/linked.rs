@@ -3,8 +3,9 @@
 //! created. A publish converts and sets a value once, whatever the number of windows, and a
 //! window that is hidden, or created later, reads the current value like any other.
 //!
-//! The globals no service fills (`State`, `Saved`, `Settings`, `Keyboard`, `Surface`, `Screen`,
-//! `Placement` and the config's own) aren't linked.
+//! The globals no service fills (`Settings`, `Keyboard`, `Surface`, `Screen`, `Placement`) aren't
+//! linked here. `State` and `Saved` are linked by `shared`, and the properties a script program
+//! fills by [`Linked::attach_where`].
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -38,7 +39,7 @@ pub(crate) struct Linked {
 }
 
 impl Linked {
-    /// Whether `global` has common properties: a window has it.
+    /// Whether a window has linked `global`.
     pub(crate) fn has(&self, global: &str) -> bool {
         self.properties.borrow().contains_key(global)
     }
