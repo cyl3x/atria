@@ -425,7 +425,7 @@ impl Service for Lock {
         Ok(lock)
     }
 
-    /// The UI thread's reports always; logind's events while connected; the timers that are due;
+    /// The UI thread's reports always; logind's events while connected; the timers while set;
     /// the methods' helpers while a lock wants them; the windows while one reads the methods.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();

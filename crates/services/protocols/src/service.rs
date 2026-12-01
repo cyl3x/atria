@@ -2,8 +2,8 @@
 //! only while a counting window reads, asks or places something it feeds, and the compositor's
 //! events published as the state of each global.
 //!
-//! **What keeps a protocol bound** is the crate's table; the `bind` hook turns the needs into
-//! [`Demand`], which the connection applies by binding what it lacks and releasing what the needs
+//! **What keeps a protocol bound** is the crate's table: `wanted` turns the needs into [`Demand`],
+//! and the `bind` hook applies it, binding what the connection lacks and releasing what the needs
 //! dropped.
 //!
 //! **What holds the actor up:** nothing waits for the compositor after the start, whose first
@@ -11,7 +11,7 @@
 //! ends by dispatching what was read, flushing and publishing, so a request sent by dispatching
 //! (the next step of an output transaction or a capture) leaves with it. Encoding a captured
 //! frame and reading a clipboard pipe run on the blocking pool and as tasks, and come back
-//! through the `captures` and `reads` events.
+//! through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
 use std::task::Context;

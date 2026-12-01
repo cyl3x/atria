@@ -1,9 +1,9 @@
 //! The [`Media`] service: the MPRIS players on the session bus, mirrored while a counting window
-//! reads them, and the actions as calls on a player.
+//! reads them or asks for a position, and the actions as calls on a player.
 //!
 //! **What holds the actor up:** actions and position reads go to the players on calls of their
-//! own (ordered per player and aspect, [`Ctx::spawn_in`]), so a player that doesn't answer holds
-//! up no other. The start of the following, a player appearing and a connection checked for a
+//! own, the actions ordered per player and aspect ([`Ctx::spawn_in`]), so a player that doesn't
+//! answer holds up no other. The start of the following, a player appearing and a connection checked for a
 //! sandbox run on the actor, each call bounded by the 5 s timeout. The following starts by waiting
 //! for the players found to answer or time out, so the first state lists them all; actions wait
 //! meanwhile.
@@ -58,7 +58,7 @@ impl Backends {
 }
 
 /// The media service. A run connects to the session bus. While a counting window reads `players`,
-/// `active` or `position`, it follows the owners of `org.mpris.MediaPlayer2.*` names and mirrors
+/// `active` or `position`, or asks `position-of`, it follows the owners of `org.mpris.MediaPlayer2.*` names and mirrors
 /// each player's root and player interfaces. A player is listed once its player interface has
 /// been read, and leaves with its bus name's owner; a player that hangs keeps what was read last
 /// and holds up no other.
