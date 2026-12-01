@@ -7,14 +7,16 @@ the keyboard and draws its frame if it does. Use it for a dialog or a tiled pane
 like any program's window; a bar, an overlay or anything that must sit above fullscreen windows
 stays a `LayerWindow`.
 
-Its `title`, `icon`, and minimum and maximum size (from the root layout) are Slint's own. The preferred size is the initial one; the compositor's size wins where it names one
-(tiled, maximised, resized by the user). Without `floating` the window tiles on tiling
+Its `title`, `icon`, and minimum and maximum size (from the root layout) are Slint's own. The
+preferred size is the initial one; the compositor's size wins where it names one (tiled,
+maximised, resized by the user). Without `floating` the window tiles on tiling
 compositors and can be resized; `floating: true` sends the preferred size as both minimum and
 maximum, which sway and Hyprland float and centre, and the window can't be resized. Put the content
 in a layout, as for a `LayerWindow`.
 
 It takes `namespace` (as the app id), `starts-hidden`, `shown-while`, `linger`, `hide-after`,
-`inhibit-idle`, `key-navigation` and `escape-hides` as `LayerWindow` does, and none of its placement:
+`group`, `inhibit-idle`, `key-navigation` and `escape-hides` as `LayerWindow` does, and none of
+its placement:
 `layer`, `anchors`, `margins`, `exclusive-zone`, `keyboard-focus`, `per-output` and the pointer
 regions belong to layer shell. The compositor gives it the keyboard when it maps (a window that
 needs keys the user didn't mean for it keeps `Armed`), nothing shows it while the session is

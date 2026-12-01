@@ -1,5 +1,6 @@
-//! The process's numbers from `/proc/self`, for `atria msg stats`. Read on request, on the
-//! services runtime's blocking pool: the files are the kernel's, but `smaps` takes a moment.
+//! The process's numbers from `/proc/self`, for `atria msg stats`. [`process`] is read on
+//! request, on the services runtime's blocking pool: the files are the kernel's, but `smaps` takes
+//! a moment.
 
 use std::{fs, path::Path, time::Instant};
 

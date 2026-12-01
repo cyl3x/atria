@@ -310,16 +310,8 @@ impl Session {
     /// Fails the test outside a headless session, or when `WAYLAND_DISPLAY` is not a display of it:
     /// what the kit starts and types into must never reach the user's desktop.
     ///
-    /// It is the session a test runs in, without a shell: `open_window(title)` and
-    /// `open_window_as(app_id, title)` map a small `xdg_toplevel` client of the kit (closed when
-    /// dropped); `open_overlay(namespace)` and `open_greedy_overlay` map an overlay layer surface
-    /// with exclusive keyboard interactivity; `open_text_field` and `hold_input_method` are a
-    /// text-input client and a second input method; `own_selection` owns the clipboard;
-    /// `bind(keys, command)` binds a key until the guard drops (on Hyprland `command` is
-    /// `nop TEXT`, the `event` dispatcher); `focused_window()`, `output_rect()`,
-    /// `create_output()`, `unplug_output(name)`, `output_scale()`, `pixel(output, x, y)`,
-    /// `session_property`, `system_property`, `sink_volume()`, `set_sink_volume`, `streams()`
-    /// (PipeWire streams a test makes) and `logind_actions()`.
+    /// It is the session a test runs in, without a shell: the methods below open the kit's own
+    /// clients, read the session's buses and PipeWire, and drive its compositor.
     pub fn require() -> Self {
         crate::watch::install();
         let mut hold = hold();
@@ -586,8 +578,8 @@ impl Session {
         }
     }
 
-    /// The window of the compositor's with this app id, as sway's tree lists it: whether it floats,
-    /// has the focus, and where its content is. `None` while none is mapped.
+    /// The window of the compositor's with this app id, as the compositor lists it: whether it
+    /// floats, has the focus, and where its content is. `None` while none is mapped.
     pub fn sway_window(&self, app_id: &str) -> Option<crate::SwayWindow> {
         place::sway_window(app_id).unwrap_or_else(|error| panic!("{error}"))
     }
@@ -840,9 +832,10 @@ impl Session {
     }
 
     /// Takes note of the session's outputs now, and puts them back when the returned guard drops:
-    /// outputs that came since are unplugged, and the others get their scale, their power and the
-    /// focus back. A test that plugs, unplugs, scales or powers outputs holds one, so the next
-    /// test starts from the session it expects.
+    /// outputs that came since are unplugged, and on sway the others get their scale, their power
+    /// and the focus back (Hyprland restores only the unplugging, niri nothing). A test that plugs,
+    /// unplugs, scales or powers outputs holds one, so the next test starts from the session it
+    /// expects.
     ///
     /// An output the test unplugged can't come back under its name (sway names a new one after
     /// the count), so a test unplugs only outputs it made.

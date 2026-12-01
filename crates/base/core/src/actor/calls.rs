@@ -22,8 +22,7 @@ pub(super) type Panic = Box<dyn Any + Send>;
 /// that serves the signals and the other actions. At most one call per target is in flight; a
 /// call for a target that has one in flight waits, and a newer call replaces the one that waits
 /// (an absolute write supersedes the write before it), so a target always ends at the last value
-/// asked.
-/// Calls to different targets run at once. Dropping this aborts the calls in flight.
+/// asked. Calls to different targets run at once. Dropping this aborts the calls in flight.
 pub(super) struct Calls<K, T> {
     running: JoinSet<T>,
     /// The target of each call in flight, and the number of its start.

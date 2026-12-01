@@ -108,7 +108,7 @@ impl fmt::Debug for Command {
     }
 }
 
-/// The sending side, for any thread; a send after the runtime stopped goes nowhere.
+/// The sending side, for any thread. A send after the runtime stopped is logged and dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct Commands(UnboundedSender<Command>);
 
@@ -159,9 +159,10 @@ pub(crate) fn superseded(batch: &[Command]) -> Vec<bool> {
 }
 
 /// Parses what follows `nop atria` in a sway binding: the words of `atria msg` that name a
-/// request (`reload`, `quit`, `show NAMESPACE [ARGUMENT]`, `hide|toggle NAMESPACE`, `call NAME [ARG...]`, `list`, `stats`, `status`),
-/// where `show`, `hide` and `toggle` take `--output NAME` (or `--output=NAME`) anywhere after the
-/// word, and the other options of `atria msg` (`--json`, `--wait`) aren't taken.
+/// request (`reload`, `quit`, `show NAMESPACE [ARGUMENT]`, `hide|toggle NAMESPACE`,
+/// `call NAME [ARG...]`, `list`, `stats`, `status`). `show`, `hide` and `toggle` take
+/// `--output NAME` or `--output=NAME` anywhere after the word; `atria msg`'s other options
+/// (`--json`, `--wait`) aren't taken.
 pub(crate) fn binding(line: &str) -> Result<ipc::Request, String> {
     let mut words: Vec<&str> = line.split_whitespace().collect();
     let mut output = None;
@@ -204,8 +205,8 @@ pub(crate) fn binding(line: &str) -> Result<ipc::Request, String> {
     }
 }
 
-/// Removes `--output NAME` or `--output=NAME` from `words` and returns the name; `None` without
-/// the option, an error when it has no name.
+/// Removes `--output NAME` or `--output=NAME` from `words` and returns the name: `None` without
+/// the option, `Err` when it names no output.
 fn take_output(words: &mut Vec<&str>) -> Result<Option<String>, ()> {
     let Some(place) = words
         .iter()

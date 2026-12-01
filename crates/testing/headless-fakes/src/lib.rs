@@ -136,7 +136,8 @@ pub enum Error {
     },
 }
 
-/// The fakes a command line can name: each has the ops of `control.rs`.
+/// The fakes a command line can name. All but `all`, which takes `reset` only, have the ops of
+/// `control.rs`.
 const FAKES: [&str; 14] = [
     "all",
     "backlight",
@@ -180,8 +181,8 @@ struct Scenario {
 ///
 /// # Errors
 ///
-/// When the process isn't in a headless session, the command is none, or a fake can't start or
-/// refuses.
+/// When the process isn't in a headless session, the command line fits no usage, or a fake can't
+/// start or refuses.
 pub fn run() -> Result<(), Error> {
     // before anything else: nothing may reach a bus outside the session
     let session = session(env::var_os(SESSION_MARKER))?;

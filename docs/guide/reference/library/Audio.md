@@ -17,6 +17,7 @@ audio service on PipeWire.
 | `has-source` | `in` | `bool` | Whether PipeWire names a default input that exists and whose volume is known. |
 | `source` | `in` | [`AudioDevice`](AudioDevice.md) | PipeWire's default input, a copy of its row of `devices`; meaningful while `has-source`. |
 | `streams` | `in` | \[[`AudioStream`](AudioStream.md)\] | The applications playing, and the applications recording from a microphone or another source (not a sink's monitor); oldest first.<br><br>Kept current only while a counting window reads it. |
+| `cards` | `in` | \[[`AudioCard`](AudioCard.md)\] | The sound cards that list profiles, such as a Bluetooth headset's A2DP and headset (HFP) profiles: Bluetooth cards first, then by description and id; the ids stay put.<br><br>Kept current only while a counting window reads it. |
 
 ## Actions
 
@@ -26,6 +27,7 @@ audio service on PipeWire.
 | `callback set-muted(node-id: string, muted: bool)` | setter on `node-id` | Mutes or unmutes the device or stream `node-id`; the volume stays. A `node-id` that isn't known is ignored. A newer value for a node replaces one that waits. |
 | `callback set-default(device-id: string)` | setter | Chooses the device `device-id` as the default of its direction, as `wpctl set-default` does; `sink` or `source` follows once PipeWire has made the change. Ignored for a stream and for a monitor. |
 | `callback set-port(device-id: string, port-id: string)` | setter on `device-id` | Switches the device `device-id` to its port `port-id`, such as from the speakers to the headphones, and PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows once PipeWire has made the change. The port keeps the volume and mute it has. A device or port that isn't listed, the port in use, an unplugged port, and a device whose ports are read again are ignored. |
+| `callback set-profile(card-id: string, profile-id: string)` | setter on `card-id` | Makes the profile `profile-id` the profile of the card `card-id`, and PipeWire's session manager remembers it, as `pavucontrol` does; `cards` follows once PipeWire has made the change. A card or profile `cards` doesn't list is ignored. |
 
 ## Events
 
@@ -44,6 +46,6 @@ A window gets an event by declaring its handler as a public callback.
 import { Audio } from "@atria/audio.slint";
 ```
 
-Shown in `examples/features/audio`, `examples/cytria`, `examples/gnotria`, `examples/noctria` and 1 more.
+Shown in `examples/features/audio`, `examples/cytria`, `examples/gnotria`, `examples/noctria` and 2 more.
 
 How-to: [A mixer](../../how-to/mixer.md), [An OSD](../../how-to/osd.md).

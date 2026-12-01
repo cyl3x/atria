@@ -26,7 +26,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    /// The display socket does not lie inside the session's directory.
+    /// The display socket lies neither inside the session's directory nor inside what its
+    /// `runtime` link leads to.
     #[error("the display {socket} is outside the session in {session}")]
     OutsideSession {
         /// The resolved display socket.

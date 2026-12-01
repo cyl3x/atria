@@ -9,9 +9,8 @@ any other window. A control draws itself as the cursor with a binding on these, 
 
 The cursor rests on an element with an `accessible-id`, an accessible role and a default action
 (`accessible-action-default`, which Return and Space run) or increment and decrement actions
-(which Left and Right run, as a `SliderArea` has), not `accessible-enabled: false`. It starts
-from the first element in reading order, and an arrow moves to the nearest element beyond the
-current one's edge in its direction. While a popup is open, only its elements count.
+(which Left and Right run, as a `SliderArea` has), not `accessible-enabled: false`. While a
+popup is open, only its elements count.
 
 The first arrow only places the cursor, on the element that comes first in reading order (top,
 then left). After that an arrow moves it to an element beyond the current one's edge in its

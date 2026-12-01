@@ -1,4 +1,4 @@
-// Shows the AudioProfiles global: every sound card that lists profiles, with its address when it is
+// Shows the cards of the Audio global: every sound card that lists profiles, with its address when it is
 // a Bluetooth device, and a button per profile that makes it the card's, such as a headset's
 // A2DP (music) and headset (calls) profiles. The cards are followed while the window that
 // reads them is shown.
@@ -13,7 +13,7 @@
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
 import { LayerWindow } from "@atria/lib.slint";
-import { AudioProfiles } from "@atria/audioprofiles.slint";
+import { Audio } from "@atria/audio.slint";
 import { Palette } from "std-widgets.slint";
 
 component Action inherits Rectangle {
@@ -49,14 +49,14 @@ export component Profiles inherits LayerWindow {
             VerticalLayout {
                 padding: 9pt;
                 spacing: 6pt;
-                Text { text: AudioProfiles.available ? "PipeWire reached" : "no PipeWire"; color: Palette.foreground; vertical-alignment: center; }
-                if AudioProfiles.cards.length == 0: Text {
+                Text { text: Audio.available ? "PipeWire reached" : "no PipeWire"; color: Palette.foreground; vertical-alignment: center; }
+                if Audio.cards.length == 0: Text {
                     text: "no sound card lists profiles";
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;
                 }
-                for card in AudioProfiles.cards: VerticalLayout {
+                for card in Audio.cards: VerticalLayout {
                     spacing: 3pt;
                     Text {
                         text: card.description + (card.has-bluetooth-address ? " (" + card.bluetooth-address + ")" : "");
@@ -68,7 +68,7 @@ export component Profiles inherits LayerWindow {
                         text: profile.description;
                         active: profile.active;
                         enabled: profile.available;
-                        clicked => { AudioProfiles.set-profile(card.id, profile.id); }
+                        clicked => { Audio.set-profile(card.id, profile.id); }
                     }
                 }
             }

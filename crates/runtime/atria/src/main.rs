@@ -1,6 +1,5 @@
-//! atria: the runtime's binary, a thin `main` over the library: the command line, the log
-//! subscriber, and `atria msg`, `check`, `report`, `docs` and `completions`. Everything else is
-//! [`atria::Shell`].
+//! The `atria` binary: a thin `main` over [`atria::Shell`] with the command line, the log
+//! subscriber, and `atria msg`, `check`, `report`, `docs` and `completions`.
 
 mod audit;
 mod check_cli;
@@ -20,8 +19,7 @@ use atria_ipc as ipc;
 use tracing::{error, info};
 
 /// What an option with a value from a fixed list took: the value, or the text that isn't on the
-/// list, kept so that only the command that uses the option refuses it. An empty value, as an
-/// empty variable is, is the default.
+/// list, which only a command that uses the option refuses. An empty value is the default.
 #[derive(Clone, Debug)]
 enum Choice<T> {
     Known(T),
@@ -122,9 +120,9 @@ enum InputMethodArg {
     /// Never
     #[default]
     Off,
-    /// While the seat has a touch device
+    /// While a window places an `InputMethodKeyboard` and the seat has a touch device
     Touch,
-    /// Whenever a window needs it
+    /// Whenever a window places an `InputMethodKeyboard`
     Always,
 }
 
@@ -149,7 +147,7 @@ struct RendererOption {
         env = "ATRIA_RENDERER",
         hide_env_values = true,
         default_value = "software",
-        help = "How the windows draw; `check` skips the lints of what the GPU renderer draws"
+        help = "How the windows draw; with `gpu`, `check` skips the lints of what only the GPU renderer draws"
     )]
     value: Choice<RendererArg>,
 }
@@ -272,10 +270,12 @@ enum Action {
         /// The directory to write the pages into, created when missing
         #[arg(long, value_name = "DIR", required_unless_present = "library")]
         out: Option<PathBuf>,
-        /// The directory to write the library's `.slint` files into, `lib.slint` and `lists.slint` among them: an editor's `@atria` library path
+        /// The directory to write the library's `.slint` files into, `lib.slint` and
+        /// `lists.slint` among them: an editor's `@atria` library path
         #[arg(long, value_name = "DIR")]
         library: Option<PathBuf>,
-        /// The examples directory (`examples` of a checkout, `share/atria/examples` of the package), for the pages' "Shown in" lines
+        /// The examples directory (`examples` of a checkout, `share/atria/examples` of the
+        /// package), for the pages' "Shown in" lines
         #[arg(long, value_name = "DIR")]
         examples: Option<PathBuf>,
     },
@@ -287,7 +287,8 @@ enum Action {
     },
 }
 
-/// What `atria msg` sends: a [`ipc::Request`], and for those that print, how to print it.
+/// The subcommands of `atria msg`: each sends an [`ipc::Request`], and some options shape the
+/// printed answer.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
 enum MsgCommand {
     /// Reload the config and settings.toml.
@@ -398,7 +399,8 @@ enum MsgCommand {
         /// Only elements whose accessible label is exactly this.
         #[arg(long)]
         label: Option<String>,
-        /// Only elements with this accessible role (`button`, `text`, `text-input`, `list-item`, …).
+        /// Only elements with this accessible role (`button`, `text`, `text-input`, `list-item`,
+        /// …).
         #[arg(long)]
         role: Option<String>,
         /// Only the window on this output.

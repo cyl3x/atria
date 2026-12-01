@@ -37,8 +37,8 @@ pub fn key_checker() -> Result<impl Fn(&str) -> Result<(), Error>, Error> {
 
 /// The headless session's directory, if this process runs inside one: the session's marker is set
 /// and the display socket in the runtime directory lies inside it or inside what its `runtime`
-/// link leads to, symlinks followed. Every
-/// harness that could otherwise touch the user's desktop makes this check first.
+/// link leads to, symlinks followed. A harness that could reach the user's desktop calls this
+/// first.
 ///
 /// # Errors
 ///

@@ -15,7 +15,7 @@ pub(crate) const EXIT_CODES: &str = "\
 Exit codes:
   0  no problems
   1  the config has problems, printed on stderr; with --deny-warnings, lints too
-  2  wrong command line";
+  2  wrong command line, or no --config while neither XDG_CONFIG_HOME nor HOME is set";
 
 /// Exit code: the config has problems.
 const PROBLEMS: u8 = 1;

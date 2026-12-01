@@ -2,14 +2,12 @@
 
 A global of the `@atria` library, declared in `compositor.slint`.
 
-The windows on workspaces, on whichever compositor the session runs. The runtime always runs its
-backend, for the focused output and the compositor's bindings; `available` is false when there
-is none. The backend follows the windows only while a window reads them or calls `windows-of` or
-`front-of`; the workspaces are followed whenever one reads them.
+The windows on workspaces, on whichever compositor the session runs.
 
-A window's place in its workspace is geometry: `x`, `y`, `width`, `height` in logical pixels
-relative to the workspace's origin, `visible` and `z`; the origin is the workspace's `x` and `y`
-on its output. A miniature of a workspace is
+A window's place in its workspace is its `x`, `y`, `width` and `height` in logical pixels
+relative to the workspace's origin (the workspace's `x` and `y` on its output), `visible` and
+`z`. niri up to 26.04 gives a tiled window no position: its `x` and `y` are 0 and `visible` is
+false. A miniature of a workspace is
 `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 `x: window.x / ws.width * parent.width` and `z: window.z`.
 
@@ -17,7 +15,7 @@ on its output. A miniature of a workspace is
 
 | Name | Direction | Type | Description |
 |---|---|---|---|
-| `available` | `in` | `bool` | Whether a compositor's backend reaches its compositor; the rest is empty while it doesn't. |
+| `available` | `in` | `bool` | Whether a compositor answers; the rest is empty while none does. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
 | `windows` | `in` | \[[`CompositorWindow`](CompositorWindow.md)\] | Most recently focused first: the focused window, then the one before it. Windows the compositor hides away (sway's scratchpad) are left out; one it shows is in. Rows keep their place by `id`.<br><br>Kept current only while a counting window reads it. |
 | `workspaces` | `in` | \[[`CompositorWorkspace`](CompositorWorkspace.md)\] | The workspaces in the compositor's order. Rows keep their place by `id`.<br><br>Kept current only while a counting window reads it. |
@@ -41,7 +39,7 @@ on its output. A miniature of a workspace is
 | `callback activate-workspace(workspace-id: string)` | command | Shows the workspace with this id on its output and focuses it. |
 | `callback move-to-workspace(window-id: string, workspace-id: string)` | command | Moves the window with this id to the workspace with this id, without following it: the focus stays where it is. An id that isn't listed is ignored. |
 | `callback set-floating(window-id: string, floating: bool)` | setter on `window-id` | Makes the window with this id float (`true`) or tile again (`false`). Absolute: a window that already is so stays. An id that isn't listed is ignored. |
-| `callback set-fullscreen(window-id: string, fullscreen: bool)` | setter on `window-id` | Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`). Absolute: a window that already is so stays. An id that isn't listed is ignored. On Hyprland with a hyprlang config the window gets the focus first: its dispatcher acts on the focused window only. |
+| `callback set-fullscreen(window-id: string, fullscreen: bool)` | setter on `window-id` | Makes the window with this id fullscreen (`true`) or ends its fullscreen (`false`). Absolute: a window that already is so stays. An id that isn't listed is ignored, and so is every id on niri, which can only toggle. On Hyprland with a hyprlang config the window gets the focus first: its dispatcher acts on the focused window only. |
 | `callback set-keyboard-layout(layout-id: string)` | setter | Switches every keyboard to the layout with this id. An id that isn't in `keyboard-layouts` is ignored. |
 
 ## Use
