@@ -186,9 +186,8 @@ pub struct NetworkSecretRequest {
 /// The network, from the network service on NetworkManager: devices, connections, Wi-Fi
 /// networks, and traffic rates (`traffic(device-id)`).
 ///
-/// Wi-Fi networks and traffic rates cost work: the service follows and scans for networks while
-/// a counting window reads `access-points`, and samples the counters while a binding asks
-/// `traffic(device-id)`.
+/// Wi-Fi networks and traffic rates cost work, so they are read only while a counting window reads
+/// `access-points` or a binding asks `traffic(device-id)`.
 ///
 /// A connection NetworkManager can't complete on its own (a saved Wi-Fi network whose password
 /// it doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one
@@ -275,6 +274,9 @@ pub struct SetWirelessEnabled {
 /// Joins a Wi-Fi network with a device: its saved connection of that security if there is
 /// one, else a new one with the password (empty for an open network, or to have NetworkManager
 /// ask for it).
+///
+/// Its attempt (`connect-access-point-attempt`) ends when the connection is up or has failed. A
+/// new network's connection is saved once it is up.
 #[derive(Debug, Action)]
 #[action(command, no_wait, target = (device_id, ssid), attempt)]
 pub struct ConnectAccessPoint {
@@ -339,7 +341,7 @@ pub struct Forget {
     pub saved_connection_id: String,
 }
 
-/// Asks every Wi-Fi device to scan now, at most once every 10 s.
+/// Asks every Wi-Fi device to scan as soon as 10 s have passed since the last request.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Rescan;
@@ -372,10 +374,11 @@ pub(crate) fn request_number(request_id: &str) -> u64 {
 }
 
 /// The traffic through the device `device-id` names, the `id` of a `Network.devices` row (its
-/// interface name, such as `wlan0`): `known` is false until the second sample. The service
-/// samples the counters once a second, at every whole second of the wall clock, while a binding
-/// asks, and not at all otherwise. One read of the kernel's counters serves every device. A
-/// device the service doesn't know stays unknown, and the log says so.
+/// interface name, such as `wlan0`).
+///
+/// The counters are sampled once a second, at every whole second of the wall clock, while a
+/// binding asks, and not at all otherwise: `known` is false until the second sample. A device
+/// that isn't in `Network.devices` stays unknown, and the log says so.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = NetworkTraffic)]
 pub struct Traffic {
