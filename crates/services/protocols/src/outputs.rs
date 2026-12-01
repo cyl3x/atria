@@ -600,14 +600,20 @@ impl<K: Clone + PartialEq> Transaction<K> {
         }
     }
 
-    /// Writes status and the confirmation's end into `state`.
-    pub(crate) fn fill(&self, state: &mut OutputsState) {
+    /// Writes status and the confirmation's end into `state`. `wall` is the wall clock's seconds
+    /// since the epoch at `now`: the end moves with it when the clocks went apart by more than a
+    /// second since (a suspend stops the monotonic one).
+    pub(crate) fn fill(&mut self, state: &mut OutputsState, now: Instant, wall: f64) {
         state.status = self.status;
-        state.confirm_end = if matches!(self.phase, Phase::Confirming { .. }) {
-            self.confirm_end
+        if let Phase::Confirming { deadline, .. } = &self.phase {
+            let current = wall + deadline.saturating_duration_since(now).as_secs_f64();
+            if (self.confirm_end - current).abs() > 1.0 {
+                self.confirm_end = current;
+            }
+            state.confirm_end = self.confirm_end;
         } else {
-            0.0
-        };
+            state.confirm_end = 0.0;
+        }
     }
 
     /// The test out ended.
@@ -976,20 +982,27 @@ mod tests {
         assert_eq!(transaction.deadline(), Some(now + Duration::from_secs(10)));
         assert!(transaction.expire(now + Duration::from_secs(9)).is_none());
         let mut state = OutputsState::default();
-        transaction.fill(&mut state);
         let wall = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs_f64();
+        transaction.fill(&mut state, now, wall);
         assert!(
-            state.confirm_end > wall + 5.0 && state.confirm_end <= wall + 10.0,
+            (state.confirm_end - (wall + 10.0)).abs() < 1.0,
             "the end is a moment: {} at {wall}",
             state.confirm_end
         );
+        let first = state.confirm_end;
+        let later = now + Duration::from_secs(5);
+        transaction.fill(&mut state, later, wall + 5.0);
+        assert_eq!(state.confirm_end, first, "the clocks agree: it stays");
+        // a suspend of 100 s: the wall clock moved on, the monotonic one didn't
+        transaction.fill(&mut state, later, wall + 105.0);
+        assert!((state.confirm_end - (wall + 110.0)).abs() < 1e-6);
 
         transaction.confirm();
 
-        transaction.fill(&mut state);
+        transaction.fill(&mut state, later, wall + 5.0);
         assert_eq!(state.confirm_end, 0.0, "none once it is confirmed");
         assert_eq!(transaction.status, OutputStatus::Idle);
         assert!(transaction.deadline().is_none());
