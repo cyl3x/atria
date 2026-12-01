@@ -41,7 +41,7 @@ The pictures are made by `cargo run -p atria-e2e --example media -- examples/cyt
 
 ## Dependencies
 
-atria needs sway 1.11 or later ([install](../../docs/guide/install-other-distributions.md)). Each service says `not running` while its daemon is missing, and the shell carries on without that part.
+atria needs sway 1.11 or later ([install](../../docs/guide/install-other-distributions.md)). Each service says `not-running` while its daemon is missing, and the shell carries on without that part.
 
 - **Daemons:**
   - NetworkManager for the network dropdown;

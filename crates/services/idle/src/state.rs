@@ -58,10 +58,10 @@ pub struct IdleState {
     available_doc = "Whether the service reaches the compositor and the compositor has `ext-idle-notify-v1` and a seat to watch; `availability` is `not-supported` when it hasn't. `idle-for` is false while it isn't. The inhibitors have their own `inhibitors-available`."
 )]
 pub struct IdleView {
-    /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind is
-    /// followed, which it is while a window reads `inhibited` or `inhibitors` or asks `idle-for`.
-    /// `inhibited` and `inhibitors` are empty while it isn't, and `idle-for` then follows the
-    /// compositor alone.
+    /// Whether the inhibitors can be listed: an `IdleInhibitorServer` is placed, or logind can be
+    /// asked for its idle blocks. `inhibited` and `inhibitors` are empty while it isn't, and
+    /// `idle-for` then follows the compositor alone.
+    #[view(watched)]
     pub inhibitors_available: bool,
     /// Whether the shell serves `org.freedesktop.ScreenSaver`: only while an `IdleInhibitorServer`
     /// is placed, and false while another program owns the name, which then gets the programs'

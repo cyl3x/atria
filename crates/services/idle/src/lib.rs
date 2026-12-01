@@ -50,13 +50,13 @@
 //!   (a desktop's own screensaver service) the service stays available with `serving: false`, the
 //!   log says who owns it, and logind's locks still count; the name is requested again when that
 //!   owner leaves, which the bus says (`NameOwnerChanged`) whether or not a window reads anything.
-//! - **logind:** while a counting window reads `inhibited` or `inhibitors`, or asks `idle-for`,
-//!   `BlockInhibited` of the manager is followed, and while it includes `idle`, `ListInhibitors`
-//!   is read for the rows (see `IdleView.inhibitors`; at most 256). Another account's lock makes
-//!   no row: systemd lets any local account take an idle block, and it would keep this session
-//!   from locking. Without a reader the connection to logind's manager is dropped and the rows
-//!   are empty. logind missing or failing at a read leaves the service without its locks until
-//!   the next read of the inhibitors; it isn't an error.
+//! - **logind:** while a counting window reads `inhibited`, `inhibitors` or `inhibitors-available`,
+//!   or asks `idle-for`, `BlockInhibited` of the manager is followed, and while it includes `idle`,
+//!   `ListInhibitors` is read for the rows (see `IdleView.inhibitors`; at most 256). Another
+//!   account's lock makes no row: systemd lets any local account take an idle block, and it would
+//!   keep this session from locking. Without a reader the connection to logind's manager is dropped
+//!   and the rows are empty. logind missing or failing at a read leaves the service without its
+//!   locks until the next read of the inhibitors; it isn't an error.
 //! - **The compositor:** one `ext_idle_notification_v1` per timeout asked about, made with
 //!   `get_idle_notification`; a timeout of 0 is ignored. The connection reads the registry from
 //!   the start, so `available` is known; the notifier and the seat are bound while a timeout is

@@ -18,7 +18,7 @@ pub enum HyprlandLanguage {
 /// A window of a special workspace.
 #[derive(Debug, Clone, PartialEq, Shape)]
 pub struct HyprlandWindow {
-    /// The same id as in `Compositor.windows` and `Toplevels` (`stableId`).
+    /// The same id as in `Compositor.windows` and `Toplevels`.
     pub id: String,
     /// The app id, or the X11 class; empty when it has neither.
     pub app_id: String,
@@ -47,7 +47,7 @@ pub struct HyprlandSpecialWorkspace {
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(global = "Hyprland", availability = "Hyprland")]
 pub struct HyprlandView {
-    /// What `dispatch` takes.
+    /// The language `dispatch` takes.
     pub language: HyprlandLanguage,
     /// The submap the keyboard is in, such as `resize`; empty in the default one.
     pub submap: String,
