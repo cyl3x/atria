@@ -14,7 +14,6 @@
 //! through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
-use std::task::Context;
 
 use atria_core::ImageAnswer;
 
@@ -298,11 +297,7 @@ impl Service for Protocols {
     /// that goes away ends the run. The protocols are bound as the needs say.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.poll(
-            "events",
-            |protocols: &mut Self, cx: &mut Context<'_>| protocols.wayland.poll_events(cx),
-            Self::events,
-        );
+        work.events("events", |protocols| &mut protocols.wayland, Self::events);
         work.events(
             "reads",
             |protocols| &mut protocols.wayland.reads,

@@ -10,7 +10,6 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use atria_core::actor::{
@@ -431,15 +430,7 @@ impl Service for Lock {
         let mut work = Work::new();
         work.events("platform", |lock| &mut lock.reports, Self::reported);
         if self.logind.is_some() {
-            work.poll(
-                "logind",
-                |lock: &mut Self, cx: &mut Context<'_>| {
-                    lock.logind
-                        .as_mut()
-                        .map_or(Poll::Pending, |logind| logind.poll_event(cx))
-                },
-                Self::logind_event,
-            );
+            work.events("logind", |lock| &mut lock.logind, Self::logind_event);
         }
         work.at("logind-retry", self.logind_retry, Self::retry_logind);
         // passwords are taken again once this passes: the state says so

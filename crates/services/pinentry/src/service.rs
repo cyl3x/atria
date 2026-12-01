@@ -611,6 +611,17 @@ impl Queue {
     }
 }
 
+/// The socket, as a source of connections.
+struct Listener(UnixListener);
+
+impl PollNext for Listener {
+    type Item = io::Result<(UnixStream, SocketAddr)>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.0.poll_accept(cx).map(Some)
+    }
+}
+
 /// Listens for the pinentry program while [`PinentryAgent`] is placed and shows its requests one
 /// at a time, in the order they are queued; one whose passphrase is stored is answered without
 /// showing it.
@@ -648,7 +659,7 @@ pub struct Pinentry {
     lock: mpsc::UnboundedReceiver<LockState>,
     locked: bool,
     /// The socket, while a window places the agent.
-    listener: Option<UnixListener>,
+    listener: Option<Listener>,
     events_sender: mpsc::Sender<Event>,
     events: mpsc::Receiver<Event>,
     connections: JoinSet<()>,
@@ -719,12 +730,9 @@ impl Service for Pinentry {
         let mut work = Work::new();
         work.events("lock", |pinentry| &mut pinentry.lock, Self::lock_changed);
         if self.listener.is_some() {
-            work.poll(
+            work.events(
                 "incoming",
-                |pinentry: &mut Self, cx: &mut Context<'_>| match &pinentry.listener {
-                    Some(listener) => listener.poll_accept(cx),
-                    None => Poll::Pending,
-                },
+                |pinentry| &mut pinentry.listener,
                 Self::accepted,
             )
             .events("requests", |pinentry| &mut pinentry.events, Self::event)
@@ -824,7 +832,7 @@ impl Pinentry {
         std::fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))
             .map_err(bind)?;
         info!(socket = %socket.display(), "listening for pinentry requests");
-        self.listener = Some(listener);
+        self.listener = Some(Listener(listener));
         Ok(())
     }
 

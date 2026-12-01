@@ -13,7 +13,6 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::task::Context;
 
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
@@ -216,11 +215,7 @@ impl Service for Hyprland {
     /// workspaces, or calls `windows-of` or `front-of`, and followed while one does.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.poll(
-            "events",
-            |hyprland: &mut Self, cx: &mut Context<'_>| hyprland.events.poll_batch(cx),
-            Self::events,
-        );
+        work.events("events", |hyprland| &mut hyprland.events, Self::events);
         if needs.reads(CompositorView::WINDOWS) || needs.reads(HyprlandView::SPECIAL_WORKSPACES) {
             work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }

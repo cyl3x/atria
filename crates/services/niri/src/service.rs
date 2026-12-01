@@ -11,7 +11,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::Context;
 
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
@@ -174,11 +173,7 @@ impl Service for Niri {
     /// while a window reads them or calls `windows-of` or `front-of`.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.poll(
-            "events",
-            |niri: &mut Self, cx: &mut Context<'_>| niri.events.poll_batch(cx),
-            Self::events,
-        );
+        work.events("events", |niri| &mut niri.events, Self::events);
         if needs.reads(CompositorView::WINDOWS) {
             work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }

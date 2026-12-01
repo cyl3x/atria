@@ -1,9 +1,10 @@
 //! The [`Appearance`] service: the portal's colour scheme, and its changes.
 
-use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
+use atria_core::actor::{Ctx, Needs, PollNext, RetryWhen, Service, Surface, Work};
 use atria_dbus::{Bus, Name, Owners, any_bus_name};
 use futures_core::Stream;
 use std::pin::Pin;
+use std::task::{Context, Poll};
 use tracing::debug;
 use zbus::names::OwnedUniqueName;
 use zbus::proxy::CacheProperties;
@@ -130,9 +131,9 @@ impl Service for Appearance {
     /// The portal's signal and its owner, always: they are what keeps the scheme right.
     fn work(&self, _needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.poll(
+        work.events(
             "changes",
-            |appearance, cx| Pin::new(&mut appearance.changes).poll_next(cx),
+            |appearance| &mut appearance.changes,
             Self::changed,
         )
         .events(
@@ -145,6 +146,15 @@ impl Service for Appearance {
 
     fn retry_when(backends: &Backends, _cause: &Error) -> RetryWhen {
         any_bus_name(&backends.session_bus, &[Name::Exact(NAME)])
+    }
+}
+
+/// `None` is the stream ended, which the handler takes as an item.
+impl PollNext for SettingChangedStream {
+    type Item = Option<SettingChanged>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Stream::poll_next(Pin::new(self), cx).map(Some)
     }
 }
 

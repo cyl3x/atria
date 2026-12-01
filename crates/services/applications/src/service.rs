@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
+use atria_core::actor::{Ctx, Needs, PollNext, Service, Surface, Work};
 use atria_core::{Detail, FileEvent, FileWatch, FileWatchError, error_chain, spawn_blocking};
 use tokio::task::JoinError;
 use tokio::time::Instant;
@@ -83,6 +83,14 @@ pub enum Lane {
 struct Watching {
     watch: FileWatch,
     watched: BTreeSet<PathBuf>,
+}
+
+impl PollNext for Watching {
+    type Item = Result<FileEvent, FileWatchError>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.watch.poll_next(cx)
+    }
 }
 
 /// The applications service. While a counting window reads the list, it reads every applications
@@ -169,7 +177,7 @@ impl Service for Applications {
             work.hold("applications", Self::follow, Self::unfollow);
         }
         if self.watching.is_some() {
-            work.poll("changes", Self::poll_changes, Self::changed);
+            work.events("changes", |apps| &mut apps.watching, Self::changed);
             work.at("quiet-period", self.settle_at, Self::settled);
         }
         for ask in needs.queries::<EntryFor>() {
@@ -289,13 +297,6 @@ impl Applications {
         if unwatched && self.passes < PASSES {
             self.passes += 1;
             self.read(ctx);
-        }
-    }
-
-    fn poll_changes(&mut self, cx: &mut Context<'_>) -> Poll<Result<FileEvent, FileWatchError>> {
-        match &mut self.watching {
-            Some(watching) => watching.watch.poll_event(cx),
-            None => Poll::Pending,
         }
     }
 

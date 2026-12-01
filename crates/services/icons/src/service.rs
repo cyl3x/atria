@@ -10,7 +10,6 @@ use std::convert::Infallible;
 use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
@@ -297,7 +296,7 @@ impl Service for Icons {
             work.hold_for("decodes", request, Self::load, Self::forget);
         }
         if self.watch.is_some() {
-            work.poll("files", Self::poll_files, Self::file_event);
+            work.events("files", |icons| &mut icons.watch, Self::file_event);
             work.at("rereads", self.reread_at, Self::reread);
         }
         work
@@ -437,13 +436,6 @@ impl Icons {
         }
     }
 
-    fn poll_files(&mut self, cx: &mut Context<'_>) -> Poll<Result<FileEvent, FileWatchError>> {
-        match &mut self.watch {
-            Some(watch) => watch.poll_event(cx),
-            None => Poll::Pending,
-        }
-    }
-
     /// A change of a name in a watched directory marks the files of that name.
     fn file_event(&mut self, event: Result<FileEvent, FileWatchError>, _ctx: &mut Ctx<Self>) {
         let event = match event {
@@ -506,7 +498,7 @@ mod tests {
     use std::path::Path;
 
     use atria_core::ImageAnswer;
-    use atria_core::actor::Demand;
+    use atria_core::actor::{Demand, PollNext};
     use atria_core::definition::{
         AnyQuery, Callable, Demanded, Query, Service as _, Value, check_generated,
     };
@@ -936,7 +928,9 @@ mod tests {
         assert_eq!(size_of(&ctx, &ask), Some((40, 40)));
 
         png(dir.path(), "wall.png", 20);
-        let event = std::future::poll_fn(|cx| icons.poll_files(cx)).await;
+        let event = std::future::poll_fn(|cx| icons.watch.poll_next(cx))
+            .await
+            .unwrap();
         icons.file_event(event, &mut ctx);
         assert!(icons.reread_at.is_some());
         icons.reread(&mut ctx);
@@ -962,7 +956,9 @@ mod tests {
         assert_eq!(size_of(&ctx, &ask), None);
 
         png(dir.path(), "later.png", 12);
-        let event = std::future::poll_fn(|cx| icons.poll_files(cx)).await;
+        let event = std::future::poll_fn(|cx| icons.watch.poll_next(cx))
+            .await
+            .unwrap();
         icons.file_event(event, &mut ctx);
         icons.reread(&mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
