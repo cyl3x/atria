@@ -1,10 +1,11 @@
 //! The `dispatch` requests the `Compositor` commands become. Hyprland 0.55 and later can be
 //! configured in Lua, and 0.57 only is: `dispatch` then evaluates its argument as `hl.dispatch(…)`.
-//! Before that, and with a hyprlang config, it takes a dispatcher and its argument. Nothing the
-//! config sends is written into a request: a command names a window or workspace the latest state
-//! lists, and the request is built from what Hyprland reported about it. The one exception is a
-//! workspace number no workspace has yet, which Hyprland makes when it is shown or moved to: the
-//! request holds the number parsed from the id, never its text.
+//! Before that, and with a hyprlang config, it takes a dispatcher and its argument. A `Compositor`
+//! command names a window or workspace the latest state lists, and the request is built from what
+//! Hyprland reported about it, not from the config's text. The exception is a workspace number no
+//! workspace has yet, which Hyprland makes when it is shown or moved to: the request holds the
+//! number parsed from the id, never its text. `dispatch` and the special workspaces' names are the
+//! config's own text.
 
 use atria_compositor::WorkspaceId;
 

@@ -49,6 +49,7 @@ impl Sockets {
     /// that outlives a Hyprland session keeps the variable for the sessions after it, which a
     /// sway session must not take for Hyprland's. Hyprland keeps its sockets in
     /// `$XDG_RUNTIME_DIR` since 0.40; `None` without it too, since Hyprland can't run without it.
+    /// Blocks as [`is_live`](Self::is_live) does.
     #[must_use]
     pub fn from_environment() -> Option<Self> {
         Self::from_variables(
@@ -59,9 +60,9 @@ impl Sockets {
     }
 
     /// Whether an instance is behind the sockets: the event socket exists and the process in the
-    /// instance's lock file runs. Two reads of the file system, which never block the caller. A
-    /// process id that isn't ours (an instance in another PID namespace, such as a container's)
-    /// falls back to a connection, which is refused at once for a socket nobody listens on.
+    /// instance's lock file runs. Blocks on file system reads. A process id that `/proc` doesn't
+    /// list (a dead instance, or one in another PID namespace such as a container's) falls back to
+    /// a connection: refused at once for a socket nobody listens on, else waited for up to 200 ms.
     #[must_use]
     pub fn is_live(&self) -> bool {
         let is_socket =

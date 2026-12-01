@@ -11,7 +11,7 @@ What only Hyprland has: dispatchers, the submap, special workspaces. A config th
 |---|---|---|---|
 | `available` | `in` | `bool` | Whether the service reaches Hyprland; the rest is empty while it doesn't. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
-| `language` | `in` | [`HyprlandLanguage`](HyprlandLanguage.md) | What `dispatch` takes. |
+| `language` | `in` | [`HyprlandLanguage`](HyprlandLanguage.md) | The language `dispatch` takes. |
 | `submap` | `in` | `string` | The submap the keyboard is in, such as `resize`; empty in the default one. |
 | `special-workspaces` | `in` | \[[`HyprlandSpecialWorkspace`](HyprlandSpecialWorkspace.md)\] | The special workspaces that have windows or are shown, by `id`.<br><br>Kept current only while a counting window reads it. |
 
