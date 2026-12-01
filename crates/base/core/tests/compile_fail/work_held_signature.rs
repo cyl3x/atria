@@ -43,7 +43,7 @@ impl Service for Probe {
 }
 
 impl Probe {
-    // the params come by value
+    // the params come by reference
     fn lease(&mut self, _gamma: u32, _ctx: &mut Ctx<Self>) {}
 
     fn release(&mut self, _ctx: &mut Ctx<Self>) {}
