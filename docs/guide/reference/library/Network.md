@@ -9,8 +9,8 @@ Wi-Fi networks and traffic rates cost work, so they are read only while a counti
 `access-points` or a binding asks `traffic(device-id)`.
 
 A connection NetworkManager can't complete on its own (a saved Wi-Fi network whose password it
-doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one entry
-in `secret-requests`, which `answer-secret-request` answers with a value per field and
+doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one
+`secret-request`, which `answer-secret-request` answers with a value per field and
 `cancel-secret-request` cancels. The shell is NetworkManager's secret agent only while a `Logic`
 window places `NetworkSecretAgent {}`; without one NetworkManager fails such a connection at
 once, as it does without an agent. Secrets are asked every time: the shell keeps none. VPN
@@ -33,7 +33,9 @@ secrets aren't asked.
 | `active-connections` | `in` | \[[`NetworkActiveConnection`](NetworkActiveConnection.md)\] | The connections that are up, VPNs included, in NetworkManager's order. The `id`s stay while the connection is up. |
 | `saved-connections` | `in` | \[[`NetworkSavedConnection`](NetworkSavedConnection.md)\] | The saved connections, by name. The `id`s stay while the profile exists. |
 | `access-points` | `in` | \[[`NetworkAccessPoint`](NetworkAccessPoint.md)\] | The Wi-Fi networks in range, one per name and device: the connected one first, then by strength. The `id` stays while the device sees the network. While they are read, the service asks for a scan every 30 s.<br><br>Kept current only while a counting window reads it. |
-| `secret-requests` | `in` | \[[`NetworkSecretRequest`](NetworkSecretRequest.md)\] | The requests for secrets that wait for the user, oldest first; empty unless a `Logic` window places `NetworkSecretAgent`. The `id`s stay while the request waits. Show the first (or each) and answer it. |
+| `has-secret-request` | `in` | `bool` | Whether a request for secrets waits: show the dialog. |
+| `secret-request` | `in` | [`NetworkSecretRequest`](NetworkSecretRequest.md) | The oldest request for secrets that waits for the user; meaningful while `has-secret-request`. Empty unless a `Logic` window places `NetworkSecretAgent`. |
+| `queued-secret-requests` | `in` | `int` | How many more requests wait behind this one. |
 
 ## Queries
 

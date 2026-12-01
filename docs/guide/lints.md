@@ -43,7 +43,7 @@ What a counting window reads, queries and places is what services work for ([con
 A property that is filled only while a window places an element stays empty in a config that places none. The lint names the property and the element:
 
 ```
-warning[activity-missing]: `Network.secret-requests` stays empty: no window places `NetworkSecretAgent`
+warning[activity-missing]: `Network.has-secret-request` stays empty: no window places `NetworkSecretAgent`
   help: place `NetworkSecretAgent {}` in a `Logic` window
 ```
 
