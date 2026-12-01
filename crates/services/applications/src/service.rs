@@ -85,11 +85,11 @@ struct Watching {
     watched: BTreeSet<PathBuf>,
 }
 
-/// The applications service. Nothing is read while no counting window wants the applications. A
-/// run that is wanted reads every applications directory on the blocking pool, follows the
-/// directories with one inotify descriptor, and reads again once after a burst of changes. It
-/// fails only when inotify can't be set up or a job on the blocking pool panics:
-/// `Recovery::Retry`.
+/// The applications service. While a counting window reads the list, it reads every applications
+/// directory on the blocking pool, follows them with one inotify descriptor, and reads again once
+/// after a burst of changes; otherwise only what a lookup or a launch needs is read. A run fails,
+/// as [`Recovery::Retry`](atria_core::Recovery::Retry), when inotify can't be set up or read, or
+/// a job on the blocking pool doesn't finish.
 #[derive(Debug)]
 pub struct Applications {
     backends: Arc<Backends>,
@@ -159,8 +159,9 @@ impl Service for Applications {
         })
     }
 
-    /// The directories are read and followed while a window reads the applications, with a timer
-    /// that waits out a burst of changes. Each asked app id that isn't empty is looked up while
+    /// The directories are read and followed while a window reads the applications.
+    ///
+    /// A timer waits out a burst of changes. Each asked app id that isn't empty is looked up once
     /// it is asked.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();

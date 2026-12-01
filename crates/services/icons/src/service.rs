@@ -1,5 +1,6 @@
 //! The [`Icons`] service: icons and pictures decoded off the services thread for the asks the
-//! counting windows' bindings make, each answered once and kept only while it is asked.
+//! counting windows' bindings make, each kept only while it is asked; a picture whose file
+//! changes is decoded again.
 //!
 //! **What holds the actor up:** nothing. A lookup runs on the blocking pool, a picture waits its
 //! turn for the one decode at a time on a task of its own, and the answer comes back as a handler.
@@ -227,8 +228,8 @@ fn picture_side(length: f64, scale: f32) -> Option<i32> {
     pixels.is_finite().then(|| pixels.round() as i32)
 }
 
-/// The icons and pictures service. It has no backend that can fail and keeps nothing between
-/// asks.
+/// The icons and pictures service. It has no backend that can fail; between asks it keeps only
+/// the default theme's name and the icon names of the app ids it looked up.
 #[derive(Debug)]
 pub struct Icons {
     home: Option<PathBuf>,
@@ -285,8 +286,8 @@ impl Service for Icons {
         }))
     }
 
-    /// Each ask is loaded while a binding asks it; the files of the asked pictures are followed,
-    /// and the reread timer runs only while one is.
+    /// Each ask that names something is loaded once a binding asks it; the files of the asked
+    /// pictures are followed, with the reread timer, while any is.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         for request in requests(needs) {
@@ -303,7 +304,6 @@ impl Service for Icons {
     }
 }
 
-/// Every ask of the needs.
 fn requests(needs: &Needs<Icons>) -> impl Iterator<Item = Request> + '_ {
     needs
         .queries::<ThemedIcon>()

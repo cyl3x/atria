@@ -1,5 +1,5 @@
 //! The `Exec` global and its service: shell lines (`shell`) and programs (`spawn`) that outlive
-//! the shell.
+//! the shell, and commands whose output a window reads (`run`, `result`).
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -44,8 +44,8 @@ impl Project<ExecState> for ExecView {
 /// Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in
 /// a scope of its own under systemd, so an application started from a command string outlives a
 /// restart of the shell, and with an xdg-activation token for the window that called, so it gets
-/// focus. What it prints is dropped. Text from outside (a window title, a notification) never
-/// goes into the command line: it is an argument of `spawn`.
+/// focus. What it prints is dropped. Pass text from outside (a window title, a notification) as
+/// an argument of `spawn`, never inside `command`: the shell would run what it contains.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub(crate) struct Shell {
@@ -56,17 +56,18 @@ pub(crate) struct Shell {
     pub(crate) token: Option<String>,
 }
 
-/// Starts a program in the background: `argv[0]` is the program, looked up in the shell's
-/// `PATH`, and the rest its arguments, no shell, so nothing needs quoting; an empty `argv`
-/// does nothing. What it prints is dropped, and it keeps the shell's environment, except
-/// the variables of the shell's own systemd unit (`NOTIFY_SOCKET`, `INVOCATION_ID` and the
-/// like). Under systemd it runs in a scope of its own (`app-atria-<program>-<pid>.scope`),
-/// and so does everything it starts, so all of it outlives a restart of the shell's
-/// service; without a user manager it runs in the shell's service. The
-/// program gets an xdg-activation token for the window that called, in
-/// `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor
-/// opens its first window where the user was and a running application can raise its
-/// window.
+/// Starts a program in the background, without a shell: `argv[0]` is the program, looked up in
+/// the shell's `PATH`, and the rest its arguments, so nothing needs quoting.
+///
+/// An empty `argv` does nothing, and what the program prints is dropped. It keeps the shell's
+/// environment except the variables of the shell's own systemd unit (`NOTIFY_SOCKET`,
+/// `INVOCATION_ID` and the like). Under systemd it runs in a scope of its own
+/// (`app-atria-<program>-<pid>.scope`) with everything it starts, which outlives a restart of
+/// the shell's service; without a user manager it runs in the shell's service.
+///
+/// It gets an xdg-activation token for the window that called, in `XDG_ACTIVATION_TOKEN` and
+/// `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor opens its first window where the
+/// user was and a running application can raise its window.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub(crate) struct Spawn {
@@ -283,7 +284,7 @@ impl Tail {
         }
     }
 
-    /// The text from the first line start that was kept whole, without the final newline.
+    /// The text from the first line start that was kept whole, without trailing whitespace.
     fn text(&self) -> String {
         let mut bytes = self.bytes.as_slice();
         if self.dropped.is_some_and(|byte| byte != b'\n') {

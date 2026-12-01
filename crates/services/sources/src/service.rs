@@ -1,16 +1,16 @@
 //! The [`Sources`] service: every source a counting window's binding asks about is read while it
 //! is asked, by a command that runs, a command that is followed, or a file that is read and
-//! watched, and answered with its value and availability.
+//! watched, and answered with its value.
 //!
 //! # Notes
 //!
 //! - **Work by use:** a source is a held item for as long as an `output` call asks about it; a
 //!   followed command is a process item of its own, an interval a timer, and the files' watches
-//!   one source, declared only while one is placed. Without an ask nothing runs.
+//!   one polled item, declared only while a watch is placed. Without an ask nothing runs.
 //! - **Reads** of a command run on a task that ends with the command's timeout, with the source
 //!   or with the run, whichever comes first; a file is read on the blocking pool after a check
-//!   that it is a regular file. A tick or a change that finds the previous read running waits for
-//!   it; `Sources.refresh` and a change of a watched file read once more when it ends.
+//!   that it is a regular file. A tick that finds the previous read running is skipped;
+//!   `Sources.refresh` and a change of a watched file read once more when it ends.
 //! - **Failures** are logged at `warn`, once for each reason a source fails with; its value
 //!   stays. A command that isn't there waits for a refresh, a file that isn't there for its name
 //!   to appear, a followed command that ends starts again after a backoff, and a read that failed
@@ -102,9 +102,10 @@ impl Service for Sources {
         }))
     }
 
-    /// Each source asked about is held, with what its kind needs: a process for a followed
-    /// command, a timer for an interval that isn't parked. The watches of files are one source,
-    /// and a retry timer waits for the earliest failed read.
+    /// Each source asked about is held, with what its kind needs.
+    ///
+    /// A followed command gets a process, an interval that isn't parked a timer. The files'
+    /// watches are one polled item, and a retry timer waits for the earliest failed read.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if self.rows.values().any(|row| row.watch.is_some()) {
@@ -399,7 +400,7 @@ fn watch_of(spec: &Spec, home: &str, earlier: Option<Watched>) -> Option<Watched
     }
 }
 
-/// Reads `spec` once, unless `cancelled` is dropped meanwhile.
+/// Reads `spec` once; the result is `None` when the row drops the sender of `cancelled` meanwhile.
 async fn read_source(
     spec: Spec,
     home: String,

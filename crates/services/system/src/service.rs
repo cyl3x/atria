@@ -1,5 +1,5 @@
-//! The [`System`] service: usage, sensors and processes are sampled on timers that run only while
-//! a counting window reads them, and processes are signalled.
+//! The [`System`] service: usage, sensors, disks and processes are sampled on timers that run
+//! only while a counting window reads or asks for them, and processes are signalled.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::convert::Infallible;
@@ -93,8 +93,8 @@ pub struct System {
     cpu_history: VecDeque<f64>,
     /// The used share of memory of the last samples.
     memory_history: VecDeque<f64>,
-    /// The sensors the selectors matched; it outlives the need, so that a later one finds the
-    /// sensors again with what this one learned of the slow ones.
+    /// The sensors the selectors matched; kept after the last ask ends, so that a later ask finds
+    /// the sensors again with what this selection learned of the slow ones.
     selection: Option<Selection>,
     /// The selectors changed: the next read finds the sensors again.
     reselect: bool,
@@ -178,9 +178,11 @@ impl Service for System {
         }))
     }
 
-    /// One timer for each part that is read: usage at the shortest rate of its four properties,
-    /// the sensors at that rate too (every 3 s without usage) for all the selectors asked, and
-    /// the processes at the shortest rate of the two lists. Nothing without a reader.
+    /// One timer for each part that is read; nothing without a reader.
+    ///
+    /// Usage at the shortest rate of its four properties, the sensors at that rate too (every 3 s
+    /// without usage) for all the selectors asked, the disks every 30 s for all the paths asked,
+    /// and the processes at the shortest rate of the two lists.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         let usage = shortest(needs, &USAGE);
