@@ -43,13 +43,13 @@ export struct SwayWindow {
     group: int,
     /// The left edge of its box in logical pixels, relative to its workspace's origin; 0 while it
     /// is hidden in the scratchpad.
-    x: int,
+    x: length,
     /// The top edge of its box, as `x`.
-    y: int,
+    y: length,
     /// The width of its box in logical pixels.
-    width: int,
+    width: length,
     /// The height of its box in logical pixels.
-    height: int,
+    height: length,
     /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
     /// container, not hidden by a fullscreen window, and not in the scratchpad.
     visible: bool,

@@ -138,6 +138,10 @@ pub trait Callback: ActionType + Sized {
     /// application.
     const ACTIVATES: bool = false;
 
+    /// Whether the `x` and `y` arguments are a point in the calling window's coordinates, which
+    /// the runtime turns into the compositor's layout coordinates before it parses the call.
+    const WINDOW_POINT: bool = false;
+
     /// The positions among the arguments of the fields that name the action's target: a setter's
     /// (what a newer call replaces by), and an action's with an attempt. Empty for none.
     const TARGET: &'static [usize] = &[];

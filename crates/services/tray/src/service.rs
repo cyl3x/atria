@@ -358,8 +358,9 @@ impl Tray {
             return;
         };
         if tracked.item.as_ref().is_some_and(|item| item.item_is_menu) {
-            self.context_menu_or_event(&key, x, y, ctx);
+            self.context_menu_or_event(&key, x.rounded(), y.rounded(), ctx);
         } else {
+            let (x, y) = (x.rounded(), y.rounded());
             self.call(&key, Call::Activate { x, y }, ctx);
         }
     }
@@ -369,7 +370,14 @@ impl Tray {
         SecondaryActivate { item_id: id, x, y }: SecondaryActivate,
         ctx: &mut Ctx<Self>,
     ) {
-        self.call_item(&ItemKey(id), Call::SecondaryActivate { x, y }, ctx);
+        self.call_item(
+            &ItemKey(id),
+            Call::SecondaryActivate {
+                x: x.rounded(),
+                y: y.rounded(),
+            },
+            ctx,
+        );
     }
 
     fn scroll(
@@ -394,7 +402,14 @@ impl Tray {
         ContextMenu { item_id: id, x, y }: ContextMenu,
         ctx: &mut Ctx<Self>,
     ) {
-        self.call_item(&ItemKey(id), Call::ContextMenu { x, y }, ctx);
+        self.call_item(
+            &ItemKey(id),
+            Call::ContextMenu {
+                x: x.rounded(),
+                y: y.rounded(),
+            },
+            ctx,
+        );
     }
 
     /// Ignored unless the item's menu is open.
@@ -1619,7 +1634,7 @@ fn emit_failed(signal: &'static str) -> impl FnOnce(zbus::Error) -> Error {
 mod tests {
     use crate::view::{TrayImages, TrayMenuRow};
     use atria_core::actor::Demand;
-    use atria_core::definition::{Demanded, FunctionOver as _, Service as _, Value};
+    use atria_core::definition::{Demanded, FunctionOver as _, Length, Service as _, Value};
     use atria_dbus::Props;
     use atria_test_support::PrivateBus;
     use zbus::names::UniqueName;
@@ -1758,8 +1773,8 @@ mod tests {
         tray.activate(
             Activate {
                 item_id: key.0.clone(),
-                x: 0,
-                y: 0,
+                x: Length(0.0),
+                y: Length(0.0),
             },
             &mut ctx,
         );
@@ -1770,8 +1785,8 @@ mod tests {
         tray.activate(
             Activate {
                 item_id: "org.example.Gone/StatusNotifierItem".into(),
-                x: 0,
-                y: 0,
+                x: Length(0.0),
+                y: Length(0.0),
             },
             &mut ctx,
         );

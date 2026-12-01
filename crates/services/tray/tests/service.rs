@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use atria_core::Availability;
 use atria_core::actor::{Demand, DemandOf};
-use atria_core::definition::FunctionOver as _;
+use atria_core::definition::{FunctionOver as _, Length};
 use atria_test_support::{PrivateBus, until};
 use atria_tray::{
     Activate, Category, ContextMenu, Item, ItemKey, Menu, MenuAboutToShow, MenuClicked,
@@ -845,8 +845,8 @@ impl Monitor {
 fn activate(key: &ItemKey, x: i32, y: i32) -> Activate {
     Activate {
         item_id: key.0.clone(),
-        x,
-        y,
+        x: x.into(),
+        y: y.into(),
     }
 }
 
@@ -1057,8 +1057,8 @@ async fn an_item_registered_by_path_like_libappindicator_gets_no_menu_from_activ
 
         running.mailbox.act(SecondaryActivate {
             item_id: key.0,
-            x: 1,
-            y: 2,
+            x: Length(1.0),
+            y: Length(2.0),
         });
         assert_eq!(app.calls.next().await, "SecondaryActivate 1 2");
         running.shutdown().await;
@@ -1325,8 +1325,8 @@ async fn actions_reach_the_item() {
         running.mailbox.act(activate(&key, 3, 4));
         running.mailbox.act(SecondaryActivate {
             item_id: key.0.clone(),
-            x: 5,
-            y: 6,
+            x: Length(5.0),
+            y: Length(6.0),
         });
         running.mailbox.act(Scroll {
             item_id: key.0.clone(),
@@ -1335,8 +1335,8 @@ async fn actions_reach_the_item() {
         });
         running.mailbox.act(ContextMenu {
             item_id: key.0.clone(),
-            x: 7,
-            y: 8,
+            x: Length(7.0),
+            y: Length(8.0),
         });
         running.mailbox.act(activate(
             &ItemKey("org.example.Gone/StatusNotifierItem".into()),

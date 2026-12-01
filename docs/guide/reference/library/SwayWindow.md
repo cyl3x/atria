@@ -22,10 +22,10 @@ import { SwayWindow } from "@atria/sway.slint";
 | `floating` | `bool` | Whether it floats. |
 | `fullscreen` | `bool` | Whether it is fullscreen itself. |
 | `group` | `int` | Its tab group: the id of the outermost tabbed or stacked container around it, or its own id. The windows of one tab group share it. |
-| `x` | `int` | The left edge of its box in logical pixels, relative to its workspace's origin; 0 while it is hidden in the scratchpad. |
-| `y` | `int` | The top edge of its box, as `x`. |
-| `width` | `int` | The width of its box in logical pixels. |
-| `height` | `int` | The height of its box in logical pixels. |
+| `x` | `length` | The left edge of its box in logical pixels, relative to its workspace's origin; 0 while it is hidden in the scratchpad. |
+| `y` | `length` | The top edge of its box, as `x`. |
+| `width` | `length` | The width of its box in logical pixels. |
+| `height` | `length` | The height of its box in logical pixels. |
 | `visible` | `bool` | Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked container, not hidden by a fullscreen window, and not in the scratchpad. |
 | `z` | `int` | Its place in its workspace's stacking order, 0 at the bottom: the tiled windows in tree order, then the floating ones as sway stacks them. |
 | `scratchpad` | [`SwayScratchpad`](SwayScratchpad.md) | Its relation to the scratchpad. |

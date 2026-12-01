@@ -32,10 +32,10 @@ the reading starts and told nothing when it stops.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback activate(item-id: string, x: int, y: int)` | command | A primary click on an item, at a place on the screen. An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`. |
-| `callback secondary-activate(item-id: string, x: int, y: int)` | command | A middle click on an item. |
+| `callback activate(item-id: string, x: length, y: length)` | command | A primary click on an item, at a point of the calling window, as `absolute-position` gives it. An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`. |
+| `callback secondary-activate(item-id: string, x: length, y: length)` | command | A middle click on an item, at a point of the calling window. |
 | `callback scroll(item-id: string, steps: int, orientation: Orientation)` | command | Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them. |
-| `callback context-menu(item-id: string, x: int, y: int)` | command | Asks an item without a menu to show its own context menu. |
+| `callback context-menu(item-id: string, x: length, y: length)` | command | Asks an item without a menu to show its own context menu, at a point of the calling window. |
 | `callback menu-about-to-show(item-id: string, entry-id: int)` | command | Tells the application the submenu of entry `entry-id` is about to show, so it can fill it in. |
 | `callback menu-clicked(item-id: string, entry-id: int)` | command | Clicks an entry of an open menu; menus are open while a window reads the items. |
 

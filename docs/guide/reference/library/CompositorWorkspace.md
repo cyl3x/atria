@@ -20,7 +20,7 @@ import { CompositorWorkspace } from "@atria/compositor.slint";
 | `focused` | `bool` | Whether it has the seat's focus. |
 | `visible` | `bool` | Whether its output shows it. |
 | `urgent` | `bool` | Whether one of its windows is urgent. |
-| `x` | `int` | The left edge of its area in logical pixels, relative to its output's top left: a window's `x` adds to it to give the window's place on the output. |
-| `y` | `int` | The top edge of its area, as `x`. |
-| `width` | `int` | The width of its area in logical pixels, without the space bars take: the scale of its windows' boxes. On niri and from the protocols, the whole output. |
-| `height` | `int` | The height of its area in logical pixels. |
+| `x` | `length` | The left edge of its area in logical pixels, relative to its output's top left: a window's `x` adds to it to give the window's place on the output. |
+| `y` | `length` | The top edge of its area, as `x`. |
+| `width` | `length` | The width of its area in logical pixels, without the space bars take: the scale of its windows' boxes. On niri and from the protocols, the whole output. |
+| `height` | `length` | The height of its area in logical pixels. |

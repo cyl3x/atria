@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use atria_core::UnavailableReason;
-use atria_core::definition::{Action, Project, Shape, View};
+use atria_core::definition::{Action, Length, Project, Shape, View};
 
 use crate::ProtocolsState;
 use crate::outputs::OutputChange;
@@ -50,13 +50,13 @@ pub struct Output {
     #[shape(has_doc = "Whether `current-mode-id` is known: the output is on and has modes.")]
     pub current_mode_id: Option<String>,
     /// The left edge in the compositor's logical pixel space.
-    pub x: i32,
+    pub x: Length,
     /// The top edge in logical pixels.
-    pub y: i32,
+    pub y: Length,
     /// Width in logical pixels (after scale and rotation).
-    pub width: u32,
+    pub width: Length,
     /// Height in logical pixels.
-    pub height: u32,
+    pub height: Length,
     /// Physical pixels per logical pixel, such as 1.5.
     pub scale: f64,
     /// How the output is rotated and flipped.
@@ -143,10 +143,10 @@ fn head(head: &Head) -> Output {
         enabled: head.enabled,
         modes: head.modes.iter().map(mode).collect(),
         current_mode_id: head.current_mode.as_ref().map(|mode| mode.0.clone()),
-        x: head.x,
-        y: head.y,
-        width: head.width,
-        height: head.height,
+        x: head.x.into(),
+        y: head.y.into(),
+        width: head.width.into(),
+        height: head.height.into(),
         scale: head.scale,
         transform: head.transform,
         adaptive_sync: head.adaptive_sync,
@@ -200,9 +200,9 @@ pub struct SetPosition {
     /// The output's `id`.
     pub output_id: OutputId,
     /// The left edge.
-    pub x: i32,
+    pub x: Length,
     /// The top edge.
-    pub y: i32,
+    pub y: Length,
 }
 
 /// Stages adaptive sync of the output `output-id` on or off.
@@ -283,8 +283,8 @@ impl SetPosition {
         (
             self.output_id,
             OutputChange::Position {
-                x: self.x,
-                y: self.y,
+                x: self.x.rounded(),
+                y: self.y.rounded(),
             },
         )
     }

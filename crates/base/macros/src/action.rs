@@ -39,6 +39,7 @@ struct Options {
     repeat: bool,
     no_wait: bool,
     activates: bool,
+    window_point: bool,
     attempt: bool,
     /// `reports = Other`: the action whose attempt this one reports through.
     feeds: Option<syn::Path>,
@@ -78,6 +79,7 @@ fn options(input: &DeriveInput) -> syn::Result<Options> {
         repeat: false,
         no_wait: false,
         activates: false,
+        window_point: false,
         attempt: false,
         feeds: None,
         target: Target::Unsaid,
@@ -100,6 +102,8 @@ fn options(input: &DeriveInput) -> syn::Result<Options> {
             options.no_wait = true;
         } else if path.is_ident("activates") {
             options.activates = true;
+        } else if path.is_ident("window_point") {
+            options.window_point = true;
         } else if path.is_ident("attempt") {
             if meta.input.peek(syn::Token![=]) {
                 return Err(meta.error(
@@ -116,7 +120,7 @@ fn options(input: &DeriveInput) -> syn::Result<Options> {
         } else {
             return Err(meta.error(
                 "unknown `action` attribute: an action takes `setter`, `command`, `repeat`, \
-                 `no_wait`, `activates`, `attempt`, `reports = <Action>` and `target = <field>`",
+                 `no_wait`, `activates`, `window_point`, `attempt`, `reports = <Action>` and `target = <field>`",
             ));
         }
         Ok(())
@@ -451,6 +455,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let doc = attrs::required_doc(&input.attrs, ident)?;
     let options = options(input)?;
     let activates = options.activates;
+    let window_point = options.window_point;
     let (passed, token_init) = fields_of(input, activates)?;
     check(ident, &options, &passed)?;
     let (declaration, target_checks) = attempt_tokens(ident, &options, &passed)?;
@@ -483,6 +488,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             const NAME: &'static str = #name;
             const DOC: &'static str = #doc;
             const ACTIVATES: bool = #activates;
+            const WINDOW_POINT: bool = #window_point;
             #declaration
 
             fn arguments(

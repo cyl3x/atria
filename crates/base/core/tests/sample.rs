@@ -11,7 +11,7 @@ use std::time::Duration;
 use atria_core::actor::{ActionType, Ctx, Demand, Failure, Needs, Service as _, Snapshot};
 use atria_core::definition::{
     Activity, Answer, AnyQuery, ArgumentError, AttemptKey, Callable, Callback, Contexts,
-    Definition, Demanded, GeneratedError, GlobalDef, ListDef, Query, Service, Shape, Shown,
+    Definition, Demanded, GeneratedError, GlobalDef, Length, ListDef, Query, Service, Shape, Shown,
     TargetValue, Value, Wants, check_generated,
 };
 use atria_core::runtime::{Attempts, Began, Local, Tables};
@@ -112,8 +112,9 @@ fn the_definition_has_every_member_in_order() {
     assert_eq!(global.properties[5].list, Some(ListDef::Items));
     assert!(global.properties[4].long);
     let actions: Vec<&str> = global.actions.iter().map(|action| action.name).collect();
-    assert_eq!(actions, ["set-level", "louden", "rescan", "open"]);
+    assert_eq!(actions, ["set-level", "louden", "rescan", "open", "poke"]);
     assert!(global.actions[3].activates);
+    assert!(global.actions[4].window_point && !global.actions[3].window_point);
     // `louden` reports through `set-level`'s attempt, by the same target
     let louden = &global.actions[1];
     assert!(louden.attempt.is_none());
@@ -769,6 +770,11 @@ fn a_handler_called_as_a_method_keeps_its_events() {
         sample.backend.opened(),
         [("a".to_owned(), Some("token".to_owned()))]
     );
+    sample.poke(Poke {
+        x: Length(1.5),
+        y: Length(2.0),
+    });
+    assert_eq!(sample.backend.poked(), [(1.5, 2.0)]);
 }
 
 #[test]

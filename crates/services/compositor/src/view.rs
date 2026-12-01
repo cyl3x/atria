@@ -1,7 +1,9 @@
 //! What the `Compositor` global shows: the view types its `.slint` file is generated from, the
 //! projection from the published [`CompositorState`] onto them, and the actions a config calls.
 
-use atria_core::definition::{Action, FunctionOver, Project, PropertyId, Query, Shape, View};
+use atria_core::definition::{
+    Action, FunctionOver, Length, Project, PropertyId, Query, Shape, View,
+};
 
 use crate::{Command, CompositorState, KeyboardLayout, Window, WindowId, Workspace, WorkspaceId};
 
@@ -51,13 +53,13 @@ pub struct CompositorWindow {
     pub group: String,
     /// The left edge of its box in logical pixels, relative to its workspace's origin. Floating
     /// and fullscreen windows can reach beyond the workspace's rectangle.
-    pub x: i32,
+    pub x: Length,
     /// The top edge of its box, as `x`.
-    pub y: i32,
+    pub y: Length,
     /// The width of its box in logical pixels.
-    pub width: i32,
+    pub width: Length,
     /// The height of its box in logical pixels.
-    pub height: i32,
+    pub height: Length,
     /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
     /// container, not hidden by a fullscreen window.
     pub visible: bool,
@@ -97,14 +99,14 @@ pub struct CompositorWorkspace {
     pub urgent: bool,
     /// The left edge of its area in logical pixels, relative to its output's top left: a window's
     /// `x` adds to it to give the window's place on the output.
-    pub x: i32,
+    pub x: Length,
     /// The top edge of its area, as `x`.
-    pub y: i32,
+    pub y: Length,
     /// The width of its area in logical pixels, without the space bars take: the scale of its
     /// windows' boxes. On niri and from the protocols, the whole output.
-    pub width: i32,
+    pub width: Length,
     /// The height of its area in logical pixels.
-    pub height: i32,
+    pub height: Length,
 }
 
 /// The windows on workspaces, on whichever compositor the session runs.
@@ -388,10 +390,10 @@ fn workspace_row(workspace: &Workspace) -> CompositorWorkspace {
         focused: workspace.focused,
         visible: workspace.visible,
         urgent: workspace.urgent,
-        x: workspace.x,
-        y: workspace.y,
-        width: workspace.width,
-        height: workspace.height,
+        x: workspace.x.into(),
+        y: workspace.y.into(),
+        width: workspace.width.into(),
+        height: workspace.height.into(),
     }
 }
 
@@ -409,10 +411,10 @@ fn window_row(window: &Window, workspace_index: Option<u32>) -> CompositorWindow
         fullscreen: window.fullscreen,
         minimized: window.minimized,
         group: window.group.clone(),
-        x: window.x,
-        y: window.y,
-        width: window.width,
-        height: window.height,
+        x: window.x.into(),
+        y: window.y.into(),
+        width: window.width.into(),
+        height: window.height.into(),
         visible: window.visible,
         z: window.z,
         own: window.own,

@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
 use atria_core::definition::{
-    Action, Activity, Context, Event, FailureReason, Function, FunctionOver, Progress, Project,
-    PropertyId, Query, Shape, Shared, View,
+    Action, Activity, Context, Event, FailureReason, Function, FunctionOver, Length, Progress,
+    Project, PropertyId, Query, Shape, Shared, View,
 };
 use atria_core::{Cached, Image, ImageCache, Pixels, UnavailableReason};
 
@@ -221,6 +221,16 @@ pub(crate) struct Open {
     pub(crate) token: Option<String>,
 }
 
+/// Pokes at a point of the calling window.
+#[derive(Debug, Action)]
+#[action(command, window_point)]
+pub(crate) struct Poke {
+    /// The point's place in the window, horizontally.
+    pub(crate) x: Length,
+    /// The point's place in the window, vertically.
+    pub(crate) y: Length,
+}
+
 /// The items whose names contain `text`.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = Vec<Item>, attempt)]
@@ -390,6 +400,7 @@ pub(crate) struct Opened {
 pub(crate) struct Backend {
     levels: Mutex<Vec<(String, Level)>>,
     opened: Mutex<Vec<(String, Option<String>)>>,
+    poked: Mutex<Vec<(f64, f64)>>,
     /// The calls without arguments, as a real backend would take them.
     calls: Mutex<Vec<&'static str>>,
     /// Whether `set-level` keeps its call open until [`Release`].
@@ -415,6 +426,14 @@ impl Backend {
     /// The items the service opened, with their activation tokens, in order.
     pub(crate) fn opened(&self) -> Vec<(String, Option<String>)> {
         self.opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The points the service was poked at, in order.
+    pub(crate) fn poked(&self) -> Vec<(f64, f64)> {
+        self.poked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -477,6 +496,7 @@ impl Service for Sample {
             .action(Self::louden)
             .action(Self::rescan)
             .action(Self::open)
+            .action(Self::poke)
             .function::<LevelName, _>()
             .function::<Search, _>()
             .query::<Lookup>()
@@ -613,6 +633,14 @@ impl Sample {
             .unwrap_or_else(PoisonError::into_inner)
             .push((id.clone(), token));
         ctx.emit(Opened { id });
+    }
+
+    pub(crate) fn poke(&mut self, Poke { x, y }: Poke) {
+        self.backend
+            .poked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((x.0, y.0));
     }
 
     fn sample(&mut self, ctx: &mut Ctx<Self>) {

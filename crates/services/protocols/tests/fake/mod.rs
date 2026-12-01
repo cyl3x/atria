@@ -569,8 +569,8 @@ impl Commands {
                 }),
                 OutputChange::Position { x, y } => mailbox.act(outputs::SetPosition {
                     output_id: id,
-                    x,
-                    y,
+                    x: x.into(),
+                    y: y.into(),
                 }),
                 OutputChange::AdaptiveSync(enabled) => mailbox.act(outputs::SetAdaptiveSync {
                     output_id: id,

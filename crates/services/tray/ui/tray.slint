@@ -171,23 +171,24 @@ export global Tray {
     ///
     /// Kept current only while a counting window reads it.
     in property <[TrayItem]> items;
-    /// A primary click on an item, at a place on the screen. An item that only offers its menu
-    /// (`menu-only`) isn't activated: see `tray-menu-requested`.
+    /// A primary click on an item, at a point of the calling window, as `absolute-position` gives
+    /// it. An item that only offers its menu (`menu-only`) isn't activated: see
+    /// `tray-menu-requested`.
     ///
     /// A command.
-    callback activate(item-id: string, x: int, y: int);
-    /// A middle click on an item.
+    callback activate(item-id: string, x: length, y: length);
+    /// A middle click on an item, at a point of the calling window.
     ///
     /// A command.
-    callback secondary-activate(item-id: string, x: int, y: int);
+    callback secondary-activate(item-id: string, x: length, y: length);
     /// Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them.
     ///
     /// A command.
     callback scroll(item-id: string, steps: int, orientation: Orientation);
-    /// Asks an item without a menu to show its own context menu.
+    /// Asks an item without a menu to show its own context menu, at a point of the calling window.
     ///
     /// A command.
-    callback context-menu(item-id: string, x: int, y: int);
+    callback context-menu(item-id: string, x: length, y: length);
     /// Tells the application the submenu of entry `entry-id` is about to show, so it can fill it
     /// in.
     ///
