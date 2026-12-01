@@ -1,5 +1,5 @@
-//! The `Exec` global and its service: shell lines (`shell`) and programs that outlive the shell
-//! (`spawn`).
+//! The `Exec` global and its service: shell lines (`shell`) and programs (`spawn`) that outlive
+//! the shell.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -24,8 +24,8 @@ const OUTPUT_KEPT: usize = 16 * 1024;
 /// them open.
 const PIPE_GRACE: Duration = Duration::from_millis(100);
 
-/// Runs commands. Stopping the service leaves a `shell` command running until the shell's unit
-/// ends, and the programs `spawn` started outlive it in their scopes.
+/// Runs commands. Stopping the service leaves what `shell` and `spawn` started running; under
+/// systemd it outlives the shell in its scope.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Exec")]
 pub(crate) struct ExecView {}
@@ -40,15 +40,19 @@ impl Project<ExecState> for ExecView {
     }
 }
 
-/// Runs a shell command (`sh -c`) in the background; what it prints is dropped, and it gets
-/// the shell's environment without the variables of the shell's own systemd unit. Applications
-/// are started with `spawn`. Text from outside (a window title, a notification) never goes into
-/// the command line: it is an argument of `spawn`.
+/// Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in
+/// a scope of its own under systemd, so an application started from a command string outlives a
+/// restart of the shell, and with an xdg-activation token for the window that called, so it gets
+/// focus. What it prints is dropped. Text from outside (a window title, a notification) never
+/// goes into the command line: it is an argument of `spawn`.
 #[derive(Debug, Action)]
-#[action(command)]
+#[action(command, activates)]
 pub(crate) struct Shell {
     /// The command line.
     pub(crate) command: String,
+    /// The activation token the window got.
+    #[action(token)]
+    pub(crate) token: Option<String>,
 }
 
 /// Starts a program in the background: `argv[0]` is the program, looked up in the shell's
@@ -57,7 +61,7 @@ pub(crate) struct Shell {
 /// the variables of the shell's own systemd unit (`NOTIFY_SOCKET`, `INVOCATION_ID` and the
 /// like). Under systemd it runs in a scope of its own (`app-atria-<program>-<pid>.scope`),
 /// and so does everything it starts, so all of it outlives a restart of the shell's
-/// service; without a user manager it runs in the shell's service, as with `shell`. The
+/// service; without a user manager it runs in the shell's service. The
 /// program gets an xdg-activation token for the window that called, in
 /// `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor
 /// opens its first window where the user was and a running application can raise its
@@ -143,9 +147,10 @@ impl Exec {
     }
 
     #[action]
-    fn shell(&mut self, Shell { command }: Shell, ctx: &mut Ctx<Self>) {
+    fn shell(&mut self, Shell { command, token }: Shell, ctx: &mut Ctx<Self>) {
         if !command.is_empty() {
-            ctx.detach(shell(command));
+            let argv = vec!["sh".to_owned(), "-c".to_owned(), command];
+            ctx.detach(spawn(argv, self.launcher.with_activation_token(token)));
         }
     }
 
@@ -295,22 +300,15 @@ async fn drain(mut pipe: impl AsyncRead + Unpin, tail: Arc<Mutex<Tail>>) {
 }
 
 /// `sh -c command` in a process group of its own, with the environment of the shell without its
-/// unit's variables; its output goes to pipes when `capture`, else nowhere.
-fn sh(command: &str, capture: bool) -> tokio::process::Command {
-    let output = || {
-        if capture {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        }
-    };
+/// unit's variables; its output goes to pipes.
+fn sh(command: &str) -> tokio::process::Command {
     let mut shell = tokio::process::Command::new("sh");
     shell
         .arg("-c")
         .arg(command)
         .stdin(Stdio::null())
-        .stdout(output())
-        .stderr(output())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .process_group(0);
     atria_dbus::clear_unit_environment(&mut shell);
     shell
@@ -319,7 +317,7 @@ fn sh(command: &str, capture: bool) -> tokio::process::Command {
 /// Runs `command` until it ends and returns what it did. What a child it left running writes
 /// later is dropped.
 async fn run_command(command: String) -> (ExecResult, Option<Failure<ExecFailureReason>>) {
-    run_command_with(sh(&command, true)).await
+    run_command_with(sh(&command)).await
 }
 
 /// Runs `shell` (with piped output) until it ends.
@@ -393,18 +391,6 @@ async fn run_command_with(
     }
 }
 
-/// Runs `command` in a process group of its own, until it ends.
-async fn shell(command: String) {
-    let shell = sh(&command, false);
-    match atria_core::spawn_child(shell).await {
-        // waited for, so it doesn't linger as a zombie
-        Ok(mut child) => {
-            let _status = child.wait().await;
-        }
-        Err(error) => tracing::warn!(command, %error, "command didn't run"),
-    }
-}
-
 /// Starts `argv[0]` with the rest as arguments through the launcher and returns when it ends. A
 /// launch never fails for want of a user manager; a program that isn't there is logged.
 async fn spawn(argv: Vec<String>, launcher: Launcher) {
@@ -473,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spawn_asks_its_window_for_a_token_and_a_shell_line_doesnt() {
+    fn a_spawn_and_a_shell_line_ask_their_window_for_a_token() {
         let definition = Exec::definition();
         let global = &definition.globals[0];
         let activates = |name: &str| {
@@ -483,7 +469,7 @@ mod tests {
                 .find(|action| action.name == name)
                 .map(|action| action.activates)
         };
-        assert_eq!(activates("shell"), Some(false));
+        assert_eq!(activates("shell"), Some(true));
         assert_eq!(activates("spawn"), Some(true));
     }
 
@@ -498,6 +484,7 @@ mod tests {
                 let marker = dir.path().join("ran");
                 running.mailbox.act(Shell {
                     command: format!("echo hi > {}", marker.display()),
+                    token: None,
                 });
                 // the shell writes the file before it ends, so wait for the whole line
                 written(&marker, "hi\n").await;
@@ -526,6 +513,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shell_line_hands_the_program_its_activation_token() {
+        LocalSet::new()
+            .run_until(async {
+                let mut running = Running::<Exec>::start(ExecConfig::without_scopes());
+                // a command sent while the service starts is dropped
+                running.until_available().await;
+                let dir = tempfile::tempdir().unwrap();
+                let marker = dir.path().join("token");
+                running.mailbox.act(Shell {
+                    command: format!("echo \"[$XDG_ACTIVATION_TOKEN]\" > {}", marker.display()),
+                    token: Some("token-1".to_owned()),
+                });
+                written(&marker, "[token-1]\n").await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
     async fn the_service_starts_argv_zero_with_the_rest_and_an_empty_argv_does_nothing() {
         LocalSet::new()
             .run_until(async {
@@ -537,6 +543,7 @@ mod tests {
                 running.mailbox.act(spawn_of(&[], None));
                 running.mailbox.act(Shell {
                     command: String::new(),
+                    token: None,
                 });
                 let line = format!("printf '%s|%s' \"$1\" \"$2\" > {}", marker.display());
                 running.mailbox.act(spawn_of(
@@ -547,14 +554,6 @@ mod tests {
                 running.shutdown().await;
             })
             .await;
-    }
-
-    #[tokio::test]
-    async fn shell_runs_the_command_to_its_end() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("ran");
-        shell(format!("echo hi > {}", marker.display())).await;
-        assert_eq!(std::fs::read_to_string(marker).unwrap(), "hi\n");
     }
 
     fn asking(ids: &[&str]) -> DemandOf<Exec> {
