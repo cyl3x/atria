@@ -10,12 +10,23 @@ import { ServiceAvailability } from "availability.slint";
 
 import { AttemptStatus } from "attempt.slint";
 
+/// A window a capture can target.
+export struct CaptureWindow {
+    /// What `CaptureTarget.id` takes, and what the portal takes for a window: the window's
+    /// `ext-foreign-toplevel-list` identifier, unchanged while the window exists.
+    id: string,
+    /// The application's id; empty when the window has none.
+    app-id: string,
+    /// Its title.
+    title: string,
+}
+
 /// What a capture is of.
 export enum CaptureKind {
     /// All of an output; the target's `name` is the output's name, such as `DP-1`.
     output,
-    /// One window; the target's `id` is a window's `id`, as `Compositor.windows` and `Toplevels`
-    /// have it.
+    /// One window; the target's `id` is a window's `id`, as `Capture.windows` and
+    /// `Compositor.windows` have it.
     toplevel,
 }
 
@@ -101,6 +112,12 @@ export global Capture {
     in property <ServiceAvailability> availability;
     /// Whether windows can be captured: only compositors with `ext-image-copy-capture-v1` can.
     in property <bool> windows-supported;
+    /// What a screen-share chooser lists: the windows a capture can target, most recently activated
+    /// first. A window the compositor gives no `ext-foreign-toplevel-list` identifier is left out,
+    /// and the list is empty while `windows-supported` is false. Rows keep their place by `id`.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[CaptureWindow]> windows;
     /// Whether `still` holds a picture.
     in property <bool> has-still;
     /// The still: the whole of its source at the source's resolution, which is the output's pixels

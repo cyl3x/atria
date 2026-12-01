@@ -62,7 +62,7 @@ pub(crate) struct Workspace {
 pub(crate) struct Window {
     /// sway's container id, which [`Command::Focus`](crate::Command::Focus) takes.
     pub(crate) id: WindowId,
-    /// Its `ext-foreign-toplevel-list` identifier, which `Toplevel.id` has too; `None` before sway
+    /// Its `ext-foreign-toplevel-list` identifier, which `CaptureWindow.id` has too; `None` before sway
     /// 1.11, which doesn't report it, and for a window it hasn't announced yet.
     pub(crate) identifier: Option<String>,
     /// The Wayland app id, or the X11 class when there's no app id; empty when there's neither.

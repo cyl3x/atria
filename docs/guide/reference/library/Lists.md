@@ -4,13 +4,13 @@ A global of the `@atria` library, declared in `lists.slint`.
 
 Counting, filtering, finding and sorting a list of the library's rows, which a binding can't
 otherwise do. Every callback exists per row type, named for it in `kebab-case`
-(`count-toplevel`, `filter-notification`, …), and takes the rows and `conditions`: the
+(`count-compositor-window`, `filter-notification`, …), and takes the rows and `conditions`: the
 conditions every row must meet (none: all rows). The answers are pure, and a binding that
 calls one runs again when the list changes.
 
 Rows are answered as indices, so a config keeps the rows themselves where they are:
-`for index in Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("minimized", "true")]):
-Row { window: Toplevels.toplevels[index] }`. The lists a callback returns stay the same model
+`for index in Lists.filter-compositor-window(Compositor.windows, [Lists.equals("minimized", "true")]):
+Row { window: Compositor.windows[index] }`. The lists a callback returns stay the same model
 while their arguments do, and change in place, so a `for` over one keeps the components of
 rows that remain.
 
@@ -91,6 +91,12 @@ after `current`, and the first one when `current` isn't there.
 | `pure callback sort-bluetooth-device(items: [BluetoothDevice], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-bluetooth-device(items: [BluetoothDevice], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-bluetooth-device(items: [BluetoothDevice], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
+| `pure callback count-capture-window(items: [CaptureWindow], conditions: [ListCondition]) -> int` | How many `CaptureWindow` rows of `items` meet every condition. |
+| `pure callback filter-capture-window(items: [CaptureWindow], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
+| `pure callback find-capture-window(items: [CaptureWindow], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
+| `pure callback sort-capture-window(items: [CaptureWindow], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
+| `pure callback distinct-capture-window(items: [CaptureWindow], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
+| `pure callback aggregate-capture-window(items: [CaptureWindow], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-clipboard-entry(items: [ClipboardEntry], conditions: [ListCondition]) -> int` | How many `ClipboardEntry` rows of `items` meet every condition. |
 | `pure callback filter-clipboard-entry(items: [ClipboardEntry], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-clipboard-entry(items: [ClipboardEntry], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
@@ -319,12 +325,6 @@ after `current`, and the first one when `current` isn't there.
 | `pure callback sort-system-sensor(items: [SystemSensor], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-system-sensor(items: [SystemSensor], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-system-sensor(items: [SystemSensor], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
-| `pure callback count-toplevel(items: [Toplevel], conditions: [ListCondition]) -> int` | How many `Toplevel` rows of `items` meet every condition. |
-| `pure callback filter-toplevel(items: [Toplevel], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
-| `pure callback find-toplevel(items: [Toplevel], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
-| `pure callback sort-toplevel(items: [Toplevel], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
-| `pure callback distinct-toplevel(items: [Toplevel], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
-| `pure callback aggregate-toplevel(items: [Toplevel], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-tray-item(items: [TrayItem], conditions: [ListCondition]) -> int` | How many `TrayItem` rows of `items` meet every condition. |
 | `pure callback filter-tray-item(items: [TrayItem], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-tray-item(items: [TrayItem], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |

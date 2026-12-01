@@ -33,8 +33,8 @@ pub struct KeyboardLayout {
 }
 
 /// A window's identifier: its `ext-foreign-toplevel-list` identifier where the compositor gives
-/// one, so it equals `Toplevel.id`; otherwise the backend's own id, prefixed so that it can't
-/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), and matches no `Toplevel`.
+/// one, so it equals `CaptureWindow.id`; otherwise the backend's own id, prefixed so that it can't
+/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), and is in no `Capture.windows`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WindowId(pub String);
 

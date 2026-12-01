@@ -5,7 +5,6 @@
 import { Armed, ExclusiveZone, Ipc, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Calc } from "../lib/calc.slint";
 import { KeyHints } from "../lib/hints.slint";
 import { Scrollbar } from "../lib/layout.slint";
@@ -49,7 +48,7 @@ export component Chooser inherits ThemedWindow {
     property <bool> pointer-in-frame: root.hovered-tiles > 0 || hover.has-hover;
     // the enabled outputs, then the windows
     property <[int]> outputs: Lists.filter-output-head(Outputs.heads, [Lists.equals("enabled", "true")]);
-    property <int> count: root.outputs.length + Toplevels.toplevels.length;
+    property <int> count: root.outputs.length + Capture.windows.length;
     property <int> columns: 4;
     property <length> tile-width: 210px;
     property <length> tile-height: 180px;
@@ -85,7 +84,7 @@ export component Chooser inherits ThemedWindow {
     function pick(index: int) {
         if !armed.armed || index < 0 || index >= root.count { return; }
         root.answer(index < root.outputs.length ? "Monitor: " + Outputs.heads[root.outputs[index]].id
-            : "Window: " + Toplevels.toplevels[index - root.outputs.length].id);
+            : "Window: " + Capture.windows[index - root.outputs.length].id);
     }
 
     // moves the selection with the keyboard and scrolls it into view; a hovered tile never scrolls
@@ -154,7 +153,7 @@ export component Chooser inherits ThemedWindow {
                             hover-changed(over) => { root.hovered-tiles = max(0, root.hovered-tiles + (over ? 1 : -1)); }
                             clicked => { root.pick(index); }
                         }
-                        for toplevel[window] in Toplevels.toplevels: Tile {
+                        for toplevel[window] in Capture.windows: Tile {
                             property <int> index: root.outputs.length + window;
                             x: Math.mod(self.index, root.columns) * root.tile-width;
                             y: floor(self.index / root.columns) * root.tile-height;

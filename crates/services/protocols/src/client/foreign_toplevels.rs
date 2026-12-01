@@ -81,6 +81,7 @@ impl Client {
             let bound = live.bound();
             self.updates.toplevels = Some(ToplevelsState {
                 supported: Some(bound.ext || bound.wlr),
+                identified: bound.ext,
                 toplevels: live.book.snapshot(bound, &outputs),
             });
         }

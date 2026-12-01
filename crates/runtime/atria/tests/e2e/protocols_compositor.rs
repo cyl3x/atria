@@ -31,14 +31,14 @@ fn the_protocols_list_the_windows_and_the_workspaces_and_act_on_them() {
     expect(strip.id("window-focused-0")).to_have_text("focused");
     expect(strip.id("window-workspace-0")).to_have_text("");
 
-    // the ids are the ones `Toplevels` has
+    // the ids are the ones `Capture` lists
     let ids = |prefix: &str| -> BTreeSet<String> {
         (0..2)
             .map(|index| strip.id(&format!("{prefix}-{index}")).text())
             .collect()
     };
-    expect(strip.id("toplevel-id-1")).to_be_visible();
-    assert_eq!(ids("window-id"), ids("toplevel-id"));
+    expect(strip.id("capture-id-1")).to_be_visible();
+    assert_eq!(ids("window-id"), ids("capture-id"));
 
     // a click on the other window focuses it
     strip.id("focus-1").click();

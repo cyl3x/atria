@@ -43,7 +43,7 @@
 //!   Hyprland session the service has the `Sway` global alone, runs while a window references it,
 //!   and is unavailable (not configured) without a socket. The CLI works on any compositor.
 //! - **Compositor:** a window is known by its `foreign_toplevel_identifier` (sway 1.11 and later),
-//!   the id `Toplevel.id` has too, else by `sway:<container id>`; a workspace by its name. The
+//!   the id `CaptureWindow.id` has, else by `sway:<container id>`; a workspace by its name. The
 //!   window actions are `[con_id=N] focus`, `kill`, `floating enable|disable`,
 //!   `fullscreen enable|disable` and `move --no-auto-back-and-forth container to workspace
 //!   "NAME"`; the container comes from the identifier in the latest tree. `ActivateWorkspace` is

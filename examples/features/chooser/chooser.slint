@@ -18,7 +18,6 @@
 import { Armed, Ipc, KeyboardFocus, Layer, LayerWindow, InputRegion, PointerInput, Surface } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Palette } from "std-widgets.slint";
 
 component Tile inherits Rectangle {
@@ -81,7 +80,7 @@ export component Chooser inherits LayerWindow {
     property <int> call;
     // the tile the keyboard or the pointer is on; -1 until one is
     property <int> selected: -1;
-    property <int> count: Outputs.heads.length + Toplevels.toplevels.length;
+    property <int> count: Outputs.heads.length + Capture.windows.length;
     // a single row while the tiles fit in it
     property <int> columns: clamp(root.count, 1, 4);
     property <length> tile-width: 172pt;
@@ -130,7 +129,7 @@ export component Chooser inherits LayerWindow {
     function choose(index: int) {
         if !armed.armed || index < 0 || index >= root.count { return; }
         let outputs = Outputs.heads.length;
-        root.answer(index < outputs ? "Monitor: " + Outputs.heads[index].id : "Window: " + Toplevels.toplevels[index - outputs].id);
+        root.answer(index < outputs ? "Monitor: " + Outputs.heads[index].id : "Window: " + Capture.windows[index - outputs].id);
     }
 
     // moves the selection with the keyboard and scrolls it into view
@@ -201,7 +200,7 @@ export component Chooser inherits LayerWindow {
                         hovered => { root.selected = index; }
                         chosen => { root.choose(index); }
                     }
-                    for window[window-index] in Toplevels.toplevels: Tile {
+                    for window[window-index] in Capture.windows: Tile {
                         property <int> index: Outputs.heads.length + window-index;
                         x: Math.mod(self.index, root.columns) * root.tile-width;
                         y: floor(self.index / root.columns) * root.tile-height;

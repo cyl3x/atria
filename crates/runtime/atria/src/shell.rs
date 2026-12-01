@@ -1809,7 +1809,6 @@ mod tests {
             "Niri",
             "Outputs",
             "Sway",
-            "Toplevels",
         ]
         .map(str::to_owned);
         assert_eq!(compositor_session(Some(sockets), None, None).1, all);

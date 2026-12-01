@@ -10,8 +10,7 @@ use crate::gamma::Tint;
 /// A window's identifier: `ext-foreign-toplevel-list-v1`'s, unique and unchanged while the window
 /// exists. Where the compositor has only `wlr-foreign-toplevel-management` it is made up by the
 /// service (`wlr-` and a number) and stays unique for the connection's life.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Shape)]
-#[shape(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ToplevelId(pub String);
 
 /// A workspace's identifier: `ext-workspace-v1`'s `id`, or, where the compositor sends none, a
@@ -22,9 +21,9 @@ pub struct WorkspaceId(pub String);
 /// One window.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "mirrors the library's Toplevel field by field"
+    reason = "the window flags the protocol has"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toplevel {
     /// The window's identifier: unchanged while the window exists, never reused. Not sway's
     /// container id (that is `SwayWindow.id`).
@@ -34,9 +33,6 @@ pub struct Toplevel {
     /// Its title.
     pub title: String,
     /// The name of the output the window is on, such as `HDMI-A-1`.
-    #[shape(
-        has_doc = "Whether `output` is known. Only compositors with `wlr-foreign-toplevel-management` say."
-    )]
     pub output: Option<String>,
     /// Whether the window has the keyboard focus.
     pub activated: bool,
@@ -57,6 +53,9 @@ pub struct ToplevelsState {
     /// Whether the compositor has a protocol that lists windows, once the service has read its
     /// globals; `None` before that, or while it can't connect.
     pub supported: Option<bool>,
+    /// Whether the ids are `ext-foreign-toplevel-list-v1` identifiers, which a capture takes: not
+    /// where the compositor has only `wlr-foreign-toplevel-management`.
+    pub identified: bool,
     /// The windows, most recently activated first. Windows never activated since the service
     /// began to watch them follow, in the order the compositor announced them.
     pub toplevels: Vec<Toplevel>,

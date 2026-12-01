@@ -1257,6 +1257,43 @@ async fn a_window_both_protocols_announce_is_one_window_with_the_state_of_the_ma
 }
 
 #[tokio::test]
+async fn the_ids_are_identifiers_only_where_the_list_exists() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantToplevels(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[]);
+            });
+            let state = until(&mut running.states.toplevels, |state| {
+                !state.toplevels.is_empty()
+            })
+            .await;
+            assert!(state.identified);
+            assert_eq!(state.toplevels[0].id.0, "id-1");
+            running.shutdown().await;
+
+            // only `wlr` announces the window: its id is made up, and no capture takes it
+            let (_dir, fake, mut running) =
+                rig(&[Proto::Seat, Proto::Output(A), Proto::WlrToplevels]).await;
+            running.commands.send(Command::WantToplevels(true));
+            fake.bound(Proto::WlrToplevels).await;
+            fake.call(|state, handle| {
+                state.wlr_window(handle, "foot", "shell", words(&[]), Some(A), true);
+            });
+            let state = until(&mut running.states.toplevels, |state| {
+                !state.toplevels.is_empty()
+            })
+            .await;
+            assert!(!state.identified);
+            assert!(state.toplevels[0].id.0.starts_with("wlr-"));
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn an_event_counts_under_the_name_of_its_protocol() {
     LocalSet::new()
         .run_until(async {
@@ -1837,15 +1874,17 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
 
             running
                 .commands
-                .send(Command::CompositorActivate("id-1".into()));
-            running.commands.send(Command::CompositorSetMinimized {
-                id: "id-1".into(),
+                .send(Command::Activate(atria_protocols::ToplevelId(
+                    "id-1".into(),
+                )));
+            running.commands.send(Command::SetMinimized {
+                id: atria_protocols::ToplevelId("id-1".into()),
                 minimized: true,
             });
             // a setter sent again before the first was served replaces it
             fake.saw("wlr_handle.set_minimized").await;
-            running.commands.send(Command::CompositorSetMinimized {
-                id: "id-1".into(),
+            running.commands.send(Command::SetMinimized {
+                id: atria_protocols::ToplevelId("id-1".into()),
                 minimized: false,
             });
             running.commands.send(Command::CompositorSetFullscreen {
@@ -1854,7 +1893,7 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
             });
             running
                 .commands
-                .send(Command::CompositorClose("id-1".into()));
+                .send(Command::Close(atria_protocols::ToplevelId("id-1".into())));
             // no protocol moves a window, and an id nobody knows is dropped
             running.commands.send(Command::CompositorMoveToWorkspace {
                 window: "id-1".into(),
@@ -1862,7 +1901,7 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
             });
             running
                 .commands
-                .send(Command::CompositorClose("nobody".into()));
+                .send(Command::Close(atria_protocols::ToplevelId("nobody".into())));
             let seen = fake
                 .seen_until(|seen| seen.contains(&Seen::Request("wlr_handle.close")))
                 .await;

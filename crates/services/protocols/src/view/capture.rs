@@ -14,8 +14,8 @@ use crate::state::{CaptureTarget, OutputId, Region, ToplevelId};
 pub enum CaptureKind {
     /// All of an output; the target's `name` is the output's name, such as `DP-1`.
     Output,
-    /// One window; the target's `id` is a window's `id`, as `Compositor.windows` and `Toplevels`
-    /// have it.
+    /// One window; the target's `id` is a window's `id`, as `Capture.windows` and
+    /// `Compositor.windows` have it.
     Toplevel,
 }
 
@@ -64,6 +64,12 @@ impl From<CaptureTargetRef> for CaptureTarget {
 pub struct CaptureView {
     /// Whether windows can be captured: only compositors with `ext-image-copy-capture-v1` can.
     pub windows_supported: bool,
+    /// What a screen-share chooser lists: the windows a capture can target, most recently
+    /// activated first. A window the compositor gives no `ext-foreign-toplevel-list`
+    /// identifier is left out, and the list is empty while `windows-supported` is false. Rows keep
+    /// their place by `id`.
+    #[view(key = id, watched)]
+    pub windows: Vec<CaptureWindow>,
     /// The still: the whole of its source at the source's resolution, which is the output's
     /// pixels (3840 by 2160 for a 1920 by 1080 output at scale 2). Costs 4 bytes a pixel, held
     /// twice while shown. A counting window that reads it keeps the still; it is dropped when
@@ -76,6 +82,18 @@ pub struct CaptureView {
     pub still_height: u32,
     /// The file the still was last written to; empty until it was.
     pub saved_path: String,
+}
+
+/// A window a capture can target.
+#[derive(Debug, Clone, PartialEq, Eq, Shape)]
+pub struct CaptureWindow {
+    /// What `CaptureTarget.id` takes, and what the portal takes for a window: the window's
+    /// `ext-foreign-toplevel-list` identifier, unchanged while the window exists.
+    pub id: String,
+    /// The application's id; empty when the window has none.
+    pub app_id: String,
+    /// Its title.
+    pub title: String,
 }
 
 /// What the view of `Capture` shares on the UI thread: the picture of the still, made once while
@@ -105,6 +123,20 @@ impl Project<ProtocolsState> for CaptureView {
         let still = capture.still.as_ref();
         Self {
             windows_supported: capture.toplevels_supported,
+            windows: if capture.toplevels_supported && state.toplevels.identified {
+                state
+                    .toplevels
+                    .toplevels
+                    .iter()
+                    .map(|window| CaptureWindow {
+                        id: window.id.0.clone(),
+                        app_id: window.app_id.clone(),
+                        title: window.title.clone(),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             still: still.map(|pixels| Image(Some(images.still.picture("still", pixels)))),
             still_width: still.map_or(0, atria_core::Pixels::width),
             still_height: still.map_or(0, atria_core::Pixels::height),
@@ -317,6 +349,65 @@ mod tests {
             CaptureTarget::Toplevel(ToplevelId("abc".into()))
         );
         assert_eq!(wanted.every, Some(Duration::from_millis(500)));
+    }
+
+    fn windows_state(supported: bool, identified: bool) -> ProtocolsState {
+        let window = |id: &str, title: &str| crate::Toplevel {
+            id: ToplevelId(id.into()),
+            app_id: format!("app-{id}"),
+            title: title.into(),
+            output: None,
+            activated: false,
+            fullscreen: false,
+            maximized: false,
+            minimized: true,
+            controllable: false,
+        };
+        ProtocolsState {
+            capture: std::sync::Arc::new(crate::CaptureState {
+                supported: Some(true),
+                toplevels_supported: supported,
+                ..crate::CaptureState::default()
+            }),
+            toplevels: std::sync::Arc::new(crate::ToplevelsState {
+                supported: Some(true),
+                identified,
+                toplevels: vec![window("b", "second"), window("a", "first")],
+            }),
+            ..ProtocolsState::default()
+        }
+    }
+
+    #[test]
+    fn the_windows_are_the_capturable_ones_in_the_order_of_the_book() {
+        let view = CaptureView::project(&windows_state(true, true), &CaptureImages::default());
+        let listed: Vec<_> = view
+            .windows
+            .iter()
+            .map(|window| {
+                (
+                    window.id.as_str(),
+                    window.app_id.as_str(),
+                    window.title.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(listed, [("b", "app-b", "second"), ("a", "app-a", "first")]);
+    }
+
+    #[test]
+    fn no_window_is_listed_without_an_identifier_or_without_window_capture() {
+        for (supported, identified) in [(true, false), (false, true), (false, false)] {
+            let view = CaptureView::project(
+                &windows_state(supported, identified),
+                &CaptureImages::default(),
+            );
+            assert_eq!(
+                view.windows,
+                [],
+                "supported {supported}, identified {identified}"
+            );
+        }
     }
 
     #[test]

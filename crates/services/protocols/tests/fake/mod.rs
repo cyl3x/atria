@@ -29,7 +29,6 @@ use atria_protocols::view::capture::{
 use atria_protocols::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use atria_protocols::view::gamma::{self, GammaLease, GammaView};
 use atria_protocols::view::outputs::{self, OutputsView};
-use atria_protocols::view::toplevels::{self, ToplevelsView};
 use atria_protocols::{
     CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, InputMethodPolicy,
     InputMethodState, OutputChange, OutputId, OutputsState, Protocols, ProtocolsConfig,
@@ -332,12 +331,6 @@ pub(crate) enum Command {
     },
     ActivateWorkspace(WorkspaceId),
     /// The `Compositor` actions, by the window's or the workspace's id.
-    CompositorActivate(String),
-    CompositorClose(String),
-    CompositorSetMinimized {
-        id: String,
-        minimized: bool,
-    },
     CompositorSetFullscreen {
         id: String,
         fullscreen: bool,
@@ -397,7 +390,7 @@ impl Wanting {
     fn demand(&self) -> DemandOf<Protocols> {
         let mut wants = Wants::default();
         for (wanted, property) in [
-            (self.toplevels, ToplevelsView::TOPLEVELS),
+            (self.toplevels, CaptureView::WINDOWS),
             (self.workspaces, CompositorView::WORKSPACES),
             (self.compositor_windows, CompositorView::WINDOWS),
             (self.outputs, OutputsView::HEADS),
@@ -532,27 +525,17 @@ impl Commands {
             }),
             Command::RemoveEntry(entry_id) => mailbox.act(clipboard::Remove { entry_id }),
             Command::ClearHistory => mailbox.act(clipboard::ClearHistory),
-            Command::Activate(toplevel_id) => mailbox.act(toplevels::Activate { toplevel_id }),
-            Command::Close(toplevel_id) => mailbox.act(toplevels::Close { toplevel_id }),
-            Command::SetMinimized { id, minimized } => mailbox.act(toplevels::SetMinimized {
-                toplevel_id: id,
-                minimized,
-            }),
+            Command::Activate(id) => mailbox.act(atria_compositor::Activate { window_id: id.0 }),
+            Command::Close(id) => mailbox.act(atria_compositor::Close { window_id: id.0 }),
+            Command::SetMinimized { id, minimized } => {
+                mailbox.act(atria_compositor::SetMinimized {
+                    window_id: id.0,
+                    minimized,
+                });
+            }
             Command::ActivateWorkspace(workspace_id) => {
                 mailbox.act(atria_compositor::ActivateWorkspace {
                     workspace_id: workspace_id.0,
-                });
-            }
-            Command::CompositorActivate(window_id) => {
-                mailbox.act(atria_compositor::Activate { window_id });
-            }
-            Command::CompositorClose(window_id) => {
-                mailbox.act(atria_compositor::Close { window_id });
-            }
-            Command::CompositorSetMinimized { id, minimized } => {
-                mailbox.act(atria_compositor::SetMinimized {
-                    window_id: id,
-                    minimized,
                 });
             }
             Command::CompositorSetFullscreen { id, fullscreen } => {

@@ -18,7 +18,7 @@ pub enum HyprlandLanguage {
 /// A window of a special workspace.
 #[derive(Debug, Clone, PartialEq, Shape)]
 pub struct HyprlandWindow {
-    /// The same id as in `Compositor.windows` and `Toplevels`.
+    /// The same id as in `Compositor.windows` and `Capture.windows`.
     pub id: String,
     /// The app id, or the X11 class; empty when it has neither.
     pub app_id: String,

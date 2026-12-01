@@ -38,7 +38,6 @@ use crate::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use crate::view::gamma::{self, GammaLease, GammaView};
 use crate::view::input_method::{self, InputMethodKeyboard, InputMethodView};
 use crate::view::outputs::{self, OutputsView};
-use crate::view::toplevels::{self, ToplevelsView};
 
 /// The socket of the compositor this process runs under: `$WAYLAND_DISPLAY`, relative to
 /// `$XDG_RUNTIME_DIR` unless it is an absolute path. `None` when either is unset.
@@ -216,11 +215,6 @@ impl Service for Protocols {
 
     fn surface(surface: &mut Surface<Self>) {
         surface
-            .global::<ToplevelsView>()
-            .action(Self::activate_toplevel)
-            .action(Self::close)
-            .action(Self::set_minimized);
-        surface
             .global::<CompositorView>()
             .action(Self::activate_window)
             .action(Self::close_window)
@@ -350,32 +344,6 @@ impl Service for Protocols {
 }
 
 impl Protocols {
-    fn activate_toplevel(
-        &mut self,
-        action: toplevels::Activate,
-        ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        self.send(&Command::Activate(action.toplevel_id), ctx)
-    }
-
-    fn close(&mut self, action: toplevels::Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.send(&Command::Close(action.toplevel_id), ctx)
-    }
-
-    fn set_minimized(
-        &mut self,
-        action: toplevels::SetMinimized,
-        ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        self.send(
-            &Command::SetMinimized {
-                id: action.toplevel_id,
-                minimized: action.minimized,
-            },
-            ctx,
-        )
-    }
-
     fn activate_window(&mut self, action: Activate, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::Activate(ToplevelId(action.window_id)), ctx)
     }
@@ -712,7 +680,7 @@ impl Protocols {
         }
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
-            toplevels: needs.reads(ToplevelsView::TOPLEVELS)
+            toplevels: needs.reads(CaptureView::WINDOWS)
                 || needs.reads(CompositorView::WINDOWS)
                 || needs.reads(CompositorView::WORKSPACES)
                 || previews
@@ -996,7 +964,7 @@ mod tests {
             "nothing is bound at rest"
         );
         for read in [
-            ToplevelsView::TOPLEVELS,
+            CaptureView::WINDOWS,
             CompositorView::WORKSPACES,
             OutputsView::HEADS,
             ClipboardView::SELECTION,
@@ -1031,7 +999,7 @@ mod tests {
                 interval: Duration::from_millis(500),
                 window_scale: 2.0,
             })
-            .read(ToplevelsView::TOPLEVELS)
+            .read(CaptureView::WINDOWS)
             .place(ClipboardHistory { quota: 4096.0 })
             .place(InputMethodKeyboard);
 
@@ -1222,10 +1190,10 @@ mod tests {
     fn what_the_windows_read_is_the_services_demand() {
         let definition = Protocols::definition();
         let mut demanded = Demanded::default();
-        demanded.read(ToplevelsView::TOPLEVELS);
+        demanded.read(CaptureView::WINDOWS);
         demanded.read(CaptureView::STILL);
         let joined = definition.demand(&demanded, &mut |error| panic!("{error}"));
-        assert!(joined.reads(ToplevelsView::TOPLEVELS));
+        assert!(joined.reads(CaptureView::WINDOWS));
         assert!(joined.reads(CaptureView::STILL));
         assert!(!joined.reads(CompositorView::WORKSPACES));
     }

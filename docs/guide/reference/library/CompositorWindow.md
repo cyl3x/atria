@@ -12,7 +12,7 @@ import { CompositorWindow } from "@atria/compositor.slint";
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | The window's `ext-foreign-toplevel-list` identifier, so it equals `Toplevel.id` and is what `Capture` takes. A window the compositor gives none has the compositor's own id, prefixed (`sway:` on sway) so that it never equals a `Toplevel.id`. Stable while the window exists. |
+| `id` | `string` | The window's `ext-foreign-toplevel-list` identifier, so it equals `CaptureWindow.id` and is what `Capture` takes. A window the compositor gives none has the compositor's own id, prefixed (`sway:` on sway) so that it never equals a `CaptureWindow.id`. Stable while the window exists. |
 | `app-id` | `string` | The app id, or the X11 class; empty when it has neither. |
 | `title` | `string` | Its title; empty when it has none. |
 | `workspace-id` | `string` | The id of its workspace. |

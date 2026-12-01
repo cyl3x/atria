@@ -30,7 +30,7 @@
 //!   except for the outputs: niri has no event for them, so `Outputs` is read again on
 //!   `WorkspacesChanged` and `ConfigLoaded`, and a scale change shows with the next of those.
 //! - **Window ids:** `niri:<id>`. The IPC doesn't give the `ext-foreign-toplevel-list` identifier,
-//!   so `Compositor.windows` and `Toplevels` don't meet by id on niri. A window without a workspace
+//!   so `Compositor.windows` and `Capture.windows` don't meet by id on niri. A window without a workspace
 //!   (one that is being opened) isn't listed.
 //! - **Workspace ids:** niri's workspace id as text, which stays when workspaces are reordered. The
 //!   name is niri's name, else `idx`, the position on its output, and the `number` is what the

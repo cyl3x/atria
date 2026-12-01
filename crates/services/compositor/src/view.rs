@@ -13,9 +13,9 @@ use crate::{Command, CompositorState, KeyboardLayout, Window, WindowId, Workspac
     reason = "independent flags, as the compositors report them"
 )]
 pub struct CompositorWindow {
-    /// The window's `ext-foreign-toplevel-list` identifier, so it equals `Toplevel.id` and is what
-    /// `Capture` takes. A window the compositor gives none has the compositor's own id, prefixed
-    /// (`sway:` on sway) so that it never equals a `Toplevel.id`. Stable while the window exists.
+    /// The window's `ext-foreign-toplevel-list` identifier, so it equals `CaptureWindow.id` and is
+    /// what `Capture` takes. A window the compositor gives none has the compositor's own id,
+    /// prefixed (`sway:` on sway) so that it never equals a `CaptureWindow.id`. Stable while the window exists.
     pub id: String,
     /// The app id, or the X11 class; empty when it has neither.
     pub app_id: String,

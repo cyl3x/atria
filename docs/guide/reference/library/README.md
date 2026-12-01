@@ -63,6 +63,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## capture.slint
 
+- [`CaptureWindow`](CaptureWindow.md): A window a capture can target.
 - [`CaptureKind`](CaptureKind.md): What a capture is of.
 - [`CaptureTarget`](CaptureTarget.md): An output or a window.
 - [`CaptureRegion`](CaptureRegion.md): A rectangle of pixels in the still, from its top left corner; the still's pixels, not logical ones: at scale 2, twice the output's logical size.
@@ -329,11 +330,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SystemFailure`](SystemFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`SystemAttempt`](SystemAttempt.md): How the latest call of an action on a target went.
 - [`System`](System.md): CPU, memory, uptime, load, temperature sensors, disk usage, and the busiest processes, from the system service, which reads `/proc`, `/sys` and `statvfs`.
-
-## toplevels.slint
-
-- [`Toplevel`](Toplevel.md): One window.
-- [`Toplevels`](Toplevels.md): The windows the compositor lists, on any compositor with `ext-foreign-toplevel-list-v1` or `wlr-foreign-toplevel-management`, from the protocols service.
 
 ## tray.slint
 

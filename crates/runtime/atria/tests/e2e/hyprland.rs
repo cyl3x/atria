@@ -100,7 +100,7 @@ fn client(session: &Session, title: &str) -> Value {
 
 #[test]
 #[ignore = "end-to-end: runs in a Hyprland session (docs/testing.md)"]
-fn a_window_is_listed_with_the_toplevels_id_its_workspace_and_its_geometry() {
+fn a_window_is_listed_with_the_captures_id_its_workspace_and_its_geometry() {
     let Some(session) = hyprland() else { return };
     let (_shell, strip) = started();
     let _one = session.open_window("hypr one");
@@ -113,9 +113,9 @@ fn a_window_is_listed_with_the_toplevels_id_its_workspace_and_its_geometry() {
     assert_eq!(listed[0].title, "hypr two", "{listed:?}");
     assert!(listed[0].focused && !listed[1].focused, "{listed:?}");
 
-    // the ids Toplevels has, which is what Capture takes
+    // the ids Capture lists
     let mut ids: Vec<String> = listed.iter().map(|row| row.id.clone()).collect();
-    let mut toplevels = rows(&strip, "toplevel");
+    let mut toplevels = rows(&strip, "capture-window");
     ids.sort();
     toplevels.sort();
     assert_eq!(ids, toplevels);

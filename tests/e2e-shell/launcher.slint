@@ -8,7 +8,7 @@
 
 import { Ipc, Keyboard, KeyboardFocus, Layer, Lists, Surface } from "@atria/lib.slint";
 import { Exec } from "@atria/exec.slint";
-import { Toplevels } from "@atria/toplevels.slint";
+import { Compositor } from "@atria/compositor.slint";
 import { Caption, Heading, PanelFrame, ShellWindow, TextButton, Title } from "widgets.slint";
 import { Theme } from "theme.slint";
 
@@ -77,14 +77,14 @@ export component Launcher inherits ShellWindow {
     }
 
     // the open windows, grouped by application
-    property <[int]> windows: Lists.sort-toplevel(Toplevels.toplevels, [], "app-id", false);
+    property <[int]> windows: Lists.sort-compositor-window(Compositor.windows, [], "app-id", false);
 
     function choose(index: int) {
         if root.picking != 0 {
-            Ipc.reply(root.picking, Toplevels.toplevels[index].id);
+            Ipc.reply(root.picking, Compositor.windows[index].id);
             root.picking = 0;
         } else {
-            Toplevels.activate(Toplevels.toplevels[index].id);
+            Compositor.activate(Compositor.windows[index].id);
         }
         Surface.hide();
     }
@@ -135,7 +135,7 @@ export component Launcher inherits ShellWindow {
                 }
             }
             Heading { text: "Windows"; }
-            if root.windows.length == 0: Caption { text: Toplevels.available ? "no windows" : "no window list"; }
+            if root.windows.length == 0: Caption { text: Compositor.available ? "no windows" : "no window list"; }
             Flickable {
                 height: min(list.preferred-height, 200pt);
                 content-height: list.preferred-height;
@@ -143,7 +143,7 @@ export component Launcher inherits ShellWindow {
                     width: parent.width;
                     spacing: Theme.spacing / 2;
                     for index[row] in root.windows: TextButton {
-                        text: Toplevels.toplevels[index].app-id + ": " + Toplevels.toplevels[index].title;
+                        text: Compositor.windows[index].app-id + ": " + Compositor.windows[index].title;
                         active: row == root.selected;
                         accessible-description: row == root.selected ? "selected" : "";
                         clicked => { root.choose(index); }

@@ -19,6 +19,7 @@ handler on `save-attempt().status` still hears it end.
 | `available` | `in` | `bool` | Whether the service reaches the compositor and the compositor has a capture protocol; `availability` is `not-supported` when it hasn't. The rest is empty while it isn't. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
 | `windows-supported` | `in` | `bool` | Whether windows can be captured: only compositors with `ext-image-copy-capture-v1` can. |
+| `windows` | `in` | \[[`CaptureWindow`](CaptureWindow.md)\] | What a screen-share chooser lists: the windows a capture can target, most recently activated first. A window the compositor gives no `ext-foreign-toplevel-list` identifier is left out, and the list is empty while `windows-supported` is false. Rows keep their place by `id`.<br><br>Kept current only while a counting window reads it. |
 | `has-still` | `in` | `bool` | Whether `still` holds a picture. |
 | `still` | `in` | `image` | The still: the whole of its source at the source's resolution, which is the output's pixels (3840 by 2160 for a 1920 by 1080 output at scale 2). Costs 4 bytes a pixel, held twice while shown. A counting window that reads it keeps the still; it is dropped when none does and `capture` hasn't asked for it.<br><br>Kept current only while a counting window reads it. |
 | `still-width` | `in` | `int` | The still's width in pixels; 0 without `has-still`. |
@@ -52,6 +53,6 @@ handler on `save-attempt().status` still hears it end.
 import { Capture } from "@atria/capture.slint";
 ```
 
-Shown in `examples/features/capture`, `examples/cytria`, `examples/gnotria`, `examples/noctria` and 2 more.
+Shown in `examples/features/capture`, `examples/cytria`, `examples/gnotria`, `examples/noctria` and 4 more.
 
 How-to: [A screen-share chooser](../../how-to/screen-share-chooser.md), [A screenshot tool](../../how-to/screenshot.md).

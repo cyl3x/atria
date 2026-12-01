@@ -14,7 +14,7 @@
 //!   `Compositor` is always declared; it is unavailable where no compositor answers. The other
 //!   services keep only their own globals.
 //! - **Ids** are strings so each compositor keeps its own: a window's `ext-foreign-toplevel-list`
-//!   identifier where the compositor gives it (which is `Toplevel.id`, and what `Capture` takes),
+//!   identifier where the compositor gives it (which is `CaptureWindow.id`, and what `Capture` takes),
 //!   a backend's own prefixed id where it doesn't; a workspace's name on sway, its number as text
 //!   on Hyprland, its id as text on niri.
 //! - **Window actions** (`MoveToWorkspace`, `SetFloating`, `SetFullscreen`) are absolute, like

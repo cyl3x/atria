@@ -16,7 +16,6 @@ import { Media, MediaPlaybackStatus } from "@atria/media.slint";
 import { Network, NetworkConnectionKind, NetworkGlobalState } from "@atria/network.slint";
 import { Notifications } from "@atria/notifications.slint";
 import { Power, PowerChargeState } from "@atria/power.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Tray, TrayMenuEntryKind, TrayStatus, TrayToggle, TrayToggleState } from "@atria/tray.slint";
 import { Caption, Glyph, Label, ShellWindow, TextButton } from "widgets.slint";
 import { Theme } from "theme.slint";
@@ -185,7 +184,7 @@ export component Bar inherits ShellWindow {
     property <bool> several-outputs: Lists.filter-compositor-workspace(Compositor.workspaces, [Lists.equals("output", Screen.name)]).length < Compositor.workspaces.length;
 
     // the windows on this output, in the compositor's order
-    property <[int]> windows: Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("output", Screen.name)]);
+    property <[int]> windows: Lists.filter-compositor-window(Compositor.windows, [Lists.equals("output", Screen.name)]);
 
     HorizontalLayout {
         padding-left: Theme.padding;
@@ -204,11 +203,10 @@ export component Bar inherits ShellWindow {
 
         for index in root.windows: TextButton {
             max-width: 110pt;
-            icon: Icons.app-icon(Toplevels.toplevels[index].app-id, Theme.small-icon-size);
-            text: Toplevels.toplevels[index].app-id != "" ? Toplevels.toplevels[index].app-id : Toplevels.toplevels[index].title;
-            active: Toplevels.toplevels[index].activated;
-            enabled: Toplevels.toplevels[index].controllable;
-            clicked => { Toplevels.activate(Toplevels.toplevels[index].id); }
+            icon: Icons.app-icon(Compositor.windows[index].app-id, Theme.small-icon-size);
+            text: Compositor.windows[index].app-id != "" ? Compositor.windows[index].app-id : Compositor.windows[index].title;
+            active: Compositor.windows[index].focused;
+            clicked => { Compositor.activate(Compositor.windows[index].id); }
         }
 
         Rectangle { horizontal-stretch: 1; }

@@ -173,6 +173,7 @@ mod tests {
         ProtocolsState {
             toplevels: Arc::new(ToplevelsState {
                 supported: Some(true),
+                identified: true,
                 toplevels,
             }),
             workspaces: Arc::new(WorkspacesState {

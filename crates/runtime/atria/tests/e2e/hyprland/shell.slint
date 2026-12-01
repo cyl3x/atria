@@ -1,7 +1,7 @@
 // The Hyprland backend under test (tests/e2e/hyprland.rs), on `Compositor` and layer shell.
 //
 // `test-hyprland` lists what `Compositor` knows, one text per window (`window-N`) and per workspace
-// (`workspace-N`) with `|` between the fields, the ids `Toplevels` has (`toplevel-N`), and how many
+// (`workspace-N`) with `|` between the fields, the ids `Capture` lists (`capture-window-N`), and how many
 // times the compositor's `event` dispatcher called `count` (`calls`). Its handlers act on the window
 // with a title, or on a workspace, so a test needs no pointer: `go`, `move`, `float`, `fullscreen`
 // and `shut` (close), and for the `Hyprland` global: `hypr` (its availability), `language`, `submap`,
@@ -18,7 +18,7 @@ import { Compositor } from "@atria/compositor.slint";
 import { Hyprland, HyprlandLanguage } from "@atria/hyprland.slint";
 import { Network } from "@atria/network.slint";
 import { Power } from "@atria/power.slint";
-import { Toplevels } from "@atria/toplevels.slint";
+import { Capture } from "@atria/capture.slint";
 
 component Row inherits Text {
     in property <string> id;
@@ -120,9 +120,9 @@ export component Strip inherits LayerWindow {
             id: "workspace-\{index}";
             text: "\{workspace.id}|\{workspace.name}|\{workspace.output}|\{workspace.focused ? "focused" : "unfocused"}|\{workspace.visible ? "visible" : "hidden"}|\{workspace.width}x\{workspace.height}";
         }
-        for toplevel[index] in Toplevels.toplevels: Row {
-            id: "toplevel-\{index}";
-            text: toplevel.id;
+        for window[index] in Capture.windows: Row {
+            id: "capture-window-\{index}";
+            text: window.id;
         }
     }
 }
