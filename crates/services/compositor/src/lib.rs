@@ -5,19 +5,19 @@
 //! This crate is the shape only: [`CompositorState`] is what a backend publishes,
 //! [`CompositorView`] is what the global shows (`ui/compositor.slint` is generated from it), and
 //! [`Command`] is what a backend executes. A compositor's own crate (`atria-sway`,
-//! `atria-hyprland`) declares the global on its service, projects its state to
+//! `atria-hyprland`, `atria-niri`) declares the global on its service, projects its state to
 //! [`CompositorState`] and handles the actions; this crate depends on none of them.
 //!
 //! # Notes
 //!
 //! - **One backend per session:** the runtime registers the service of the session's compositor,
-//!   Hyprland's when its instance is live and sway's otherwise, so `Compositor` is always
-//!   declared. Where no compositor answers, the global is unavailable. Beside Hyprland's, sway's
-//!   service keeps only its `Sway` global.
+//!   Hyprland's when its instance is live, niri's when its socket is, and sway's otherwise, so
+//!   `Compositor` is always declared. Where no compositor answers, the global is unavailable.
+//!   Beside the serving one, the other services keep only their own globals.
 //! - **Ids** are strings so each compositor keeps its own: a window's `ext-foreign-toplevel-list`
 //!   identifier where the compositor gives it (which is `Toplevel.id`, and what `Capture` takes),
 //!   a backend's own prefixed id where it doesn't; a workspace's name on sway, its number as text
-//!   on Hyprland.
+//!   on Hyprland, its id as text on niri.
 //! - **Window actions** (`MoveToWorkspace`, `SetFloating`, `SetFullscreen`) are absolute, like
 //!   `Focus` and `Close`: a state to set, not a toggle, and the change event confirms it.
 //! - **Keyboard layouts:** [`CompositorState::keyboard_layouts`] is the list in the order of the

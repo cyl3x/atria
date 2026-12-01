@@ -792,7 +792,7 @@ fn the_example_shows_hyprland_where_it_runs_and_unavailable_elsewhere() {
     let strip = shell.window("test-hyprland-example");
     let expected = match session.compositor() {
         Compositor::Hyprland => "Hyprland",
-        Compositor::Sway => "Hyprland unavailable: not configured",
+        Compositor::Sway | Compositor::Niri => "Hyprland unavailable: not configured",
     };
     expect(strip.id("state")).to_have_text(expected);
 }

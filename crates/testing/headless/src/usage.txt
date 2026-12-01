@@ -1,11 +1,12 @@
 usage: headless [-n NAME] COMMAND [ARGS...]
 
-  start [--scale S] [--outputs N] [--gpu [NODE]] [--hyprland]
+  start [--scale S] [--outputs N] [--gpu [NODE]] [--hyprland | --niri]
                                    start sway (headless, pixman, or --gpu: the render node NODE,
                                    the first one by default) with its own buses and runtime dir;
                                    --hyprland starts Hyprland instead, nested in a headless labwc
                                    inside a sandbox with no seat (ATRIA_HYPRLAND and ATRIA_LABWC
-                                   name the binaries, else the PATH; docs/testing.md, "Hyprland")
+                                   name the binaries, else the PATH; docs/testing.md, "Hyprland");
+                                   --niri starts niri the same way (ATRIA_NIRI, one output)
   stop                             end everything the session started; drops the shells' state
                                    and caches, keeps logs and artefacts
   list                             every session: name, running or stopped, size
