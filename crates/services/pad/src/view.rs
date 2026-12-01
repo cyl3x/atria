@@ -151,10 +151,10 @@ pub struct PadKeysToShell;
 
 /// Takes the controllers exclusively while it exists, so that a game reading the controller's input
 /// device doesn't get the same presses the shell reacts to. Place it where something the pad drives
-/// is shown: it counts only while that window is shown. Programs that read the controller's raw HID
-/// reports, such as Steam Input or SDL's HIDAPI drivers, still get them. A controller another
-/// program grabbed already stays with it, and a grab that fails is logged. While the session is
-/// locked nothing is grabbed.
+/// is shown: it counts while its window counts, shown or a `Logic` window. Programs that read the
+/// controller's raw HID reports, such as Steam Input or SDL's HIDAPI drivers, still get them. A
+/// controller another program grabbed already stays with it, and a grab that fails is logged. While
+/// the session is locked nothing is grabbed.
 #[derive(Debug, Clone, Default, PartialEq, Activity)]
 pub struct PadGrab;
 

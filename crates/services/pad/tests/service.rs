@@ -700,6 +700,14 @@ async fn controllers_are_grabbed_while_asked_including_those_that_come_later() {
         assert_eq!(first.grab().await, b'0');
         assert_eq!(second.grab().await, b'0');
         assert!(!pad.snapshot.borrow().grabbed);
+
+        // the run's end gives them back while the element is still placed
+        pad.mailbox.demand(grabbing(true, false, false));
+        assert_eq!(first.grab().await, b'1');
+        assert_eq!(second.grab().await, b'1');
+        pad.running.shutdown().await;
+        assert_eq!(first.grab().await, b'0');
+        assert_eq!(second.grab().await, b'0');
     })
     .await;
 }
