@@ -51,8 +51,8 @@ impl<T: Shape + fmt::Debug + PartialEq + Send + Sync> ErasedAnswer for T {
 
 /// What the counting windows want of a service besides its queries: the rate-driven and watched
 /// properties they read, and the activities they place, each joined over every window. The
-/// actor's [`Actor::Wants`] (a [`Service`](crate::actor::Service) has this one). Read it through [`Demand::reads`],
-/// [`Demand::rate`] and [`Demand::placed`].
+/// actor's [`Actor::Wants`] (a [`Service`](crate::actor::Service) has this one). Read it through
+/// [`Demand::reads`], [`Demand::rate`] and [`Demand::placed`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wants {
     reads: Vec<(PropertyId, Option<Duration>)>,
@@ -172,7 +172,8 @@ impl PartialEq for dyn Key {
 impl Eq for dyn Key {}
 
 /// A query a binding asks, of any [`Query`] type: the actor's [`Actor::Query`] (a
-/// [`Service`](crate::actor::Service) has this one). Read the ones of a type through [`Demand::queries`].
+/// [`Service`](crate::actor::Service) has this one). Read the ones of a type through
+/// [`Demand::queries`].
 #[derive(Clone)]
 pub struct AnyQuery {
     query: Arc<dyn Key>,

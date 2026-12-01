@@ -10,7 +10,7 @@
 //! - `Action` for an action and its Slint callback ([`Callback`]);
 //! - [`Query`] for a query with arguments, which the actor answers, or with [`Function`] (or
 //!   [`FunctionOver`], from the latest state) the UI thread at once; [`Activity`] for an element a
-//!   window places, [`Event`] for a handler a window declares;
+//!   window places, [`Event`] for a handler a window declares.
 //!
 //! The service itself implements [`Service`](crate::actor::Service), whose `surface` declares the
 //! globals and registers the action handlers.

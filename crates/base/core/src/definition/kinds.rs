@@ -211,8 +211,8 @@ pub trait Query: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {
 /// it at every evaluation and gets the answer in the same call, never a pending value, so a value
 /// that changes every minute doesn't blank for a round trip to the services thread.
 /// Implemented by hand on a type that derives [`Query`] (its arguments, name and answer), with
-/// the context `()` unless it names one (`impl Function<ClockContext> for Format`), and declared with
-/// `Global::function`.
+/// the context `()` unless it names one (`impl Function<ClockContext> for Format`), and
+/// declared with `Global::function`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a function",
     note = "derive `Query` for its arguments and answer, and implement `Function` (or \

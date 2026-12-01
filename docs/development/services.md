@@ -1,6 +1,6 @@
 # Writing a service
 
-A service is an actor that backs one or more globals of the `@atria` library. It is `impl Service` with `surface`, `start` and `work` (backlight, network, [`examples/custom-service`](../../examples/custom-service)). This page is the author's guide for a new service, in the repository or in a crate of your own. The model is in [architecture](../architecture.md) ([ADR 0008](../decisions/0008-actor-service-model.md), [ADR 0010](../decisions/0010-work-for-reconciliation.md)); the code to read beside it is [`crates/services/clock`](../../crates/services/clock) (functions and a rate, no backend) and [`examples/custom-service`](../../examples/custom-service) (an action and no work, registered from a binary of your own). [`crates/base/core/src/actor`](../../crates/base/core/src/actor) hold the API.
+A service is an actor that backs one or more globals of the `@atria` library. It is `impl Service` with `surface`, `start` and `work` (backlight, network, [`examples/custom-service`](../../examples/custom-service)). This page is the author's guide for a new service, in the repository or in a crate of your own. The model is in [architecture](../architecture.md) ([ADR 0008](../decisions/0008-actor-service-model.md), [ADR 0010](../decisions/0010-work-for-reconciliation.md)); the code to read beside it is [`crates/services/clock`](../../crates/services/clock) (functions and a rate, no backend) and [`examples/custom-service`](../../examples/custom-service) (an action and no work, registered from a binary of your own). [`crates/base/core/src/actor`](../../crates/base/core/src/actor) holds the API.
 
 ## The parts of a service crate
 
@@ -86,7 +86,7 @@ An `Option<T>` field gets `has-<field>` before it. A rate-driven or watched fiel
 
 Both are pure callbacks with arguments, declared with `#[derive(Query)]`. They differ in who answers.
 
-- **A function** is answered on the UI thread from its arguments, in the call: never pending, and the actor is not asked. Implement `Function<C>` by hand (`fn answer(&self, context: &C) -> Self::Answer`) and list the type in `functions(…)`. `Clock.format` is one. A function must not block.
+- **A function** is answered on the UI thread from its arguments, in the call: never pending, and the actor is not asked. Implement `Function<C>` by hand (`fn answer(&self, context: &C) -> Self::Answer`) and declare the type with `.function::<F, _>()`. `Clock.format` is one. A function must not block.
 - **A function over the state** implements `FunctionOver<State, C>` (`fn answer_over(&self, state: &State, context: &C)`): it answers in the frame that asks, from the state the windows show, and the binding runs again at every new state. Use it for searches, menus and sensors; never move such a query to the actor, which costs a pending frame per keystroke. `const READS: &[PropertyId]` names the view fields it reads (`&[View::FIELD]`): a counting window that calls the function reads them, so the service keeps them followed while the call stands. A function that can fail or wait has an attempt ([attempts](#attempts)) and implements `attempt_over`, which returns a `Progress<Reason>` (`Busy`, `Done` or `Failed(Failure<Reason>)`) and names the reason in the impl, `FunctionOver<State, C, Reason>`: its `<function>-attempt` is answered in the same frame from the same state, and a call reads what `READS` names.
 - **A query** is answered by the actor: `#[query(answer = T)]` with `T: Shape + Default`, declared with `.query::<Q>()`. Each argument set is asked once while a binding calls it. The actor answers with `ctx.answer(&query, answer)`; the answer's `Default` is what a binding sees while pending. Write `Default` by hand when the pending value must be a specific one. A query has an attempt only where a person acts on its failure (`Calculator.result`); a slow first answer is a `known` field of the answer (`NetworkTraffic.known`), and any other failure is logged at `warn`.
 
@@ -294,7 +294,7 @@ The kit is `atria_dbus` (its crate docs list it):
 - **`call_no_autostart(connection, destination, path, interface, method, &body)`** is the one way to make a call with `NO_AUTO_START` (a shell must not start a service the user stopped): zbus drops the connection's timeout for a call with flags, so the helper puts it back. `answered(future)` bounds a future of several calls.
 - **Names and owners:** `Owners`, `wait_any` and `activate` follow a bus name and wait for it; `error_name`, `absent`, `broken`, `timed_out` and `failure::<Reason>(&error)` classify a `zbus::Error` for `Recover` and for an attempt's failure.
 - **The caller and the session:** `own_session` is this process's logind session; `is_sandboxed` and `flatpak_app_id` say whether a caller is sandboxed; `Launcher` starts applications in scopes of the user's systemd.
-- **`Mirror`** follows properties (a poll-shaped `stream`); `Lenient` reads `a{sv}` entries.
+- **`Mirror`** follows properties (an `events` item); `Lenient` reads `a{sv}` entries.
 
 A `spawn = false` D-Bus handler never waits for a reply on the connection it serves.
 

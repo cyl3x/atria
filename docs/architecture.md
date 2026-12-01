@@ -45,7 +45,7 @@ The crates sit in four groups under `crates/`; the directory name drops the `atr
 | `runtime/` | `atria-framework` | The config's windows on screen (`Surfaces`), the IPC server and the lock that keeps one instance per display, the settings file, the config watcher, model helpers, and the hand-written part of the `@atria` library (`ui/`). Independent of how a config is compiled. |
 | `runtime/` | `atria-wayland` | The Slint platform on Wayland ([the platform](development/wayland-platform.md)). The only crate with `unsafe` (EGL). |
 | `base/` | `atria-core` | The actor runtime, the definition of a service's surface, the error classes, the shared drivers (`Aligned`, `FileWatch`, `Process`, `spawn_blocking`), images, secrets and bounded text. |
-| `base/` | `atria-macros` | The derives, re-exported by core. |
+| `base/` | `atria-macros` | The derives and `#[failure_reason]`, re-exported by core. |
 | `base/` | `atria-dbus` | The bus connection, following names, the property mirror, error classification. |
 | `base/` | `atria-ipc` | The IPC protocol, the stats shapes, the socket path and the blocking client. Free of Slint. |
 | `base/` | `atria-lease` | Temporary overrides of a setting that restore only what they changed. |

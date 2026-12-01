@@ -1,6 +1,6 @@
 [package]
 name = "atria-macros"
-description = "The derives of a service's definition"
+description = "The derives and `#[failure_reason]` of a service's definition"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

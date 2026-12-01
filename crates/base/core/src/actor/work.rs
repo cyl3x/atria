@@ -144,7 +144,7 @@ impl<S: Actor> Work<S> {
     }
 
     /// Each item as `name`, `name[key](…)` or `name(at)`, an item declared twice once, as the
-    /// runtime takes it: for table tests of [`Actor::work_for`].
+    /// runtime takes it: for table tests of [`Service::work`](super::Service::work).
     pub fn described(&self) -> Vec<String> {
         let mut kept: Vec<&dyn Item<S>> = Vec::new();
         for item in &self.items {

@@ -98,7 +98,7 @@
 //!   blocks it leaves the service unavailable, with nothing to turn on.
 //! - **Recovery:** BlueZ not running, leaving the bus, or running without an adapter is
 //!   `Unavailable`; `retry_when` follows the owner and manages BlueZ's objects in a mirror,
-//!   then resolves once it has an adapter. BlueZ isn't started through D-Bus activation: systemd
+//!   and waits until it has an adapter. BlueZ isn't started through D-Bus activation: systemd
 //!   starts it when an adapter appears. Everything else is `Retry`.
 
 mod agent;

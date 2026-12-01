@@ -1,4 +1,4 @@
-//! The derives of a service's definition. Their traits live in `atria-core`'s
+//! The derives and `#[failure_reason]` of a service's definition. Their traits live in `atria-core`'s
 //! `definition` module, which re-exports them: a service crate depends on core only. Generated
 //! code names `::atria_core`.
 //!

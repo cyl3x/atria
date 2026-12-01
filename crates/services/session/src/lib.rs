@@ -44,7 +44,7 @@
 //!   state, and is dropped while logind can't be asked, so a power-off never waits for logind to
 //!   come back and then runs.
 //! - **Recovery:** a logind that is not on the bus is `Unavailable`, and `retry_when`
-//!   resolves when its name appears; the list is empty meanwhile (the global's `available` is
+//!   waits until its name appears; the list is empty meanwhile (the global's `available` is
 //!   false). A bus that can't be reached, a call that fails otherwise, or a signal stream that
 //!   ended with the connection is `Retry`. The streams outlive a logind restart: zbus follows its
 //!   name to the new owner.
