@@ -168,6 +168,8 @@ pub(crate) struct Program {
     /// The id each live ask was asked by, in this run.
     ids: Vec<(u64, ScriptQuery)>,
     next_id: u64,
+    /// The reads of a window are held: the next ones are a change.
+    reads_held: bool,
     /// An interval program's calls since its last run.
     calls: String,
     runs: Runs,
@@ -307,7 +309,10 @@ impl Program {
         }
     }
 
-    fn reads_started(&mut self, reads: &ScriptReads, _ctx: &mut Ctx<Self>) {
+    fn reads_started(&mut self, reads: &ScriptReads, ctx: &mut Ctx<Self>) {
+        if std::mem::replace(&mut self.reads_held, true) {
+            return self.reads_changed(reads, ctx);
+        }
         // an interval program's first run tells it
         if self.follows()
             && let Some(line) = reads.line()
@@ -325,7 +330,9 @@ impl Program {
         }
     }
 
-    fn reads_ended(_program: &mut Self, _ctx: &mut Ctx<Self>) {}
+    fn reads_ended(&mut self, _ctx: &mut Ctx<Self>) {
+        self.reads_held = false;
+    }
 
     fn asked(&mut self, ask: &ScriptQuery, ctx: &mut Ctx<Self>) {
         self.next_id = self.next_id.wrapping_add(1);
@@ -411,7 +418,6 @@ impl Actor for Program {
     type Wants = ScriptReads;
     type Query = ScriptQuery;
     type Answer = ();
-    type Lane = ();
     type Error = ScriptError;
 
     fn handlers(handlers: &mut Handlers<Self>) {
@@ -426,6 +432,7 @@ impl Actor for Program {
             unwritten: Some(unwritten),
             ids: Vec::new(),
             next_id: 0,
+            reads_held: false,
             calls: String::new(),
             runs: Runs::Never,
             warned: false,
@@ -448,16 +455,14 @@ impl Actor for Program {
             };
             work.every("interval", period, Self::tick);
         }
-        work.held_with(
+        work.hold_with(
             "reads",
-            (),
             demand.wants.clone(),
             Self::reads_started,
             Self::reads_ended,
-        )
-        .on_update(Self::reads_changed);
+        );
         for ask in &demand.queries {
-            work.held_with("ask", ask.clone(), (), Self::asked, Self::left);
+            work.hold_for("ask", ask.clone(), Self::asked, Self::left);
         }
         work
     }

@@ -187,14 +187,12 @@ impl Power {
             .stream("mirror", |power| &mut power.mirror, Self::mirror_changed)
             .at_wall("lease", self.lease_end(), Self::lease_due);
         if let Some(alert) = demand.placed::<PowerBatteryAlert>() {
-            work.held_with(
+            work.hold_with(
                 "battery-alert",
-                (),
                 alert.clone(),
                 Self::alert_placed,
                 Self::alert_gone,
-            )
-            .on_update(Self::alert_placed);
+            );
         }
         work
     }

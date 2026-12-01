@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use atria_core::actor::PollNext;
+use atria_core::actor::{PollNext, RetryWhen};
 use futures_core::Stream;
 use tracing::debug;
 use zbus::fdo::DBusProxy;
@@ -342,6 +342,24 @@ pub async fn wait_any(address: &str, names: &[Name]) -> Result<(), Error> {
         std::future::poll_fn(|context| owners.poll_changed(context)).await?;
     }
     Ok(())
+}
+
+/// [`RetryWhen`] any of `names` has an owner on the bus at `address`: at once if one has, or when
+/// one appears.
+pub fn any_bus_name(address: &str, names: &[Name]) -> RetryWhen {
+    let (address, names) = (address.to_owned(), names.to_vec());
+    RetryWhen::from_future(async move { wait_any(&address, &names).await })
+}
+
+/// [`RetryWhen`] each of `names` has an owner on the bus at `address`, one after the other.
+pub fn every_bus_name(address: &str, names: &[Name]) -> RetryWhen {
+    let (address, names) = (address.to_owned(), names.to_vec());
+    RetryWhen::from_future(async move {
+        for name in names {
+            wait_any(&address, &[name]).await?;
+        }
+        Ok::<(), Error>(())
+    })
 }
 
 /// Starts `name` through D-Bus activation, where it's installed but not running: the bus starts

@@ -208,13 +208,12 @@ impl Media {
                 // one item for every player: one pass over the state answers them all
                 work.every_with(
                     "positions",
-                    (),
                     Duration::from_secs(1),
                     moving,
                     Self::answer_positions,
                 );
             }
-            work.held_with("asking", (), asked, Self::asked, Self::unasked);
+            work.hold_for("asking", asked, Self::asked, Self::unasked);
         }
         work
     }
@@ -362,7 +361,7 @@ impl Media {
         self.answer_positions(asked, ctx);
     }
 
-    fn unasked(&mut self, _ctx: &mut Ctx<Self>) {
+    fn unasked(&mut self, _asked: &BTreeSet<String>, _ctx: &mut Ctx<Self>) {
         self.asking.clear();
     }
 
@@ -1135,7 +1134,7 @@ mod tests {
             let asked = ["b", "a", "b"];
             assert_eq!(
                 media.work_for(&asking(&asked)).described(),
-                ["players[()](held, ())", "asking[()](held, {\"a\", \"b\"})"],
+                ["players[()](held, ())", "asking[{\"a\", \"b\"}](held, ())"],
                 "nothing plays: answered once, no clock"
             );
             assert_eq!(
@@ -1157,7 +1156,7 @@ mod tests {
             let asked = BTreeSet::from([fake.to_owned()]);
             media.asked(&asked, &mut ctx);
             assert_eq!(media.asking, asked);
-            media.unasked(&mut ctx);
+            media.unasked(&BTreeSet::new(), &mut ctx);
             assert_eq!(media.asking, BTreeSet::new());
         }
 

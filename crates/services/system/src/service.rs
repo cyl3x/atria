@@ -172,11 +172,10 @@ impl System {
         let selectors = selectors(demand);
         if !selectors.is_empty() {
             // a new set is a new item, which reads at once
-            work.every_with(
+            work.every_for(
                 "sensors",
-                selectors.clone(),
-                usage.unwrap_or(SENSORS_EVERY),
                 selectors,
+                usage.unwrap_or(SENSORS_EVERY),
                 Self::sample_sensors,
             )
             .on_stop(Self::stop_sensors);
@@ -184,13 +183,7 @@ impl System {
         let paths = disk_paths(demand);
         if !paths.is_empty() {
             // a new set is a new item, which reads at once
-            work.every_with(
-                "disks",
-                paths.clone(),
-                DISKS_EVERY,
-                paths,
-                Self::sample_disks,
-            );
+            work.every_for("disks", paths, DISKS_EVERY, Self::sample_disks);
         }
         if let Some(rate) = shortest(demand, &PROCESS_LISTS) {
             work.every("processes", rate, Self::sample_processes)

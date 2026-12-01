@@ -29,16 +29,16 @@ impl Probe {
 
     fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.held_with("lease", "DP-1", 6500_u32, Self::lease, Self::release);
+        work.hold_with("lease", 6500_u32, Self::lease, Self::release);
         work
     }
 }
 
 impl Probe {
     // the params come by reference
-    fn lease(&mut self, _output: &&str, _gamma: u32, _ctx: &mut Ctx<Self>) {}
+    fn lease(&mut self, _gamma: u32, _ctx: &mut Ctx<Self>) {}
 
-    fn release(&mut self, _output: &&str, _ctx: &mut Ctx<Self>) {}
+    fn release(&mut self, _ctx: &mut Ctx<Self>) {}
 }
 
 fn main() {}

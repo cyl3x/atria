@@ -24,11 +24,17 @@ mod calls;
 mod ctx;
 pub(crate) mod events;
 pub(crate) mod handlers;
+mod lane;
 pub(crate) mod lifecycle;
 pub(crate) mod mailbox;
+mod needs;
+mod requests;
+mod retry;
 mod running;
+pub(crate) mod service;
 pub(crate) mod services;
 pub(crate) mod supervise;
+mod tasks;
 mod work;
 
 use std::collections::HashMap;
@@ -41,14 +47,21 @@ use std::time::Duration;
 
 pub use crate::definition::attempt_types::Failure;
 pub(crate) use attempt::failed_of;
-pub use attempt::{Attempt, Done, DoneOf, Fail, Never, Reports, Unreported};
+pub use attempt::{
+    Allowed, Attempt, Done, DoneOf, Fail, Failing, HasAttempt, Never, NoAttempt, Reported,
+    Reporting, Reports, Unreported,
+};
 pub use ctx::Ctx;
 pub(crate) use handlers::BoxedAction;
 pub use handlers::{
-    ActionKind, ActionType, Handler, Handlers, Hook, HookWith, KeyedHook, OnceHandler, Outcome,
-    ProcessHandler,
+    ActionKind, ActionType, Handler, Handlers, Hook, HookWith, OnceHandler, Outcome, ProcessHandler,
 };
-pub use work::{AddedEvery, AddedEveryWith, AddedHeldWith, PollNext, ProcessEvent, Work};
+pub use needs::Needs;
+pub use requests::{Asked, Asker, Incoming, NoAnswer, RequestIds, Requests};
+pub use retry::{RetryWhen, WatchError};
+pub use service::{Global, Reason, Service, Surface};
+pub use tasks::ActorRef;
+pub use work::{AddedEvery, AddedEveryWith, PollNext, ProcessEvent, Work};
 
 use crate::Recover;
 use crate::definition::Failed;
@@ -74,9 +87,11 @@ pub trait Actor: Sized + 'static {
     /// newest action, logged.
     const QUEUE: usize = 16;
 
-    /// How long an action waits for a service that isn't available (a setter, or a command with
-    /// an attempt) before it is dropped, and a call with an attempt fails as `unavailable`: ten
-    /// seconds cover a start and a quick restart of a daemon.
+    /// How long an action waits while the service isn't available, before it is refused and its
+    /// attempt fails as `unavailable`.
+    ///
+    /// Every action waits except a `no_wait` command, which is refused at once. Ten seconds cover
+    /// a start and a quick restart of a daemon.
     const WAIT: Duration = Duration::from_secs(10);
 
     /// Where the service finds its backends, kept across restarts.
@@ -94,9 +109,6 @@ pub trait Actor: Sized + 'static {
 
     /// The answer to a [`Query`](Self::Query).
     type Answer: Clone + PartialEq + Send + Sync + 'static;
-
-    /// What spawned calls are ordered by ([`Ctx::spawn_in`]); `()` for none.
-    type Lane: Clone + Eq + Hash + Send + 'static;
 
     /// The service's error, whose [`Recover`] classification decides what follows a failure.
     type Error: StdError + Recover + 'static;
@@ -128,6 +140,19 @@ pub trait Actor: Sized + 'static {
     /// Keep it a plain function of its inputs, quick and without side effects, that never reads
     /// the clock: a deadline comes from the state ([`Work`]).
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self>;
+
+    /// [`work_for`](Self::work_for) for the needs as the runtime holds them, which a service
+    /// that takes them ([`Needs`]) shares instead of copying.
+    fn work_for_needs(&self, needs: &Needs<Self>) -> Work<Self> {
+        self.work_for(needs.raw())
+    }
+
+    /// When a run that ended as unavailable starts again, if
+    /// [`wait_for_backend`](Self::wait_for_backend) isn't to say: [`RetryWhen::backoff`], which
+    /// leaves it to that.
+    fn retry_when(_config: &Self::Config, _cause: &Self::Error) -> RetryWhen {
+        RetryWhen::backoff()
+    }
 
     /// Resolves once the backend whose absence ended a run with
     /// [`Recovery::Unavailable`](crate::Recovery::Unavailable) is back: its D-Bus name has an

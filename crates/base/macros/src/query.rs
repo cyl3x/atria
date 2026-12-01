@@ -51,6 +51,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
     }
     let name = attrs::kebab_ident(ident);
+    let marker = attempt_marker(attempt);
     let attempt = attempt_name(&name, attempt);
     let declare = fields::declare(&passed);
     let rest = scale.map_or_else(TokenStream::new, |scale| quote! { #scale: window_scale, });
@@ -81,6 +82,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         #[automatically_derived]
         impl ::atria_core::definition::Query for #ident {
             type Answer = #answer_type;
+            type Attempt = #marker;
             const NAME: &'static str = #name;
             const ATTEMPT: ::std::option::Option<&'static str> = #attempt;
             const DOC: &'static str = #doc;
@@ -109,6 +111,15 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// The query's `Attempt` type.
+fn attempt_marker(attempt: bool) -> TokenStream {
+    if attempt {
+        quote! { ::atria_core::actor::HasAttempt }
+    } else {
+        quote! { ::atria_core::actor::NoAttempt }
+    }
 }
 
 /// The query's `ATTEMPT` constant: the name of its attempt callback, when it has one.

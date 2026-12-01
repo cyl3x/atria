@@ -82,6 +82,12 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     });
     Ok(quote! {
         #[automatically_derived]
+        impl ::atria_core::actor::Reporting for #ident {}
+
+        #[automatically_derived]
+        impl ::atria_core::actor::Failing for #ident {}
+
+        #[automatically_derived]
         impl ::atria_core::definition::FailureReason for #ident {
             const VARIANTS: &'static [&'static str] = &[#(#names),*];
 

@@ -206,14 +206,12 @@ impl Idle {
         }
         let timeouts = timeouts_asked(demand);
         if self.notifier.is_some() && !timeouts.is_empty() {
-            work.held_with(
+            work.hold_with(
                 "notifications",
-                (),
                 timeouts.clone(),
                 Self::watch_timeouts,
                 Self::unwatch_timeouts,
-            )
-            .on_update(Self::watch_timeouts);
+            );
         }
         if demand.placed::<IdleInhibitorServer>().is_some() {
             work.held("server", Self::serve, Self::unserve);

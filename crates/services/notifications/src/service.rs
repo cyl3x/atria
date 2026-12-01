@@ -195,14 +195,7 @@ impl Notifications {
             );
         if let Some(server) = demand.placed::<NotificationServer>() {
             work.held("server", Self::serve, Self::unserve);
-            work.held_with(
-                "banner-rules",
-                (),
-                server.clone(),
-                Self::rules,
-                Self::unrule,
-            )
-            .on_update(Self::rules);
+            work.hold_with("banner-rules", server.clone(), Self::rules, Self::unrule);
             if self.served.is_some() {
                 work.stream("requests", |this| &mut this.requests, Self::request)
                     .source("name", Self::poll_name, Self::name_moved);
@@ -212,8 +205,7 @@ impl Notifications {
             work.held("hold", Self::hold, Self::release);
         }
         if let Some(linger) = demand.placed::<NotificationLinger>() {
-            work.held_with("linger", (), linger.clone(), Self::linger, Self::unlinger)
-                .on_update(Self::linger);
+            work.hold_with("linger", linger.clone(), Self::linger, Self::unlinger);
         }
         work
     }
