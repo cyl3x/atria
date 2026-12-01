@@ -196,7 +196,7 @@ impl<S: Actor> Work<S> {
 
     /// Follows the [`PollNext`] that `field` finds in the actor: `handler` takes each item.
     ///
-    /// A channel from another thread, a [`JoinSet`] or an `Option` of one. `handler` runs on the
+    /// A channel from another thread, a [`JoinSet`], a [`Streamed`] stream or an `Option` of one. `handler` runs on the
     /// actor when an item comes. A channel whose senders are all gone ends the run, which starts
     /// again after a backoff: nothing would come.
     pub fn events<C, H, M>(
