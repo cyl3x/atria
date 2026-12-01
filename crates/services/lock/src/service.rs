@@ -259,6 +259,17 @@ enum Report {
     Activity,
 }
 
+/// The wall-clock moment of the monotonic `at`, as of `now` and `wall`: the one kept for `at`,
+/// unless the clocks moved apart by more than a second since (a suspend stops the monotonic
+/// clock, a clock step moves the wall one), then the moment `wall` and `now` give.
+fn kept_moment(kept: Option<(Instant, f64)>, at: Instant, now: Instant, wall: f64) -> f64 {
+    let current = wall + at.saturating_duration_since(now).as_secs_f64();
+    match kept {
+        Some((was, end)) if was == at && (end - current).abs() <= 1.0 => end,
+        _ => current,
+    }
+}
+
 /// Has the UI thread report into `reports` from now on, the compositor's lock first.
 fn watch_platform(ui: &Ui, reports: mpsc::UnboundedSender<Report>) {
     ui.tell(move |platform| {
@@ -592,15 +603,11 @@ impl Lock {
             self.retry_moment = None;
             return None;
         };
-        if let Some((kept, end)) = self.retry_moment
-            && kept == at
-        {
-            return Some(end);
-        }
-        let since_epoch = SystemTime::now()
+        let wall = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let end = (since_epoch + (at - now)).as_secs_f64();
+            .unwrap_or_default()
+            .as_secs_f64();
+        let end = kept_moment(self.retry_moment, at, now, wall);
         self.retry_moment = Some((at, end));
         Some(end)
     }
@@ -897,6 +904,33 @@ impl Lock {
 
 #[cfg(test)]
 mod tests {
+    use super::kept_moment;
+
+    #[test]
+    fn a_kept_moment_follows_the_clocks_when_they_move_apart() {
+        let now = Instant::now();
+        let at = now + Duration::from_secs(30);
+        let first = kept_moment(None, at, now, 1_000.0);
+        assert_eq!(first, 1_030.0);
+        let later = now + Duration::from_secs(5);
+        assert_eq!(
+            kept_moment(Some((at, first)), at, later, 1_005.4),
+            first,
+            "the clocks agree: the moment stays"
+        );
+        // a suspend of 100 s: the wall clock moved on, the monotonic one didn't
+        assert_eq!(kept_moment(Some((at, first)), at, later, 1_105.0), 1_130.0);
+        assert_eq!(
+            kept_moment(
+                Some((at, first)),
+                at + Duration::from_secs(1),
+                later,
+                1_005.0
+            ),
+            1_031.0,
+            "another wait is another moment"
+        );
+    }
     use std::fs;
 
     use atria_core::definition::Service as _;
