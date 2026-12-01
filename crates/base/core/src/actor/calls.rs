@@ -25,7 +25,7 @@ pub(super) type Panic = Box<dyn Any + Send>;
 /// asked.
 /// Calls to different targets run at once. Dropping this aborts the calls in flight.
 pub(super) struct Calls<K, T> {
-    running: JoinSet<(K, T)>,
+    running: JoinSet<T>,
     /// The target of each call in flight, and the number of its start.
     in_flight: HashMap<task::Id, (K, u64)>,
     /// The calls out, in flight or waiting, by their start: what a wait for quiet looks at.
@@ -63,9 +63,14 @@ impl<K, T> Default for Calls<K, T> {
 
 impl<K, T> Calls<K, T>
 where
-    K: Clone + Eq + Hash + Send + 'static,
+    K: Clone + Eq + Hash + 'static,
     T: Send + 'static,
 {
+    /// Whether a call is in flight or waits.
+    pub(super) fn is_out(&self) -> bool {
+        !self.running.is_empty()
+    }
+
     /// The calls out, which the actor looks at while a call's result is awaited.
     pub(super) fn out(&self) -> Arc<Out> {
         Arc::clone(&self.out)
@@ -76,7 +81,6 @@ where
     ///
     /// Must be called inside a tokio runtime.
     pub(super) fn submit(&mut self, target: K, call: impl Future<Output = T> + Send + 'static) {
-        let key = target.clone();
         let start = self.out.start();
         if let Some(waiting) = self.targets.get_mut(&target) {
             if let Some(replaced) = waiting.take() {
@@ -89,7 +93,7 @@ where
                     // the gate is dropped only with the calls, which aborts this task as well
                     std::future::pending::<()>().await;
                 }
-                (key, call.await)
+                call.await
             });
             *waiting = Some(Waiting {
                 id: handle.id(),
@@ -98,7 +102,7 @@ where
                 abort: handle,
             });
         } else {
-            let handle = self.running.spawn(async move { (key, call.await) });
+            let handle = self.running.spawn(call);
             self.in_flight.insert(handle.id(), (target.clone(), start));
             self.targets.insert(target, None);
         }
@@ -131,7 +135,7 @@ where
                     .insert(waiting.id, (target.clone(), waiting.start));
                 self.targets.insert(target.clone(), None);
             }
-            return Some((target, done.map(|(_, result)| result)));
+            return Some((target, done));
         }
     }
 }

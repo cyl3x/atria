@@ -1,6 +1,6 @@
 //! The demand types of every actor that has a definition: [`Wants`] (the properties windows read,
 //! the activities they place), [`AnyQuery`] and [`Answer`] (any [`Query`] and its own answer type),
-//! with the typed accessors a service's `work_for` and handlers use; and [`Demanded`], what the
+//! with the typed accessors a service's `work` and handlers use; and [`Demanded`], what the
 //! windows do as the runtime collects it.
 //!
 //! Each query keeps its own answer type, and each activity its own parameters: they are erased
@@ -51,8 +51,8 @@ impl<T: Shape + fmt::Debug + PartialEq + Send + Sync> ErasedAnswer for T {
 
 /// What the counting windows want of a service besides its queries: the rate-driven and watched
 /// properties they read, and the activities they place, each joined over every window. The
-/// actor's [`Actor::Wants`] (`#[service]` sets it). Read it through [`Demand::reads`],
-/// [`Demand::rate`] and [`Demand::placed`].
+/// actor's [`Actor::Wants`] (a [`Service`](crate::actor::Service) has this one). Read it through
+/// [`Demand::reads`], [`Demand::rate`] and [`Demand::placed`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wants {
     reads: Vec<(PropertyId, Option<Duration>)>,
@@ -171,8 +171,9 @@ impl PartialEq for dyn Key {
 // a query asked is one that parsed from a config's values, which hold no NaN
 impl Eq for dyn Key {}
 
-/// A query a binding asks, of any [`Query`] type: the actor's [`Actor::Query`] (`#[service]`
-/// sets it). Read the ones of a type through [`Demand::queries`].
+/// A query a binding asks, of any [`Query`] type: the actor's [`Actor::Query`] (a
+/// [`Service`](crate::actor::Service) has this one). Read the ones of a type through
+/// [`Demand::queries`].
 #[derive(Clone)]
 pub struct AnyQuery {
     query: Arc<dyn Key>,

@@ -56,7 +56,6 @@ impl Actor for Counter {
     type Wants = ();
     type Query = ();
     type Answer = ();
-    type Lane = ();
     type Error = Gone;
 
     fn handlers(handlers: &mut Handlers<Self>) {

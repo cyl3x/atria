@@ -2,7 +2,7 @@
 //! `LayerWindow.key-navigation`. It sees arrows, Return and Space before Slint does (the
 //! platform's input hook), lists the elements of the window's tree that have an `accessible-id`, a
 //! role and a default, increment or decrement action, and moves between them by geometry. The
-//! config learns where it is through the `Cursor` global. The window keeps an id and a
+//! config learns where it is through the `KeyNavigation` global. The window keeps an id and a
 //! rectangle, never a handle: nothing runs at rest, and one walk of the tree runs per key. A held
 //! arrow moves on with each repeat; a held Return or Space activates once.
 //!
@@ -22,7 +22,7 @@ use slint::{ComponentHandle as _, SharedString, Weak, platform::Key};
 use slint_interpreter::{ComponentInstance, Value};
 
 /// The library global that shows the cursor to the config.
-const GLOBAL: &str = "Cursor";
+const GLOBAL: &str = "KeyNavigation";
 
 /// Where an arrow points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,7 +354,7 @@ struct State {
 /// The cursor of one window.
 pub(crate) struct Navigator {
     instance: Weak<ComponentInstance>,
-    /// Whether the config imports `Cursor`; the cursor works without, unseen.
+    /// Whether the config imports `KeyNavigation`; the cursor works without, unseen.
     shown_to_config: bool,
     state: RefCell<State>,
 }
@@ -412,7 +412,7 @@ impl Navigator {
         }
     }
 
-    /// Implements `Cursor.reset()` in the config, which clears the cursor as a hide does.
+    /// Implements `KeyNavigation.reset()` in the config, which clears the cursor as a hide does.
     pub(crate) fn connect_reset(self: &Rc<Self>) {
         if !self.shown_to_config {
             return;
@@ -427,7 +427,7 @@ impl Navigator {
         }) {
             tracing::error!(
                 error = &error as &dyn std::error::Error,
-                "implementing Cursor.reset"
+                "implementing KeyNavigation.reset"
             );
         }
     }
@@ -557,7 +557,7 @@ impl Navigator {
         self.set("visible", Value::Bool(visible));
     }
 
-    /// Writes the `Cursor` global.
+    /// Writes the `KeyNavigation` global.
     fn publish(&self, at: Option<(&SharedString, Rect)>, visible: bool) {
         let (id, rect) = at.map_or((SharedString::new(), Rect::default()), |(id, rect)| {
             (id.clone(), rect)
@@ -581,7 +581,7 @@ impl Navigator {
             tracing::warn!(
                 property,
                 error = &error as &dyn std::error::Error,
-                "setting Cursor"
+                "setting KeyNavigation"
             );
         }
     }
@@ -770,7 +770,7 @@ mod tests {
     use crate::bridge::tests::window as test_window;
 
     const WINDOW: &str = r#"
-        import { LayerWindow, Cursor, SliderArea } from "@atria/lib.slint";
+        import { LayerWindow, KeyNavigation, SliderArea } from "@atria/lib.slint";
         component Cell inherits Rectangle {
             in property <string> id;
             callback activated(string);
@@ -848,7 +848,7 @@ mod tests {
     fn at(window: &crate::bridge::Window) -> Value {
         window
             .instance()
-            .get_global_property("Cursor", "at")
+            .get_global_property("KeyNavigation", "at")
             .unwrap()
     }
 
@@ -880,7 +880,7 @@ mod tests {
         assert_eq!(
             window
                 .instance()
-                .get_global_property("Cursor", "visible")
+                .get_global_property("KeyNavigation", "visible")
                 .unwrap(),
             Value::Bool(true)
         );
@@ -902,7 +902,7 @@ mod tests {
         assert_eq!(at(&window), Value::String("c".into()));
         let width = window
             .instance()
-            .get_global_property("Cursor", "width")
+            .get_global_property("KeyNavigation", "width")
             .unwrap();
         assert_eq!(width, Value::Number(50.0));
         assert!(!key(&window, &navigator, Key::Escape));
@@ -954,7 +954,7 @@ mod tests {
         let visible = || {
             window
                 .instance()
-                .get_global_property("Cursor", "visible")
+                .get_global_property("KeyNavigation", "visible")
                 .unwrap()
         };
         assert_eq!(visible(), Value::Bool(true));
@@ -979,13 +979,13 @@ mod tests {
         assert_eq!(at(&window), Value::String("c".into()));
         window
             .instance()
-            .invoke_global("Cursor", "reset", &[])
+            .invoke_global("KeyNavigation", "reset", &[])
             .unwrap();
         assert_eq!(at(&window), Value::String("".into()));
         assert_eq!(
             window
                 .instance()
-                .get_global_property("Cursor", "visible")
+                .get_global_property("KeyNavigation", "visible")
                 .unwrap(),
             Value::Bool(false)
         );

@@ -42,7 +42,7 @@ pub struct BacklightView {
     pub keyboards: Vec<BacklightDevice>,
     /// The first of `keyboards`; meaningful while `has-keyboard`.
     #[view(
-        watched,
+        from = keyboards,
         has_doc = "Whether `keyboard` is known: it is meaningful only while this is true."
     )]
     pub keyboard: Option<BacklightDevice>,

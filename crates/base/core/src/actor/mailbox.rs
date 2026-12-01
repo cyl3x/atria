@@ -90,9 +90,10 @@ impl<S: Actor> Mailbox<S> {
         }
     }
 
-    /// Like [`settled`](Self::settled), and also waits while a call or a blocking job is out that
-    /// the service started after the latest action was sent: resolves once the actor has handled
-    /// what was sent and that work has ended. What ran before, such as a call that lasts as long
+    /// Like [`settled`](Self::settled), and also waits while a call, a blocking job or a task is
+    /// out that the service started after the latest action was sent: resolves once the actor has
+    /// handled what was sent and that work has ended. A task is out until it ends or first waits
+    /// for the actor's state with `until`. What ran before, such as a call that lasts as long
     /// as a connection, isn't waited for. For a caller that holds something while a service
     /// finishes an action, such as a capture that saves a file.
     pub fn quiet(&self) -> impl Future<Output = ()> + use<S> {

@@ -1,5 +1,0 @@
-error: `OtherView` isn't a view of this service, which declares `ProbeView`
-  --> tests/compile_fail/service_action_unknown_global.rs:39:23
-   |
-39 |     #[action(global = OtherView)]
-   |                       ^^^^^^^^^

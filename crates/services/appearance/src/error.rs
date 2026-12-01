@@ -9,7 +9,7 @@ pub enum Error {
     /// The session bus or the portal can't be asked for the colour scheme.
     #[error("asking the settings portal for the colour scheme")]
     Portal(#[source] Source),
-    /// Following the portal's name on the bus, or waiting for the portal to appear, failed.
+    /// Following the portal's name on the bus failed.
     #[error("watching the bus for the settings portal")]
     Watch(#[source] Source),
 }

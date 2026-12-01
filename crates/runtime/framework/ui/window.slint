@@ -295,7 +295,7 @@ export global FrameClock {
 /// The keyboard cursor of the window owning this copy of the globals, set by the runtime for a
 /// window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for
 /// any other window. A control draws itself as the cursor with a binding on these, not a handler:
-/// `background: Cursor.visible && Cursor.at == "audio-tab" ? Palette.accent-background : Palette.background;`
+/// `background: KeyNavigation.visible && KeyNavigation.at == "audio-tab" ? Palette.accent-background : Palette.background;`
 ///
 /// The cursor rests on an element with an `accessible-id`, an accessible role and a default action
 /// (`accessible-action-default`, which Return and Space run) or increment and decrement actions
@@ -312,7 +312,7 @@ export global FrameClock {
 /// narrow header reaches the short rows beside its column before a full-width row below them.
 /// Otherwise the nearest wins, measured from the current element's edge to the candidate's near
 /// edge along the arrow and between the centres across it.
-export global Cursor {
+export global KeyNavigation {
     /// The `accessible-id` of the element the cursor is on; empty while it is on none.
     in property <string> at;
     /// Whether to draw the cursor: true after a navigation key moved or placed it, false again
@@ -563,7 +563,7 @@ export component LayerWindow inherits Window {
     /// Keeps the screen from blanking or locking while the window is shown.
     in property <bool> inhibit-idle;
     /// Moves a keyboard cursor over the window's elements with the arrow keys (the controller's
-    /// D-pad too) and activates the one under it with Return or Space: `Cursor` says where it is,
+    /// D-pad too) and activates the one under it with Return or Space: `KeyNavigation` says where it is,
     /// and a control draws itself with a binding on it. Left and Right step an element that has
     /// increment and decrement actions (a `SliderArea`) instead. While a text input has the focus,
     /// the keys go to it. The window takes these keys before its elements do, so a window whose own

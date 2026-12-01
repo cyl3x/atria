@@ -1,5 +1,27 @@
-error: an `#[action]` returns nothing, `Result<(), <Error>>` or `Done<<Reason>>`
-  --> tests/compile_fail/action_returns.rs:40:40
+error[E0277]: `for<'a> fn(&'a mut Probe, Rescan) -> bool {Probe::rescan}` isn't a handler of `_`
+  --> tests/compile_fail/action_returns.rs:36:46
    |
-40 |     fn rescan(&mut self, _: Rescan) -> bool {
-   |                                        ^^^^
+36 |         surface.global::<ProbeView>().action(Self::rescan);
+   |                                       ------ ^^^^^^^^^^^^ a handler here is `fn(&mut self, _)` or `fn(&mut self, _, &mut Ctx<Self>)`, or an `async fn`
+   |                                       |
+   |                                       required by a bound introduced by this call
+   |
+   = help: the trait `Handler<Probe, _, _>` is not implemented for fn item `for<'a> fn(&'a mut Probe, Rescan) -> bool {Probe::rescan}`
+   = note: it takes the value by value and returns nothing or `Result<(), <Error>>`; a closure names its parameters' types
+note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
+  --> src/actor/service.rs
+   |
+   |     pub fn action<A, H, M>(mut self, handler: H) -> Self
+   |            ------ required by a bound in this associated function
+...
+   |         H: Handler<S, A, M>,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Global::<'a, S, V, R>::action`
+
+error[E0277]: `for<'a> fn(&'a mut Probe, Rescan) -> bool {Probe::rescan}` isn't a handler of `_`
+  --> tests/compile_fail/action_returns.rs:36:9
+   |
+36 |         surface.global::<ProbeView>().action(Self::rescan);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a handler here is `fn(&mut self, _)` or `fn(&mut self, _, &mut Ctx<Self>)`, or an `async fn`
+   |
+   = help: the trait `Handler<Probe, _, _>` is not implemented for fn item `for<'a> fn(&'a mut Probe, Rescan) -> bool {Probe::rescan}`
+   = note: it takes the value by value and returns nothing or `Result<(), <Error>>`; a closure names its parameters' types
