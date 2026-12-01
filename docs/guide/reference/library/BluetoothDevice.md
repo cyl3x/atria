@@ -26,5 +26,5 @@ import { BluetoothDevice } from "@atria/bluetooth.slint";
 | `blocked` | `bool` | Whether its connections are refused. |
 | `has-battery` | `bool` | Whether the device reports a charge; `battery` is meaningful only then. |
 | `battery` | `float` | Its battery's charge, 0 to 1, while it's connected and reports one; meaningful while `has-battery`. |
-| `has-rssi` | `bool` | Whether an adapter has heard the device; `rssi` is meaningful only then. |
+| `has-rssi` | `bool` | Whether discovery hears the device now; `rssi` is meaningful only then. |
 | `rssi` | `int` | Its signal strength in dBm, such as -60, while discovering; meaningful while `has-rssi`. |

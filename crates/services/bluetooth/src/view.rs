@@ -65,7 +65,7 @@ pub struct BluetoothDevice {
     #[shape(has_doc = "Whether the device reports a charge; `battery` is meaningful only then.")]
     pub battery: Option<f64>,
     /// Its signal strength in dBm, such as -60, while discovering; meaningful while `has-rssi`.
-    #[shape(has_doc = "Whether an adapter has heard the device; `rssi` is meaningful only then.")]
+    #[shape(has_doc = "Whether discovery hears the device now; `rssi` is meaningful only then.")]
     pub rssi: Option<i32>,
 }
 

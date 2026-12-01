@@ -89,7 +89,7 @@ export struct BluetoothDevice {
     /// Its battery's charge, 0 to 1, while it's connected and reports one; meaningful while
     /// `has-battery`.
     battery: float,
-    /// Whether an adapter has heard the device; `rssi` is meaningful only then.
+    /// Whether discovery hears the device now; `rssi` is meaningful only then.
     has-rssi: bool,
     /// Its signal strength in dBm, such as -60, while discovering; meaningful while `has-rssi`.
     rssi: int,
