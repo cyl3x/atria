@@ -246,6 +246,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Pad`](Pad.md): Game controllers: which are connected, the shell's wheel, and desktop mode's virtual pointer and keyboard.
 - [`PadPointer`](PadPointer.md): Desktop mode while it exists: a virtual pointer and keyboard the controllers drive.
 - [`PadKeysToShell`](PadKeysToShell.md): Sends the D-pad, cross, and circle to the shell as `pad-key-pressed` while it exists, instead of to the focused application as arrow keys, Enter, and Escape.
+- [`PadGrab`](PadGrab.md): Takes the controllers exclusively while it exists, so that a game reading the controller's input device doesn't get the same presses the shell reacts to.
 
 ## pinentry.slint
 

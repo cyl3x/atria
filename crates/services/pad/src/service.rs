@@ -28,7 +28,7 @@ use tracing::{debug, warn};
 use crate::devices::{Change, Controllers, Devices};
 use crate::events;
 use crate::machine::{Machine, Out};
-use crate::view::{CloseWheel, PadKeysToShell, PadPointer, PadView, SetGrabbed};
+use crate::view::{CloseWheel, PadGrab, PadKeysToShell, PadPointer, PadView};
 use crate::wayland::{Virtual, compositor_socket};
 use crate::{Desktop, DesktopFailure, Error, KeysTo, PadState};
 
@@ -84,10 +84,9 @@ impl Backends {
     }
 }
 
-/// What outlives a run: what the shell asked for, and the lock as the platform last reported it.
+/// What outlives a run: the lock as the platform last reported it.
 #[derive(Debug)]
 struct Kept {
-    grab: AtomicBool,
     /// Locked until the platform reports otherwise: the first run starts before its first report.
     locked: AtomicBool,
 }
@@ -95,14 +94,13 @@ struct Kept {
 impl Default for Kept {
     fn default() -> Self {
         Self {
-            grab: AtomicBool::new(false),
             locked: AtomicBool::new(true),
         }
     }
 }
 
 /// What the service keeps across its runs: its backends, the capability that reaches the UI
-/// thread (the session lock), and the shell's grab. A clone shares them.
+/// thread (the session lock). A clone shares them.
 #[derive(Debug, Clone)]
 pub struct PadConfig {
     backends: Option<Backends>,
@@ -179,11 +177,11 @@ fn is_locked(state: LockState) -> bool {
 #[derive(Debug)]
 pub struct Pad {
     backends: Backends,
-    kept: Arc<Kept>,
     controllers: Devices,
     machine: Machine,
     lock: mpsc::UnboundedReceiver<LockState>,
     locked: bool,
+    grabbed: bool,
     /// The virtual pointer and keyboard, present while desktop mode is on.
     pointer: Option<Virtual>,
     desktop: Desktop,
@@ -198,10 +196,10 @@ impl Service for Pad {
     fn surface(surface: &mut Surface<Self>) {
         surface
             .global::<PadView>()
-            .action(Self::set_grabbed)
             .action(Self::close_wheel)
             .activity::<PadPointer>()
             .activity::<PadKeysToShell>()
+            .activity::<PadGrab>()
             .event::<events::KeyPressed>()
             .event::<events::ButtonChanged>()
             .event::<events::WheelChanged>();
@@ -212,16 +210,14 @@ impl Service for Pad {
         // the watch reports the lock at once; until then the pad counts as locked
         let lock = config.follow_lock();
         let locked = config.kept.locked.load(Ordering::Relaxed);
-        let (mut controllers, found) = Devices::open(&backends.controllers).await?;
-        // a controller that stays with another program is logged, and no call waits for it
-        controllers.set_grab(config.kept.grab.load(Ordering::Relaxed) && !locked);
+        let (controllers, found) = Devices::open(&backends.controllers).await?;
         let mut pad = Self {
             backends,
-            kept: Arc::clone(&config.kept),
             controllers,
             machine: Machine::default(),
             lock,
             locked,
+            grabbed: false,
             pointer: None,
             desktop: Desktop::Off,
         };
@@ -236,7 +232,8 @@ impl Service for Pad {
 
     /// The controllers and the lock, always; the timer while the machine has a deadline; the
     /// virtual devices' connection while they exist; the devices while a counting window places
-    /// `PadPointer` and the session isn't locked; where the keys go while one places
+    /// `PadPointer` and the session isn't locked; the grab while one places `PadGrab` and the
+    /// session isn't locked; where the keys go while one places
     /// `PadKeysToShell`; the wheel's event while it is open, so that its end is told whenever it
     /// comes, the run's end included.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
@@ -261,6 +258,9 @@ impl Service for Pad {
         if needs.placed::<PadPointer>().is_some() && !self.locked {
             work.hold("pointer", Self::make_pointer, Self::end_pointer);
         }
+        if needs.placed::<PadGrab>().is_some() && !self.locked {
+            work.hold("grab", Self::grab, Self::release);
+        }
         if needs.placed::<PadKeysToShell>().is_some() {
             work.hold("keys-to-shell", Self::keys_to_shell, Self::keys_to_apps);
         }
@@ -277,9 +277,18 @@ impl Service for Pad {
 }
 
 impl Pad {
-    fn set_grabbed(&mut self, action: SetGrabbed, ctx: &mut Ctx<Self>) {
-        self.kept.grab.store(action.grabbed, Ordering::Relaxed);
-        self.controllers.set_grab(action.grabbed && !self.locked);
+    /// A controller that stays with another program is logged, and no call waits for it.
+    fn grab(&mut self, ctx: &mut Ctx<Self>) {
+        self.set_grab(true, ctx);
+    }
+
+    fn release(&mut self, ctx: &mut Ctx<Self>) {
+        self.set_grab(false, ctx);
+    }
+
+    fn set_grab(&mut self, grabbed: bool, ctx: &mut Ctx<Self>) {
+        self.grabbed = grabbed;
+        self.controllers.set_grab(grabbed);
         self.publish(ctx);
     }
 
@@ -310,8 +319,6 @@ impl Pad {
     fn lock_changed(&mut self, state: LockState, ctx: &mut Ctx<Self>) {
         self.locked = is_locked(state);
         self.machine.lock(self.locked, Instant::now());
-        self.controllers
-            .set_grab(self.kept.grab.load(Ordering::Relaxed) && !self.locked);
         self.publish(ctx);
     }
 
@@ -437,7 +444,7 @@ impl Pad {
             layout: self.machine.layout(),
             wheel: self.machine.wheel(),
             desktop: self.desktop.clone(),
-            grabbed: self.kept.grab.load(Ordering::Relaxed) && !self.locked,
+            grabbed: self.grabbed,
         });
     }
 }
@@ -672,6 +679,16 @@ mod tests {
             assert_eq!(pad.work(needs).described(), expected);
         }
 
+        // the grab is held while placed and the session is unlocked
+        let grab = Needs::default().place(PadGrab);
+        assert_eq!(
+            pad.work(&grab).described(),
+            ["controllers", "lock", "grab[()](held, ())"]
+        );
+        pad.lock_changed(LockState::Locked, &mut ctx);
+        assert_eq!(pad.work(&grab).described(), ["controllers", "lock"]);
+        pad.lock_changed(LockState::Unlocked, &mut ctx);
+
         // a button held towards the long press is due at its end, and the open wheel is held
         let id = ControllerId(1);
         pad.apply(
@@ -707,9 +724,11 @@ mod tests {
         let mut demanded = Demanded::default();
         demanded.call("Pad", "activity-pad-pointer", Vec::new(), 1.0);
         demanded.call("Pad", "activity-pad-keys-to-shell", Vec::new(), 1.0);
+        demanded.call("Pad", "activity-pad-grab", Vec::new(), 1.0);
         let demand = definition.demand(&demanded, &mut |error| panic!("{error}"));
         assert!(demand.placed::<PadPointer>().is_some());
         assert!(demand.placed::<PadKeysToShell>().is_some());
+        assert!(demand.placed::<PadGrab>().is_some());
         assert_eq!(
             definition.demand(&Demanded::default(), &mut |_| {}),
             Demand::default()

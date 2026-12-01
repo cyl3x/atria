@@ -127,18 +127,6 @@ impl Project<PadState> for PadView {
     }
 }
 
-/// Takes the controllers exclusively while the shell shows something they drive, so that a game
-/// reading the controller's input device doesn't get the same presses; `false` gives them back.
-/// Programs that read the controller's raw HID reports, such as Steam Input or SDL's HIDAPI
-/// drivers, still get them. A controller another program grabbed already stays with it, and a
-/// grab that fails is logged. While the session is locked nothing is grabbed.
-#[derive(Debug, Clone, Copy, Action)]
-#[action(setter, target = none)]
-pub struct SetGrabbed {
-    /// Whether to take them.
-    pub grabbed: bool,
-}
-
 /// The shell closed the wheel: the stick is no longer followed, and the next long press opens
 /// it again.
 #[derive(Debug, Action)]
@@ -160,6 +148,15 @@ pub struct PadPointer;
 /// window is shown. It matters only while a `PadPointer` is placed.
 #[derive(Debug, Clone, Default, PartialEq, Activity)]
 pub struct PadKeysToShell;
+
+/// Takes the controllers exclusively while it exists, so that a game reading the controller's input
+/// device doesn't get the same presses the shell reacts to. Place it where something the pad drives
+/// is shown: it counts only while that window is shown. Programs that read the controller's raw HID
+/// reports, such as Steam Input or SDL's HIDAPI drivers, still get them. A controller another
+/// program grabbed already stays with it, and a grab that fails is logged. While the session is
+/// locked nothing is grabbed.
+#[derive(Debug, Clone, Default, PartialEq, Activity)]
+pub struct PadGrab;
 
 fn controller(controller: &Controller) -> PadController {
     PadController {
