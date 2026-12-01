@@ -12,9 +12,9 @@
 //!   that it is a regular file. A tick or a change that finds the previous read running waits for
 //!   it; `Sources.refresh` and a change of a watched file read once more when it ends.
 //! - **Failures** are logged at `warn`, once for each reason a source fails with; its value
-//!   stays. A command that isn't there waits for a refresh, a file that isn't there for its name to appear, a followed command that
-//!   ends starts again after a backoff, and a read that failed another way is tried again after
-//!   one (500 ms, doubling up to 30 s).
+//!   stays. A command that isn't there waits for a refresh, a file that isn't there for its name
+//!   to appear, a followed command that ends starts again after a backoff, and a read that failed
+//!   another way is tried again after one (500 ms, doubling up to 30 s).
 
 use std::collections::HashMap;
 use std::future::{Future, ready};
