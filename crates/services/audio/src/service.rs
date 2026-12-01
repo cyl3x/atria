@@ -81,8 +81,8 @@ impl AudioConfig {
 ///   [`Recovery::Retry`](atria_core::Recovery).
 ///
 /// An action for a node that isn't bound is ignored: only the defaults are bound, besides every
-/// sink and source while a window reads `Audio.devices` and every stream while one reads
-/// `Audio.streams`. So are writes that wouldn't change what PipeWire reports.
+/// sink and source while a window reads `Audio.devices` and every playing and recording stream
+/// while one reads `Audio.streams`. So are writes that wouldn't change what PipeWire reports.
 pub struct Audio {
     thread: Thread,
     reports: mpsc::UnboundedReceiver<Report>,

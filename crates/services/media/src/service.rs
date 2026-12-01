@@ -174,8 +174,8 @@ impl Service for Media {
     }
 
     /// The players, their names and the mirror while a window reads them; while a player plays,
-    /// the clock of the position at the rate it is read, and the asked positions each second.
-    /// Nothing at rest.
+    /// the clock of the position at the rate it is read; each asked position each second while its
+    /// player plays. Nothing at rest.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if needs.reads(MediaView::PLAYERS)
