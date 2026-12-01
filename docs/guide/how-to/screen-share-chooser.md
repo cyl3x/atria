@@ -55,12 +55,12 @@ export component Chooser inherits LayerWindow {
         padding: 6pt;
         spacing: 6pt;
         alignment: start;
-        for head in Outputs.heads: Rectangle {
+        for output in Outputs.outputs: Rectangle {
             width: 160pt;
             // nothing is selected, and nothing is captured until the window shows
-            Image { source: Capture.preview-every({ kind: CaptureKind.output, id: head.id }, 160pt, 90pt, 500ms); }
-            Text { y: 90pt; text: head.id; color: white; }
-            TouchArea { clicked => { if armed.armed { root.answer("Monitor: " + head.id); } } }
+            Image { source: Capture.preview-every({ kind: CaptureKind.output, id: output.id }, 160pt, 90pt, 500ms); }
+            Text { y: 90pt; text: output.id; color: white; }
+            TouchArea { clicked => { if armed.armed { root.answer("Monitor: " + output.id); } } }
         }
         for window in Toplevels.toplevels: Rectangle {
             width: 160pt;

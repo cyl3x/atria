@@ -1,5 +1,5 @@
-// Shows `Sway`, what only sway has: the binding mode, the scratchpad, `run` and the
-// outputs as the monitors report them. Windows and workspaces are `Compositor`'s
+// Shows `Sway`, what only sway has: the binding mode, the scratchpad and `run`.
+// Windows and workspaces are `Compositor`'s
 // (examples/features/compositor). Clicking the scratchpad shows its next window.
 //
 // Run: `atria --config examples/features/sway`. In the headless session, which keeps it off your
@@ -57,12 +57,6 @@ export component Strip inherits LayerWindow {
                 }
                 for window in Sway.scratchpad: Text {
                     text: "  " + window.app-id + (window.scratchpad == SwayScratchpad.hidden ? " (hidden)" : " (shown)");
-                    color: Palette.foreground.transparentize(0.4);
-                    font-size: 7.5pt;
-                    vertical-alignment: center;
-                }
-                for output in Sway.outputs: Text {
-                    text: output.id + ": " + output.make + " " + output.model + ", " + output.mode.width + "×" + output.mode.height + " @ " + round(output.mode.refresh) + " Hz, " + output.rotation + "°" + (output.flipped ? " flipped" : "") + (output.powered ? "" : ", off");
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;

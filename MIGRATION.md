@@ -18,6 +18,20 @@ changed modal => { Pad.set-grabbed(root.modal); }
 if root.modal: PadGrab { }
 ```
 
+### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
+
+`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
+
+```slint
+// fragment: before
+for head in Outputs.heads: Text { text: head.id; }
+```
+
+```slint
+// fragment: after
+for output in Outputs.outputs: Text { text: output.id; }
+```
+
 ### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
 
 The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.

@@ -124,7 +124,7 @@ export component Panel inherits LayerWindow {
                     }
                     if root.outputs: HorizontalLayout {
                         spacing: 6pt;
-                        for output in Outputs.heads: Tile {
+                        for output in Outputs.outputs: Tile {
                             target: { kind: CaptureKind.output, id: output.id };
                             live: root.live && output.id == "HEADLESS-1";
                         }
@@ -136,7 +136,7 @@ export component Panel inherits LayerWindow {
                         }
                     }
                 }
-                for output in Outputs.heads: Action {
+                for output in Outputs.outputs: Action {
                     text: "capture " + output.id;
                     clicked => { Capture.capture({ kind: CaptureKind.output, id: output.id }); }
                 }

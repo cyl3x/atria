@@ -148,38 +148,6 @@ fn layout_index<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Er
     Ok(Option::<i64>::deserialize(deserializer)?.unwrap_or(-1))
 }
 
-/// An entry of `get_outputs`. Disabled outputs lack most fields.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct OutputReply {
-    pub(crate) name: String,
-    pub(crate) make: String,
-    pub(crate) model: String,
-    pub(crate) serial: String,
-    pub(crate) active: bool,
-    pub(crate) focused: bool,
-    pub(crate) rect: Rect,
-    pub(crate) scale: Option<f64>,
-    /// `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270`.
-    pub(crate) transform: Option<String>,
-    pub(crate) current_mode: Option<ModeReply>,
-    /// A VR headset or the like, which sway leaves to its client.
-    pub(crate) non_desktop: bool,
-    /// Since sway 1.9; `dpms` before.
-    pub(crate) power: Option<bool>,
-    pub(crate) dpms: Option<bool>,
-    pub(crate) current_workspace: Option<String>,
-}
-
-/// An output's mode: its size in pixels and its refresh rate in millihertz.
-#[derive(Debug, Default, Clone, Copy, Deserialize)]
-#[serde(default)]
-pub(crate) struct ModeReply {
-    pub(crate) width: i32,
-    pub(crate) height: i32,
-    pub(crate) refresh: i32,
-}
-
 /// The reply to `get_binding_state`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]

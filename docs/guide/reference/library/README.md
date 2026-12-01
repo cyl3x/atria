@@ -225,7 +225,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 - [`OutputMode`](OutputMode.md): One mode of an output.
 - [`OutputTransform`](OutputTransform.md): How an output is rotated and flipped, as `wl_output.transform`.
-- [`OutputHead`](OutputHead.md): One output, switched on or not.
+- [`Output`](Output.md): One output, switched on or not.
 - [`OutputStatus`](OutputStatus.md): Whether changes to the outputs are in effect and wait to be confirmed, or were taken back.
 - [`OutputFailureReason`](OutputFailureReason.md): Why `Outputs.test-attempt` or `Outputs.apply-attempt` has failed.
 - [`OutputFailure`](OutputFailure.md): Why a call failed: the reason to decide on, and a line for a person.
@@ -312,11 +312,9 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## sway.slint
 
-- [`SwayMode`](SwayMode.md): An output's mode.
-- [`SwayOutput`](SwayOutput.md): An output (a monitor).
 - [`SwayScratchpad`](SwayScratchpad.md): A window's relation to the scratchpad.
 - [`SwayWindow`](SwayWindow.md): A window of the scratchpad.
-- [`Sway`](Sway.md): What only sway has: the outputs, the scratchpad, the binding mode, raw commands.
+- [`Sway`](Sway.md): What only sway has: the scratchpad, the binding mode, raw commands.
 
 ## system.slint
 
