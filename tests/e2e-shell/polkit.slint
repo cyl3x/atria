@@ -73,8 +73,8 @@ export component PolkitDialog inherits ShellWindow {
             // the newest notice PAM's modules gave, such as a failed attempt
             property <int> notice-count: Polkit.request.notices.length;
             Caption {
-                text: notice-count > 0 ? Polkit.request.notices[notice-count - 1].text : "";
-                color: notice-count > 0 && Polkit.request.notices[notice-count - 1].error ? Theme.critical : Theme.muted;
+                text: notice-count > 0 ? Polkit.request.notices[0].text : "";
+                color: notice-count > 0 && Polkit.request.notices[0].error ? Theme.critical : Theme.muted;
             }
             Caption {
                 text: root.attempt == AttemptStatus.busy ? "checking…"

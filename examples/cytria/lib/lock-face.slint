@@ -40,10 +40,8 @@ export component LockClock inherits VerticalLayout {
 /// try, and a fingerprint reader a pair per touch.
 export component PamLines {
     in property <[PamNotice]> notices;
-    property <[int]> infos: Lists.filter-pam-notice(root.notices, [Lists.equals("error", "false")]);
-    property <[int]> errors: Lists.filter-pam-notice(root.notices, [Lists.equals("error", "true")]);
-    out property <int> info: root.infos.length > 0 ? root.infos[root.infos.length - 1] : -1;
-    out property <int> error: root.errors.length > 0 ? root.errors[root.errors.length - 1] : -1;
+    out property <int> info: Lists.find-pam-notice(root.notices, [Lists.equals("error", "false")]);
+    out property <int> error: Lists.find-pam-notice(root.notices, [Lists.equals("error", "true")]);
 }
 
 /// pam_fprintd's cues without the finger's name, to fit a line; other messages pass as they are.

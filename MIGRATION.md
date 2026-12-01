@@ -4,6 +4,20 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### PAM's `notices` are newest first
+
+`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
+
+```slint
+// fragment: before
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+```
+
+```slint
+// fragment: after
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
+```
+
 ### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
 
 The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.

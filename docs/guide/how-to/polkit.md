@@ -41,7 +41,7 @@ export component PolkitDialog inherits LayerWindow {
         for notice in Polkit.request.notices: Text { text: notice.text; color: notice.error ? red : #bbbbbb; }
         // polkit's helper sends nothing for a refused answer: the config says so itself
         if Polkit.request.failures > 0 && Polkit.request.phase != PolkitPhase.checking
-            && !(Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error): Text {
+            && !(Polkit.request.notices.length > 0 && Polkit.request.notices[0].error): Text {
             text: @tr("Wrong password. Try again.");
             color: red;
         }
