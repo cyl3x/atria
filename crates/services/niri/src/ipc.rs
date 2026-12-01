@@ -28,7 +28,12 @@ const LINE_LIMIT: u64 = 16 * 1024 * 1024;
 /// Blocks as [`is_live`] does.
 #[must_use]
 pub fn socket_from_environment() -> Option<PathBuf> {
-    socket_from_variable(std::env::var_os("NIRI_SOCKET")).filter(|path| is_live(path))
+    live_socket(std::env::var_os("NIRI_SOCKET"))
+}
+
+/// The socket the variable's `value` names when niri answers on it.
+fn live_socket(value: Option<OsString>) -> Option<PathBuf> {
+    socket_from_variable(value).filter(|path| is_live(path))
 }
 
 fn socket_from_variable(value: Option<OsString>) -> Option<PathBuf> {
@@ -243,6 +248,20 @@ mod tests {
     use tokio::net::UnixListener;
 
     use super::*;
+
+    #[test]
+    fn the_socket_of_the_environment_is_the_live_one() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join("niri.sock");
+        let named = |path: &Path| live_socket(Some(path.as_os_str().to_owned()));
+        assert_eq!(named(&path), None, "no file");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert_eq!(named(&path), Some(path.clone()));
+        drop(listener);
+        assert_eq!(named(&path), None, "a socket nobody listens on");
+        assert_eq!(live_socket(Some("".into())), None);
+        assert_eq!(live_socket(None), None);
+    }
 
     #[test]
     fn the_socket_of_the_environment_is_the_variable_unless_it_is_empty() {

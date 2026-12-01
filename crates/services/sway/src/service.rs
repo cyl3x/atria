@@ -67,10 +67,7 @@ impl SwayConfig {
     /// Other bindings aren't sent.
     #[must_use]
     pub fn system(ui: Ui) -> Self {
-        let socket = std::env::var_os(SOCKET)
-            .filter(|socket| !socket.is_empty())
-            .map(PathBuf::from)
-            .filter(|socket| crate::ipc::is_live(socket));
+        let socket = crate::ipc::live_socket(std::env::var_os(SOCKET));
         Self::new(socket, move |line| ui.request(line))
     }
 

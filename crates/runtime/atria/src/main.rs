@@ -10,7 +10,7 @@ mod report;
 mod stats_text;
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use atria::{InputMethodPolicy, Renderer, Shell};
@@ -577,11 +577,40 @@ fn usage_error(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// `atria docs`: writes the pages and the library files asked for.
+fn docs_command(
+    out: Option<PathBuf>,
+    library: Option<PathBuf>,
+    examples: Option<&Path>,
+) -> ExitCode {
+    let mut shell = Shell::builder();
+    let written = out
+        .as_deref()
+        .map_or(Ok(()), |out| docs::write(out, &mut shell, examples))
+        .and_then(|()| {
+            library
+                .as_deref()
+                .map_or(Ok(()), |library| docs::write_library(library, &mut shell))
+        });
+    let out = out.or(library).unwrap_or_default();
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            // a closed stderr has nobody left to tell
+            let _closed = writeln!(
+                std::io::stderr(),
+                "error: writing {}: {error}",
+                out.display()
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(code) = atria::run_helper() {
         return code;
     }
-    let shell = Shell::builder();
     let (args, matches) = match parse() {
         Ok(parsed) => parsed,
         // --help and --version arrive here too, printed on stdout with a success code
@@ -609,42 +638,25 @@ fn main() -> ExitCode {
                 Ok(renderer) => renderer,
                 Err(message) => return usage_error(&message),
             };
-            return check_cli::run(shell.renderer(renderer), config, stats, deny_warnings);
+            return check_cli::run(
+                Shell::builder().renderer(renderer),
+                config,
+                stats,
+                deny_warnings,
+            );
         }
         Some(Action::Report { config, renderer }) => {
             let renderer = match renderer.get(&matches) {
                 Ok(renderer) => renderer,
                 Err(message) => return usage_error(&message),
             };
-            return report::run(shell.renderer(renderer), config, renderer);
+            return report::run(Shell::builder().renderer(renderer), config, renderer);
         }
         Some(Action::Docs {
             out,
             library,
             examples,
-        }) => {
-            let written = out
-                .as_deref()
-                .map_or(Ok(()), |out| docs::write(out, &shell, examples.as_deref()))
-                .and_then(|()| {
-                    library
-                        .as_deref()
-                        .map_or(Ok(()), |library| docs::write_library(library, &shell))
-                });
-            let out = out.or(library).unwrap_or_default();
-            return match written {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    // a closed stderr has nobody left to tell
-                    let _closed = writeln!(
-                        std::io::stderr(),
-                        "error: writing {}: {error}",
-                        out.display()
-                    );
-                    ExitCode::FAILURE
-                }
-            };
-        }
+        }) => return docs_command(out, library, examples.as_deref()),
         Some(Action::Completions { shell }) => {
             return if std::io::stdout()
                 .write_all(completions(shell).as_bytes())
@@ -664,7 +676,7 @@ fn main() -> ExitCode {
             (Ok(renderer), Ok(input_method)) => (renderer, input_method),
             (Err(message), _) | (_, Err(message)) => return usage_error(&message),
         };
-    let shell = shell
+    let shell = Shell::builder()
         .hot_reload(args.hot)
         .renderer(renderer)
         .input_method(input_method);

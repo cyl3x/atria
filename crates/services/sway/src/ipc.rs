@@ -29,6 +29,15 @@ pub fn is_live(socket: &Path) -> bool {
         && accepts_connections(socket)
 }
 
+/// The socket the variable's `value` names when sway answers on it: none for an unset or empty
+/// variable, or when nothing listens (a user manager that outlives a sway session keeps it).
+pub(crate) fn live_socket(value: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    value
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|socket| is_live(socket))
+}
+
 /// Whether something listens. A connect that waits (a full backlog of a busy owner) counts as
 /// listening, and ends on its own thread.
 fn accepts_connections(socket: &Path) -> bool {
@@ -306,6 +315,15 @@ mod tests {
             path.exists() && !is_live(&path),
             "a socket nobody listens on"
         );
+        // what `$SWAYSOCK` names becomes the config's socket only while sway listens
+        let named = |path: &Path| live_socket(Some(path.as_os_str().to_owned()));
+        assert_eq!(named(&path), None, "a socket nobody listens on");
+        let listener =
+            std::os::unix::net::UnixListener::bind(directory.path().join("live.sock")).unwrap();
+        assert!(named(&directory.path().join("live.sock")).is_some());
+        assert_eq!(live_socket(Some("".into())), None);
+        assert_eq!(live_socket(None), None);
+        drop(listener);
         std::fs::write(directory.path().join("plain"), "").unwrap();
         assert!(!is_live(&directory.path().join("plain")), "not a socket");
     }

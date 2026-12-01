@@ -108,21 +108,38 @@ enum Serving {
 }
 
 impl CompositorServices {
-    /// Takes `config` when it is one of these services', as `service` and `replace` give it.
-    fn take<C: Clone + 'static>(&mut self, config: &C) -> bool {
+    /// Takes `config` when it is one of these services', as `service` and `replace` give it:
+    /// `None` for another service's, `Some(Err)` with the service's name when `service` finds
+    /// its slot filled already.
+    fn take<C: Clone + 'static>(
+        &mut self,
+        config: &C,
+        replacing: bool,
+    ) -> Option<Result<(), &'static str>> {
+        fn put<T: Clone>(
+            slot: &mut Option<T>,
+            config: &T,
+            replacing: bool,
+            name: &'static str,
+        ) -> Result<(), &'static str> {
+            if slot.is_some() && !replacing {
+                return Err(name);
+            }
+            *slot = Some(config.clone());
+            Ok(())
+        }
         let any: &dyn std::any::Any = config;
         if let Some(config) = any.downcast_ref::<atria_hyprland::HyprlandConfig>() {
-            self.hyprland = Some(config.clone());
+            Some(put(&mut self.hyprland, config, replacing, "hyprland"))
         } else if let Some(config) = any.downcast_ref::<atria_niri::NiriConfig>() {
-            self.niri = Some(config.clone());
+            Some(put(&mut self.niri, config, replacing, "niri"))
         } else if let Some(config) = any.downcast_ref::<atria_sway::SwayConfig>() {
-            self.sway = Some(config.clone());
+            Some(put(&mut self.sway, config, replacing, "sway"))
         } else if let Some(config) = any.downcast_ref::<atria_protocols::ProtocolsConfig>() {
-            self.protocols = Some(config.clone());
+            Some(put(&mut self.protocols, config, replacing, "protocols"))
         } else {
-            return false;
+            None
         }
-        true
     }
 
     /// Hyprland's where its instance is live, else niri's where its socket is, else sway's where
@@ -167,8 +184,18 @@ impl ShellBuilder {
     where
         S::Config: Clone,
     {
-        if self.compositor.take(&config) {
-            return self;
+        match self.compositor.take(&config, false) {
+            Some(Ok(())) => return self,
+            Some(Err(name)) => {
+                self.problem
+                    .get_or_insert(Error::Duplicate(atria_core::runtime::Duplicate {
+                        name: name.to_owned(),
+                        first: name,
+                        second: name,
+                    }));
+                return self;
+            }
+            None => {}
         }
         if let Err(problem) = self.registry.add::<S>(config) {
             self.problem.get_or_insert(Error::Duplicate(problem));
@@ -186,7 +213,7 @@ impl ShellBuilder {
     where
         S::Config: Clone,
     {
-        if self.compositor.take(&config) {
+        if self.compositor.take(&config, true).is_some() {
             return self;
         }
         if let Err(problem) = self.registry.replace::<S>(config) {
@@ -296,7 +323,8 @@ impl ShellBuilder {
     /// Every file of the `@atria` library as (path relative to its root, source), the generated
     /// `lib.slint` and `lists.slint` among them: what an editor's language server needs on disk.
     #[must_use]
-    pub fn library_files(&self) -> Vec<(String, String)> {
+    pub fn library_files(&mut self) -> Vec<(String, String)> {
+        self.register_compositor();
         reference::library_files(&self.registry.library())
     }
 
@@ -305,7 +333,8 @@ impl ShellBuilder {
     /// path of the `examples` directory, a global's page also names the configs there that import
     /// it and links the pages of `docs/guide/how-to` beside it that reference it.
     #[must_use]
-    pub fn library_reference(&self, examples: Option<&Path>) -> Vec<Page> {
+    pub fn library_reference(&mut self, examples: Option<&Path>) -> Vec<Page> {
+        self.register_compositor();
         let library = self.registry.library();
         let examples_dir = examples;
         let examples = examples_dir
@@ -2041,6 +2070,18 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(declaring_compositor(&shell), ["protocols"]);
+    }
+
+    #[test]
+    fn a_compositor_service_registered_twice_fails_the_build_and_a_replace_does_not() {
+        let twice = Shell::builder()
+            .service::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .build();
+        assert_matches!(twice, Err(Error::Duplicate(_)));
+        let replaced = Shell::builder()
+            .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .build();
+        assert!(replaced.is_ok());
     }
 
     #[test]
