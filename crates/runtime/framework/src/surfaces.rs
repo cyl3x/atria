@@ -1425,6 +1425,36 @@ impl Surfaces {
             .filter(move |(window_output, _)| output.is_none() || *window_output == output)
     }
 
+    /// The windows of the kind with layer-shell namespace `namespace`, or every kind but a
+    /// `Logic` when `None`, with the namespace, the output of the instance and whether it is on
+    /// screen; `output` keeps only the instance on that output.
+    pub fn windows_with_state<'a>(
+        &'a self,
+        namespace: Option<&'a str>,
+        output: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a str, Option<&'a str>, bool, &'a dyn ShellWindow)> + 'a {
+        self.entries
+            .iter()
+            .filter(move |entry| match namespace {
+                Some(namespace) => entry.placement.layer.namespace == namespace,
+                None => !matches!(entry.placement.role, WindowRole::Logic),
+            })
+            .flat_map(move |entry| {
+                entry
+                    .windows
+                    .iter()
+                    .filter(move |(window_output, _)| output.is_none() || *window_output == output)
+                    .map(move |(window_output, window)| {
+                        (
+                            entry.placement.layer.namespace.as_str(),
+                            window_output,
+                            entry.mapped_on(window_output),
+                            window,
+                        )
+                    })
+            })
+    }
+
     /// Every window's numbers for `atria msg stats`: placement, size and scale, the heap its
     /// creation cost, the frames it drew, and what it wants of services. Reads counters only.
     #[must_use]

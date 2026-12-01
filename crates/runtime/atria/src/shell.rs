@@ -1187,20 +1187,20 @@ impl Runtime {
             ipc::Request::Stats => {
                 return ipc::Response::stats(self.stats());
             }
-            ipc::Request::Status => {
-                return ipc::Response::status(self.status());
-            }
+            ipc::Request::Status => return ipc::Response::status(self.status()),
             ipc::Request::Why { global } => {
-                return match self.why(&global) {
-                    Ok(why) => ipc::Response::why(why),
-                    Err(refusal) => refusal.into(),
-                };
+                return self
+                    .why(&global)
+                    .map_or_else(Into::into, ipc::Response::why);
             }
             ipc::Request::Elements {
                 namespace,
                 selector,
                 output,
             } => return self.elements_response(&namespace, output.as_deref(), &selector),
+            ipc::Request::Tree { namespace, output } => {
+                return self.tree_response(namespace.as_deref(), output.as_deref());
+            }
             ipc::Request::Activate {
                 namespace,
                 selector,
@@ -1249,6 +1249,60 @@ impl Runtime {
                 ipc::Response::elements(found.into_iter().map(|(element, _)| element).collect())
             }
             Err(refusal) => refusal.into(),
+        }
+    }
+
+    /// The answer to a `tree` request: the windows with `namespace` (every one when `None`), a
+    /// hidden one without its elements.
+    fn tree_response(&self, namespace: Option<&str>, output: Option<&str>) -> ipc::Response {
+        let error = self.error.as_ref().filter(|_| {
+            output.is_none()
+                && namespace.is_none_or(|namespace| namespace == error_surface::NAMESPACE)
+        });
+        let mut windows = Vec::new();
+        if namespace != Some(error_surface::NAMESPACE) {
+            for (namespace, output, shown, window) in
+                self.surfaces.windows_with_state(namespace, output)
+            {
+                let root = window
+                    .as_any()
+                    .downcast_ref::<Window>()
+                    .filter(|_| shown)
+                    .and_then(|window| {
+                        elements::tree(window, &|popup| self.platform.popup_origin(popup))
+                    });
+                windows.push(ipc::TreeWindow {
+                    namespace: namespace.to_owned(),
+                    output: output.map(str::to_owned),
+                    shown,
+                    root,
+                });
+            }
+        }
+        if let Some(error) = error {
+            windows.push(ipc::TreeWindow {
+                namespace: error_surface::NAMESPACE.to_owned(),
+                output: None,
+                shown: true,
+                root: elements::tree_in(error.instance(), &|_| None),
+            });
+        }
+        match namespace {
+            Some(namespace) if windows.is_empty() => {
+                let mut refusal = self.surfaces.no_window_named(namespace, output);
+                let mut known: Vec<String> = self
+                    .surfaces
+                    .windows_with_state(None, None)
+                    .map(|(namespace, ..)| format!("`{namespace}`"))
+                    .collect();
+                known.dedup();
+                if !known.is_empty() {
+                    refusal.message =
+                        format!("{}; the windows are {}", refusal.message, known.join(", "));
+                }
+                refusal.into()
+            }
+            _ => ipc::Response::tree(ipc::Tree { windows }),
         }
     }
 
