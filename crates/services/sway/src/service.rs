@@ -83,6 +83,12 @@ impl SwayConfig {
         }
     }
 
+    /// Whether the session is sway's: there is a socket.
+    #[must_use]
+    pub fn in_session(&self) -> bool {
+        self.socket.is_some()
+    }
+
     /// Names the keyboard layouts through `registry` instead of the one installed on the machine.
     #[must_use]
     pub fn with_xkb_registry(mut self, registry: Registry) -> Self {

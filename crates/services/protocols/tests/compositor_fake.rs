@@ -561,6 +561,30 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             zwlr_foreign_toplevel_handle_v1::Request::Close => {
                 state.inner.seen.push(Seen::Request("wlr_handle.close"));
             }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.set_minimized"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.unset_minimized"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.set_fullscreen"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.unset_fullscreen"));
+            }
             _ => {}
         }
     }
@@ -1757,6 +1781,154 @@ async fn activating_a_workspace_sends_the_request_and_a_commit() {
             running
                 .commands
                 .send(Command::ActivateWorkspace(WorkspaceId("w1".into())));
+            let seen = fake
+                .seen_until(|seen| seen.contains(&Seen::Request("workspace.commit")))
+                .await;
+            assert_eq!(
+                seen,
+                [
+                    Seen::Request("workspace.activate"),
+                    Seen::Request("workspace.commit")
+                ]
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+// Compositor
+
+#[tokio::test]
+async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantCompositorWindows(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::WlrToplevels).await;
+            fake.bound(Proto::Seat).await;
+
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED, FULLSCREEN]);
+                // a window only the list announces has the identifier and no state
+                state.ext_window(handle, "id-2", "mpv", "film", true);
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state.windows.len() == 2
+                    && state
+                        .windows
+                        .iter()
+                        .any(|window| window.focused && window.fullscreen)
+            })
+            .await;
+            let shell = &state.windows[0];
+            assert_eq!(shell.id.0, "id-1");
+            assert_eq!(
+                (
+                    shell.app_id.as_str(),
+                    shell.title.as_str(),
+                    shell.output.as_str()
+                ),
+                ("foot", "shell", A)
+            );
+            assert!(shell.focused && shell.fullscreen && !shell.minimized);
+            assert!(shell.workspace.0.is_empty());
+            assert_eq!(state.windows[1].id.0, "id-2");
+
+            running
+                .commands
+                .send(Command::CompositorActivate("id-1".into()));
+            running.commands.send(Command::CompositorSetMinimized {
+                id: "id-1".into(),
+                minimized: true,
+            });
+            // a setter sent again before the first was served replaces it
+            fake.saw("wlr_handle.set_minimized").await;
+            running.commands.send(Command::CompositorSetMinimized {
+                id: "id-1".into(),
+                minimized: false,
+            });
+            running.commands.send(Command::CompositorSetFullscreen {
+                id: "id-1".into(),
+                fullscreen: false,
+            });
+            running
+                .commands
+                .send(Command::CompositorClose("id-1".into()));
+            // no protocol moves a window, and an id nobody knows is dropped
+            running.commands.send(Command::CompositorMoveToWorkspace {
+                window: "id-1".into(),
+                workspace: "w1".into(),
+            });
+            running
+                .commands
+                .send(Command::CompositorClose("nobody".into()));
+            let seen = fake
+                .seen_until(|seen| seen.contains(&Seen::Request("wlr_handle.close")))
+                .await;
+            settle().await;
+            let requests: Vec<_> = fake
+                .seen()
+                .into_iter()
+                .filter(
+                    |seen| matches!(seen, Seen::Request(name) if name.starts_with("wlr_handle.")),
+                )
+                .collect();
+            assert_eq!(
+                requests,
+                [
+                    "wlr_handle.activate",
+                    "wlr_handle.set_minimized",
+                    "wlr_handle.unset_minimized",
+                    "wlr_handle.unset_fullscreen",
+                    "wlr_handle.close",
+                ]
+                .map(Seen::Request),
+                "{seen:?}"
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_the_compositor() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running
+                .commands
+                .send(Command::WantCompositorWorkspaces(true));
+            fake.bound(Proto::Workspaces).await;
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::Outputs).await;
+            running.until_available().await;
+
+            fake.call(|state, handle| {
+                let group = state.group(handle, Some(A));
+                let one =
+                    state.workspace(handle, Some("w1"), "one", WORKSPACE_ACTIVE, Some(&group));
+                one.coordinates(words(&[1]));
+                state.workspace(handle, Some("w2"), "two", 0, Some(&group));
+                state.workspace(handle, Some("w3"), "hidden", WORKSPACE_HIDDEN, Some(&group));
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED]);
+                state.workspaces_done();
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state.workspaces.len() == 2 && state.windows.iter().any(|window| window.focused)
+            })
+            .await;
+            let [one, two] = state.workspaces.as_slice() else {
+                panic!("two workspaces, the hidden one left out: {state:?}");
+            };
+            assert_eq!((one.id.0.as_str(), one.name.as_str()), ("w1", "one"));
+            assert_eq!((one.number, one.output.as_str()), (Some(1), A));
+            assert!(one.visible && one.focused && !two.visible && !two.focused);
+            assert!(one.windows.is_empty() && one.front.is_none());
+
+            running
+                .commands
+                .send(Command::CompositorActivateWorkspace("w2".into()));
             let seen = fake
                 .seen_until(|seen| seen.contains(&Seen::Request("workspace.commit")))
                 .await;

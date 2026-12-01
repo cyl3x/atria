@@ -895,6 +895,7 @@ dependencies = [
 name = "atria-protocols"
 version = "0.1.0"
 dependencies = [
+ "atria-compositor",
  "atria-core",
  "atria-e2e",
  "atria-test-support",

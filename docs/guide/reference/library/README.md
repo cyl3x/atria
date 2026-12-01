@@ -398,7 +398,7 @@ These elements must work while no layer window is shown, so a config places them
 - [`PinentryAgent`](PinentryAgent.md)
 - [`PolkitAgent`](PolkitAgent.md)
 - [`PowerBatteryAlert`](PowerBatteryAlert.md)
+- [`TrayWatcher`](TrayWatcher.md)
 - [`ClipboardHistory`](ClipboardHistory.md)
 - [`GammaLease`](GammaLease.md)
 - [`InputMethodKeyboard`](InputMethodKeyboard.md)
-- [`TrayWatcher`](TrayWatcher.md)

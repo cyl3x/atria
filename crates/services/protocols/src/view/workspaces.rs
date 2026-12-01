@@ -53,6 +53,7 @@ mod tests {
         Workspace {
             id: WorkspaceId(id.into()),
             name: id.into(),
+            number: None,
             output: output.map(Into::into),
             active: id == "1",
             urgent: false,

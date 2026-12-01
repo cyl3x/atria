@@ -91,6 +91,7 @@
 mod client;
 mod clipboard;
 mod command;
+mod compositor;
 mod data_control;
 mod error;
 mod frames;

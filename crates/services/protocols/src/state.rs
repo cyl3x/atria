@@ -70,6 +70,8 @@ pub struct Workspace {
     pub id: WorkspaceId,
     /// Its name.
     pub name: String,
+    /// The first coordinate `ext-workspace-v1` gives it, `None` where it has none.
+    pub number: Option<i32>,
     /// The name of the first output of the workspace's group, such as `HDMI-A-1`.
     #[shape(
         has_doc = "Whether `output` is known: the workspace belongs to a group that has an output."
@@ -633,4 +635,7 @@ pub struct ProtocolsState {
     pub gamma: Arc<GammaState>,
     /// The text field of another client that wants input.
     pub input_method: Arc<InputMethodState>,
+    /// What `Compositor` shows of the windows, the workspaces and the outputs, projected when
+    /// one of them changes.
+    pub compositor: Arc<atria_compositor::CompositorState>,
 }

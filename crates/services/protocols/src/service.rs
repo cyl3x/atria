@@ -16,6 +16,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use atria_compositor::{
+    Activate, ActivateWorkspace, Close, CompositorView, FrontOf, MoveToWorkspace, SetFloating,
+    SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
+};
 use atria_core::ImageAnswer;
 
 use atria_core::actor::{Attempt, Ctx, Done, Needs, RetryWhen, Service, Surface, Work};
@@ -26,7 +30,8 @@ use crate::client::{Demand, Finished, ReadDone, Support, Updates, Wayland};
 use crate::command::{Command, Ended, Outcome};
 use crate::gamma::{GammaDemand, GammaTarget};
 use crate::state::{
-    CaptureFailureReason, CaptureTarget, OutputFailureReason, ProtocolsState, Shot,
+    CaptureFailureReason, CaptureTarget, OutputFailureReason, ProtocolsState, Shot, ToplevelId,
+    WorkspaceId,
 };
 use crate::view::capture::{self, CaptureView, Preview, PreviewEvery};
 use crate::view::clipboard::{self, ClipboardHistory, ClipboardView};
@@ -220,6 +225,18 @@ impl Service for Protocols {
             .global::<WorkspacesView>()
             .action(Self::activate_workspace);
         surface
+            .global::<CompositorView>()
+            .action(Self::activate_window)
+            .action(Self::close_window)
+            .action(Self::activate_workspace_of_compositor)
+            .action(Self::move_to_workspace)
+            .action(Self::set_floating)
+            .action(Self::set_window_fullscreen)
+            .action(Self::set_window_minimized)
+            .action(Self::set_keyboard_layout)
+            .function::<WindowsOf, _>()
+            .function::<FrontOf, _>();
+        surface
             .global::<OutputsView>()
             .failure::<OutputFailureReason>()
             .action(Self::set_enabled)
@@ -369,6 +386,97 @@ impl Protocols {
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
         self.send(&Command::ActivateWorkspace(action.workspace_id), ctx)
+    }
+
+    fn activate_window(&mut self, action: Activate, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.send(&Command::Activate(ToplevelId(action.window_id)), ctx)
+    }
+
+    fn close_window(&mut self, action: Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.send(&Command::Close(ToplevelId(action.window_id)), ctx)
+    }
+
+    fn activate_workspace_of_compositor(
+        &mut self,
+        action: ActivateWorkspace,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.send(
+            &Command::ActivateWorkspace(WorkspaceId(action.workspace_id)),
+            ctx,
+        )
+    }
+
+    fn set_window_fullscreen(
+        &mut self,
+        action: SetFullscreen,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.send(
+            &Command::SetFullscreen {
+                id: ToplevelId(action.window_id),
+                fullscreen: action.fullscreen,
+            },
+            ctx,
+        )
+    }
+
+    fn set_window_minimized(
+        &mut self,
+        action: SetMinimized,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.send(
+            &Command::SetMinimized {
+                id: ToplevelId(action.window_id),
+                minimized: action.minimized,
+            },
+            ctx,
+        )
+    }
+
+    /// No protocol moves a window to a workspace.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn move_to_workspace(
+        &mut self,
+        action: MoveToWorkspace,
+        _: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        debug!(?action, "dropped: the protocols can't move a window");
+        Ok(())
+    }
+
+    /// No protocol floats a window.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn set_floating(&mut self, action: SetFloating, _: &mut Ctx<Self>) -> Result<(), Error> {
+        debug!(?action, "dropped: the protocols can't float a window");
+        Ok(())
+    }
+
+    /// The protocols know no keyboard layouts.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn set_keyboard_layout(
+        &mut self,
+        action: SetKeyboardLayout,
+        _: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        debug!(?action, "dropped: the protocols have no keyboard layouts");
+        Ok(())
     }
 
     fn set_enabled(
@@ -617,12 +725,17 @@ impl Protocols {
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
             toplevels: needs.reads(ToplevelsView::TOPLEVELS)
+                || needs.reads(CompositorView::WINDOWS)
+                || needs.reads(CompositorView::WORKSPACES)
                 || previews
                     .iter()
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
-            workspaces: needs.reads(WorkspacesView::WORKSPACES),
-            outputs: needs.reads(OutputsView::HEADS) || self.outputs_held,
+            workspaces: needs.reads(WorkspacesView::WORKSPACES)
+                || needs.reads(CompositorView::WORKSPACES),
+            outputs: needs.reads(OutputsView::HEADS)
+                || needs.reads(CompositorView::WORKSPACES)
+                || self.outputs_held,
             clipboard: needs.reads(ClipboardView::SELECTION),
             clipboard_history: needs
                 .placed::<ClipboardHistory>()
@@ -874,7 +987,9 @@ mod tests {
     #[test]
     fn the_generated_files_are_the_committed_ones() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-        check_generated(&Protocols::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
+        // `Compositor`'s file lives in its own crate
+        check_generated(&Protocols::definition().without_global("Compositor"), &dir)
+            .unwrap_or_else(|error| panic!("{error}"));
     }
 
     #[tokio::test]
@@ -964,6 +1079,24 @@ mod tests {
         let wanted = protocols.wanted(&Needs::default());
         assert!(wanted.wants_still(), "a request is a demand of its own");
         assert_eq!(wanted.still_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn compositor_binds_the_windows_and_the_workspaces_with_what_they_need() {
+        let (protocols, _ctx, _compositor) = started().await;
+
+        let windows = protocols.wanted(&Needs::default().read(CompositorView::WINDOWS));
+        assert!(windows.toplevels && !windows.workspaces && !windows.outputs);
+
+        // a workspace is focused by the focused window's output, and sized by the outputs
+        let workspaces = protocols.wanted(&Needs::default().read(CompositorView::WORKSPACES));
+        assert!(workspaces.toplevels && workspaces.workspaces && workspaces.outputs);
+
+        let rest = protocols.wanted(&Needs::default());
+        assert!(
+            !rest.toplevels && !rest.workspaces && !rest.outputs,
+            "nothing at rest"
+        );
     }
 
     #[tokio::test]

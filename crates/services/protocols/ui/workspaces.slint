@@ -14,6 +14,10 @@ export struct Workspace {
     id: string,
     /// Its name.
     name: string,
+    /// Whether `number` is known.
+    has-number: bool,
+    /// The first coordinate `ext-workspace-v1` gives it, `None` where it has none.
+    number: int,
     /// Whether `output` is known: the workspace belongs to a group that has an output.
     has-output: bool,
     /// The name of the first output of the workspace's group, such as `HDMI-A-1`.

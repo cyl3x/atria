@@ -185,6 +185,9 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Client {
         match event {
             ext_workspace_handle_v1::Event::Id { id } => live.book.id(&key, id),
             ext_workspace_handle_v1::Event::Name { name } => live.book.name(&key, name),
+            ext_workspace_handle_v1::Event::Coordinates { coordinates } => {
+                live.book.coordinates(&key, &coordinates);
+            }
             ext_workspace_handle_v1::Event::State { state: bits } => {
                 let bits = match bits {
                     WEnum::Value(known) => known.bits(),

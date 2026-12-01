@@ -157,6 +157,8 @@ impl Updates {
 
     /// Puts what changed into `state`, sharing the rest with what it was.
     pub(crate) fn into_state(self, state: &mut ProtocolsState) {
+        let changed =
+            self.toplevels.is_some() || self.workspaces.is_some() || self.outputs.is_some();
         if let Some(part) = self.toplevels {
             state.toplevels = Arc::new(part);
         }
@@ -165,6 +167,9 @@ impl Updates {
         }
         if let Some(part) = self.outputs {
             state.outputs = Arc::new(part);
+        }
+        if changed {
+            state.compositor = Arc::new(crate::compositor::compositor_state(state));
         }
         if let Some(part) = self.clipboard {
             state.clipboard = Arc::new(part);
@@ -621,6 +626,16 @@ impl Client {
                         handle.set_minimized();
                     } else {
                         handle.unset_minimized();
+                    }
+                });
+            }
+            Command::SetFullscreen { id, fullscreen } => {
+                let fullscreen = *fullscreen;
+                self.control(id, move |handle, _seat| {
+                    if fullscreen {
+                        handle.set_fullscreen(None);
+                    } else {
+                        handle.unset_fullscreen();
                     }
                 });
             }
