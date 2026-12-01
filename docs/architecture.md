@@ -229,7 +229,7 @@ atria runs Slint on its own Wayland layer-shell backend ([ADR 0023](decisions/00
 
 ### Compositors
 
-One `Compositor` global has a backend per compositor over its own IPC client (`sway`, `hyprland`); what is compositor-specific keeps the compositor's name, and a config that imports `Sway` or `Hyprland` is specific to that compositor ([ADR 0024](decisions/0024-compositor-backend-per-compositor.md)). The platform itself needs `wlr-layer-shell` and the other protocols [the platform page](development/wayland-platform.md#compositor-requirements) lists.
+One `Compositor` global has a backend per compositor over its own IPC client (`sway`, `hyprland`, `niri`), and the protocols service for any other compositor; what is compositor-specific keeps the compositor's name, and a config that imports `Sway` or `Hyprland` is specific to that compositor ([ADR 0024](decisions/0024-compositor-backend-per-compositor.md)). The platform itself needs `wlr-layer-shell` and the other protocols [the platform page](development/wayland-platform.md#compositor-requirements) lists.
 
 ## Shared state
 

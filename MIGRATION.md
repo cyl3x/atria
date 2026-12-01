@@ -20,7 +20,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 | `Lists.filter-toplevel(Toplevels.toplevels, …)` | `Lists.filter-compositor-window(Compositor.windows, …)` |
 | `Lists.filter-workspace(Workspaces.workspaces, …)` | `Lists.filter-compositor-workspace(Compositor.workspaces, …)` |
 
-`Toplevel.maximized` and `controllable` have no replacement. A window's `id` in `Compositor.windows` is the identifier a capture takes where the compositor gives one; niri's and sway before 1.11's aren't, so a chooser reads `Capture.windows`.
+`Toplevel.maximized` and `controllable` have no replacement. `Toplevels` listed every window the protocols knew; `Compositor.windows` leaves out what the compositor's own IPC hides or doesn't give: sway's scratchpad windows, windows on Hyprland's hidden special workspaces, and niri's windows that have no workspace yet. `Workspaces` listed what `ext-workspace` announces, hidden ones excluded now; on sway, Hyprland and niri `Compositor.workspaces` is the compositor's own list. A window's `id` in `Compositor.windows` is the identifier a capture takes where the compositor gives one; niri's and sway before 1.11's aren't, so a chooser reads `Capture.windows`.
 
 ```slint
 // fragment: before

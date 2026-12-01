@@ -84,5 +84,6 @@ chooser_cmd=atria msg call screencast-chooser
 - **Previews are queries.** `Capture.preview(target, width, height)` is a picture taken once when first asked for and scaled to fit the box; `Capture.preview-every(target, width, height, interval)` takes it again once per interval while asked. A query returns the empty image until the first frame arrives. Previews stop when the window hides. A window target takes the `id` of a window of `Capture.windows` or `Compositor.windows`.
 - **Consent.** The chooser is the only consent for the share, so it opens with nothing selected and ignores keys and clicks until [`Armed`](consent.md) says half a second has passed since its first frame, restarting for each request (`key` is the call id).
 - **Without previews** (`Capture.available` false) show the names only.
+- **Which windows.** `Capture.windows` lists the windows a capture can target: none while `Capture.windows-supported` is false, and none whose compositor gives no `ext-foreign-toplevel-list` identifier.
 
 Reference: [`Capture`](../reference/library/Capture.md), [`Outputs`](../reference/library/Outputs.md).

@@ -15,7 +15,10 @@ use crate::{Command, CompositorState, KeyboardLayout, Window, WindowId, Workspac
 pub struct CompositorWindow {
     /// The window's `ext-foreign-toplevel-list` identifier, so it equals `CaptureWindow.id` and is
     /// what `Capture` takes. A window the compositor gives none has the compositor's own id,
-    /// prefixed (`sway:` on sway) so that it never equals a `CaptureWindow.id`. Stable while the window exists.
+    /// prefixed (`sway:` on sway) so that it never equals a `CaptureWindow.id`. Stable while the
+    /// window exists, except where only `wlr-foreign-toplevel-management` lists windows: the
+    /// protocols make an id up there (`wlr-N`), which changes when the windows are bound again
+    /// (a window that reads `Capture.windows` or `Compositor.windows` keeps them bound).
     pub id: String,
     /// The app id, or the X11 class; empty when it has neither.
     pub app_id: String,
@@ -29,7 +32,8 @@ pub struct CompositorWindow {
         note = "an index: Slint can't look a row up by its key"
     )]
     pub workspace_index: Option<u32>,
-    /// The name of its workspace's output, as `Screen.name` holds it.
+    /// The name of its workspace's output, as `Screen.name` holds it; from the protocols, the
+    /// first output the window entered.
     pub output: String,
     /// Whether it has the seat's focus.
     pub focused: bool,
@@ -62,7 +66,8 @@ pub struct CompositorWindow {
     pub z: i32,
     /// Whether it is one of the shell's own windows, a `NormalWindow` of the config: the window's
     /// process is the shell's, which a client can't claim. A switcher or a dock leaves such
-    /// windows out with `Lists.equals("own", "false")`.
+    /// windows out with `Lists.equals("own", "false")`. Always false from the protocols, which
+    /// know no process.
     pub own: bool,
 }
 
@@ -71,13 +76,15 @@ pub struct CompositorWindow {
 pub struct CompositorWorkspace {
     /// What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its
     /// name on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only
-    /// a name; on niri its own id as text, which stays when workspaces are reordered.
+    /// a name; on niri its own id as text, which stays when workspaces are reordered; from the
+    /// protocols the `ext-workspace` id, or a made-up `ws-N` while it sends none.
     pub id: String,
     /// Its name, such as `1` or `2: web`; the same as `id` on sway.
     pub name: String,
-    /// The number its name starts with.
+    /// The number its name starts with; from the protocols, the first `ext-workspace` coordinate,
+    /// which may count from 0.
     #[shape(
-        has_doc = "Whether its name starts with a number: `number` is meaningful while it does."
+        has_doc = "Whether its name starts with a number (from the protocols: whether it has a coordinate): `number` is meaningful while it does."
     )]
     pub number: Option<i32>,
     /// The name of its output, as `Screen.name` holds it.
@@ -94,7 +101,7 @@ pub struct CompositorWorkspace {
     /// The top edge of its area, as `x`.
     pub y: i32,
     /// The width of its area in logical pixels, without the space bars take: the scale of its
-    /// windows' boxes.
+    /// windows' boxes. On niri and from the protocols, the whole output.
     pub width: i32,
     /// The height of its area in logical pixels.
     pub height: i32,
