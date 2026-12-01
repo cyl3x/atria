@@ -6,13 +6,14 @@
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::{Length, service};
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
+use atria_core::definition::Length;
 use atria_core::{
     Detail, FileEvent, FileWatch, FileWatchError, Pixels, error_chain, spawn_blocking,
 };
@@ -215,7 +216,8 @@ fn icon_side(size: f64, scale: f32) -> u32 {
     }
 }
 
-/// The pixels of a picture's length at a window's scale; `None` for one that is no number or that no size can hold.
+/// The pixels of a picture's length at a window's scale; `None` for a length that is no number
+/// or that no size can hold.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the float to int cast saturates, and a size past the limit is refused after"
@@ -245,22 +247,33 @@ pub struct Icons {
     reread_at: Option<Instant>,
 }
 
-#[service(
-    state = IconsState,
-    global(view = IconsView, queries(
-        ThemedIcon,
-        Icon,
-        AppIcon,
-        NotificationIcon,
-        ThemedAppIcon,
-        ThemedNotificationIcon
-    )),
-    global(view = ImagesView, queries(Cover, Contain))
-)]
-impl Icons {
-    fn start(config: &IconsConfig, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Icons {
+    const NAME: &'static str = "icons";
+    type Config = IconsConfig;
+    type State = IconsState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<IconsView>()
+            .query::<ThemedIcon>()
+            .query::<Icon>()
+            .query::<AppIcon>()
+            .query::<NotificationIcon>()
+            .query::<ThemedAppIcon>()
+            .query::<ThemedNotificationIcon>();
+        surface
+            .global::<ImagesView>()
+            .query::<Cover>()
+            .query::<Contain>();
+    }
+
+    fn start(
+        config: &IconsConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(IconsState);
-        Ok(Self {
+        ready(Ok(Self {
             home: config.home.clone(),
             themes: Arc::new(Themes::new(config.theme.clone())),
             applications: Arc::new(Mutex::new(Resolver::new(config.applications.clone()))),
@@ -269,54 +282,55 @@ impl Icons {
             watched: BTreeSet::new(),
             changed: BTreeSet::new(),
             reread_at: None,
-        })
+        }))
     }
 
-    /// Each asked picture is decoded, and the files of the asked pictures are followed.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// Each ask is loaded while a binding asks it; the files of the asked pictures are followed,
+    /// and the reread timer runs only while one is.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        for request in requests(demand) {
+        for request in requests(needs) {
             if let Some(file) = request.file(self.home.as_deref()) {
                 work.hold_for("watches", file, Self::watch, Self::unwatch);
             }
             work.hold_for("decodes", request, Self::load, Self::forget);
         }
         if self.watch.is_some() {
-            work.source("files", Self::poll_files, Self::file_event);
+            work.poll("files", Self::poll_files, Self::file_event);
             work.at("rereads", self.reread_at, Self::reread);
         }
         work
     }
 }
 
-/// Every ask of the demand.
-fn requests(demand: &DemandOf<Icons>) -> impl Iterator<Item = Request> + '_ {
-    demand
+/// Every ask of the needs.
+fn requests(needs: &Needs<Icons>) -> impl Iterator<Item = Request> + '_ {
+    needs
         .queries::<ThemedIcon>()
         .cloned()
         .map(Request::ThemedIcon)
-        .chain(demand.queries::<Icon>().cloned().map(Request::Icon))
-        .chain(demand.queries::<AppIcon>().cloned().map(Request::AppIcon))
+        .chain(needs.queries::<Icon>().cloned().map(Request::Icon))
+        .chain(needs.queries::<AppIcon>().cloned().map(Request::AppIcon))
         .chain(
-            demand
+            needs
                 .queries::<NotificationIcon>()
                 .cloned()
                 .map(Request::NotificationIcon),
         )
         .chain(
-            demand
+            needs
                 .queries::<ThemedAppIcon>()
                 .cloned()
                 .map(Request::ThemedAppIcon),
         )
         .chain(
-            demand
+            needs
                 .queries::<ThemedNotificationIcon>()
                 .cloned()
                 .map(Request::ThemedNotificationIcon),
         )
-        .chain(demand.queries::<Cover>().cloned().map(Request::Cover))
-        .chain(demand.queries::<Contain>().cloned().map(Request::Contain))
+        .chain(needs.queries::<Cover>().cloned().map(Request::Cover))
+        .chain(needs.queries::<Contain>().cloned().map(Request::Contain))
 }
 
 impl Icons {
@@ -461,7 +475,7 @@ impl Icons {
     fn reread(&mut self, ctx: &mut Ctx<Self>) {
         self.reread_at = None;
         let changed = std::mem::take(&mut self.changed);
-        let again: Vec<Request> = requests(ctx.demand())
+        let again: Vec<Request> = requests(ctx.needs())
             .filter(|request| {
                 request.is_picture()
                     && request
@@ -492,9 +506,9 @@ mod tests {
     use std::path::Path;
 
     use atria_core::ImageAnswer;
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Demand;
     use atria_core::definition::{
-        AnyQuery, Callable, Demanded, Service as _, Value, check_generated,
+        AnyQuery, Callable, Demanded, Query, Service as _, Value, check_generated,
     };
 
     use super::*;
@@ -524,11 +538,8 @@ mod tests {
         }
     }
 
-    fn asking(queries: Vec<AnyQuery>) -> DemandOf<Icons> {
-        Demand {
-            queries,
-            ..Demand::default()
-        }
+    fn asking<Q: Query>(queries: impl IntoIterator<Item = Q>) -> Needs<Icons> {
+        queries.into_iter().fold(Needs::default(), Needs::query)
     }
 
     async fn started(config: &IconsConfig) -> (Icons, Ctx<Icons>) {
@@ -545,10 +556,7 @@ mod tests {
         path.display().to_string()
     }
 
-    fn size_of(
-        ctx: &Ctx<Icons>,
-        ask: &impl atria_core::definition::Query<Answer = ImageAnswer>,
-    ) -> Option<(u32, u32)> {
+    fn size_of(ctx: &Ctx<Icons>, ask: &impl Query<Answer = ImageAnswer>) -> Option<(u32, u32)> {
         let answer = ctx.answer_of(ask)?;
         answer.picture().map(|picture| picture.size())
     }
@@ -716,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn work_for_is_a_table_of_demand() {
+    fn work_is_a_table_of_needs() {
         let icons = Icons {
             home: None,
             themes: Arc::new(Themes::new(Theme::Named("hicolor".into()))),
@@ -728,24 +736,21 @@ mod tests {
             reread_at: None,
         };
         let rows = [
-            (asking(Vec::new()), 0),
-            (asking(vec![AnyQuery::new(lookup("folder"))]), 1),
+            (Needs::default(), 0),
+            (Needs::default().query(lookup("folder")), 1),
             (
-                asking(vec![
-                    AnyQuery::new(cover("/a.png", 8.0)),
-                    AnyQuery::new(Contain {
-                        path: "/a.png".to_owned(),
-                        width: Length(8.0),
-                        height: Length(8.0),
-                        window_scale: 2.0,
-                    }),
-                ]),
+                Needs::default().query(cover("/a.png", 8.0)).query(Contain {
+                    path: "/a.png".to_owned(),
+                    width: Length(8.0),
+                    height: Length(8.0),
+                    window_scale: 2.0,
+                }),
                 // a load each, and one watch of the file they share
                 3,
             ),
         ];
         for (demand, count) in rows {
-            assert_eq!(icons.work_for(&demand).described().len(), count);
+            assert_eq!(icons.work(&demand).described().len(), count);
         }
     }
 
@@ -755,7 +760,7 @@ mod tests {
         let path = png(dir.path(), "a.png", 40);
         let (mut icons, mut ctx) = started(&config(Vec::new(), None)).await;
         let ask = cover(&path, 4.0);
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.load(&Request::Cover(ask.clone()), &mut ctx);
         assert_eq!(size_of(&ctx, &ask), None, "empty while it loads");
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
@@ -774,7 +779,7 @@ mod tests {
             window_scale: 1.0,
             ..cover(&path, 4.0)
         };
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.load(&Request::Cover(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
         assert_eq!(size_of(&ctx, &ask), Some((4, 4)));
@@ -827,7 +832,7 @@ mod tests {
             height: Length(8.0),
             window_scale: 2.0,
         };
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.load(&Request::Contain(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
         assert!(size_of(&ctx, &ask).is_some());
@@ -837,7 +842,7 @@ mod tests {
     async fn a_missing_file_is_answered_empty() {
         let (mut icons, mut ctx) = started(&config(Vec::new(), None)).await;
         let ask = cover("/nonexistent/none.png", 8.0);
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.load(&Request::Cover(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
         assert_eq!(ctx.answer_of(&ask), Some(&ImageAnswer(None)));
@@ -852,7 +857,7 @@ mod tests {
         let queries: Vec<Cover> = (0..6)
             .map(|number| cover(&png(dir.path(), &format!("{number}.png"), 64), 32.0))
             .collect();
-        ctx.set_demand(asking(queries.iter().cloned().map(AnyQuery::new).collect()));
+        ctx.set_needs(&asking(queries.iter().cloned()));
         for ask in &queries {
             icons.load(&Request::Cover(ask.clone()), &mut ctx);
         }
@@ -875,7 +880,7 @@ mod tests {
             })
             .collect();
         drop(dir);
-        ctx.set_demand(asking(queries.iter().cloned().map(AnyQuery::new).collect()));
+        ctx.set_needs(&asking(queries.iter().cloned()));
         for ask in &queries {
             icons.load(&Request::Contain(ask.clone()), &mut ctx);
         }
@@ -898,7 +903,7 @@ mod tests {
             let queries: Vec<Cover> = (0..6)
                 .map(|number| cover(&png(dir.path(), &format!("{number}.png"), 40), 8.0))
                 .collect();
-            ctx.set_demand(asking(queries.iter().cloned().map(AnyQuery::new).collect()));
+            ctx.set_needs(&asking(queries.iter().cloned()));
             for ask in &queries {
                 icons.load(&Request::Cover(ask.clone()), &mut ctx);
             }
@@ -924,7 +929,7 @@ mod tests {
             height: Length(100.0),
             window_scale: 2.0,
         };
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.watch(&PathBuf::from(&path), &mut ctx);
         icons.load(&Request::Contain(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
@@ -950,7 +955,7 @@ mod tests {
             height: Length(100.0),
             window_scale: 2.0,
         };
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.watch(&path, &mut ctx);
         icons.load(&Request::Contain(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
@@ -1005,7 +1010,7 @@ mod tests {
             size: Length(3.0),
             window_scale: 2.0,
         };
-        ctx.set_demand(asking(vec![AnyQuery::new(ask.clone())]));
+        ctx.set_needs(&asking([ask.clone()]));
         icons.load(&Request::AppIcon(ask.clone()), &mut ctx);
         Ctx::settle(&mut icons, &mut ctx).await.unwrap();
         assert_eq!(size_of(&ctx, &ask), Some((5, 5)));
