@@ -54,8 +54,9 @@ export struct LockMethod {
     state: LockMethodState,
     /// Whether the method has a message.
     has-message: bool,
-    /// Its last PAM message, such as "place your finger on the reader"; kept while the method is
-    /// `paused`, cleared when its next conversation starts and when the lock ends.
+    /// Its last PAM message, such as "place your finger on the reader", one line of at most 200
+    /// characters; kept while the method is `paused`, cleared when its next conversation starts and
+    /// when the lock ends.
     message: PamNotice,
 }
 
@@ -169,8 +170,8 @@ export global Lock {
     /// Whether the answer to `prompt` is hidden, as a password's is.
     in property <bool> prompt-secret;
     /// What the typed method's modules said during the attempt, oldest first, such as that an
-    /// account is locked for ten minutes. Kept after a failure and cleared when the next attempt
-    /// begins.
+    /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
+    /// failure and cleared when the next attempt begins.
     in property <[PamNotice]> notices;
     /// The passive methods, by name, for showing how each stands.
     ///

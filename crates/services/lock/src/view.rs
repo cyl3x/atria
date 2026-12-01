@@ -72,8 +72,9 @@ pub struct LockMethodView {
     pub label: String,
     /// Where it stands.
     pub state: MethodState,
-    /// Its last PAM message, such as "place your finger on the reader"; kept while the method is
-    /// `paused`, cleared when its next conversation starts and when the lock ends.
+    /// Its last PAM message, such as "place your finger on the reader", one line of at most 200
+    /// characters; kept while the method is `paused`, cleared when its next conversation starts
+    /// and when the lock ends.
     #[shape(has_doc = "Whether the method has a message.")]
     pub message: Option<PamNotice>,
 }
@@ -157,8 +158,8 @@ pub struct LockView {
     /// Whether the answer to `prompt` is hidden, as a password's is.
     pub prompt_secret: bool,
     /// What the typed method's modules said during the attempt, oldest first, such as that an
-    /// account is locked for ten minutes. Kept after a failure and cleared when the next attempt
-    /// begins.
+    /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
+    /// failure and cleared when the next attempt begins.
     #[view(by_position)]
     pub notices: Vec<PamNotice>,
     /// The passive methods, by name, for showing how each stands.
