@@ -1,7 +1,7 @@
 // A ClickArea and SliderAreas for the tests in tests/e2e.rs. Test hooks: the `accessible-id`s.
 // `bound` stands in for a service's value: the slider shows it, and only `set-bound` changes it.
 
-import { ClickArea, Cursor, Keyboard, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
+import { ClickArea, KeyNavigation, Keyboard, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
 
 export component Areas inherits LayerWindow {
     namespace: "test-input-areas";
@@ -86,7 +86,7 @@ export component Areas inherits LayerWindow {
         moved(value) => { root.asked-off = value; }
     }
     Text { x: 0; y: 180px; text: "" + Math.round(root.asked-off * 100); accessible-id: "asked-off"; color: white; }
-    Text { x: 100px; y: 180px; text: Cursor.at; accessible-id: "cursor-at"; color: white; }
+    Text { x: 100px; y: 180px; text: KeyNavigation.at; accessible-id: "cursor-at"; color: white; }
 
     // a key that acts on press: `events` is what the area told, `typed` what the focused element
     // got from Keyboard.press and Keyboard.release (v: down, ^: up)

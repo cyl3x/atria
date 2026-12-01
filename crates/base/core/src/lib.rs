@@ -24,9 +24,7 @@ mod process;
 /// A service crate doesn't name them.
 pub mod runtime {
     pub use crate::actor::events::{BoxedEvent, Events};
-    pub use crate::actor::handlers::{
-        Async, AsyncUnit, AsyncUnitKey, BoxedAction, Plain, PlainUnit, PlainUnitKey,
-    };
+    pub use crate::actor::handlers::{Async, BoxedAction, Plain};
     pub use crate::actor::lifecycle::{Lifecycle, Phase, Step};
     pub use crate::actor::mailbox::Mailbox;
     pub use crate::actor::services::{Services, ServicesThread};

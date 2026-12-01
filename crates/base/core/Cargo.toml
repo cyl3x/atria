@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 atria-macros.workspace = true
+futures-core.workspace = true
 nucleo-matcher.workspace = true
 inotify.workspace = true
 rustix = { workspace = true, features = ["fs", "mm", "process", "time"] }

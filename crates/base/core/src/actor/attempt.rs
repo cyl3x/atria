@@ -64,15 +64,62 @@ pub enum Unreported {}
 /// What a handler's reason type has to be for the global whose attempts it reports: that
 /// global's `failure`, or none because the handler reports no attempt.
 #[diagnostic::on_unimplemented(
-    message = "this handler fails with `{Self}`, which isn't the global's `failure = {F}`",
+    message = "this handler fails with `{Self}`, which isn't the global's failure `{F}`",
     label = "`Done<{F}>` is what a handler of this global returns",
-    note = "a global's attempts fail with the one reason its `#[service]` names in `failure = …`"
+    note = "a global's attempts fail with the one reason it names (`.failure::<…>()`); `Unreported` \
+            is none"
 )]
 pub trait Reports<F> {}
 
 impl<F: FailureReason> Reports<F> for F {}
 
 impl<F> Reports<F> for Unreported {}
+
+/// The attempt of an action or a query that has none: the `Attempt` of a derive without
+/// `attempt` or `reports`.
+#[derive(Debug, Clone, Copy)]
+pub enum NoAttempt {}
+
+/// The attempt of an action or a query that has one (`#[action(attempt)]`, `reports = …`,
+/// `#[query(attempt)]`).
+#[derive(Debug, Clone, Copy)]
+pub enum HasAttempt {}
+
+/// What a handler that reports its attempt returns: a reason derived with `FailureReason`.
+/// [`Unreported`], what any other handler returns, isn't one.
+#[diagnostic::on_unimplemented(
+    message = "the handler of an action with an attempt has to report it",
+    label = "this handler reports no attempt",
+    note = "an attempt ends with its handler's `Done<…>`, with the global's `.failure::<…>()` \
+            reason, or later through `ctx.attempt()` or a task that returns `Done<…>`"
+)]
+pub trait Reporting {}
+
+/// What a global's failure is: a reason derived with `FailureReason`. [`Unreported`], the reason
+/// of a global that names none, isn't one.
+#[diagnostic::on_unimplemented(
+    message = "an action or a query with an attempt needs its global to name a failure",
+    label = "this global has no failure",
+    note = "name the reason of the global's attempts with `.failure::<…>()`; an internal action \
+            has no callback, so no attempt"
+)]
+pub trait Failing {}
+
+/// What an action's handler may return, by its action's attempt: an action with one reports it
+/// (`Done<…>`), one without may or may not.
+pub trait Reported<Reason> {}
+
+impl<Reason> Reported<Reason> for NoAttempt {}
+
+impl<Reason: Reporting> Reported<Reason> for HasAttempt {}
+
+/// Where an action or a query may stand, by its attempt: one with an attempt only on a global that
+/// has a `failure`.
+pub trait Allowed<R> {}
+
+impl<R> Allowed<R> for NoAttempt {}
+
+impl<R: Failing> Allowed<R> for HasAttempt {}
 
 impl<R: FailureReason, X: StdError + 'static> Outcome<X> for Result<(), Failure<R>> {
     const REPORTS: bool = true;
@@ -133,6 +180,11 @@ impl<R> Attempt<R> {
             outbox,
             reason: PhantomData,
         }
+    }
+
+    /// The call of the attempt, which a task or a call's result then ends; `None` when it is inert.
+    pub(super) fn into_call(mut self) -> Option<Call> {
+        self.call.take()
     }
 
     /// The attempt worked. Shown once the state that caused it is published.

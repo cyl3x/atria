@@ -1,0 +1,84 @@
+// The niri backend under test (tests/e2e/niri.rs), on `Compositor` and the `Niri` global.
+//
+// `test-niri` lists what `Compositor` knows, one text per window (`window-N`) and per workspace
+// (`workspace-N`) with `|` between the fields, the keyboard layouts (`layout-N`, `layout` for the
+// active one), and for the `Niri` global its availability (`niri`) and `overview`. Its handlers act
+// on the window with a title, or on a workspace id: `activate`, `go`, `move`, `float`, `shut`
+// (close), `set-layout`, `set-overview` and `run` (a niri action as JSON).
+// Test hooks: the namespace, the handlers and the `accessible-id`s.
+
+import { Layer, LayerWindow, Lists, ServiceAvailability } from "@atria/lib.slint";
+import { Compositor } from "@atria/compositor.slint";
+import { Niri } from "@atria/niri.slint";
+
+component Row inherits Text {
+    in property <string> id;
+    accessible-role: text;
+    accessible-id: root.id;
+    font-size: 8px;
+}
+
+export component Strip inherits LayerWindow {
+    pure function why(availability: ServiceAvailability) -> string {
+        return availability == ServiceAvailability.restarting ? "restarting"
+            : availability == ServiceAvailability.not-running ? "not running"
+            : availability == ServiceAvailability.not-configured ? "not configured" : "unavailable";
+    }
+
+    namespace: "test-niri";
+    layer: Layer.overlay;
+    anchors: { top: true, left: true };
+    background: white;
+
+    function window-id(title: string) -> string {
+        let at = Lists.find-compositor-window(Compositor.windows, [Lists.equals("title", title)]);
+        return at >= 0 ? Compositor.windows[at].id : "";
+    }
+    callback activate(string);
+    activate(title) => { Compositor.activate(root.window-id(title)); }
+    callback go(string);
+    go(workspace) => { Compositor.activate-workspace(workspace); }
+    callback move(string, string);
+    move(title, workspace) => { Compositor.move-to-workspace(root.window-id(title), workspace); }
+    callback float(string, string);
+    float(title, on) => { Compositor.set-floating(root.window-id(title), on == "on"); }
+    callback shut(string);
+    shut(title) => { Compositor.close(root.window-id(title)); }
+    callback set-layout(string);
+    set-layout(id) => { Compositor.set-keyboard-layout(id); }
+    callback set-overview(string);
+    set-overview(on) => { Niri.set-overview-open(on == "on"); }
+    callback run(string);
+    run(json) => { Niri.action(json); }
+
+    VerticalLayout {
+        Row {
+            id: "niri";
+            text: Niri.available ? "available" : "unavailable: \{root.why(Niri.availability)}";
+        }
+        Row {
+            id: "overview";
+            text: Niri.overview-open ? "overview open" : "overview closed";
+        }
+        Row {
+            id: "layout";
+            text: Compositor.has-keyboard-layout ? Compositor.keyboard-layout.id : "none";
+        }
+        for layout[index] in Compositor.keyboard-layouts: Row {
+            id: "layout-\{index}";
+            text: "\{layout.id}|\{layout.name}";
+        }
+        Row {
+            id: "count";
+            text: Compositor.available ? "\{Compositor.windows.length} windows" : "no compositor: \{root.why(Compositor.availability)}";
+        }
+        for window[index] in Compositor.windows: Row {
+            id: "window-\{index}";
+            text: "\{window.title}|\{window.app-id}|\{window.id}|\{window.workspace-id}|\{window.output}|\{window.x},\{window.y} \{window.width}x\{window.height}|\{window.floating ? "floating" : "tiled"}|\{window.focused ? "focused" : "unfocused"}|\{window.visible ? "visible" : "hidden"}|\{window.z}";
+        }
+        for workspace[index] in Compositor.workspaces: Row {
+            id: "workspace-\{index}";
+            text: "\{workspace.id}|\{workspace.name}|\{workspace.output}|\{workspace.focused ? "focused" : "unfocused"}|\{workspace.visible ? "visible" : "hidden"}|\{workspace.width}x\{workspace.height}";
+        }
+    }
+}

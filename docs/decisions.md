@@ -19,7 +19,8 @@ Each record states a decision, the context it answers, what it costs and rules o
 
 | No. | Decision | In short |
 |---|---|---|
-| 0008 | [A service is a supervised actor declared with `#[service]`; processes go through one driver; extensions are crates and config sources](decisions/0008-actor-service-model.md) | The shape of a service, its supervision and how it is extended. |
+| 0008 | [A service is a supervised actor declared with `#[service]`; processes go through one driver; extensions are crates and config sources](decisions/0008-actor-service-model.md) | The shape of a service, its supervision and how it is extended (amended by 0045). |
+| 0045 | [A service declares its surface on the `Service` trait, and the trait's bounds refuse a wrong handler](decisions/0045-service-trait-surface.md) | `Service::surface` replaces `#[service]`. |
 | 0009 | [A global's surface is typed Rust, mapped to Slint by generated tables](decisions/0009-typed-service-surface.md) | Derives declare a global once; Slint files are generated. |
 | 0010 | [A service declares its work as keyed items, reconciled to a fixed point](decisions/0010-work-for-reconciliation.md) | Timers, watchers and agents are declared as a function of demand. |
 | 0011 | [Every D-Bus client shares one property mirror; test fakes are our own](decisions/0011-shared-dbus-mirror.md) | One cache of D-Bus properties serves every client. |
