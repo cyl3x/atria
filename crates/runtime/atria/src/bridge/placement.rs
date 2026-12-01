@@ -5,6 +5,7 @@ use atria_framework::{Input, Placement, WindowRole};
 use atria_wayland::{
     Anchor, Decorations, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins,
 };
+use slint::ComponentHandle as _;
 use slint_interpreter::{ComponentInstance, Value};
 
 use std::time::Duration;
@@ -94,6 +95,78 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
         },
         role,
     })
+}
+
+/// Where a window's top left is in the compositor's layout, in logical pixels: the output's place
+/// in the layout plus the window's place on it. A layer window is placed by its anchors and
+/// margins, centered along an axis it isn't anchored to; any other window, whose place the
+/// compositor chooses, counts from the output's top left.
+pub(crate) fn layout_origin(instance: &ComponentInstance) -> (f64, f64) {
+    let screen = |property| match instance.get_global_property("Screen", property) {
+        Ok(Value::Number(pixels)) if pixels.is_finite() => pixels,
+        _ => 0.0,
+    };
+    let window = instance.window();
+    let (width, height) = {
+        let size = window.size().to_logical(window.scale_factor());
+        (f64::from(size.width), f64::from(size.height))
+    };
+    let output = Rect {
+        x: screen("x"),
+        y: screen("y"),
+        width: screen("width"),
+        height: screen("height"),
+    };
+    let layer = read_placement(instance)
+        .filter(|placement| matches!(placement.role, WindowRole::Layer))
+        .map(|placement| placement.layer);
+    let (x, y) = layer.map_or((0.0, 0.0), |layer| {
+        place_on_output(layer.anchor, &layer.margins, (width, height), &output)
+    });
+    (output.x + x, output.y + y)
+}
+
+/// An output's rectangle in the layout.
+pub(crate) struct Rect {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+}
+
+/// The top left of a layer surface of `size` on `output`, from the output's top left.
+pub(crate) fn place_on_output(
+    anchor: Anchor,
+    margins: &Margins,
+    size: (f64, f64),
+    output: &Rect,
+) -> (f64, f64) {
+    let axis =
+        |near: bool, far: bool, near_margin: i32, far_margin: i32, space: f64, size: f64| match (
+            near, far,
+        ) {
+            (true, _) => f64::from(near_margin),
+            (false, true) => space - f64::from(far_margin) - size,
+            (false, false) => (space - size) / 2.0,
+        };
+    (
+        axis(
+            anchor.left,
+            anchor.right,
+            margins.left,
+            margins.right,
+            output.width,
+            size.0,
+        ),
+        axis(
+            anchor.top,
+            anchor.bottom,
+            margins.top,
+            margins.bottom,
+            output.height,
+            size.1,
+        ),
+    )
 }
 
 /// A `duration` property's value; zero for anything but a positive number.
@@ -188,3 +261,46 @@ pub(super) const CLOSE_RESPONSES: [(&str, slint::CloseRequestResponse); 2] = [
     ("hide", slint::CloseRequestResponse::HideWindow),
     ("keep", slint::CloseRequestResponse::KeepWindowShown),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OUTPUT: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1000.0,
+        height: 600.0,
+    };
+
+    fn anchored(edges: &str) -> Anchor {
+        let has = |edge| edges.contains(edge);
+        Anchor {
+            top: has("t"),
+            bottom: has("b"),
+            left: has("l"),
+            right: has("r"),
+        }
+    }
+
+    fn margins() -> Margins {
+        Margins {
+            top: 1,
+            right: 2,
+            bottom: 3,
+            left: 4,
+        }
+    }
+
+    #[test]
+    fn a_layer_window_sits_at_its_anchors_and_margins_and_is_centered_where_it_has_none() {
+        let size = (100.0, 40.0);
+        let at = |anchor| place_on_output(anchor, &margins(), size, &OUTPUT);
+        assert_eq!(at(anchored("tl")), (4.0, 1.0));
+        assert_eq!(at(anchored("br")), (898.0, 557.0));
+        assert_eq!(at(anchored("")), (450.0, 280.0));
+        assert_eq!(at(anchored("t")), (450.0, 1.0));
+        // stretched along the top, the left margin starts it
+        assert_eq!(at(anchored("tlr")), (4.0, 1.0));
+    }
+}

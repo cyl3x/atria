@@ -13,7 +13,7 @@ use atria_core::runtime::ServicesThread;
 use atria_framework::{ShellWindow as _, WindowId};
 use atria_ipc::Selector;
 use i_slint_core::properties::ChangeTracker;
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 use slint_interpreter::{ComponentDefinition, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -1447,6 +1447,46 @@ fn an_action_sent_after_one_that_activates_waits_for_its_token() {
     drop(token);
     rig.pump_until("the second rescan", |rig| rig.calls("rescan") == 2);
     assert_eq!(rig.backend.opened().last(), Some(&("c".to_owned(), None)));
+}
+
+const POKER: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample } from "@atria/sample.slint";
+    export component Poker inherits LayerWindow {
+        anchors: { right: true, bottom: true };
+        margins: { right: 10px, bottom: 20px };
+        public function poke(x: length, y: length) { Sample.poke(x, y); }
+    }
+"#;
+
+#[test]
+fn a_point_of_the_window_reaches_the_service_as_a_point_of_the_layout() {
+    let mut rig = Rig::new();
+    let poker = build(&rig.load(POKER), "Poker");
+    rig.pump_until("the sample available", Rig::sample_available);
+    poker
+        .instance()
+        .window()
+        .set_size(slint::LogicalSize::new(200.0, 100.0));
+    // the second output of two side by side, 1920 by 1080
+    for (property, pixels) in [
+        ("x", 1920.0),
+        ("y", 0.0),
+        ("width", 1920.0),
+        ("height", 1080.0),
+    ] {
+        poker
+            .instance()
+            .set_global_property("Screen", property, Value::Number(pixels))
+            .unwrap();
+    }
+    poker
+        .instance()
+        .invoke("poke", &[Value::Number(5.0), Value::Number(6.0)])
+        .unwrap();
+    rig.pump_until("the poke", |rig| !rig.backend.poked().is_empty());
+    // the window's top left is the output's right edge less the margin and the width
+    assert_eq!(rig.backend.poked(), [(1920.0 + 1710.0 + 5.0, 960.0 + 6.0)]);
 }
 
 const STARTING: &str = r#"
