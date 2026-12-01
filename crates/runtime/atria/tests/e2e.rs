@@ -3892,7 +3892,7 @@ fn a_left_click_on_an_item_that_only_offers_its_menu_opens_it() {
 }
 
 /// `atria msg call screencast-chooser` as the portal runs it, its answer in `answers`.
-fn ask_the_chooser(answers: &Path) -> std::process::Child {
+pub(crate) fn ask_the_chooser(answers: &Path) -> std::process::Child {
     Command::new(SHELL)
         .args(["msg", "call", "screencast-chooser"])
         .stdin(std::process::Stdio::null())
@@ -3905,6 +3905,10 @@ fn ask_the_chooser(answers: &Path) -> std::process::Child {
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn the_chooser_answers_the_window_tile_clicked_and_escape_answers_nothing() {
     let session = Session::require();
+    if session.compositor() == atria_e2e::Compositor::Niri {
+        // niri's own variant is in `niri.rs`
+        return;
+    }
     let shell = Shell::start(SHELL, repo("examples/features/chooser"));
     let window = shell.window("atria-chooser");
     let answers = shell.dir().join("chooser-answer");
