@@ -1,14 +1,13 @@
-//! The [`Niri`] service, an actor: one connection that streams niri's events and one that takes
-//! requests, the state built from the events, and commands as actions.
+//! The [`Niri`] service: niri's event stream and requests over its socket, and the commands as
+//! actions.
 //!
-//! **What it follows:** everything niri says, always: its first state and every change after it
-//! arrive on the stream, which the service has to read to keep niri from dropping it. The windows
-//! are published only while a window reads them or calls `windows-of` or `front-of`; an event that
-//! changes nothing the projection reads publishes nothing.
+//! **What it follows:** every event, always: niri drops a client that doesn't read the stream. The
+//! windows are published only while a window reads them or calls `windows-of` or `front-of`; an
+//! event that changes nothing the projection reads publishes nothing.
 //!
 //! **What holds the actor up:** a read of the outputs and a command are requests over niri's
-//! local socket, bounded by a 5 s timeout; events and actions wait for them. Both end with the run
-//! when niri doesn't answer.
+//! socket, bounded by a 5 s timeout; events and actions wait for them. Both end the run when niri
+//! doesn't answer.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,8 +18,7 @@ use atria_compositor::{
     Activate, ActivateWorkspace, Close, Command, CompositorView, FrontOf, MoveToWorkspace,
     SetFloating, SetFullscreen, SetKeyboardLayout, WindowsOf,
 };
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use tracing::{debug, info, warn};
@@ -80,9 +78,11 @@ impl NiriConfig {
 /// stream, takes the first state from it, reads the outputs and publishes the [`NiriState`] they
 /// make; then it applies each event and runs the commands. Fails with:
 ///
-/// - [`Error::NotConfigured`] without a socket and [`Error::Connect`] when the socket is missing:
-///   unavailable until the socket is created again;
-/// - [`Error::NotSupported`] for a niri before 25.08: unavailable with the reason `not supported`;
+/// - [`Error::NotConfigured`] without a socket: unavailable for good;
+/// - [`Error::Connect`] when the socket is missing: unavailable until it is created again, for good
+///   when its directory is gone (the path names one niri instance);
+/// - [`Error::NotSupported`] for a niri before 25.08: unavailable for good, with the reason
+///   `not supported`;
 /// - every other error, such as a socket that refuses connections, a broken or closed connection,
 ///   a request that isn't answered in time, or a reply or an event that doesn't parse: a restart
 ///   after a backoff.
@@ -103,12 +103,30 @@ impl std::fmt::Debug for Niri {
     }
 }
 
-#[service(
-    state = NiriState,
-    global(view = NiriView),
-    global(view = CompositorView, functions(WindowsOf, FrontOf))
-)]
-impl Niri {
+impl Service for Niri {
+    const NAME: &'static str = "niri";
+    type Config = NiriConfig;
+    type State = NiriState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<NiriView>()
+            .action(Self::set_overview_open)
+            .action(Self::action);
+        surface
+            .global::<CompositorView>()
+            .action(Self::activate)
+            .action(Self::close)
+            .action(Self::activate_workspace)
+            .action(Self::move_to_workspace)
+            .action(Self::set_floating)
+            .action(Self::set_fullscreen)
+            .action(Self::set_keyboard_layout)
+            .function::<WindowsOf, _>()
+            .function::<FrontOf, _>();
+    }
+
     async fn start(config: &NiriConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let socket = config.socket.as_deref().ok_or(Error::NotConfigured)?;
         let registry = Registry::shared(&config.registry).await;
@@ -154,40 +172,30 @@ impl Niri {
 
     /// The events, always: the state is kept whatever a window reads. The windows are published
     /// while a window reads them or calls `windows-of` or `front-of`.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
+        work.poll(
             "events",
             |niri: &mut Self, cx: &mut Context<'_>| niri.events.poll_batch(cx),
             Self::events,
         );
-        if demand.reads(CompositorView::WINDOWS) {
-            work.held("windows", Self::follow_windows, Self::unfollow_windows);
+        if needs.reads(CompositorView::WINDOWS) {
+            work.hold("windows", Self::follow_windows, Self::unfollow_windows);
         }
         work
     }
 
-    async fn wait_for_backend(config: &NiriConfig, cause: &Error) -> Result<(), Error> {
-        let Some(socket) = &config.socket else {
-            // the environment doesn't change under a running shell
-            return std::future::pending().await;
-        };
-        // a niri that is too old doesn't change under a running instance
-        if matches!(cause, Error::NotSupported { .. }) {
-            return std::future::pending().await;
-        }
-        match atria_core::wait_for_socket(socket).await {
-            Ok(()) => Ok(()),
-            // the socket's name holds the instance's process: its directory never comes back
-            Err(atria_core::FileWatchError::Missing { .. }) => std::future::pending().await,
-            Err(source) => Err(Error::Watch {
-                path: socket.clone(),
-                source,
-            }),
+    fn retry_when(config: &NiriConfig, cause: &Error) -> RetryWhen {
+        match &config.socket {
+            Some(socket) if !matches!(cause, Error::NotSupported { .. }) => {
+                RetryWhen::socket(socket)
+            }
+            _ => RetryWhen::never(),
         }
     }
+}
 
-    #[action]
+impl Niri {
     async fn set_overview_open(
         &mut self,
         SetOverviewOpen { open }: SetOverviewOpen,
@@ -196,7 +204,6 @@ impl Niri {
     }
 
     /// Runs an action given as JSON, the form niri's IPC takes.
-    #[action]
     async fn action(&mut self, Action { json }: Action) -> Result<(), Error> {
         let Some(request) = command::config_action(&json) else {
             warn!(action = json, "a niri action is one JSON object");
@@ -205,43 +212,34 @@ impl Niri {
         self.send(&request).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate(&mut self, action: Activate) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn close(&mut self, action: Close) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn activate_workspace(&mut self, action: ActivateWorkspace) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn move_to_workspace(&mut self, action: MoveToWorkspace) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_floating(&mut self, action: SetFloating) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_fullscreen(&mut self, action: SetFullscreen) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
 
-    #[action(global = CompositorView)]
     async fn set_keyboard_layout(&mut self, action: SetKeyboardLayout) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
-}
 
-impl Niri {
     /// A window reads the windows: they are published from now on.
     fn follow_windows(&mut self, ctx: &mut Ctx<Self>) {
         self.followed = true;
@@ -357,8 +355,6 @@ async fn read_outputs(
 
 #[cfg(test)]
 mod tests {
-    use atria_core::actor::{Actor as _, Demand};
-    use atria_core::definition::PropertyId;
     use tokio::net::UnixStream;
 
     use super::*;
@@ -375,35 +371,32 @@ mod tests {
         }
     }
 
-    fn reading(properties: &[PropertyId]) -> DemandOf<Niri> {
-        let mut demand = Demand::default();
-        for property in properties {
-            demand = demand.read(*property);
-        }
-        demand
-    }
-
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand() {
+    async fn work_is_a_table_of_needs() {
         let niri = idle();
         let events = "events".to_owned();
         let windows = "windows[()](held, ())".to_owned();
         let cases = [
             // the events follow the backend: the same with nothing read, asked or placed
-            (reading(&[]), vec![events.clone()]),
+            (Needs::default(), vec![events.clone()]),
             (
-                reading(&[CompositorView::WINDOWS]),
+                Needs::default().read(CompositorView::WINDOWS),
                 vec![events.clone(), windows.clone()],
             ),
             // the workspace rows hold nothing of the windows
-            (reading(&[CompositorView::WORKSPACES]), vec![events.clone()]),
             (
-                reading(&[CompositorView::WINDOWS, CompositorView::WORKSPACES]),
+                Needs::default().read(CompositorView::WORKSPACES),
+                vec![events.clone()],
+            ),
+            (
+                Needs::default()
+                    .read(CompositorView::WINDOWS)
+                    .read(CompositorView::WORKSPACES),
                 vec![events, windows],
             ),
         ];
-        for (demand, expected) in cases {
-            assert_eq!(niri.work_for(&demand).described(), expected);
+        for (needs, expected) in cases {
+            assert_eq!(niri.work(&needs).described(), expected);
         }
     }
 }

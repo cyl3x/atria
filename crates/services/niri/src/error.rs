@@ -62,15 +62,6 @@ pub enum Error {
         /// The version niri reports.
         version: String,
     },
-    /// The directory of niri's socket can't be watched for the socket to return.
-    #[error("watching for niri's socket at {path}")]
-    Watch {
-        /// The socket path the service was created with.
-        path: PathBuf,
-        /// Why watching failed.
-        #[source]
-        source: atria_core::FileWatchError,
-    },
 }
 
 impl Recover for Error {
@@ -87,8 +78,7 @@ impl Recover for Error {
             | Self::Timeout { .. }
             | Self::Closed
             | Self::Parse { .. }
-            | Self::Refused { .. }
-            | Self::Watch { .. } => Recovery::Retry,
+            | Self::Refused { .. } => Recovery::Retry,
         }
     }
 
