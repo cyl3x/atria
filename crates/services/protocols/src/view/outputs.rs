@@ -295,3 +295,25 @@ impl SetAdaptiveSync {
         (self.output_id, OutputChange::AdaptiveSync(self.enabled))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fractional_position_is_staged_at_the_nearest_whole_pixel() {
+        let staged = SetPosition {
+            output_id: OutputId("DP-1".into()),
+            x: Length(100.6),
+            y: Length(-0.4),
+        }
+        .staged();
+        assert_eq!(
+            staged,
+            (
+                OutputId("DP-1".into()),
+                OutputChange::Position { x: 101, y: 0 }
+            )
+        );
+    }
+}
