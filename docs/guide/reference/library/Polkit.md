@@ -2,17 +2,18 @@
 
 A global of the `@atria` library, declared in `polkit.slint`.
 
-The session's Polkit authentication agent: polkit asks to authorize an action, the user answers
-PAM's questions here, and polkit's own helper checks the answers. The shell is the session's
-agent only while a `Logic` window places `PolkitAgent {}`; without one another agent
-(polkit-gnome) may serve the session. Requests are answered one at a time; show the dialog while
-`Polkit.has-request`, which reads the request from `Polkit.request`.
+The session's authentication agent: polkit asks to authorize an action, and the user answers
+PAM's questions in the config's dialog.
 
-`request` is meaningful while `has-request`. The helper that asks PAM starts once a window that
-shows the global has presented a frame on an output, so `request.phase` is `starting` while the
-dialog is out of sight, an output that is off included; a dialog needs nothing for it. A request
-that no window shows within five seconds is cancelled. Show the request's `details` (the program
-and command line of a `pkexec`) next to the `message`, since the user decides on them.
+The shell is the session's agent only while a `Logic` window places `PolkitAgent {}`; without
+one another agent (polkit-gnome) may serve the session. Requests are answered one at a time:
+show the dialog while `Polkit.has-request`, from `Polkit.request`.
+
+PAM is asked once a window that shows the global has presented a frame on an output, so
+`request.phase` is `starting` while the dialog is out of sight, an output that is off included.
+A request that no window shows within five seconds is cancelled. Show the request's `details`
+(the program and command line of a `pkexec`) next to the `message`, since the user decides on
+them.
 
 ## Properties
 
@@ -34,7 +35,7 @@ and command line of a `pkexec`) next to the `message`, since the user decides on
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback answer(request-id: string, text: string)` | command | Answers `prompt` of the request `request-id` names. Its attempt (`answer-attempt(request-id)`) is `busy` while PAM checks, then `done` once PAM accepted, or `failed`: `wrong-secret` for a refusal, `ended` where the helper gave up, `not-found` for another request than the one being answered, `not-allowed` unless its `phase` is `prompt`, `invalid` for an answer with a line break or over 510 bytes. The text isn't kept, logged, or put in any state: clear the field that held it. |
+| `callback answer(request-id: string, text: string)` | command | Answers `prompt` of the request `request-id` names. The text isn't kept, logged, or put in any state: clear the field that held it.<br><br>Its attempt (`answer-attempt(request-id)`) is `busy` while PAM checks and `done` once PAM accepted. Otherwise it is `failed` with a `PolkitFailureReason`; `failed` itself says the request moved on, because another identity was picked or the session was locked. |
 | `callback select-identity(request-id: string, identity-id: string)` | command | Authenticates the request `request-id` names as another of the `identities`, starting over; does nothing for a user that isn't one, or for another request. |
 | `callback cancel(request-id: string)` | command | Cancels the request `request-id` names, if it is the one being answered: polkit learns that the user refused. |
 

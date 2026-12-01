@@ -10,8 +10,8 @@ import { PinentryFailureReason } from "@atria/pinentry.slint";
 
 ## Values
 
-- `failed`: It didn't work, and the service doesn't say why: the pinentry program left before the answer reached it.
-- `unavailable`: The service isn't running, or stopped listening while the answer was under way.
+- `failed`: It didn't work, and the service doesn't say why: the pinentry program left before the answer reached it, or the shell stopped listening for it.
+- `unavailable`: The service isn't running, or went away while the answer was under way.
 - `not-found`: The request isn't the one being asked: gpg-agent replaced or ended it.
 - `not-allowed`: The call is refused: it isn't allowed now, or the service has no permission.
 - `timed-out`: It didn't end in time.

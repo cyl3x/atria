@@ -86,9 +86,9 @@ export struct PinentryRequest {
 /// Why an answer failed: what `Pinentry.answer-attempt` says when it has failed.
 export enum PinentryFailureReason {
     /// It didn't work, and the service doesn't say why: the pinentry program left before the answer
-    /// reached it.
+    /// reached it, or the shell stopped listening for it.
     failed,
-    /// The service isn't running, or stopped listening while the answer was under way.
+    /// The service isn't running, or went away while the answer was under way.
     unavailable,
     /// The request isn't the one being asked: gpg-agent replaced or ended it.
     not-found,
@@ -124,14 +124,13 @@ export struct PinentryAttempt {
     failure: PinentryFailure,
 }
 
-/// GnuPG's pinentry: gpg-agent asks for a passphrase or PIN, or a confirmation, and the user
-/// answers here instead of in a window of another program. The shell listens for the pinentry
-/// program only while a `Logic` window places `PinentryAgent {}`; without one, gpg-agent's pinentry
-/// program runs its fallback or refuses. Set gpg-agent's `pinentry-program` to `pinentry-atria`,
-/// the small program that forwards its questions to the shell. Show the dialog while
-/// `Pinentry.has-request`, which reads the question from `Pinentry.request`.
+/// GnuPG's pinentry: gpg-agent asks for a passphrase, a PIN or a confirmation, and the user answers
+/// in the config's dialog instead of a window of another program.
 ///
-/// `request` is meaningful while `has-request`.
+/// The shell listens for the pinentry program only while a `Logic` window places
+/// `PinentryAgent {}`; without one, gpg-agent's pinentry program runs its fallback or refuses. Set
+/// gpg-agent's `pinentry-program` to `pinentry-atria`, which forwards its questions to the shell.
+/// Show the dialog while `Pinentry.has-request`, from `Pinentry.request`.
 export global Pinentry {
     /// Whether the service runs. While it isn't, `has-request` stays false and the actions do
     /// nothing.
@@ -146,17 +145,16 @@ export global Pinentry {
     in property <int> queued;
     /// Answers a `pin` request with the passphrase, and `repeated` with what the second field holds
     /// (ignored without `has-repeat-prompt`; when they differ the request stays). The text isn't
-    /// kept, logged, or put in any state: clear the fields that held it. Each action names the
-    /// request it is for (`request-id`, the `id` of `request`) and does nothing for another: gpg
-    /// asks again after a wrong passphrase, and a request can be replaced while the user types.
+    /// kept, logged, or put in any state: clear the fields that held it.
+    ///
+    /// Each action names the request it is for (`request-id`, the `id` of `request`) and does
+    /// nothing for another: gpg asks again after a wrong passphrase, and a request can be replaced
+    /// while the user types.
     ///
     /// Its attempt (`answer-attempt(request-id)`) is `busy` once the answer went to gpg-agent,
-    /// until gpg-agent has checked it: `done` when it took the passphrase, `failed` as
-    /// `wrong-secret` when it asks again (`detail` is its words, which the new request carries as
-    /// `error` too), as `mismatch` for two different fields, as `not-found` for another request
-    /// than the one asked, as `invalid` for a request that wants no passphrase. The answered
-    /// request stays as `request` while it is busy, until gpg-agent's next command, and takes no
-    /// more actions.
+    /// until gpg-agent has checked it: `done` when it took the passphrase, else `failed` with a
+    /// `PinentryFailureReason`. The answered request stays as `request` while it is busy, until
+    /// gpg-agent's next command, and takes no more actions.
     ///
     /// A command.
     callback answer(request-id: string, secret: string, repeated: string, store: bool);

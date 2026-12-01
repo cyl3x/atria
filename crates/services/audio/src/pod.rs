@@ -1,6 +1,6 @@
 //! The SPA pods the service reads and writes: a node's `Props`, a device's `Route` and profiles,
 //! and the writes that change their volume or mute or a device's profile. What the values mean is
-//! the volume module's and the model's.
+//! the volume module's and the model's. A reader returns `None` for a pod that doesn't parse.
 
 use std::io::Cursor;
 use std::panic;

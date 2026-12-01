@@ -58,17 +58,17 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
-    /// List the handlers and windows that start hidden the shell has.
+    /// List the handlers and the windows that start hidden.
     List,
     /// Print the shell's own numbers: memory, the config's cost, windows, services, caches.
     ///
-    /// Costs little while nobody asks: the shell counts frames and updates as plain integers, and
-    /// reads `/proc` and the allocator when asked, once around each config load and around each
-    /// window it creates.
+    /// Costs little while nobody asks: frames and updates are plain integer counters. `/proc` and
+    /// the allocator are read when asked, and once around each config load and each window
+    /// creation.
     Stats,
     /// Print what each service is doing: its state and since when, restarts, the last error,
-    /// what it waits for, and whether it runs and the loaded config imports it. Answered at once from
-    /// what the shell already holds.
+    /// what it waits for, and whether it runs and the loaded config imports it. Answered at once
+    /// from what the shell already holds.
     Status,
     /// Print why the service behind a global runs or doesn't: which loaded window definitions
     /// reference the global, what each counting window reads, asks and places of it, and which
@@ -109,7 +109,7 @@ pub enum Request {
     /// List the accessible elements of a window's Slint tree. Answered only by a shell started
     /// with `ATRIA_TEST_MODE=1`.
     Elements {
-        /// The windows' layer-shell namespace; every instance of a per-output window answers.
+        /// The window's layer-shell namespace; every instance of a per-output window answers.
         namespace: String,
         /// Which elements; all of them with an accessible role when empty.
         #[serde(flatten)]
@@ -156,7 +156,7 @@ pub enum Request {
 pub struct TestEvents {
     /// The number of the latest event the shell recorded; 0 when none.
     pub last: u64,
-    /// How many events after the asked number the shell no longer holds: its ring overran.
+    /// How many events after the asked number the shell dropped: its ring overran.
     pub lost: u64,
     /// How many events of each name the shell recorded in all, the ones the ring dropped too.
     #[serde(default)]
@@ -180,10 +180,10 @@ pub struct TestEvent {
 /// The shell's answer to one [`Request`].
 ///
 /// On the wire, the variant is the `status` field: `{"status":"ok"}`,
-/// `{"status":"ok","value":"3"}`, `{"status":"ok","listing":{…}}`, `{"status":"ok","stats":{…}}`, or
-/// `{"status":"error","code":"not-found","message":"…"}`; an error may carry `hints`, short lines
-/// on what to do. A call
-/// with `wait` whose handler answers later first gets `{"status":"pending"}`.
+/// `{"status":"ok","value":"3"}`, `{"status":"ok","listing":{…}}`, `{"status":"ok","stats":{…}}`,
+/// or `{"status":"error","code":"not-found","message":"…"}`; an error may carry `hints`, short
+/// lines on what to do. A call with `wait` whose handler answers later first gets
+/// `{"status":"pending"}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum Response {
@@ -244,11 +244,11 @@ pub enum ErrorCode {
     Malformed,
     /// No handler has the name a `call` gave.
     UnknownHandler,
-    /// A `call`'s arguments don't fit the handler, or a request's selector is unusable.
+    /// The arguments of a `call` or an `action` don't fit, or a request's selector is unusable.
     BadArguments,
     /// The handler ran and failed, or a deferred call's window went away.
     HandlerFailed,
-    /// No window, namespace or element matches.
+    /// No window, namespace, element, global or action matches.
     NotFound,
     /// The request is valid and the shell won't do it now: `quit` while the session is locked.
     Refused,
@@ -312,7 +312,7 @@ pub struct Element {
     pub label: String,
     /// `accessible-id`; empty when unset.
     pub id: String,
-    /// `accessible-value`; empty when unset.
+    /// `accessible-value`; empty when unset. A password field's is one bullet for each character.
     pub value: String,
     /// `accessible-description`; empty when unset.
     pub description: String,

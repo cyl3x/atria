@@ -18,8 +18,8 @@
 //! - **The wheel:** the PS button held 0.4 s opens it (`PadState::wheel`), and nothing asks for
 //!   longer: held for seconds, it switches a PlayStation controller off. While it's open, the left
 //!   stick of the controller that opened it is published when it moved 0.02 from what was published
-//!   or came back to the centre, so a slow push adds up to a step. `close_wheel` closes it; that
-//!   controller going away does too.
+//!   or came back to the centre, so a slow push adds up to a step. `close_wheel` closes it; so do
+//!   that controller going away and a lock.
 //! - **No timer while idle:** the state machine is pure and names its next deadline: the long
 //!   press, a repeat, or the next pointer motion (120 per second, only while a stick is out in
 //!   desktop mode). Without one, a run waits on its descriptors alone.
@@ -253,8 +253,8 @@ impl Machine {
             .min()
     }
 
-    /// The session starts locking or is unlocked. A lock closes the wheel, and a PS button held
-    /// towards it opens nothing, now or after the unlock; while locked the wheel doesn't open.
+    /// The session starts locking or is unlocked. Locking closes the wheel, and a PS button held
+    /// then opens nothing, also after the unlock.
     pub(crate) fn lock(&mut self, locked: bool, now: Instant) {
         self.shared.locked = locked;
         if locked {

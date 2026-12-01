@@ -49,7 +49,7 @@ use crate::{
 pub(crate) enum Request {
     Show(Weak<LayerWindow>),
     Hide(Weak<LayerWindow>),
-    /// The content's preferred size changed.
+    /// The content's preferred size changed, or a toplevel's title or limits.
     Fit(Weak<LayerWindow>),
     /// The layer or toplevel config changed: a shown window is moved, or gets a new surface.
     Reconfigure(Weak<LayerWindow>),
@@ -128,8 +128,9 @@ pub enum InputEvent<'a> {
     PointerMoved,
 }
 
-/// A window's input hook: it gets the Slint window the event is for (a popup of the hooked window
-/// for events in the popup) and says whether it took the event, which then never reaches Slint.
+/// A window's input hook, set with [`Handle::set_input_hook`](crate::Handle::set_input_hook): it
+/// gets the Slint window the event is for (a popup of the hooked window for events in the popup)
+/// and says whether it took the event, which then never reaches Slint.
 pub type InputHook = dyn Fn(&slint::Window, InputEvent<'_>) -> bool;
 
 /// Told whether the window has the keyboard.
@@ -321,7 +322,7 @@ impl Popup {
 
 impl LayerWindow {
     /// Where a popup is in the layer surface or toplevel it hangs from, through the popups it is
-    /// nested in, with that window; `None` for a window that isn't a popup.
+    /// nested in, with that window; `None` for a window that isn't a popup or whose parent is gone.
     pub(crate) fn popup_origin_in_root(self: &Rc<Self>) -> Option<((i32, i32), Rc<Self>)> {
         let popup = self.popup.as_ref()?;
         let (x, y) = popup.origin();

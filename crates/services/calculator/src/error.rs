@@ -8,7 +8,8 @@ use atria_core::{ProcessError, Recover, Recovery, UnavailableReason};
 /// helper starts again.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The helper can't be started.
+    /// The helper can't be started. A program that isn't there or isn't executable makes the
+    /// service unavailable; any other failure is retried.
     #[error("starting the calculator's helper")]
     Start(#[source] ProcessError),
 }

@@ -2,10 +2,11 @@
 
 A component of the `@atria` library, declared in `gamma.slint`.
 
-Tints every output without a tint of its own while it exists, also while every bar is hidden (a
-dimmed screen must not light up behind a fullscreen window), and puts the tint all outputs had
-back when it goes: the one `set-all` gave, or none. Elements that disagree give the warmest and
-dimmest of their values.
+Tints every output without a tint of its own while it exists.
+
+It holds also while every bar is hidden: a dimmed screen must not light up behind a fullscreen
+window. When it goes, the tint all outputs had comes back: the one `set-all` gave, or none.
+Elements that disagree give the warmest and dimmest of their values.
 
 It acts while it exists in a counting window. Elements in several windows are joined per
 parameter.

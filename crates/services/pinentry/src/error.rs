@@ -2,7 +2,8 @@ use std::{io, path::PathBuf};
 
 use atria_core::{Recover, Recovery, UnavailableReason};
 
-/// Errors of atria-pinentry.
+/// Errors of atria-pinentry. [`NoRuntimeDir`](Error::NoRuntimeDir) makes the service unavailable
+/// (not configured); the others are retried.
 ///
 /// A request the user cancels, or one nobody shows, isn't one: gpg-agent is told it was cancelled.
 #[derive(Debug, thiserror::Error)]

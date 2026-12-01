@@ -2,19 +2,10 @@
 //! into it. One `zwp_input_method_v2` per seat, bound while a window wants it, the policy allows
 //! it, and (for the touch policy) the seat has a touch device.
 //!
-//! # Notes
-//!
-//! - **Passive.** The shell never grabs the keyboard through the input method, so keys keep going
-//!   to the client as before; the object only learns of the focused field and writes text.
-//! - **Only clients that enable text input are seen.** The compositor relays `zwp_text_input_v3`:
-//!   a client that never enables it (Xwayland, most terminals) is never active, and the shell's own
-//!   windows don't enable it either, so they are typed into with `Keyboard`.
-//! - **State is applied at `done`.** `activate`, `deactivate`, `surrounding_text` and
-//!   `content_type` are double buffered; `commit` carries the number of `done` events seen.
-//! - **Secrets stay out.** A password or PIN purpose, and a hint of hidden or sensitive text, give
-//!   no surrounding text.
-//! - **One input method per seat.** The compositor tells a second one `unavailable`; it stays
-//!   unavailable until the next connection.
+//! The shell never grabs the keyboard through the input method, so keys keep going to the client
+//! as before; the object only learns of the focused field and writes text. The compositor tells a
+//! second input method on the seat `unavailable`, and the binding stays `Taken` until nothing
+//! wants the input method any more.
 
 use tracing::{debug, warn};
 use wayland_client::{Connection, Dispatch, QueueHandle};

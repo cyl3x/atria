@@ -30,8 +30,8 @@ desktop may have profiles but no battery, a laptop with TLP a battery but no pro
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set-profile(profile: string)` | setter | Makes a profile of `profiles` the one in effect. |
-| `callback lease-profile(profile: string, duration: duration)` | command | Holds a profile of `profiles` for the duration, or until `release-profile` for 0. When the lease ends, the profile found when it began comes back, unless the profile is another one by then: a change by anyone else, `set-profile` included, ends the lease and wins. Taking a lease over a lease keeps the first one's profile to go back to. The lease survives a restart of the shell, which resumes it. |
+| `callback set-profile(profile: string)` | setter | Makes `profile`, one of `profiles`, the one in effect. A name the daemon doesn't offer is dropped. |
+| `callback lease-profile(profile: string, duration: duration)` | command | Holds `profile`, one of `profiles`, for `duration`, or until `release-profile` when it is 0. When the lease ends, the profile found when it began comes back, unless the profile is another one by then: a change by anyone else, `set-profile` included, ends the lease and wins. A lease taken over a lease goes back to the first one's profile. The lease survives a restart of the shell, which resumes it. |
 | `callback release-profile()` | command | Ends the lease now; does nothing without one. |
 
 ## Events
@@ -40,7 +40,7 @@ A window gets an event by declaring its handler as a public callback.
 
 | Handler | When |
 |---|---|
-| `power-battery-low(level: float)` | The computer's battery is discharging and its charge is below one of the levels the windows place a `PowerBatteryAlert` with: the lowest level it is below, once. It is sent when the charge falls below a level, and also when the battery is already below one at the first reading after the service starts or when a level is first wanted. A level is armed again when the battery charges or rises 2 percentage points above it. |
+| `power-battery-low(level: float)` | The computer's battery is discharging and its charge is below one of the levels of a `PowerBatteryAlert`: `level` is the lowest it is below, as in `PowerBatteryAlert.levels`. It is sent once per crossing, and also when the battery is already below a level at the first reading or when the level is first wanted. A level is armed again when the battery charges or rises 2 percentage points above it. |
 
 ## Use
 

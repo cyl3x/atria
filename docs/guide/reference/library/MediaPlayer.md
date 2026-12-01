@@ -26,4 +26,4 @@ import { MediaPlayer } from "@atria/media.slint";
 | `rate` | `float` | How fast it plays, 1 at normal speed. |
 | `can` | [`MediaCapabilities`](MediaCapabilities.md) | What it can be told to do. |
 | `track` | [`MediaTrack`](MediaTrack.md) | The track it is on. |
-| `reports-position` | `bool` | Whether it reports where in the track it is: `Media.position-of(id)` has an answer. It doesn't while the player plays no track or doesn't say. |
+| `reports-position` | `bool` | Whether it reports where it is in its track; `Media.position-of(id)` is 0 while it doesn't. |

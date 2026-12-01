@@ -153,7 +153,8 @@ impl EglContext {
         };
         // SAFETY: the three names share one signature (no arguments, a GLenum back). EGL may
         // return a stub that returns 0 for a name the driver lacks, which reads as "no reset".
-        // The call needs the current context `lost` just made current.
+        // The call needs a current context: `lost` has just made it current, and a swap has it
+        // current already.
         let function: extern "system" fn() -> u32 = unsafe { mem::transmute(function) };
         function()
     }
@@ -222,7 +223,7 @@ impl EglContext {
             return 0;
         };
         // SAFETY: glIsProgram takes a GLuint and returns a GLboolean (an unsigned byte) in every
-        // GL and GLES version.
+        // GL and GLES version. The context is current from the `make_current` above.
         let is_program: extern "system" fn(u32) -> u8 = unsafe { mem::transmute(function) };
         (1..=SEARCHED).filter(|name| is_program(*name) != 0).count()
     }

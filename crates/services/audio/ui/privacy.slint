@@ -21,8 +21,7 @@ export enum PrivacyKind {
 
 /// An application using a microphone, a camera or a screen capture.
 export struct PrivacyUse {
-    /// The capture stream's node, as a string: it stays while the stream exists, and is the `id` of
-    /// the `AudioStream` of a microphone capture.
+    /// The capture stream's PipeWire node id, as a string; it stays while the stream exists.
     id: string,
     /// What is captured.
     kind: PrivacyKind,
@@ -35,9 +34,9 @@ export struct PrivacyUse {
     app-id: string,
     /// The source's description, such as `Built-in Microphone`; empty for a screen.
     device: string,
-    /// When the capture began, as seconds since the Unix epoch (as `Clock.now`): the moment the
-    /// service first saw the stream linked, which for a capture already running when the service
-    /// started, or restarted, is that start.
+    /// When the capture began, as seconds since the Unix epoch (as `Clock.now`): when the service
+    /// first saw the stream linked. A capture already running when the service starts or restarts
+    /// began then.
     start: float,
 }
 

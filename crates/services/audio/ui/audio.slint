@@ -16,7 +16,7 @@ export enum AudioDirection {
     input,
 }
 
-/// What a sink or source is, from its form factor and icon (`kind.rs` has the mapping).
+/// What a sink or source is, from its form factor and icon.
 export enum AudioDeviceKind {
     /// Speakers, built in or not: an output of form factor `internal`, `speaker`, `hifi`, `car`,
     /// `portable` or `computer`.
@@ -26,7 +26,7 @@ export enum AudioDeviceKind {
     /// Headphones with a microphone, input and output of one device: form factor `headset`,
     /// `hands-free` or `handset`.
     headset,
-    /// An `HDMI` or `DisplayPort` output: form factor `tv`, or an icon that names one.
+    /// An `HDMI` or `DisplayPort` device: form factor `tv`, or an icon that names one.
     hdmi,
     /// A microphone: an input of form factor `microphone` or `webcam`, or of `internal`, `speaker`,
     /// `hifi`, `car`, `portable` or `computer`.
@@ -86,13 +86,9 @@ export struct AudioDevice {
     volume: float,
     /// Whether it is muted.
     muted: bool,
-    /// What it is, from PipeWire's `device.form-factor` and `device.icon-name` and the direction:
-    /// `headphones` for `headphone`; `headset` for `headset`, `hands-free` and `handset`; `hdmi`
-    /// for `tv` or an icon naming `HDMI` or `DisplayPort`; `speaker` for an output of `internal`,
-    /// `speaker`, `hifi`, `car`, `portable` or `computer`, and `microphone` for an input of those
-    /// and of `microphone` and `webcam`. Without a form factor the icon decides (`headphone`,
-    /// `headset`, `speaker`, `microphone` in its name); `other` for the rest, and for a device that
-    /// isn't read: PipeWire tells these only of a device that is read.
+    /// What it is, from PipeWire's form factor, icon name and the direction; `other` when they say
+    /// nothing, and for a device that isn't read: PipeWire tells these only of a device that is
+    /// read.
     kind: AudioDeviceKind,
     /// How it is connected, from `device.bus`; `other` when it says nothing or for a device that
     /// isn't read.
@@ -165,36 +161,38 @@ export global Audio {
     in property <bool> has-sink;
     /// PipeWire's default output, a copy of its row of `devices`; meaningful while `has-sink`.
     in property <AudioDevice> sink;
-    /// Whether `source` is known: it is meaningful only while this is true.
+    /// Whether PipeWire names a default input that exists and whose volume is known.
     in property <bool> has-source;
-    /// PipeWire's default input, likewise; meaningful while `has-source`.
+    /// PipeWire's default input, a copy of its row of `devices`; meaningful while `has-source`.
     in property <AudioDevice> source;
     /// The applications playing, and the applications recording from a microphone or another source
     /// (not a sink's monitor); oldest first.
     ///
     /// Kept current only while a counting window reads it.
     in property <[AudioStream]> streams;
-    /// Sets the volume of a device or stream, absolute, as a fraction like `AudioDevice.volume`: 1
-    /// is 100 %, and a value above 1.5 is 1.5. The channels keep their balance. A NaN is ignored,
-    /// and so is a node that isn't known. A newer value for a node replaces one that waits.
+    /// Sets the volume of the device or stream `node-id` to `volume`, a fraction like
+    /// `AudioDevice.volume`: 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their
+    /// balance. A `volume` that isn't a number is ignored, and so is a `node-id` that isn't known.
+    /// A newer value for a node replaces one that waits.
     ///
     /// A setter on `node-id`.
     callback set-volume(node-id: string, volume: float);
-    /// Mutes or unmutes a device or stream; the volume stays. A node that isn't known is ignored. A
-    /// newer value for a node replaces one that waits.
+    /// Mutes or unmutes the device or stream `node-id`; the volume stays. A `node-id` that isn't
+    /// known is ignored. A newer value for a node replaces one that waits.
     ///
     /// A setter on `node-id`.
     callback set-muted(node-id: string, muted: bool);
-    /// Chooses a device as the default of its direction, as `wpctl set-default` does; `sink` or
-    /// `source` follows once PipeWire has made the change. Ignored for a stream and for a monitor.
+    /// Chooses the device `device-id` as the default of its direction, as `wpctl set-default` does;
+    /// `sink` or `source` follows once PipeWire has made the change. Ignored for a stream and for a
+    /// monitor.
     ///
     /// A setter.
     callback set-default(device-id: string);
-    /// Switches a device to one of its ports, such as from the speakers to the headphones, and
-    /// PipeWire's session manager remembers it, as `pavucontrol` does; `ports` follows once
-    /// PipeWire has made the change. The port keeps the volume and mute it has. A device or port
-    /// that isn't listed, the port in use, an unplugged port, and a device whose ports are read
-    /// again are ignored.
+    /// Switches the device `device-id` to its port `port-id`, such as from the speakers to the
+    /// headphones, and PipeWire's session manager remembers it, as `pavucontrol` does; `ports`
+    /// follows once PipeWire has made the change. The port keeps the volume and mute it has. A
+    /// device or port that isn't listed, the port in use, an unplugged port, and a device whose
+    /// ports are read again are ignored.
     ///
     /// A setter on `device-id`.
     callback set-port(device-id: string, port-id: string);

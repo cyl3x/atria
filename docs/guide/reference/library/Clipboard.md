@@ -18,16 +18,16 @@ placed.
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
 | `has-selection` | `in` | `bool` | Whether something is selected. |
 | `selection` | `in` | [`ClipboardSelection`](ClipboardSelection.md) | The selection; meaningful while `has-selection`.<br><br>Kept current only while a counting window reads it. |
-| `history` | `in` | \[[`ClipboardEntry`](ClipboardEntry.md)\] | The history, newest copy first: text up to the quota, other entries as their formats and size. A copy that is in the history already moves to the front. |
+| `history` | `in` | \[[`ClipboardEntry`](ClipboardEntry.md)\] | The history, newest copy first: every pinned entry, unpinned text within the quota and at most 500 entries, and other unpinned entries as their formats and size, at most 100. A copy that is in the history already moves to the front. |
 
 ## Actions
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback set-text(text: string)` | setter | Makes the text the selection. Needs no read of the clipboard: the service opens what it needs for the write, and serves the text until another client copies something (only the one selection the shell set is kept, in memory).<br><br>Does nothing, and logs a warning, while `available` is false. |
-| `callback copy(entry-id: int)` | command | Makes a history entry's text the selection, served as `set-text`'s. Does nothing for an entry that isn't `text`. |
-| `callback set-pinned(entry-id: int, pinned: bool)` | setter on `entry-id` | Pins or unpins a history entry. |
-| `callback remove(entry-id: int)` | command | Drops a history entry, pinned or not. |
+| `callback set-text(text: string)` | setter | Makes `text` the selection.<br><br>It needs no read of the clipboard: the service opens what it needs for the write, and serves the text until another client copies something (only the one selection the shell set is kept, in memory).<br><br>Does nothing, and logs a warning, while `available` is false. |
+| `callback copy(entry-id: int)` | command | Makes the text of the history entry `entry-id` the selection, served as `set-text`'s. Does nothing for an entry that isn't `text`. |
+| `callback set-pinned(entry-id: int, pinned: bool)` | setter on `entry-id` | Pins or unpins the history entry `entry-id`. |
+| `callback remove(entry-id: int)` | command | Drops the history entry `entry-id`, pinned or not. |
 | `callback clear-history()` | command | Drops the unpinned history entries. |
 
 ## Use

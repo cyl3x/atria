@@ -14,8 +14,7 @@ use crate::{MediaState, PlayerName};
 #[derive(Debug, Clone, Default, PartialEq, Shape)]
 #[shape(name = "MediaTrack")]
 pub struct MediaTrackRow {
-    /// What `Media.set-position` takes to know the track; empty without a track, an object path
-    /// never being empty.
+    /// The track's id, which `Media.set-position` takes; empty without a track.
     pub id: String,
     /// The track's title.
     pub title: String,
@@ -68,8 +67,8 @@ pub struct MediaPlayerRow {
     pub can: Capabilities,
     /// The track it is on.
     pub track: MediaTrackRow,
-    /// Whether it reports where in the track it is: `Media.position-of(id)` has an answer. It
-    /// doesn't while the player plays no track or doesn't say.
+    /// Whether it reports where it is in its track; `Media.position-of(id)` is 0 while it
+    /// doesn't.
     pub reports_position: bool,
 }
 
@@ -77,20 +76,18 @@ pub struct MediaPlayerRow {
 /// its controls.
 ///
 /// The service follows the players while a counting window reads `players`, `active` or
-/// `position`, and not otherwise.
+/// `position`, and not otherwise. At most 32 players are followed, and 4 per connection.
 ///
-/// The position without a timer in the config: players don't announce their position as it moves,
-/// so the service computes where the active player is from where it last read it, and `position`
-/// is that, as of the last state: it moves once per `position-every(interval)` (a second when a
-/// window reads it and asks nothing) while some player plays, and stands still otherwise:
+/// Players don't announce their position as it moves, so the service computes where the active
+/// player is. `position` is that, as of the last state: it moves once per `position-every(interval)`
+/// (a second unless a binding asks for less) while some player plays, and stands still otherwise:
 ///
 /// ```slint
 /// Text { text: round(Media.position / 1s) + " s"; }
 /// ```
 ///
-/// A bar shows `Media.active` while `Media.has-active`: the player that started playing last,
-/// else the paused one that played last. Stopped players and playerctld's mirror don't count; the
-/// others are in `players`. At most 32 players are followed, and 4 per connection.
+/// A bar shows `Media.active` while `Media.has-active`. Stopped players and playerctld's mirror
+/// don't count; the others are in `players`.
 ///
 /// Album art is `track.art`, loaded off the UI thread from the local file `track.art-url` names;
 /// remote covers (`https://`) aren't loaded.
@@ -107,9 +104,8 @@ pub struct MediaView {
     /// never seen playing in the order they appeared. Rows are keyed by `id`.
     #[view(key = id, watched)]
     pub players: Vec<MediaPlayerRow>,
-    /// The first of `players`: the one a bar shows, the one playing that started last, else the
-    /// paused one that played last; none when nothing plays or is paused. Meaningful while
-    /// `has-active`.
+    /// The player a bar shows: the first of `players` that is playing, else the first that is
+    /// paused. Meaningful while `has-active`, which it isn't when nothing plays or is paused.
     #[view(
         watched,
         has_doc = "Whether `active` is known: it is meaningful only while this is true."
@@ -201,11 +197,11 @@ fn track(player: &Player, images: &MediaImages) -> MediaTrackRow {
     }
 }
 
-/// Where in its track the player `player-id` names is now, the `id` of a `Media.players` row: its
-/// position as read, moved on at its rate while it plays, at most the track's length. 0 for a
-/// player that is stopped or the service doesn't know. The service answers at every whole second
-/// of the wall clock while a binding asks, and not at all otherwise; `Media.position` is the active
-/// player's.
+/// Where in its track the player `player-id` is, the `id` of a `Media.players` row; at most the
+/// track's length. 0 for a stopped or unknown player.
+///
+/// The service answers once per second while a binding asks, and not otherwise. `Media.position`
+/// is the active player's.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = Duration)]
 pub struct PositionOf {
@@ -232,9 +228,9 @@ impl Shape for SeekOffset {
     }
 }
 
-/// Sets whether the player plays, is paused or is stopped: it plays, pauses or stops to reach
-/// `status`, and does nothing when it is there. A player that can't reach the status, as one that
-/// can't pause, is left as it is and a `warn` line says so.
+/// Plays, pauses or stops the player `player-id`, the `id` of a `Media.players` row, to reach
+/// `status`; does nothing when it is there. A player that can't reach the status, as one that
+/// can't pause, is left as it is and the failure is logged.
 #[derive(Debug, Action)]
 #[action(setter, target = player_id)]
 pub struct SetStatus {
@@ -244,7 +240,7 @@ pub struct SetStatus {
     pub status: PlaybackStatus,
 }
 
-/// Skips to the next track.
+/// Skips the player `player-id` to the next track.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Next {
@@ -252,7 +248,7 @@ pub struct Next {
     pub player_id: String,
 }
 
-/// Goes back to the previous track.
+/// Takes the player `player-id` back to the previous track.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Previous {
@@ -260,8 +256,8 @@ pub struct Previous {
     pub player_id: String,
 }
 
-/// Jumps to a position in the track with this id (`track.id`); ignored once the player has moved
-/// on to another track.
+/// Jumps the player `player-id` to `position` in the track `track-id`, its `track.id` (empty for
+/// none); ignored once the player has moved on to another track.
 #[derive(Debug, Action)]
 #[action(setter, target = player_id)]
 pub struct SetPosition {
@@ -273,7 +269,7 @@ pub struct SetPosition {
     pub position: Duration,
 }
 
-/// Jumps forward by a positive offset, back by a negative one.
+/// Jumps the player `player-id` forward by `offset`, back when it is negative.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Seek {
@@ -283,7 +279,7 @@ pub struct Seek {
     pub offset: SeekOffset,
 }
 
-/// Sets the player's own volume, 0 silent and 1 full.
+/// Sets the volume of the player `player-id`, 0 silent and 1 full; below 0 is 0.
 #[derive(Debug, Action)]
 #[action(setter, target = player_id)]
 pub struct SetVolume {
@@ -293,7 +289,7 @@ pub struct SetVolume {
     pub volume: f64,
 }
 
-/// Sets how the player repeats.
+/// Sets how the player `player-id` repeats.
 #[derive(Debug, Action)]
 #[action(setter, target = player_id)]
 pub struct SetLoopStatus {
@@ -303,7 +299,7 @@ pub struct SetLoopStatus {
     pub loop_status: LoopStatus,
 }
 
-/// Turns shuffle on or off.
+/// Turns shuffle of the player `player-id` on or off.
 #[derive(Debug, Action)]
 #[action(setter, target = player_id)]
 pub struct SetShuffle {
@@ -313,7 +309,7 @@ pub struct SetShuffle {
     pub shuffle: bool,
 }
 
-/// Brings the player's window to the front.
+/// Brings the window of the player `player-id` to the front.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Raise {

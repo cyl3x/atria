@@ -38,8 +38,8 @@ impl Project<IconsState> for ImagesView {
 }
 
 /// An icon by name from the theme named `theme` (empty for GTK's), at `size` logical pixels,
-/// decoded at the pixels of the window that shows it; empty while it loads, and when there's
-/// none. A path or URL is no icon name: files are `Images`'s.
+/// decoded at the pixels of the window that shows it; empty when there's none. A path or URL is no
+/// icon name: files are `Images`'s.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct ThemedIcon {
@@ -49,16 +49,14 @@ pub struct ThemedIcon {
     pub theme: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
 
 /// An icon from the desktop's icon theme by name (`firefox`, `audio-volume-high-symbolic`), at
-/// `size` logical pixels, decoded at the pixels of the window that shows it; empty while it loads,
-/// and when there's none. A path or URL is no icon name: files are `Images`'s.
-/// `Icons.icon(name, 16px)`.
+/// `size` logical pixels, decoded at the pixels of the window that shows it; empty when there's
+/// none. A path or URL is no icon name: files are `Images`'s. `Icons.icon(name, 16px)`.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct Icon {
@@ -66,19 +64,20 @@ pub struct Icon {
     pub name: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
 
 /// An application's icon from its id, such as a window's `app-id`, a notification's
-/// `desktop-entry` or an application entry's `id` (`firefox.desktop`), at `size` logical
-/// pixels, decoded at the pixels of the window that shows it: the `Icon` of its desktop entry (named after the id, also in lower
-/// case, else the one whose `StartupWMClass` is the id; an entry in a subdirectory has the id of
-/// its path with `/` turned into `-`), a theme name or a picture's path, else the id as an icon
-/// name; empty while it loads, and when there's none. `Icons.app-icon(window.app-id, 16pt)`,
-/// `Icons.app-icon(entry.id, 24px)`.
+/// `desktop-entry` or an application entry's `id` (`firefox.desktop`), at `size` logical pixels,
+/// decoded at the pixels of the window that shows it; empty when there's none.
+/// `Icons.app-icon(window.app-id, 16pt)`, `Icons.app-icon(entry.id, 24px)`.
+///
+/// The icon is the `Icon` of the id's desktop entry, a theme name or a picture's path: the entry
+/// named after the id (also in lower case), else the one whose `StartupWMClass` is the id in any
+/// case. An entry in a subdirectory has the id of its path with `/` turned into `-`. Without an
+/// entry, the id is an icon name.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct AppIcon {
@@ -86,16 +85,15 @@ pub struct AppIcon {
     pub app_id: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
 
 /// The icon a notification shows when it has no picture of its own: its `image-icon`, else its
 /// `icon`, else the icon of its `desktop-entry` as `app-icon` finds it, taking the next while one
-/// has none; empty while it loads, and when there's none. A picture the notification carries as
-/// pixels is its `image`, which the config shows first:
+/// has none; empty when there's none. A picture the notification carries as pixels is its
+/// `image`, which the config shows first:
 /// `item.image.width > 0 ? item.image : Icons.notification-icon(item.image-icon, item.icon,
 /// item.desktop-entry, 40pt)`.
 #[derive(Debug, Clone, PartialEq, Query)]
@@ -109,8 +107,7 @@ pub struct NotificationIcon {
     pub desktop_entry: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
@@ -127,8 +124,7 @@ pub struct ThemedAppIcon {
     pub theme: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
@@ -150,15 +146,14 @@ pub struct ThemedNotificationIcon {
     pub theme: String,
     /// The size in logical pixels.
     pub size: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are `size` times
-    /// it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
 
 /// The picture at `path` scaled to cover a box of `width` by `height`, its centre kept, for
-/// wallpapers. Empty while it loads, and when there's none (no such file, not a PNG or JPEG, too
-/// large to decode, a URL or relative path, or a size that is not between 1 and 16384).
+/// wallpapers. Empty when there's none (no such file, not a PNG or JPEG, too large to decode, a URL
+/// or relative path, or a size that is not between 1 and 16384).
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct Cover {
@@ -168,15 +163,14 @@ pub struct Cover {
     pub width: Length,
     /// The box's height.
     pub height: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are the box
-    /// times it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }
 
 /// The picture at `path` scaled down to fit inside a box of `width` by `height`, its aspect kept;
-/// a picture that fits already stays as it is. For avatars and album art. Empty while it loads,
-/// and when there's none, as `cover`.
+/// a picture that fits already stays as it is. For avatars and album art. Empty when there's
+/// none, as `cover`.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct Contain {
@@ -186,8 +180,7 @@ pub struct Contain {
     pub width: Length,
     /// The box's height.
     pub height: Length,
-    /// The scale of the window that asks, which the runtime fills in: the pixels are the box
-    /// times it.
+    /// The scale of the window that asks, which the runtime fills in.
     #[query(window_scale)]
     pub window_scale: f32,
 }

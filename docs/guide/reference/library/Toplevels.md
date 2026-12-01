@@ -17,9 +17,9 @@ The windows the compositor lists, on any compositor with `ext-foreign-toplevel-l
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback activate(toplevel-id: string)` | command | Gives the window the keyboard focus, and shows it if it is minimized. Does nothing for a window that isn't `controllable`. |
-| `callback close(toplevel-id: string)` | command | Asks the window to close. Does nothing for a window that isn't `controllable`. |
-| `callback set-minimized(toplevel-id: string, minimized: bool)` | setter on `toplevel-id` | Minimizes the window, or restores it. Does nothing for a window that isn't `controllable`. |
+| `callback activate(toplevel-id: string)` | command | Gives the window `toplevel-id` the keyboard focus, and shows it if it is minimized. Does nothing for a window that isn't `controllable`. |
+| `callback close(toplevel-id: string)` | command | Asks the window `toplevel-id` to close. Does nothing for a window that isn't `controllable`. |
+| `callback set-minimized(toplevel-id: string, minimized: bool)` | setter on `toplevel-id` | Minimizes the window `toplevel-id`, or restores it. Does nothing for a window that isn't `controllable`. |
 
 ## Use
 

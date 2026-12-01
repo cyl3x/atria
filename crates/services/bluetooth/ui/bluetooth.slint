@@ -68,7 +68,7 @@ export struct BluetoothDevice {
     address: string,
     /// What to show: the user's name for it, its own name, or its address.
     alias: string,
-    /// Whether `name` is known: it is meaningful only while this is true.
+    /// Whether the device gave itself a name; `name` is meaningful only then.
     has-name: bool,
     /// The name it gives itself; meaningful while `has-name`, else its alias is only its address.
     name: string,
@@ -84,12 +84,12 @@ export struct BluetoothDevice {
     connected: bool,
     /// Whether its connections are refused.
     blocked: bool,
-    /// Whether `battery` is known: it is meaningful only while this is true.
+    /// Whether the device reports a charge; `battery` is meaningful only then.
     has-battery: bool,
     /// Its battery's charge, 0 to 1, while it's connected and reports one; meaningful while
     /// `has-battery`.
     battery: float,
-    /// Whether `rssi` is known: it is meaningful only while this is true.
+    /// Whether discovery hears the device now; `rssi` is meaningful only then.
     has-rssi: bool,
     /// Its signal strength in dBm, such as -60, while discovering; meaningful while `has-rssi`.
     rssi: int,
@@ -191,10 +191,9 @@ export struct BluetoothAttempt {
 /// radio is blocked.
 ///
 /// Discovery, finding devices to pair, takes airtime from Bluetooth audio: it runs on every adapter
-/// that's on while a counting window places `BluetoothDiscovery {}`, such as a panel that lists the
-/// devices: placed in the panel, it runs while the panel is shown. Without one, the adapters,
-/// devices and radio blocks are followed only while a counting window reads them, and nothing
-/// discovers.
+/// that's on while a counting window places `BluetoothDiscovery {}`, such as the panel that lists
+/// the devices. Without one, the adapters, devices and radio blocks are followed only while a
+/// counting window reads them, and nothing discovers.
 ///
 /// Pairing may ask the user something, which the shell can answer only while a `Logic` window
 /// places `BluetoothPairingAgent {}`: `Bluetooth.request` while `has-request`, answered with
@@ -209,7 +208,7 @@ export global Bluetooth {
     ///
     /// Kept current only while a counting window reads it.
     in property <[BluetoothAdapter]> adapters;
-    /// Whether `adapter` is known: it is meaningful only while this is true.
+    /// Whether there is an adapter; `adapter` is meaningful only then.
     in property <bool> has-adapter;
     /// The first of `adapters`, powered or not: the one to show; meaningful while `has-adapter`.
     ///
@@ -224,81 +223,80 @@ export global Bluetooth {
     ///
     /// Kept current only while a counting window reads it.
     in property <bool> discovering;
-    /// Whether `rfkill` is known: it is meaningful only while this is true.
+    /// Whether the radios' block can be read; `rfkill` is meaningful only then.
     in property <bool> has-rfkill;
     /// Whether the radios are blocked; meaningful while `has-rfkill`.
     ///
     /// Kept current only while a counting window reads it.
     in property <BluetoothRfkill> rfkill;
-    /// Whether `request` is known: it is meaningful only while this is true.
+    /// Whether pairing has a question waiting; `request` is meaningful only then.
     in property <bool> has-request;
     /// Pairing's question waiting for an answer; meaningful while `has-request`. Empty unless a
     /// `Logic` window places `BluetoothPairingAgent`.
     in property <BluetoothRequest> request;
-    /// Turns an adapter on or off; on lifts a soft rfkill block first, where it may. It does
-    /// nothing when the adapter is as asked, and a refusal (a radio that is blocked and can't be
-    /// lifted included, which `Bluetooth.rfkill` shows) is logged at `warn` with BlueZ's text; the
-    /// adapter's `powered` shows the state.
+    /// Turns the adapter `adapter-id` on or off (`powered`); on lifts a soft rfkill block first,
+    /// where it may. It does nothing when the adapter is as asked, and a refusal (a radio that is
+    /// blocked and can't be lifted included, which `Bluetooth.rfkill` shows) is logged at `warn`
+    /// with BlueZ's text; the adapter's `powered` shows the state.
     ///
     /// A setter on `adapter-id`.
     callback set-powered(adapter-id: string, powered: bool);
-    /// Makes an adapter visible to other devices, or hides it. The adapter must be on: BlueZ
-    /// refuses otherwise, which is logged at `warn` with BlueZ's text. It does nothing when the
-    /// adapter is as asked. Visibility ends by itself after BlueZ's `DiscoverableTimeout` (180
-    /// seconds unless the system says otherwise); the adapter's `discoverable` shows what BlueZ
-    /// reports.
+    /// Makes the adapter `adapter-id` visible to other devices, or hides it (`discoverable`). The
+    /// adapter must be on: BlueZ refuses otherwise, which is logged at `warn` with BlueZ's text. It
+    /// does nothing when the adapter is as asked. Visibility ends by itself after BlueZ's
+    /// `DiscoverableTimeout` (180 seconds unless the system says otherwise); the adapter's
+    /// `discoverable` shows what BlueZ reports.
     ///
     /// A setter on `adapter-id`.
     callback set-discoverable(adapter-id: string, discoverable: bool);
-    /// Pairs with a device, then trusts and connects it. Its attempt (`pair-attempt`) is `busy`
-    /// through the whole pairing, the questions of `Bluetooth.request` included, then `done`, or
-    /// `failed` with `authentication-failed` (the codes didn't match), `rejected` (the user or the
-    /// device refused), `unreachable` (the device didn't answer) or another reason. A pairing the
-    /// person cancelled ends `failed` as `cancelled`, which is not an error to show.
+    /// Pairs with the device `device-id`, then trusts and connects it. Its attempt (`pair-attempt`)
+    /// is `busy` through the whole pairing, the questions of `Bluetooth.request` included, then
+    /// `done`, or `failed` with a `BluetoothFailureReason`. A pairing the person cancelled ends
+    /// `failed` as `cancelled`, which is not an error to show.
     ///
     /// A command.
     callback pair(device-id: string);
-    /// Trusts a device, so it may connect without asking, or distrusts it.
+    /// Trusts the device `device-id`, so it may connect without asking, or distrusts it
+    /// (`trusted`).
     ///
     /// A setter on `device-id`.
     callback set-trusted(device-id: string, trusted: bool);
-    /// Renames an adapter, which BlueZ keeps across restarts. An empty alias restores the system's
-    /// name. BlueZ cuts a longer one to 247 bytes and refuses it only when the cut splits a
-    /// character, which the log shows.
+    /// Renames the adapter `adapter-id` to `alias`, which BlueZ keeps across restarts. An empty
+    /// `alias` restores the system's name. BlueZ cuts a longer one to 247 bytes and refuses it only
+    /// when the cut splits a character, which the log shows.
     ///
     /// A setter on `adapter-id`.
     callback set-alias(adapter-id: string, alias: string);
-    /// Refuses a device's connections, or accepts them again. Blocking a connected device
-    /// disconnects it.
+    /// Refuses the connections of the device `device-id`, or accepts them again (`blocked`).
+    /// Blocking a connected device disconnects it.
     ///
     /// A setter on `device-id`.
     callback set-blocked(device-id: string, blocked: bool);
-    /// Connects a paired device, or disconnects a device. A device that is as asked already is done
-    /// at once. Its attempt (`set-connected-attempt`) is `busy` while BlueZ connects or
-    /// disconnects, then `done`, or `failed` with `unreachable` (the device didn't answer) or
-    /// another reason.
+    /// Connects the paired device `device-id`, or disconnects it (`connected`). A device that is as
+    /// asked already is done at once. Its attempt (`set-connected-attempt`) is `busy` while BlueZ
+    /// connects or disconnects, then `done`, or `failed` with a `BluetoothFailureReason`.
     ///
     /// A setter on `device-id`.
     callback set-connected(device-id: string, connected: bool);
-    /// Removes a device and its pairing.
+    /// Removes the device `device-id` and its pairing.
     ///
     /// A command.
     callback forget(device-id: string);
-    /// Answers yes to pairing's question, or closes a code shown.
+    /// Answers yes to the question `request-id`, or closes a code shown.
     ///
     /// A command.
     callback accept(request-id: string);
-    /// Answers no to pairing's question, or cancels the pairing of a code shown.
+    /// Answers no to the question `request-id`, or cancels the pairing of a code shown.
     ///
     /// A command.
     callback reject(request-id: string);
-    /// Answers with the passkey the device shows, up to six digits. Anything else is ignored and
-    /// the question stays open.
+    /// Answers the question `request-id` with `passkey`, the passkey the device shows, up to six
+    /// digits. Anything else is ignored and the question stays open.
     ///
     /// A command.
     callback enter-passkey(request-id: string, passkey: string);
-    /// Answers with a PIN code of 1 to 16 ASCII characters. Anything else is ignored and the
-    /// question stays open.
+    /// Answers the question `request-id` with `pin-code`, 1 to 16 ASCII characters. Anything else
+    /// is ignored and the question stays open.
     ///
     /// A command.
     callback enter-pin-code(request-id: string, pin-code: string);

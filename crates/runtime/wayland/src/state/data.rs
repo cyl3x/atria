@@ -285,7 +285,7 @@ impl State {
         self.drag_step(step);
     }
 
-    /// Ends the reads that were not ended by their own, as `expire_transfers`.
+    /// Ends the reads whose deadline passed, as reads that gave up.
     pub(crate) fn expire_transfers(&mut self) {
         for finished in self.transfers.expire(std::time::Instant::now()) {
             self.read_finished(finished);

@@ -82,12 +82,12 @@ fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation, &'
     Ok(Invocation::Serve { fallback, kept })
 }
 
-/// Runs the program with the command line after its name, and returns its exit code: 0 when the
-/// conversation with gpg-agent ended, 1 when gpg-agent's pipe failed, the fallback couldn't be
-/// run, or an option was misused. Becomes the fallback (never returns) when it takes over.
+/// Runs the program with the command line after its name, and returns its exit code ([`USAGE`]
+/// lists them).
 ///
 /// Where no shell shows requests, `--fallback` (or [`FALLBACK_VARIABLE`]) names the program to
-/// run, with every argument but `--fallback` itself; without one, every request is refused.
+/// run, with every argument but `--fallback` itself; the process becomes it, and `run` doesn't
+/// return unless it can't be run. Without a fallback, every request is refused.
 #[must_use]
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     protect_memory();

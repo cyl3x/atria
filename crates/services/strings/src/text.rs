@@ -70,7 +70,8 @@ impl Patterns {
     }
 }
 
-/// The first group of `regex`'s first match in `text`, or the whole match without a group.
+/// The first group of `regex`'s first match in `text`, or the whole match when that group is
+/// absent; empty when nothing matches.
 pub(crate) fn capture(regex: Option<&Regex>, text: &str) -> String {
     let Some(captures) = regex.and_then(|regex| regex.captures(text)) else {
         return String::new();
@@ -90,13 +91,14 @@ pub(crate) fn split(text: &str, separator: &str) -> Vec<String> {
     text.split(separator).map(str::to_owned).collect()
 }
 
-/// `value` with `decimals` digits after the point, from 0 to 10.
+/// `value` with `decimals` digits after the point, clamped to 0 to 10.
 pub(crate) fn number(value: f64, decimals: i32) -> String {
     let decimals = usize::try_from(decimals.clamp(0, 10)).unwrap_or(0);
     format!("{value:.decimals$}")
 }
 
-/// A size for people, in binary units: whole bytes, then one decimal below 100 of a unit.
+/// A size for people in binary units: whole bytes below 1024, then one decimal below 100 of a
+/// unit and none above.
 pub(crate) fn bytes(bytes: f64) -> String {
     if bytes.abs() < 1024.0 {
         return format!("{bytes:.0} B");
@@ -117,7 +119,7 @@ pub(crate) fn bytes(bytes: f64) -> String {
     }
 }
 
-/// A duration for people, in its two largest units.
+/// A duration for people, rounded to the second: `45 s`, `12 min`, `2 h 05 min`, `3 d 4 h`.
 pub(crate) fn duration(span: Duration) -> String {
     let total = span.saturating_add(Duration::from_millis(500)).as_secs();
     let (days, hours, minutes) = (total / 86_400, total / 3_600 % 24, total / 60 % 60);

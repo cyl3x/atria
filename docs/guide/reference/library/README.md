@@ -20,7 +20,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## audio.slint
 
 - [`AudioDirection`](AudioDirection.md): Whether a node plays or records.
-- [`AudioDeviceKind`](AudioDeviceKind.md): What a sink or source is, from its form factor and icon (`kind.rs` has the mapping).
+- [`AudioDeviceKind`](AudioDeviceKind.md): What a sink or source is, from its form factor and icon.
 - [`AudioBus`](AudioBus.md): How a sink or source is connected, from `device.bus`.
 - [`AudioPort`](AudioPort.md): One of a sink's or source's ports, such as headphones or speakers: a route of its sound card that can serve it.
 - [`AudioDevice`](AudioDevice.md): A sink or source.
@@ -107,7 +107,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 - [`GammaOutput`](GammaOutput.md): One output and the tint it has.
 - [`Gamma`](Gamma.md): The colour temperature and brightness of the outputs (night light), on any compositor with `wlr-gamma-control`, from the protocols service.
-- [`GammaLease`](GammaLease.md): Tints every output without a tint of its own while it exists, also while every bar is hidden (a dimmed screen must not light up behind a fullscreen window), and puts the tint all outputs had back when it goes: the one `set-all` gave, or none.
+- [`GammaLease`](GammaLease.md): Tints every output without a tint of its own while it exists.
 
 ## greetd.slint
 
@@ -118,7 +118,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`GreetdFailureReason`](GreetdFailureReason.md): Why the conversation failed: what `Greetd.login-attempt` says when it has failed.
 - [`GreetdFailure`](GreetdFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`GreetdAttempt`](GreetdAttempt.md): How the latest call of an action on a target went.
-- [`Greetd`](Greetd.md): Logging in through greetd, for a greeter config: the users and sessions to choose from, the login as PAM asks its questions.
+- [`Greetd`](Greetd.md): Logging in through greetd, for a greeter config: the users and sessions to choose from, and the login as PAM asks its questions.
 
 ## hyprland.slint
 
@@ -247,7 +247,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PadFailure`](PadFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PadKey`](PadKey.md): A key for the shell, from the D-pad (repeated while held: after 350 ms, then every 80 ms), cross, circle, L1, and R1.
 - [`PadButton`](PadButton.md): A button named by its position on a `PlayStation` controller; the guide, start, select, and stick buttons have the same name on every controller.
-- [`Pad`](Pad.md): Game controllers, from the pad service on evdev: which are connected, the shell's wheel, and desktop mode's virtual pointer and keyboard.
+- [`Pad`](Pad.md): Game controllers: which are connected, the shell's wheel, and desktop mode's virtual pointer and keyboard.
 - [`PadPointer`](PadPointer.md): Desktop mode while it exists: a virtual pointer and keyboard the controllers drive.
 - [`PadKeysToShell`](PadKeysToShell.md): Sends the D-pad, cross, and circle to the shell as `pad-key-pressed` while it exists, instead of to the focused application as arrow keys, Enter, and Escape.
 
@@ -258,7 +258,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PinentryFailureReason`](PinentryFailureReason.md): Why an answer failed: what `Pinentry.answer-attempt` says when it has failed.
 - [`PinentryFailure`](PinentryFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PinentryAttempt`](PinentryAttempt.md): How the latest call of an action on a target went.
-- [`Pinentry`](Pinentry.md): GnuPG's pinentry: gpg-agent asks for a passphrase or PIN, or a confirmation, and the user answers here instead of in a window of another program.
+- [`Pinentry`](Pinentry.md): GnuPG's pinentry: gpg-agent asks for a passphrase, a PIN or a confirmation, and the user answers in the config's dialog instead of a window of another program.
 - [`PinentryAgent`](PinentryAgent.md): Makes the shell listen for gpg-agent's pinentry program while it exists: requests show in `Pinentry.request`, answered by `answer`, `confirm`, `check-quality`, `stop-timeout` and `cancel`.
 
 ## polkit.slint
@@ -271,7 +271,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PolkitFailureReason`](PolkitFailureReason.md): Why an answer failed: what `Polkit.answer-attempt` says when it has failed.
 - [`PolkitFailure`](PolkitFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PolkitAttempt`](PolkitAttempt.md): How the latest call of an action on a target went.
-- [`Polkit`](Polkit.md): The session's Polkit authentication agent: polkit asks to authorize an action, the user answers PAM's questions here, and polkit's own helper checks the answers.
+- [`Polkit`](Polkit.md): The session's authentication agent: polkit asks to authorize an action, and the user answers PAM's questions in the config's dialog.
 - [`PolkitAgent`](PolkitAgent.md): Makes the shell the session's authentication agent while it exists: polkit's requests show in `Polkit.request`, answered by `answer`, `select-identity` and `cancel`.
 
 ## power.slint
@@ -293,14 +293,14 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## session.slint
 
 - [`SessionActionKind`](SessionActionKind.md): A power action of the machine.
-- [`SessionPermission`](SessionPermission.md): Whether the machine lets the user take an action, from logind's answer to its `Can…` call: `yes` is `yes`; `challenge` (polkit would ask), and the answers of an action a lock blocks (`inhibitor-blocked`, `challenge-inhibitor-blocked`), are `authenticate`; `no`, `na` (the hardware doesn't support it) and any other word are `no`.
+- [`SessionPermission`](SessionPermission.md): Whether the machine lets the user take an action.
 - [`SessionInhibitor`](SessionInhibitor.md): A program that holds a block lock on an action, as the confirm step of a power menu names it.
 - [`SessionAction`](SessionAction.md): An action and whether the machine lets the user take it.
 - [`Session`](Session.md): The machine's power actions.
 
 ## shapes.slint
 
-- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, so that a config draws gauges, rings and graphs with a `Path` of its own and keeps the stroke, fill and animation itself.
+- [`Shapes`](Shapes.md): Functions that answer the `commands` of a `Path`, for gauges, rings and graphs whose stroke, fill and animation the config keeps.
 
 ## sources.slint
 

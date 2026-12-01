@@ -3,7 +3,7 @@ use atria_core::{FileWatchError, Recover, Recovery};
 /// A boxed tokio error, which keeps tokio's types out of the public interface.
 type Source = Box<dyn std::error::Error + Send + Sync>;
 
-/// Errors of atria-applications.
+/// Why the applications service's run ends; the service retries both.
 ///
 /// A desktop entry that can't be read, a missing directory and an unreadable count file aren't
 /// errors: they are logged and left out.
@@ -13,7 +13,8 @@ pub enum Error {
     /// down.
     #[error("a job on the blocking pool didn't finish")]
     Blocking(#[source] Source),
-    /// inotify can't be set up.
+    /// Watching the directories failed: inotify can't be set up, a limit is reached, or reading
+    /// its events failed.
     #[error("watching the applications' directories")]
     Watch(#[source] FileWatchError),
 }

@@ -20,9 +20,10 @@ default). Exactly one method is typed, and at most eight are set. A passive meth
 must not use `pam_faillock`: the conversations nobody is at would count toward locking the
 password out, so such a method is unavailable. The NixOS module installs the PAM services.
 
-A lock window clears its password field after 10 s without an edit and whenever `phase` leaves
-`locked`, and disables it while `keyboard-elsewhere`: an answer that was typed and not sent
-would otherwise sit in a field on a screen anyone can walk up to.
+A lock window's password field should be a `SecretField`, which clears after 10 s without an
+edit, and should be cleared whenever `phase` leaves `locked` and disabled while
+`keyboard-elsewhere`: an answer that was typed and not sent would otherwise sit in a field on a
+screen anyone can walk up to.
 
 ## Properties
 
@@ -35,7 +36,7 @@ would otherwise sit in a field on a screen anyone can walk up to.
 | `checking` | `in` | `bool` | Whether the typed method is checking what `answer` sent. PAM may take seconds (it delays after a refusal); answers sent meanwhile are dropped. |
 | `awaiting` | `in` | `bool` | Whether the typed method waits at a later question than its first, such as a code after the password: `prompt` says which, and `answer` answers it. False before the first answer and while `checking`. |
 | `failures` | `in` | `int` | How many answers were refused or couldn't be checked since the session locked. |
-| `keyboard-elsewhere` | `in` | `bool` | Whether another client has the keyboard while the session is locked, which sway allows a layer surface that maps and an Xwayland window that asks for it. What is typed goes to that client, so a lock window disables its field and says so while this is true. The runtime takes the keyboard back by making the lock surface again, a few times per lock, and this turns false when a lock surface has it. |
+| `keyboard-elsewhere` | `in` | `bool` | Whether another client has the keyboard while the session is locked. What is typed goes to that client, so a lock window disables its field and says so while this is true. The runtime takes the keyboard back by making the lock surface again, up to three times per lock, and this turns false when a lock surface has it. |
 | `retry-in` | `in` | `duration` | How long `answer` refuses text still: after five wrong answers in a lock the service waits 30 s, which doubles with each wrong one after, up to ten minutes, and a new lock starts over. Zero while answers are taken. It is the time left when the state was published and isn't counted down: the state is published again when the wait is over, so a lock window shows it as text and enables its field when it is zero. |
 | `answerable` | `in` | `bool` | Whether text sent with `answer` would be taken now: `phase` is `locked`, nothing is `checking`, no wait after wrong answers is left, and no other client has the keyboard. A lock window enables its field while this is true. |
 | `prompt` | `in` | `string` | The typed method's question, such as `Password:`; its own label before it asks anything. |
@@ -55,7 +56,7 @@ would otherwise sit in a field on a screen anyone can walk up to.
 | Signature | Kind | Description |
 |---|---|---|
 | `callback lock()` | command | Locks the session, once the service is available and the config has a `LockWindow`; the same as `loginctl lock-session` and a suspend do. Its attempt (`lock-attempt`) is `busy` until the compositor has locked, then `done`, or `failed` as `refused` where it won't lock, and as `not-allowed` while the session is being unlocked. It is `done` at once while locked. |
-| `callback answer(text: string)` | command | Sends `text` to the typed method: it starts the method, which asks PAM, or answers the question it waits at (`awaiting`). Accepted by PAM, it unlocks the session. Its attempt (`answer-attempt`) is `busy` while PAM checks, then `done` once PAM accepted or asks a further question, or `failed`: `wrong-secret` for a refusal, `error` for a check that couldn't be made, `not-allowed` unless `answerable` is true or the method is `awaiting`. The text isn't kept, logged, or put in any state: clear the field that held it, here and after 10 s without an edit. |
+| `callback answer(text: string)` | command | Sends `text` to the typed method: it starts the method, which asks PAM, or answers the question it waits at (`awaiting`). Accepted by PAM, it unlocks the session. Its attempt (`answer-attempt`) is `busy` while PAM checks, then `done` once PAM accepted or asks a further question, or `failed`: `wrong-secret` for a refusal, `error` for a check that couldn't be made, `not-allowed` unless `answerable` is true or the method is `awaiting`; an empty `text` that isn't taken is `done` and does nothing. The text isn't kept, logged, or put in any state: clear the field that held it. |
 
 ## Use
 

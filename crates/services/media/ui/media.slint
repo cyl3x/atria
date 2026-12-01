@@ -48,8 +48,7 @@ export struct MediaCapabilities {
 
 /// The track a player is on. A field the player doesn't send is empty.
 export struct MediaTrack {
-    /// What `Media.set-position` takes to know the track; empty without a track, an object path
-    /// never being empty.
+    /// The track's id, which `Media.set-position` takes; empty without a track.
     id: string,
     /// The track's title.
     title: string,
@@ -104,8 +103,7 @@ export struct MediaPlayer {
     can: MediaCapabilities,
     /// The track it is on.
     track: MediaTrack,
-    /// Whether it reports where in the track it is: `Media.position-of(id)` has an answer. It
-    /// doesn't while the player plays no track or doesn't say.
+    /// Whether it reports where it is in its track; `Media.position-of(id)` is 0 while it doesn't.
     reports-position: bool,
 }
 
@@ -113,20 +111,19 @@ export struct MediaPlayer {
 /// its controls.
 ///
 /// The service follows the players while a counting window reads `players`, `active` or `position`,
-/// and not otherwise.
+/// and not otherwise. At most 32 players are followed, and 4 per connection.
 ///
-/// The position without a timer in the config: players don't announce their position as it moves,
-/// so the service computes where the active player is from where it last read it, and `position` is
-/// that, as of the last state: it moves once per `position-every(interval)` (a second when a window
-/// reads it and asks nothing) while some player plays, and stands still otherwise:
+/// Players don't announce their position as it moves, so the service computes where the active
+/// player is. `position` is that, as of the last state: it moves once per
+/// `position-every(interval)` (a second unless a binding asks for less) while some player plays,
+/// and stands still otherwise:
 ///
 /// ```slint
 /// Text { text: round(Media.position / 1s) + " s"; }
 /// ```
 ///
-/// A bar shows `Media.active` while `Media.has-active`: the player that started playing last, else
-/// the paused one that played last. Stopped players and playerctld's mirror don't count; the others
-/// are in `players`. At most 32 players are followed, and 4 per connection.
+/// A bar shows `Media.active` while `Media.has-active`. Stopped players and playerctld's mirror
+/// don't count; the others are in `players`.
 ///
 /// Album art is `track.art`, loaded off the UI thread from the local file `track.art-url` names;
 /// remote covers (`https://`) aren't loaded.
@@ -143,9 +140,8 @@ export global Media {
     in property <[MediaPlayer]> players;
     /// Whether `active` is known: it is meaningful only while this is true.
     in property <bool> has-active;
-    /// The first of `players`: the one a bar shows, the one playing that started last, else the
-    /// paused one that played last; none when nothing plays or is paused. Meaningful while
-    /// `has-active`.
+    /// The player a bar shows: the first of `players` that is playing, else the first that is
+    /// paused. Meaningful while `has-active`, which it isn't when nothing plays or is paused.
     ///
     /// Kept current only while a counting window reads it.
     in property <MediaPlayer> active;
@@ -155,42 +151,42 @@ export global Media {
     /// Read every 1 s while a counting window reads it, or at the shortest interval a binding asks
     /// with `position-every(interval)`.
     in property <duration> position;
-    /// Sets whether the player plays, is paused or is stopped: it plays, pauses or stops to reach
-    /// `status`, and does nothing when it is there. A player that can't reach the status, as one
-    /// that can't pause, is left as it is and a `warn` line says so.
+    /// Plays, pauses or stops the player `player-id`, the `id` of a `Media.players` row, to reach
+    /// `status`; does nothing when it is there. A player that can't reach the status, as one that
+    /// can't pause, is left as it is and the failure is logged.
     ///
     /// A setter on `player-id`.
     callback set-status(player-id: string, status: MediaPlaybackStatus);
-    /// Skips to the next track.
+    /// Skips the player `player-id` to the next track.
     ///
     /// A command.
     callback next(player-id: string);
-    /// Goes back to the previous track.
+    /// Takes the player `player-id` back to the previous track.
     ///
     /// A command.
     callback previous(player-id: string);
-    /// Jumps to a position in the track with this id (`track.id`); ignored once the player has
-    /// moved on to another track.
+    /// Jumps the player `player-id` to `position` in the track `track-id`, its `track.id` (empty
+    /// for none); ignored once the player has moved on to another track.
     ///
     /// A setter on `player-id`.
     callback set-position(player-id: string, track-id: string, position: duration);
-    /// Jumps forward by a positive offset, back by a negative one.
+    /// Jumps the player `player-id` forward by `offset`, back when it is negative.
     ///
     /// A command.
     callback seek(player-id: string, offset: duration);
-    /// Sets the player's own volume, 0 silent and 1 full.
+    /// Sets the volume of the player `player-id`, 0 silent and 1 full; below 0 is 0.
     ///
     /// A setter on `player-id`.
     callback set-volume(player-id: string, volume: float);
-    /// Sets how the player repeats.
+    /// Sets how the player `player-id` repeats.
     ///
     /// A setter on `player-id`.
     callback set-loop-status(player-id: string, loop-status: MediaLoopStatus);
-    /// Turns shuffle on or off.
+    /// Turns shuffle of the player `player-id` on or off.
     ///
     /// A setter on `player-id`.
     callback set-shuffle(player-id: string, shuffle: bool);
-    /// Brings the player's window to the front.
+    /// Brings the window of the player `player-id` to the front.
     ///
     /// A command.
     callback raise(player-id: string);
@@ -198,11 +194,11 @@ export global Media {
     /// the property: every reader sees it at the shortest interval asked. An interval of 0 asks
     /// nothing; one under 100 ms reads every 100 ms.
     pure callback position-every(interval: duration) -> duration;
-    /// Where in its track the player `player-id` names is now, the `id` of a `Media.players` row:
-    /// its position as read, moved on at its rate while it plays, at most the track's length. 0 for
-    /// a player that is stopped or the service doesn't know. The service answers at every whole
-    /// second of the wall clock while a binding asks, and not at all otherwise; `Media.position` is
-    /// the active player's.
+    /// Where in its track the player `player-id` is, the `id` of a `Media.players` row; at most the
+    /// track's length. 0 for a stopped or unknown player.
+    ///
+    /// The service answers once per second while a binding asks, and not otherwise.
+    /// `Media.position` is the active player's.
     ///
     /// The answer arrives later: until it does, this returns `0`. A binding that calls this asks
     /// while its window counts, and runs again when the answer changes. A call that an `||`, `&&`

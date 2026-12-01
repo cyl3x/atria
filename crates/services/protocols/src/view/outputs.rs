@@ -153,7 +153,7 @@ fn head(head: &Head) -> OutputHead {
     }
 }
 
-/// Stages turning the output on or off. At least one output has to stay on.
+/// Stages turning the output `output-id` on or off. At least one output has to stay on.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetEnabled {
@@ -163,7 +163,7 @@ pub struct SetEnabled {
     pub enabled: bool,
 }
 
-/// Stages a mode of the output, by `OutputMode.id`.
+/// Stages the mode `mode-id` (`OutputMode.id`) of the output `output-id`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetMode {
@@ -173,7 +173,7 @@ pub struct SetMode {
     pub mode_id: ModeId,
 }
 
-/// Stages the output's scale, above 0.
+/// Stages the scale of the output `output-id`, above 0.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetScale {
@@ -183,7 +183,7 @@ pub struct SetScale {
     pub scale: f64,
 }
 
-/// Stages rotating or flipping the output.
+/// Stages rotating or flipping the output `output-id`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetTransform {
@@ -193,7 +193,7 @@ pub struct SetTransform {
     pub transform: Transform,
 }
 
-/// Stages moving the output's top-left corner in logical pixels.
+/// Stages moving the top-left corner of the output `output-id` to `x` and `y`, in logical pixels.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetPosition {
@@ -205,7 +205,7 @@ pub struct SetPosition {
     pub y: i32,
 }
 
-/// Stages adaptive sync on or off.
+/// Stages adaptive sync of the output `output-id` on or off.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct SetAdaptiveSync {
@@ -224,12 +224,14 @@ pub struct SetAdaptiveSync {
 #[action(command, target = none, attempt)]
 pub struct Test;
 
-/// Tests the staged changes and applies them as one transaction. With a timeout above 0 the new
-/// setup is taken back unless `confirm` is called within it; 0 keeps it at once. Its attempt
-/// (`apply-attempt`) is `busy` until the new setup is in effect, then `done` (`status` is
-/// `confirming` while it waits for the confirmation), or `failed` as `test-attempt` is, with
-/// `not-allowed` while an earlier `test` or `apply` is out or waits for its confirmation. One sent
-/// while the service is unavailable fails `unavailable` at once.
+/// Tests the staged changes and applies them as one transaction.
+///
+/// With a `confirm-within` above 0 the new setup is taken back unless `confirm` is called within
+/// it; 0 keeps it at once. Its attempt (`apply-attempt`) is `busy` until the new setup is in
+/// effect, then `done` (`status` is `confirming` while it waits for the confirmation), or
+/// `failed` as `test-attempt` is, with `not-allowed` while an earlier `test` or `apply` is out or
+/// waits for its confirmation. One sent while the service is unavailable fails `unavailable` at
+/// once.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, no_wait, target = none, attempt)]
 pub struct Apply {

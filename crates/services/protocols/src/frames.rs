@@ -15,13 +15,14 @@ use crate::state::{CaptureTarget, Region, Transform};
 /// How much of a frame is read at once.
 const BAND_BYTES: usize = 1 << 20;
 
-/// The fastest previews are taken: capture is expensive, and a preview this fresh is plenty.
+/// The shortest time between two takes of a preview: capture is expensive.
 pub(crate) const MIN_INTERVAL: Duration = Duration::from_millis(100);
 
-/// How often previews are taken when none is asked for.
+/// The interval when no ask names one: a take of a target that isn't live is retried after it
+/// when it failed.
 pub(crate) const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
 
-/// The bounding box of a preview until the config says otherwise.
+/// The box previews are scaled to while no ask names a size.
 pub(crate) const DEFAULT_PREVIEW: (u32, u32) = (320, 180);
 
 /// A shared-memory pixel format the service can read: four bytes a pixel, little-endian.
@@ -136,14 +137,15 @@ pub(crate) fn fit(width: u32, height: u32, max: (u32, u32)) -> (u32, u32) {
     )
 }
 
-/// The frame as premultiplied RGBA at `size`, which is the frame's own size or smaller, with the
-/// width and height it has: a source pixel goes to the output pixel its position maps to, and the
-/// output pixel is the mean of its sources. `read` fills a buffer from the frame's bytes at an
-/// offset.
+/// Reads the frame as premultiplied RGBA scaled to `size`, with the width and height it has.
+///
+/// `size` is cut to the frame's own. A source pixel goes to the output pixel its position maps
+/// to, and an output pixel is the mean of its sources. `read` fills a buffer from the frame's
+/// bytes at an offset.
 ///
 /// # Errors
 ///
-/// What `read` returns.
+/// What `read` returns, or an offset that doesn't fit.
 pub(crate) fn render(
     layout: Layout,
     size: (u32, u32),

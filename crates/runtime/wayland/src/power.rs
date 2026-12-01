@@ -1,9 +1,9 @@
 //! Which outputs the compositor has powered off, from `wlr-output-power-management-unstable-v1`.
 //!
-//! Only the mode is read, never set. The compositor allows one `zwlr_output_power_v1` per output
-//! and client pair: a second object for an output (from any client) gets `failed`, so while this
-//! client holds one, a tool such as `wlopm` can't take that output's power, and an output another
-//! client already holds stays unknown here (counted as on).
+//! Only the mode is read, never set. The compositor allows one `zwlr_output_power_v1` per output:
+//! a second object for it, from any client, gets `failed`. So while this client holds one, a tool
+//! such as `wlopm` can't take that output's power, and an output another client already holds
+//! stays unknown here (counted as on).
 
 use smithay_client_toolkit::dispatch2::Dispatch2;
 use wayland_client::{Connection, QueueHandle, WEnum, protocol::wl_output::WlOutput};

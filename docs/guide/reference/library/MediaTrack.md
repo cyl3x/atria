@@ -12,7 +12,7 @@ import { MediaTrack } from "@atria/media.slint";
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | What `Media.set-position` takes to know the track; empty without a track, an object path never being empty. |
+| `id` | `string` | The track's id, which `Media.set-position` takes; empty without a track. |
 | `title` | `string` | The track's title. |
 | `artists` | \[`string`\] | The track's artists. |
 | `album` | `string` | The track's album. |
