@@ -1,8 +1,8 @@
-// Shows key navigation (`LayerWindow.key-navigation` and the `Cursor` global): the arrow keys, or
+// Shows key navigation (`LayerWindow.key-navigation` and the `KeyNavigation` global): the arrow keys, or
 // a controller's D-pad, move a cursor over the elements that have an `accessible-id` and a default
 // action; Return and Space press the one under it; Left and Right step the slider instead of
 // moving; with the text field focused, every key goes to the field. A control draws itself as the
-// cursor with a binding on `Cursor`, no handler and no timer.
+// cursor with a binding on `KeyNavigation`, no handler and no timer.
 //
 // Run: `atria --config examples/features/key-navigation`, click the window once to give it the
 // keyboard, then press an arrow. In the headless session, which keeps it off your desktop
@@ -15,7 +15,7 @@
 // Test hooks: the `test-…` namespace is what the tests find the window by (docs/testing.md,
 // "Test configs"); it costs nothing and can stay in a copy.
 
-import { Cursor, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
+import { KeyNavigation, KeyboardFocus, LayerWindow, SliderArea } from "@atria/lib.slint";
 import { Palette } from "std-widgets.slint";
 
 // the ring is a border that shows while the cursor is on this tile
@@ -24,7 +24,7 @@ component Tile inherits Rectangle {
     in property <string> text;
     callback pressed(string);
 
-    property <bool> under-cursor: Cursor.visible && Cursor.at == root.id;
+    property <bool> under-cursor: KeyNavigation.visible && KeyNavigation.at == root.id;
 
     width: 48pt;
     height: 30pt;
@@ -46,7 +46,7 @@ component Tile inherits Rectangle {
     }
 }
 
-export component KeyNavigation inherits LayerWindow {
+export component Navigation inherits LayerWindow {
     namespace: "test-key-navigation";
     anchors: { top: true, left: true };
     keyboard-focus: KeyboardFocus.on-click;
@@ -80,7 +80,7 @@ export component KeyNavigation inherits LayerWindow {
                 background: Palette.alternate-background;
                 border-radius: 4pt;
                 border-width: 2px;
-                border-color: Cursor.visible && Cursor.at == "level" ? Palette.accent-background : transparent;
+                border-color: KeyNavigation.visible && KeyNavigation.at == "level" ? Palette.accent-background : transparent;
                 Rectangle {
                     x: 0;
                     width: parent.width * slider.shown-value;

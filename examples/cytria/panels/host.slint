@@ -4,7 +4,7 @@
 // through the bar's dropdowns; a controller's D-pad, cross, circle, R1 and L1 arrive as these keys.
 // A dropdown plugs in with its Card, an `if` below and its name in Panels.order (state.slint).
 
-import { Cursor, Keyboard, KeyboardFocus, Layer, PointerInput, Screen, Surface } from "@atria/lib.slint";
+import { KeyNavigation, Keyboard, KeyboardFocus, Layer, PointerInput, Screen, Surface } from "@atria/lib.slint";
 import { Audio } from "@atria/audio.slint";
 import { Bluetooth, BluetoothDiscovery } from "@atria/bluetooth.slint";
 import { Notifications, NotificationHold } from "@atria/notifications.slint";
@@ -119,7 +119,7 @@ export component PanelHost inherits ThemedWindow {
             keys.focus();
             return;
         }
-        Cursor.reset();
+        KeyNavigation.reset();
         if root.own {
             root.morph = root.open && root.shown != "";
             root.shown = root.panel;

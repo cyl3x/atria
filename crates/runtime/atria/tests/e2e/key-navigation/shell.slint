@@ -4,12 +4,12 @@
 // a slider, a text field and a button that opens a popup of two buttons. `test-key-navigation-plain`
 // does not, and records the keys that reach its own `FocusScope`. `test-key-navigation-dropdown`
 // has a narrow button beside a wide one under a header, and `test-key-navigation-switch` a
-// window that swaps its content and calls `Cursor.reset()`. All start hidden.
+// window that swaps its content and calls `KeyNavigation.reset()`. All start hidden.
 // Test hooks: the `accessible-id`s: the buttons' own, `cursor-at`, `cursor-visible`, `log`
 // (the buttons activated, in order), `level` (the slider in percent), `field`, `pad-count` (the
 // controllers connected, which importing `Pad` starts the service for) and `plain-keys`.
 
-import { KeyboardFocus, LayerWindow, Cursor, SliderArea } from "@atria/lib.slint";
+import { KeyboardFocus, LayerWindow, KeyNavigation, SliderArea } from "@atria/lib.slint";
 import { Pad } from "@atria/pad.slint";
 
 component Cell inherits Rectangle {
@@ -17,7 +17,7 @@ component Cell inherits Rectangle {
     callback activated(string);
     width: 50px;
     height: 30px;
-    background: Cursor.visible && Cursor.at == root.id ? #ffcc00 : #404040;
+    background: KeyNavigation.visible && KeyNavigation.at == root.id ? #ffcc00 : #404040;
     accessible-role: button;
     accessible-id: root.id;
     accessible-label: root.id;
@@ -65,8 +65,8 @@ export component Navigated inherits LayerWindow {
         accessible-id: "field";
     }
 
-    Text { x: 0px; y: 140px; text: Cursor.at; color: white; accessible-role: text; accessible-id: "cursor-at"; }
-    Text { x: 100px; y: 140px; text: Cursor.visible ? "visible" : "hidden"; color: white; accessible-role: text; accessible-id: "cursor-visible"; }
+    Text { x: 0px; y: 140px; text: KeyNavigation.at; color: white; accessible-role: text; accessible-id: "cursor-at"; }
+    Text { x: 100px; y: 140px; text: KeyNavigation.visible ? "visible" : "hidden"; color: white; accessible-role: text; accessible-id: "cursor-visible"; }
     Text { x: 0px; y: 160px; text: root.log; color: white; accessible-role: text; accessible-id: "log"; }
     Text { x: 200px; y: 140px; text: "" + Pad.controllers.length; color: white; accessible-role: text; accessible-id: "pad-count"; }
     Text { x: 100px; y: 160px; text: "" + Math.round(root.level * 100); color: white; accessible-role: text; accessible-id: "level"; }
@@ -105,7 +105,7 @@ export component Plain inherits LayerWindow {
     Cell { x: 0px; y: 0px; id: "plain-a"; }
     Cell { x: 60px; y: 0px; id: "plain-b"; }
     Text { x: 0px; y: 40px; text: root.pressed; color: white; accessible-role: text; accessible-id: "plain-keys"; }
-    Text { x: 0px; y: 60px; text: Cursor.at; color: white; accessible-role: text; accessible-id: "plain-cursor-at"; }
+    Text { x: 0px; y: 60px; text: KeyNavigation.at; color: white; accessible-role: text; accessible-id: "plain-cursor-at"; }
 }
 
 // A list longer than its window: 20 rows in a `Flickable` showing 4 and a half (4 px apart, so a row beyond the edge doesn't touch it), row `r4` hidden. The row the
@@ -133,7 +133,7 @@ export component Scrolled inherits LayerWindow {
         content-height: 680px;
 
         for row[i] in 20: Cell {
-            property <bool> on-cursor: Cursor.visible && Cursor.at == self.id;
+            property <bool> on-cursor: KeyNavigation.visible && KeyNavigation.at == self.id;
             x: 0px;
             y: i * 34px;
             id: "r" + (i + 1);
@@ -158,7 +158,7 @@ export component Scrolled inherits LayerWindow {
         Cell { x: 0px; y: 100px; id: "outside"; }
     }
 
-    Text { x: 100px; y: 80px; text: Cursor.at; color: white; accessible-role: text; accessible-id: "cursor-at"; }
+    Text { x: 100px; y: 80px; text: KeyNavigation.at; color: white; accessible-role: text; accessible-id: "cursor-at"; }
     Text { x: 100px; y: 100px; text: "" + Math.round(list.content-y / 1px); color: white; accessible-role: text; accessible-id: "viewport-y"; }
 }
 
@@ -183,10 +183,10 @@ export component Dropdown inherits LayerWindow {
     Cell { x: 300px; y: 0px; width: 40px; height: 24px; id: "mute"; }
     Cell { x: 250px; y: 40px; width: 40px; height: 20px; id: "short"; }
     Cell { x: 250px; y: 70px; width: 150px; height: 20px; id: "wide"; }
-    Text { x: 0px; y: 90px; text: Cursor.at; color: white; accessible-role: text; accessible-id: "dropdown-at"; }
+    Text { x: 0px; y: 90px; text: KeyNavigation.at; color: white; accessible-role: text; accessible-id: "dropdown-at"; }
 }
 
-// A window that shows one of two contents and swaps them from a handler, calling `Cursor.reset()`.
+// A window that shows one of two contents and swaps them from a handler, calling `KeyNavigation.reset()`.
 // Test hooks: the `accessible-id`s `a`, `swap` (page 0), `first`, `second` (page 1) and `switch-at`.
 export component Switch inherits LayerWindow {
     namespace: "test-key-navigation-switch";
@@ -207,10 +207,10 @@ export component Switch inherits LayerWindow {
         id: "swap";
         activated(id) => {
             root.page = 1;
-            Cursor.reset();
+            KeyNavigation.reset();
         }
     }
     if root.page == 1: Cell { x: 100px; y: 0px; id: "first"; }
     if root.page == 1: Cell { x: 100px; y: 40px; id: "second"; }
-    Text { x: 0px; y: 140px; text: Cursor.at; color: white; accessible-role: text; accessible-id: "switch-at"; }
+    Text { x: 0px; y: 140px; text: KeyNavigation.at; color: white; accessible-role: text; accessible-id: "switch-at"; }
 }

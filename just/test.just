@@ -18,6 +18,10 @@ e2e *args:
 hyprland *args:
     cargo run -q -p atria-e2e-runner -- --compositor hyprland --sessions 2 --suite atria:e2e hyprland {{ args }}
 
+# the niri end-to-end tests, in niri sessions
+niri *args:
+    cargo run -q -p atria-e2e-runner -- --compositor niri --sessions 2 --suite atria:e2e niri {{ args }}
+
 # the stability gate for some tests: repeated, under load, a flaky run fails it
 gate +tests:
     cargo run -q -p atria-e2e-runner -- --repeat 20 --load 8 --strict {{ tests }}

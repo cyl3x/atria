@@ -213,6 +213,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
 - [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
 
+## niri.slint
+
+- [`Niri`](Niri.md): What only niri has: the overview and raw actions.
+
 ## notifications.slint
 
 - [`NotificationAction`](NotificationAction.md): A button of a notification: invoking it tells the application `id`.
@@ -364,7 +368,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Ipc`](Ipc.md): Answers an IPC call later.
 - [`Screen`](Screen.md): The output the window is on, set by the runtime: for a `per-output` window, its own output; for any other, the output its surface was last entered on (`wl_surface.enter`), which it keeps until it enters another or the window is hidden.
 - [`Surface`](Surface.md): The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is on screen, and whether it is asked to be, for enter and exit animations.
-- [`Cursor`](Cursor.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
+- [`KeyNavigation`](KeyNavigation.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
 - [`Appear`](Appear.md): Turns `appeared` true after the first frame that drew it, so a new element fades in without a `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to `appear := Appear { }`.
 - [`Armed`](Armed.md): Says when a consent window may act: `armed` is false while the window is hidden and for `delay` after its first frame is on screen, then true.
 - [`InputRegion`](InputRegion.md): A rectangle of the window that takes pointer input when the window has `pointer-input: PointerInput.regions`; it draws nothing and does nothing otherwise.
