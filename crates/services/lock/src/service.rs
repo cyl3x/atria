@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atria_core::actor::{
     Attempt, Ctx, Done, Failure, Needs, ProcessEvent, RetryWhen, Service, Surface, Work,
@@ -316,6 +316,9 @@ pub struct Lock {
     connecting: bool,
     logind_failures: u32,
     logind_retry: Option<Instant>,
+    /// The wall-clock moment of the wait's end, fixed when it is first published so that a later
+    /// state doesn't move it.
+    retry_moment: Option<(Instant, f64)>,
     /// When the inhibitor goes although a lock window hasn't drawn yet.
     release_by: Option<Instant>,
     last_phase: LockPhase,
@@ -398,6 +401,7 @@ impl Service for Lock {
             connecting: false,
             logind_failures: 0,
             logind_retry: None,
+            retry_moment: None,
             release_by: None,
             last_phase: LockPhase::Unlocked,
             asked: false,
@@ -582,6 +586,25 @@ impl Lock {
         }
     }
 
+    /// When answers are taken again, as a moment on the wall clock; `None` while they are.
+    fn retry_end(&mut self, now: Instant) -> Option<f64> {
+        let Some(at) = self.machine.retry_at(now) else {
+            self.retry_moment = None;
+            return None;
+        };
+        if let Some((kept, end)) = self.retry_moment
+            && kept == at
+        {
+            return Some(end);
+        }
+        let since_epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let end = (since_epoch + (at - now)).as_secs_f64();
+        self.retry_moment = Some((at, end));
+        Some(end)
+    }
+
     /// What follows every change: the methods, the marker, the state, and what the platform and
     /// logind are told for it.
     async fn settle(&mut self, ctx: &mut Ctx<Self>) {
@@ -604,7 +627,8 @@ impl Lock {
             self.marker_is = Some(marked);
         }
 
-        let mut state = self.machine.snapshot(now);
+        let mut state = self.machine.state().clone();
+        state.retry_end = self.retry_end(now);
         state.awaiting = self.driver.awaiting();
         state.checking = state.checking && !state.awaiting;
         state.prompt = self.driver.prompt();

@@ -13,7 +13,7 @@ use std::fs;
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use atria_core::actor::Demand;
 use atria_core::definition::{AttemptValue, Project as _, Service as _, Value, Wants};
@@ -314,7 +314,7 @@ local! {
         let mut running = Setup::new().start();
         running.until_available().await;
         locked(&mut running).await;
-        let long_ago = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let long_ago = UNIX_EPOCH + Duration::from_secs(1_000_000);
         let file = fs::File::options().write(true).open(&running.marker).unwrap();
         file.set_modified(long_ago).unwrap();
         for _ in 0..5 {
@@ -882,11 +882,12 @@ local! {
             until(&mut running.snapshot, |state| state.failures == refused && !state.checking).await;
         }
         let state = running.snapshot.borrow().value.as_ref().clone();
-        assert!(
-            state.retry_in > Duration::from_secs(25) && state.retry_in <= Duration::from_secs(30),
-            "{:?}",
-            state.retry_in
-        );
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let end = state.retry_end.expect("the wait has an end");
+        assert!(end > wall + 25.0 && end <= wall + 30.0, "{end} at {wall}");
         assert!(!LockView::project(&state, &()).answerable);
 
         // dropped, though it is right
@@ -897,6 +898,7 @@ local! {
         assert!(!state.checking);
         assert_eq!(state.failures, 5);
         assert_eq!(running.methods.starts("password"), 5);
+        assert_eq!(state.retry_end, Some(end), "a later state keeps the moment");
         running.shutdown().await;
     }
 }

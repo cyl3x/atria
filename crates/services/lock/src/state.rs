@@ -1,7 +1,5 @@
 //! The published state.
 
-use std::time::Duration;
-
 use atria_core::definition::Shape;
 
 /// Where the lock stands.
@@ -98,7 +96,7 @@ pub enum LockFailure {
 }
 
 /// The lock service's state.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LockState {
     /// Where the lock stands.
     pub phase: LockPhase,
@@ -113,8 +111,9 @@ pub struct LockState {
     pub failures: u32,
     /// Another client has the keyboard, so what is typed at the lock screen goes to it.
     pub keyboard_elsewhere: bool,
-    /// How long answers are refused still, as of this snapshot: zero when they are taken.
-    pub retry_in: Duration,
+    /// When answers are taken again, in seconds since the Unix epoch; `None` while they are
+    /// taken.
+    pub retry_end: Option<f64>,
     /// The typed method's question.
     pub prompt: Prompt,
     /// What the typed method's modules said, oldest first; kept after a failure and cleared when
