@@ -40,7 +40,8 @@ impl SessionActionKind {
         }
     }
 
-    /// logind's method answering whether the action is allowed.
+    /// logind's method answering whether the action is allowed; for log out, the lookup of the
+    /// session to end.
     pub(crate) const fn can_method(self) -> &'static str {
         match self {
             Self::PowerOff => "CanPowerOff",
@@ -78,12 +79,12 @@ impl SessionActionKind {
     }
 }
 
-/// Whether the machine lets the user take an action, from logind's answer to its `Can…` call:
-/// `yes` is `yes`; `challenge` (polkit would ask), and the answers of an action a lock blocks
-/// (`inhibitor-blocked`, `challenge-inhibitor-blocked`), are `authenticate`; `no`, `na` (the
-/// hardware doesn't support it) and any other word are `no`. `log-out` has no `Can…` call: it is
-/// `yes` when logind knows the shell's session, since polkit lets a user end their own session,
-/// and `no` otherwise.
+/// Whether the machine lets the user take an action.
+///
+/// logind's `yes` is `yes`. Its `challenge` (polkit would ask) and the answers of an action a lock
+/// blocks (`inhibitor-blocked`, `challenge-inhibitor-blocked`) are `authenticate`; `no`, `na` (the
+/// hardware doesn't support it) and any other word are `no`. `log-out` has no such answer: it is
+/// `yes` when logind knows the shell's session, and `no` otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Shape)]
 pub enum SessionPermission {
     /// Not at all: logind said `no` or `na`, or says something this doesn't know.
@@ -111,17 +112,17 @@ impl SessionPermission {
 /// An action and whether the machine lets the user take it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Shape)]
 pub struct SessionAction {
-    /// The action, which is the row's `id`: there is no other.
+    /// The action this row is for; each action has one row.
     pub id: SessionActionKind,
     /// Whether the user may take it, and whether after a password. A blocked action (see
-    /// `inhibitors`) is `authenticate`: `perform` takes it after polkit's authentication.
+    /// `inhibitors`) is `authenticate`: `Session.perform` takes it after polkit's authentication.
     pub permission: SessionPermission,
     /// The programs that block the action: logind's `block` locks (not `delay` ones, which only
     /// hold it up for a moment) whose `what` covers it, `shutdown` for power-off and reboot and
     /// `sleep` for suspend and hibernate, in the order logind lists them, at most 64. Log-out has
     /// none. While one is held logind doesn't answer `yes`, so `permission` is `authenticate`, and
-    /// `perform` asks polkit for its `-ignore-inhibit` action, which an ordinary user may take
-    /// only after authenticating.
+    /// `Session.perform` asks polkit for its `-ignore-inhibit` action, which an ordinary user may
+    /// take only after authenticating.
     pub inhibitors: Vec<SessionInhibitor>,
 }
 
@@ -167,8 +168,9 @@ impl FunctionOver<SessionState> for Action {
 }
 
 /// Asks logind to take the action `action-id`. Not checked against `actions`: logind decides, and
-/// an action it refuses is logged and does nothing. A blocked action (see `inhibitors`) asks polkit
-/// for `-ignore-inhibit`, by default the administrator's password, through the session's agent.
+/// an action it refuses is logged and does nothing. A blocked action (see
+/// `SessionAction.inhibitors`) asks polkit for `-ignore-inhibit`, by default the administrator's
+/// password, through the session's agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, atria_core::definition::Action)]
 #[action(command, no_wait)]
 pub struct Perform {

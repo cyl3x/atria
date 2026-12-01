@@ -4,11 +4,11 @@ use atria_core::definition::{Angle, Function, Length, Project, Query, View};
 
 use crate::path;
 
-/// Functions that answer the `commands` of a `Path`, so that a config draws gauges, rings and
-/// graphs with a `Path` of its own and keeps the stroke, fill and animation itself. Set the
-/// `Path` to `fit: preserve`: the numbers are then its logical pixels from its top left, and the
-/// stroke is not inset. A number that isn't one, or that is too large for the renderer, gives an
-/// empty path or a clamped one. Always there; nothing starts when a config imports `Shapes`.
+/// Functions that answer the `commands` of a `Path`, for gauges, rings and graphs whose stroke,
+/// fill and animation the config keeps. Set the `Path` to `fit: preserve`: the numbers are then
+/// its logical pixels from its top left, and the stroke is not inset. A number that isn't one
+/// gives an empty path or, for a sparkline's value, its `min`; one beyond a million is clamped.
+/// Always there; nothing starts when a config imports `Shapes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Shapes")]
 pub struct ShapesView {}
@@ -25,7 +25,8 @@ impl Project<ShapesState> for ShapesView {
 
 /// An arc of a circle, for rings, gauges and pie outlines. An angle of 0 points right and a
 /// positive sweep runs clockwise (`-90deg` starts at the top). A sweep of a whole turn or more is
-/// a full circle; a zero sweep, or a radius that isn't positive, is an empty path.
+/// a full circle; a zero sweep, a radius that isn't positive, or a number that isn't one is an
+/// empty path.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = String)]
 pub struct Arc {

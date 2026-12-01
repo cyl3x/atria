@@ -1,6 +1,6 @@
 //! The `Strings` global of the `@atria` library: text and number functions that bindings call,
 //! which Slint's expressions lack. The [`Strings`] service has nothing to run: the UI thread
-//! answers every function at once, from a cache of compiled patterns.
+//! answers every function in the call, compiling each pattern once.
 
 mod service;
 mod text;
