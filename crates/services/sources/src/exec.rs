@@ -3,13 +3,14 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::{Future, ready};
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::{Action, Project, View, service};
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
+use atria_core::definition::{Action, Project, View};
 use atria_dbus::Launcher;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::task::JoinSet;
@@ -120,33 +121,46 @@ pub struct Exec {
     runs: u64,
 }
 
-#[service(
-    state = ExecState,
-    view = ExecView,
-    failure = ExecFailureReason,
-    queue = 32,
-    queries(ResultOf)
-)]
-impl Exec {
-    fn start(config: &ExecConfig, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Exec {
+    const NAME: &'static str = "exec";
+    const QUEUE: usize = 32;
+    type Config = ExecConfig;
+    type State = ExecState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ExecView>()
+            .failure::<ExecFailureReason>()
+            .action(Self::shell)
+            .action(Self::run)
+            .action(Self::spawn)
+            .query::<ResultOf>();
+    }
+
+    fn start(
+        config: &ExecConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(ExecState);
-        Ok(Self {
+        ready(Ok(Self {
             launcher: config.launcher.clone(),
             rows: HashMap::new(),
             runs: 0,
-        })
+        }))
     }
 
     /// Each id asked about holds its result.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        for ask in demand.queries::<ResultOf>() {
+        for ask in needs.queries::<ResultOf>() {
             work.hold_for("result", ask.id.clone(), Self::asked, Self::dropped);
         }
         work
     }
+}
 
-    #[action]
+impl Exec {
     fn shell(&mut self, Shell { command, token }: Shell, ctx: &mut Ctx<Self>) {
         if !command.is_empty() {
             let argv = vec!["sh".to_owned(), "-c".to_owned(), command];
@@ -154,7 +168,6 @@ impl Exec {
         }
     }
 
-    #[action]
     fn run(&mut self, Run { id, command }: Run, ctx: &mut Ctx<Self>) -> Done<ExecFailureReason> {
         if command.is_empty() {
             return Err(Failure::new(
@@ -191,7 +204,6 @@ impl Exec {
         Ok(())
     }
 
-    #[action]
     fn spawn(&mut self, Spawn { argv, token }: Spawn, ctx: &mut Ctx<Self>) {
         if argv.is_empty() {
             tracing::debug!("Exec.spawn with an empty argv does nothing");
@@ -199,9 +211,7 @@ impl Exec {
         }
         ctx.detach(spawn(argv, self.launcher.with_activation_token(token)));
     }
-}
 
-impl Exec {
     /// An id is asked about: its result, if a `run` made one before the ask.
     fn asked(&mut self, id: &String, ctx: &mut Ctx<Self>) {
         if let Some(row) = self.rows.get(id) {
@@ -232,7 +242,7 @@ impl Exec {
         if self.rows.get(&id).map(|row| row.run) != Some(run) {
             return;
         }
-        if ctx.demand().queries::<ResultOf>().any(|ask| ask.id == id) {
+        if ctx.needs().queries::<ResultOf>().any(|ask| ask.id == id) {
             answer_to(ctx, &id, result.clone());
             self.rows.insert(id, Row { run, result });
         } else {
@@ -411,7 +421,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::{Demand, DemandOf};
     use atria_core::definition::{
         AnyQuery, AttemptKey, AttemptValue, Service as _, Wants, check_generated,
     };
@@ -453,7 +463,7 @@ mod tests {
             runs: 0,
         };
         assert_eq!(
-            exec.work_for(&DemandOf::<Exec>::default()).described(),
+            exec.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }
@@ -570,6 +580,11 @@ mod tests {
         }
     }
 
+    fn needs_asking(ids: &[&str]) -> Needs<Exec> {
+        ids.iter()
+            .fold(Needs::default(), |needs, id| needs.query(result_of(id)))
+    }
+
     fn result_of(id: &str) -> ResultOf {
         ResultOf { id: id.to_owned() }
     }
@@ -586,7 +601,7 @@ mod tests {
     /// Runs `command` under `"x"`, asked about, to its end.
     async fn ran(command: &str) -> ExecResult {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "x".to_owned(),
@@ -673,7 +688,7 @@ mod tests {
     #[tokio::test]
     async fn a_command_clears_the_last_result_while_it_runs() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         assert!(ctx.answer_of(&result_of("x")).is_none());
         exec.run(
             Run {
@@ -693,7 +708,7 @@ mod tests {
     #[tokio::test]
     async fn a_second_run_of_an_id_replaces_the_first() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         for command in ["sleep 0.3; echo first", "echo second"] {
             exec.run(
                 Run {
@@ -717,7 +732,7 @@ mod tests {
     #[tokio::test]
     async fn an_ask_after_the_run_finds_its_result() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "y".to_owned(),
@@ -726,7 +741,7 @@ mod tests {
             &mut ctx,
         )
         .unwrap();
-        ctx.set_demand(asking(&["x", "y"]));
+        ctx.set_needs(&needs_asking(&["x", "y"]));
         exec.asked(&"y".to_owned(), &mut ctx);
         assert_eq!(
             ctx.answer_of(&result_of("y")).cloned(),
@@ -750,7 +765,7 @@ mod tests {
         Ctx::settle(&mut exec, &mut ctx).await.unwrap();
         assert!(exec.rows.is_empty());
 
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "x".to_owned(),
@@ -769,7 +784,7 @@ mod tests {
     fn each_id_asked_about_is_held() {
         let (exec, _ctx) = started();
         assert_eq!(
-            exec.work_for(&asking(&["a", "b"])).described(),
+            exec.work(&needs_asking(&["a", "b"])).described(),
             vec![
                 "result[\"a\"](held, ())".to_owned(),
                 "result[\"b\"](held, ())".to_owned()
