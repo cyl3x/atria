@@ -1,11 +1,10 @@
-//! The [`Lock`] service, an actor: the lock's state machine, the authentication methods' helpers,
-//! and what logind asks of the session.
+//! The [`Lock`] service: the lock's state machine, the authentication methods' helpers, and what
+//! logind asks of the session.
 //!
 //! **What holds the actor up:** a marker write waits for its thread at most 500 ms per change; a
 //! line to a helper is one short write to a pipe it reads at once, bounded to a second; logind's
 //! inhibitor is one call, bounded by the bus's 5 s timeout, made when the machine wakes. The
-//! connection to logind, the compositor's lock and every helper's start happen on tasks of their
-//! own.
+//! connection to logind, the compositor's lock and every helper's start run on tasks of their own.
 
 use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt as _;
@@ -14,8 +13,9 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, ProcessEvent, Work};
-use atria_core::definition::service;
+use atria_core::actor::{
+    Attempt, Ctx, Done, Failure, Needs, ProcessEvent, RetryWhen, Service, Surface, Work,
+};
 use atria_core::ui::{LockScreen, LockState as CompositorLock, Ui};
 use atria_core::{Process, ProcessError, Secret, error_chain};
 use tokio::io::AsyncWriteExt as _;
@@ -30,7 +30,6 @@ use crate::marker::Marker;
 use crate::methods::{MethodSpec, Timing};
 use crate::milestones::{Milestones, Trigger};
 use crate::view::{Answer, Lock as LockAction, LockFailureReason, LockView, failure_of};
-use crate::watch;
 use crate::{Error, LockPhase, LockState};
 
 /// How long the sleep inhibitor is held after the compositor locked while a lock window hasn't
@@ -284,20 +283,20 @@ fn watch_platform(ui: &Ui, reports: mpsc::UnboundedSender<Report>) {
     });
 }
 
-/// The lock service. A run waits for the UI thread to report the compositor's lock, and locks
-/// again if the marker says the shell ended while the session was locked. It then follows what
-/// the UI thread reports (the compositor's lock, the lock windows' keyboard and screen, activity)
-/// and logind (`Lock` on the user's session, and `PrepareForSleep` with a delay inhibitor), runs
-/// the authentication methods' helpers, and keeps the marker. Fails with:
+/// The lock service. A run waits for the UI thread to report the compositor's lock, locks again
+/// if the marker says the shell ended while the session was locked, then follows the UI thread
+/// (the compositor's lock, the lock windows' keyboard and screen, activity) and logind (`Lock`
+/// on the user's session, and `PrepareForSleep` with a delay inhibitor), runs the authentication
+/// methods' helpers and keeps the marker. Fails with:
 ///
 /// - [`Error::NotUsable`], when nothing can authenticate the user:
-///   [`Recovery::Unavailable`](atria_core::Recovery), checked again when a watched directory
-///   changes;
+///   [`Recovery::Unavailable`](atria_core::Recovery), until a watched directory changes so that
+///   something can;
 /// - [`Error::Platform`], when the UI thread reports nothing:
 ///   [`Recovery::Retry`](atria_core::Recovery).
 ///
-/// A logind that can't be reached is logged and tried again with a growing wait; the run goes on
-/// without it meanwhile. A run that ends while the session is locked leaves the compositor
+/// A logind that can't be reached is logged and tried again after a growing wait, up to a minute;
+/// the run goes on without it. A run that ends while the session is locked leaves the compositor
 /// locked and the marker in place, so the next run locks again.
 #[expect(
     clippy::struct_excessive_bools,
@@ -342,8 +341,20 @@ impl std::fmt::Debug for Lock {
     }
 }
 
-#[service(state = LockState, view = LockView, name = "lock", failure = LockFailureReason)]
-impl Lock {
+impl Service for Lock {
+    const NAME: &'static str = "lock";
+    type Config = LockConfig;
+    type State = LockState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<LockView>()
+            .failure::<LockFailureReason>()
+            .action(Self::lock)
+            .action(Self::answer);
+    }
+
     async fn start(config: &LockConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         config.usable().map_err(|reason| {
             // a machine that resumes unlocked is a misconfigured one; the supervisor's own line is
@@ -414,11 +425,13 @@ impl Lock {
         Ok(lock)
     }
 
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// The UI thread's reports always; logind's events while connected; the timers while set;
+    /// the methods' helpers while a lock wants them; the windows while one reads the methods.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.stream("platform", |lock| &mut lock.reports, Self::reported);
+        work.events("platform", |lock| &mut lock.reports, Self::reported);
         if self.logind.is_some() {
-            work.source(
+            work.poll(
                 "logind",
                 |lock: &mut Self, cx: &mut Context<'_>| {
                     lock.logind
@@ -437,8 +450,8 @@ impl Lock {
         );
         work.at("inhibitor", self.release_by, Self::release_inhibitor);
         work.at("methods", self.driver.wakeup(), Self::methods_due);
-        if demand.reads(LockView::METHODS) {
-            work.held("windows", Self::windows_shown, Self::windows_gone);
+        if needs.reads(LockView::METHODS) {
+            work.hold("windows", Self::windows_shown, Self::windows_gone);
         }
         for (index, serial, spec) in self.driver.runs() {
             work.process(
@@ -451,11 +464,13 @@ impl Lock {
         work
     }
 
-    async fn wait_for_backend(config: &LockConfig, _cause: &Error) -> Result<(), Error> {
-        watch::until_usable(&config.watched_directories(), || config.usable()).await
+    fn retry_when(config: &LockConfig, _cause: &Error) -> RetryWhen {
+        let usable = config.clone();
+        RetryWhen::usable(config.watched_directories(), move || usable.usable())
     }
+}
 
-    #[action]
+impl Lock {
     async fn lock(&mut self, _: LockAction, ctx: &mut Ctx<Self>) -> Done<LockFailureReason> {
         self.milestones.trigger(Trigger::Request);
         let phase = self.machine.state().phase;
@@ -475,7 +490,6 @@ impl Lock {
         outcome
     }
 
-    #[action]
     async fn answer(
         &mut self,
         Answer { text }: Answer,
@@ -526,9 +540,7 @@ impl Lock {
             "the lock takes no answer now",
         ))
     }
-}
 
-impl Lock {
     fn process(&self, spec: &MethodSpec) -> Process {
         let mut arguments = vec![helper::METHOD.to_owned()];
         if spec.passive {
@@ -872,7 +884,6 @@ impl Lock {
 mod tests {
     use std::fs;
 
-    use atria_core::actor::{Actor as _, Demand};
     use atria_core::definition::Service as _;
     use atria_test_support::FakePlatform;
     use tempfile::TempDir;
@@ -909,8 +920,8 @@ mod tests {
         .with_service_dirs(vec![dir.path().to_owned()])
     }
 
-    fn reading() -> DemandOf<Lock> {
-        Demand::default().read(LockView::METHODS)
+    fn reading() -> Needs<Lock> {
+        Needs::default().read(LockView::METHODS)
     }
 
     #[test]
@@ -956,17 +967,49 @@ mod tests {
         assert_eq!(config.runnable(&typed), Ok(()));
     }
 
+    /// The wait ends once a PAM file appears in a service directory, or the helper becomes
+    /// executable: each is a directory of its own here.
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn the_retry_waits_for_the_pam_file_and_the_helper() {
+        let dir = TempDir::new().unwrap();
+        let pam = dir.path().join("pam.d");
+        fs::create_dir(&pam).unwrap();
+        let config = config(&dir, false).with_service_dirs(vec![pam.clone()]);
+        let cause = Error::NotUsable {
+            reason: String::new(),
+        };
+        let waiting = || {
+            <Lock as Service>::retry_when(&config, &cause)
+                .into_wait()
+                .unwrap()
+        };
+        let patience = Duration::from_secs(5);
+        let unresolved = Duration::from_millis(300);
+
+        let mut wait = waiting();
+        assert!(timeout(unresolved, &mut wait).await.is_err());
+        fs::write(pam.join("password"), "").unwrap();
+        timeout(patience, wait).await.unwrap().unwrap();
+
+        let helper = dir.path().join("atria-lock-auth");
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
+        let mut wait = waiting();
+        assert!(timeout(unresolved, &mut wait).await.is_err());
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        timeout(patience, wait).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn work_is_a_table_of_needs_and_state() {
         let dir = TempDir::new().unwrap();
         let config = config(&dir, false);
         let mut ctx = Ctx::detached();
         let mut lock = Lock::start(&config, &mut ctx).await.unwrap();
 
         // at rest the platform is all that is followed: no helper, no timer, no window
-        assert_eq!(lock.work_for(&Demand::default()).described(), ["platform"]);
+        assert_eq!(lock.work(&Needs::default()).described(), ["platform"]);
         assert_eq!(
-            lock.work_for(&reading()).described(),
+            lock.work(&reading()).described(),
             ["platform", "windows[()](held, ())"],
             "a window that reads the methods"
         );
@@ -982,7 +1025,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let work = lock.work_for(&Demand::default()).described();
+        let work = lock.work(&Needs::default()).described();
         assert_eq!(work.len(), 3, "{work:?}");
         assert_eq!(work[0], "platform");
         assert_eq!(work[1], "methods(at)");
@@ -999,13 +1042,13 @@ mod tests {
         lock.machine.compositor(CompositorLock::Locked);
         lock.settle(&mut ctx).await;
         // no window reads the methods, and the passive one runs
-        let work = lock.work_for(&Demand::default()).described();
+        let work = lock.work(&Needs::default()).described();
         assert!(
             work.iter().any(|item| item.starts_with("method[(1, 1)]")),
             "{work:?}"
         );
         lock.windows_gone(&mut ctx).await;
-        let work = lock.work_for(&Demand::default()).described();
+        let work = lock.work(&Needs::default()).described();
         assert!(
             work.iter().any(|item| item.starts_with("method[(1, 1)]")),
             "{work:?}"
@@ -1015,7 +1058,7 @@ mod tests {
             assert!(lock.machine.begin_attempt(Instant::now(), false));
             lock.machine.end_attempt(MethodEnd::Refused, Instant::now());
         }
-        let work = lock.work_for(&Demand::default()).described();
+        let work = lock.work(&Needs::default()).described();
         assert!(work.contains(&"answer-delay(at)".to_owned()), "{work:?}");
     }
 

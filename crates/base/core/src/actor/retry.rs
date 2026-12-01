@@ -92,7 +92,7 @@ impl RetryWhen {
     }
 
     /// Once `check` holds, asked at once and after each change in `directories`; one that doesn't
-    /// exist is watched through its nearest parent that does. Never, while none can be watched.
+    /// exist is watched through its parent, if that exists. Never, while none can be watched.
     pub fn usable(
         directories: impl IntoIterator<Item = PathBuf>,
         check: impl Fn() -> Result<(), String> + 'static,
