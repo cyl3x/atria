@@ -460,9 +460,8 @@ impl Power {
         self.settle().await
     }
 
-    /// Starts setting `profile`, after checking that the daemon offers it, on a call of its own;
-    /// whether a write was started. Only called with no write in flight. The write ends in
-    /// [`Power::written`].
+    /// Starts writing `profile` on a call of its own, if the daemon offers it, and returns whether
+    /// it did. Only called with no write in flight; the write ends in `written`.
     fn write_profile(&mut self, profile: ProfileName, then: After, ctx: &mut Ctx<Self>) -> bool {
         let (Some(link), Some(read)) = (&self.followed.profiles, self.profiles()) else {
             warn!(%profile, "no power profiles daemon, dropped a profile change");
@@ -570,7 +569,7 @@ impl Power {
     }
 
     /// Ends the lease: puts back the profile it found if the profile is still the one it set,
-    /// and drops it either way.
+    /// and drops it either way. Without a daemon the lease stays, ended, until one is there.
     async fn end_lease(&mut self, ctx: &mut Ctx<Self>) {
         let Some(current) = self.active() else {
             // without a daemon the release waits for one: `settle_lease` sees to it then

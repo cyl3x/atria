@@ -67,7 +67,7 @@ export component Mixer inherits LayerWindow {
 - **Actions take the node's id** and absolute values: `Audio.set-volume(node-id, volume)`, `Audio.set-muted(node-id, muted)`, `Audio.set-default(device-id)`. A volume is a share from 0 to 1.5.
 - **`SliderArea`** is the pointer, wheel and accessible increment and decrement over a value bound to the service; `moved(value)` is what the person asked for in 0 to `maximum`. It never assigns `value`: the bound property changes when the service answers, and `shown-value` follows the pointer while dragging so the drawing does not lag. See [a slider](slider.md).
 - **Filtering** by direction is [`Lists`](../lists.md): `Lists.filter-audio-device(Audio.devices, [Lists.equals("direction", "output")])` returns the indices, so the rows stay where they are.
-- **Profiles** of a card (a headset's A2DP and headset modes) are `AudioProfiles.cards` and `AudioProfiles.set-profile(card-id, profile-id)`.
+- **Profiles** of a card (a headset's A2DP and headset modes) are `Audio.cards` and `Audio.set-profile(card-id, profile-id)`.
 - **Volume key feedback** is an event: [an OSD](osd.md).
 
-Reference: [`Audio`](../reference/library/Audio.md), [`AudioProfiles`](../reference/library/AudioProfiles.md).
+Reference: [`Audio`](../reference/library/Audio.md).

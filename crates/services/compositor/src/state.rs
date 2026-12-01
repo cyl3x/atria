@@ -34,7 +34,7 @@ pub struct KeyboardLayout {
 
 /// A window's identifier: its `ext-foreign-toplevel-list` identifier where the compositor gives
 /// one, so it equals `Toplevel.id`; otherwise the backend's own id, prefixed so that it can't
-/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), which never matches a `Toplevel`.
+/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), and matches no `Toplevel`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WindowId(pub String);
 
@@ -69,8 +69,9 @@ pub struct Window {
     pub floating: bool,
     /// Whether it's fullscreen itself.
     pub fullscreen: bool,
-    /// The windows of one tab group share it: sway's outermost tabbed or stacked container around
-    /// it, or the window's own id.
+    /// The windows of one tab group share it: the id of its container (sway: the outermost tabbed
+    /// or stacked one around the window; Hyprland: the group's first window), or the window's own
+    /// id.
     pub group: String,
     /// Its left edge in logical pixels, relative to its workspace's origin.
     pub x: i32,

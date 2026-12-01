@@ -6,7 +6,7 @@
 //!
 //! The walk touches these compiler types, which a Slint upgrade may change: `object_tree`'s
 //! `Document`, `Component`, `Element`, `BindingExpression` and `PropertyAnimation`;
-//! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`; and
+//! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`;
 //! `diagnostics`' `SourceLocation`; and `parser`'s `syntax_nodes::PropertyAnimation`.
 
 use std::{
@@ -2184,7 +2184,7 @@ mod tests {
             "import { LayerWindow, Logic } from \"@atria/lib.slint\";\n\
              import { Network, NetworkSecretAgent } from \"@atria/network.slint\";\n\
              export component Agents inherits Logic { NetworkSecretAgent { } }\n\
-             export component Dialog inherits LayerWindow { Text { text: Network.secret-requests.length; } }\n",
+             export component Dialog inherits LayerWindow { Text { text: Network.secret-request.id; } }\n",
         )
         .unwrap();
         assert_eq!(

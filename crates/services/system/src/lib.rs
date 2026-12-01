@@ -28,14 +28,14 @@
 //!   before any read), and the service logs at `warn` the first time it fails and again only after
 //!   a read of it has succeeded in between.
 //! - **Not sysinfo:** it hardcodes `/proc` and `/sys`, so tests would read the machine, and
-//!   signals by a bare pid (`kill(2)`), which can reach a process that reused it. What the service
-//!   needs is a few hundred lines on `std` and rustix, which the workspace has.
+//!   signals by a bare pid (`kill(2)`), which can reach a process that reused it.
 //! - **Signals:** `System.signal(process-id, signal)` names a process by pid and start time and
 //!   goes through a pidfd; `System.signal-attempt(process-id)` is `busy` while it is sent and
 //!   `done` or `failed` (`not-found` for a process that ended, `not-allowed` for another user's,
-//!   `failed` with the kernel's message). It is refused at once while the service is unavailable.
-//! - **Recovery:** the service has no backend that can be missing, so the global has no `available`; a read that
-//!   panics on the blocking pool fails the run, which restarts after a backoff.
+//!   `failed` with the kernel's message).
+//! - **Recovery:** the service has no backend that can be missing, so the global has no
+//!   `available`; a read that panics on the blocking pool fails the run, which restarts after a
+//!   backoff.
 
 mod disk;
 mod processes;

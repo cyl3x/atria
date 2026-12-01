@@ -7,7 +7,7 @@ use std::process::Command;
 
 use crate::compositor::Compositor;
 
-/// Variables of the live desktop: services the buses start inherit them, and a portal once drew
+/// Variables of the live desktop: services the buses start inherit them, and a portal would draw
 /// file choosers on the user's screen. `JOURNAL_STREAM` is the live session's journal, where a log
 /// file is wanted.
 const LIVE: [&str; 6] = [

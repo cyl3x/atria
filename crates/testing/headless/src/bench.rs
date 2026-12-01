@@ -46,7 +46,8 @@ pub struct BenchOptions {
     pub rounds: usize,
     pub budgets: Option<PathBuf>,
     pub baseline: Option<PathBuf>,
-    /// The shell's binary (the checkout's release build without).
+    /// The shell's binary (`release/atria` under `CARGO_TARGET_DIR`, else the checkout's `target`,
+    /// without).
     pub bin: Option<PathBuf>,
     /// The end-to-end shell's config directory.
     pub shell: Option<PathBuf>,
@@ -107,14 +108,14 @@ impl BenchOptions {
         }
         if options.rounds < 3 {
             return Err(Error::invalid(
-                "bench: --rounds needs at least 3, the growth gate takes the median of the steps between rounds",
+                "bench: --rounds needs at least 3, the growth gate takes the lower median of the slopes between the readings after the first",
             ));
         }
         Ok(options)
     }
 }
 
-/// The checkout the command runs in: git's top level, else the one this crate is built in.
+/// The checkout the command runs in: git's top level, else the current directory.
 fn checkout() -> PathBuf {
     Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -206,8 +207,8 @@ impl Bench<'_> {
         self.session.dir().join("log").join(format!("{name}.log"))
     }
 
-    /// A shell on `config`, with `env` in its environment, at its first frame. glibc's arena
-    /// count follows the machine's cores, and so does the heap.
+    /// A shell on `config`, with `env` in its environment, at its first frame. glibc is held to
+    /// two malloc arenas, so the heap doesn't follow the machine's core count.
     fn start_shell(
         &mut self,
         config: &Path,

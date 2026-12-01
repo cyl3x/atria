@@ -121,6 +121,35 @@ export struct AudioStream {
     muted: bool,
 }
 
+/// A profile of a card, as PipeWire lists it.
+export struct AudioProfile {
+    /// The profile's name, such as `a2dp-sink`, `headset-head-unit` or `off`, which
+    /// `Audio.set-profile` takes.
+    id: string,
+    /// Such as `High Fidelity Playback (A2DP Sink)`.
+    description: string,
+    /// Whether PipeWire doesn't say it's unavailable.
+    available: bool,
+    /// Whether it is the card's profile now.
+    active: bool,
+}
+
+/// A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
+export struct AudioCard {
+    /// The device's `device.name`, such as `bluez_card.AA_BB_CC_DD_EE_FF`, which
+    /// `Audio.set-profile` takes.
+    id: string,
+    /// The device's `device.description`, else its name.
+    description: string,
+    /// Whether it is a Bluetooth device; `bluetooth-address` is meaningful only then.
+    has-bluetooth-address: bool,
+    /// The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address`
+    /// writes it; meaningful while `has-bluetooth-address`.
+    bluetooth-address: string,
+    /// The card's profiles in PipeWire's order.
+    profiles: [AudioProfile],
+}
+
 /// The devices to choose from, the applications playing and recording, and the defaults, from the
 /// audio service on PipeWire.
 ///
@@ -170,6 +199,11 @@ export global Audio {
     ///
     /// Kept current only while a counting window reads it.
     in property <[AudioStream]> streams;
+    /// The sound cards that list profiles, such as a Bluetooth headset's A2DP and headset (HFP)
+    /// profiles: Bluetooth cards first, then by description and id; the ids stay put.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <[AudioCard]> cards;
     /// Sets the volume of the device or stream `node-id` to `volume`, a fraction like
     /// `AudioDevice.volume`: 1 is 100 %, and a value above 1.5 is 1.5. The channels keep their
     /// balance. A `volume` that isn't a number is ignored, and so is a `node-id` that isn't known.
@@ -196,4 +230,10 @@ export global Audio {
     ///
     /// A setter on `device-id`.
     callback set-port(device-id: string, port-id: string);
+    /// Makes the profile `profile-id` the profile of the card `card-id`, and PipeWire's session
+    /// manager remembers it, as `pavucontrol` does; `cards` follows once PipeWire has made the
+    /// change. A card or profile `cards` doesn't list is ignored.
+    ///
+    /// A setter on `card-id`.
+    callback set-profile(card-id: string, profile-id: string);
 }

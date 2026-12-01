@@ -3,10 +3,10 @@
 //!
 //! **What holds the actor up:** actions and position reads go to the players on calls of their
 //! own, the actions ordered per player and aspect ([`Ctx::spawn_in`]), so a player that doesn't
-//! answer holds up no other. The start of the following, a player appearing and a connection checked for a
-//! sandbox run on the actor, each call bounded by the 5 s timeout. The following starts by waiting
-//! for the players found to answer or time out, so the first state lists them all; actions wait
-//! meanwhile.
+//! answer holds up no other. The start of the following, a player appearing and a connection
+//! checked for a sandbox run on the actor, each call bounded by the 5 s timeout. The following
+//! starts by waiting for the players found to answer or time out, so the first state lists them
+//! all; actions wait meanwhile.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -58,10 +58,10 @@ impl Backends {
 }
 
 /// The media service. A run connects to the session bus. While a counting window reads `players`,
-/// `active` or `position`, or asks `position-of`, it follows the owners of `org.mpris.MediaPlayer2.*` names and mirrors
-/// each player's root and player interfaces. A player is listed once its player interface has
-/// been read, and leaves with its bus name's owner; a player that hangs keeps what was read last
-/// and holds up no other.
+/// `active` or `position`, or asks `position-of`, it follows the owners of
+/// `org.mpris.MediaPlayer2.*` names and mirrors each player's root and player interfaces. A
+/// player is listed once its player interface has been read, and leaves with its bus name's
+/// owner; a player that hangs keeps what was read last and holds up no other.
 ///
 /// A player is an app, so the mirror takes at most 8 MiB of a reply or signal body from it and
 /// keeps only scalars, string arrays and the named entries of `Metadata`. At most 4 names of one
@@ -71,7 +71,7 @@ impl Backends {
 /// last read it, from `Seeked`, a `Position` that comes with a change, and a read after a change
 /// of track and after each action that can move it. The state carries the active player's
 /// position as of its making; a timer advances it at the rate the windows read it, and the asked
-/// positions go on, each only while a player plays.
+/// positions go on, each only while its player plays.
 ///
 /// Every failure, such as a bus that can't be reached or closes the connection, is
 /// [`Recovery::Retry`](atria_core::Recovery).
@@ -173,8 +173,9 @@ impl Service for Media {
         })
     }
 
-    /// The players, their names and the mirror while a window reads them; the clock of the
-    /// position while it is read and some player plays. Nothing at rest.
+    /// The players, their names and the mirror while a window reads them; while a player plays,
+    /// the clock of the position at the rate it is read; each asked position each second while its
+    /// player plays. Nothing at rest.
     fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if needs.reads(MediaView::PLAYERS)

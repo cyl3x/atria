@@ -11,7 +11,8 @@ use tracing::{debug, warn};
 use crate::Error;
 
 /// A device's kernel name, its directory under `/sys/class/backlight` (`intel_backlight`,
-/// `amdgpu_bl0`, `acpi_video0`) or, for a keyboard's, under `/sys/class/leds` (`tpacpi::kbd_backlight`).
+/// `amdgpu_bl0`, `acpi_video0`) or, for a keyboard's, under `/sys/class/leds`
+/// (`tpacpi::kbd_backlight`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeviceName(pub String);
 
@@ -40,10 +41,10 @@ pub struct BacklightState {
     /// Every screen backlight device, the one to show first.
     ///
     /// The order is the kernel's interface type, as other tools prefer them: `firmware` (ACPI),
-    /// then `platform` (vendor drivers), then `raw` (the GPU's own register), then by name. While
-    /// the service is available, there's at least one.
+    /// then `platform` (vendor drivers), then `raw` (the GPU's own register), then any other, then
+    /// by name. Empty on a machine without a screen backlight.
     pub devices: Vec<Device>,
-    /// Every keyboard backlight, by name; may be empty while the service is available.
+    /// Every keyboard backlight, by name; usually none or one.
     pub keyboards: Vec<Device>,
 }
 

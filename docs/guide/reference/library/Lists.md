@@ -14,12 +14,14 @@ Row { window: Toplevels.toplevels[index] }`. The lists a callback returns stay t
 while their arguments do, and change in place, so a `for` over one keeps the components of
 rows that remain.
 
-A config has the callbacks of the row types of the files whose names it imports.
+A config has the callbacks of the row types declared in the library files it imports a name
+from.
 
-`sorted`, `index-of`, `with` and `without` work on a list of strings: `sorted` orders it (and keeps
-it as it is while it doesn't change), `with` and `without` add a value once or remove it, as a list
-of pins needs (`Saved.pins = Lists.with(Saved.pins, id)`), and `index-of` steps through it: `items[Math.mod(Lists.index-of(items, current) + 1,
-items.length)]` is the item after `current`, and the first one when `current` isn't there.
+`sorted`, `index-of`, `with` and `without` work on a list of strings: `sorted` orders it (and
+keeps it as it is while it doesn't change), `with` and `without` add a value once or remove it,
+as a list of pins needs (`Saved.pins = Lists.with(Saved.pins, id)`), and `index-of` steps
+through it: `items[Math.mod(Lists.index-of(items, current) + 1, items.length)]` is the item
+after `current`, and the first one when `current` isn't there.
 
 ## Queries
 
@@ -41,6 +43,12 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure callback sort-application-entry(items: [ApplicationEntry], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-application-entry(items: [ApplicationEntry], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-application-entry(items: [ApplicationEntry], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
+| `pure callback count-audio-card(items: [AudioCard], conditions: [ListCondition]) -> int` | How many `AudioCard` rows of `items` meet every condition. |
+| `pure callback filter-audio-card(items: [AudioCard], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
+| `pure callback find-audio-card(items: [AudioCard], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
+| `pure callback sort-audio-card(items: [AudioCard], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
+| `pure callback distinct-audio-card(items: [AudioCard], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
+| `pure callback aggregate-audio-card(items: [AudioCard], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-audio-device(items: [AudioDevice], conditions: [ListCondition]) -> int` | How many `AudioDevice` rows of `items` meet every condition. |
 | `pure callback filter-audio-device(items: [AudioDevice], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-audio-device(items: [AudioDevice], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
@@ -59,12 +67,6 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure callback sort-audio-profile(items: [AudioProfile], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-audio-profile(items: [AudioProfile], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-audio-profile(items: [AudioProfile], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
-| `pure callback count-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition]) -> int` | How many `AudioProfileCard` rows of `items` meet every condition. |
-| `pure callback filter-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
-| `pure callback find-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
-| `pure callback sort-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
-| `pure callback distinct-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
-| `pure callback aggregate-audio-profile-card(items: [AudioProfileCard], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-audio-stream(items: [AudioStream], conditions: [ListCondition]) -> int` | How many `AudioStream` rows of `items` meet every condition. |
 | `pure callback filter-audio-stream(items: [AudioStream], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-audio-stream(items: [AudioStream], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
@@ -203,12 +205,6 @@ items.length)]` is the item after `current`, and the first one when `current` is
 | `pure callback sort-network-secret-field(items: [NetworkSecretField], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
 | `pure callback distinct-network-secret-field(items: [NetworkSecretField], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
 | `pure callback aggregate-network-secret-field(items: [NetworkSecretField], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
-| `pure callback count-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition]) -> int` | How many `NetworkSecretRequest` rows of `items` meet every condition. |
-| `pure callback filter-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
-| `pure callback find-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |
-| `pure callback sort-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition], field: string, descending: bool) -> [int]` | The indices of the rows that meet every condition, ordered by `field`; rows that tie stay in the list's order, also when `descending`. |
-| `pure callback distinct-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition], field: string) -> [string]` | The values `field` takes in the rows that meet every condition, as text and once each, in order of first appearance. |
-| `pure callback aggregate-network-secret-request(items: [NetworkSecretRequest], conditions: [ListCondition], field: string, kind: ListAggregate) -> float` | `kind` of the number `field` over the rows that meet every condition; 0 when none does or the field isn't a number. |
 | `pure callback count-notification(items: [Notification], conditions: [ListCondition]) -> int` | How many `Notification` rows of `items` meet every condition. |
 | `pure callback filter-notification(items: [Notification], conditions: [ListCondition]) -> [int]` | The indices of the rows that meet every condition, in the list's order. |
 | `pure callback find-notification(items: [Notification], conditions: [ListCondition]) -> int` | The index of the first row that meets every condition; -1 when none does. |

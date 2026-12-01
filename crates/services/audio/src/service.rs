@@ -2,10 +2,10 @@
 //! volume, mute, default and profile actions passed on to it.
 //!
 //! **What keeps the thread running:** the service starts when a counting window reads, asks or
-//! places something of `Audio`, `AudioProfiles` or `Privacy`, and the thread lives as long as the
+//! places something of `Audio` or `Privacy`, and the thread lives as long as the
 //! run. While it runs it follows the registry, the defaults and the links, which every one of
-//! the three globals shows; reading `Audio.streams` also binds every sink, source and stream,
-//! and reading `AudioProfiles.cards` every sound card.
+//! the two globals shows; reading `Audio.devices` also binds every sink and source,
+//! `Audio.streams` every playing and recording stream, and `Audio.cards` every sound card.
 //!
 //! **What holds the actor up:** an action is a send on the thread's queue, which never waits for
 //! PipeWire. A state that lists a capture's process waits for one read of `/proc` per new
@@ -22,12 +22,11 @@ use crate::Error;
 use crate::identity::Identity;
 use crate::model::{Command, Request};
 use crate::privacy::PrivacyView;
-use crate::profiles::{AudioProfilesView, SetProfile};
 use crate::socket;
 use crate::state::{AudioState, DeviceId};
 use crate::thread::{Report, Thread};
 use crate::view::{
-    AudioView, SetDefault, SetMuted, SetPort, SetVolume, SinkChanged, SinkMuteChanged,
+    AudioView, SetDefault, SetMuted, SetPort, SetProfile, SetVolume, SinkChanged, SinkMuteChanged,
     SourceChanged, SourceMuteChanged, default_choice, moved, node_of,
 };
 
@@ -76,12 +75,13 @@ impl AudioConfig {
 ///   [`Error::Disconnected`] when PipeWire goes away:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until the socket takes connections or is
 ///   created again;
+/// - [`Error::NotConfigured`]: [`Recovery::Unavailable`](atria_core::Recovery) for good;
 /// - every other error, such as an error PipeWire reports on the connection or the thread panicking:
 ///   [`Recovery::Retry`](atria_core::Recovery).
 ///
-/// An action for a node that isn't bound (a default sink or source, or while a window reads
-/// `Audio.streams` any sink, source, or playing stream) is ignored, as are writes that wouldn't
-/// change what PipeWire reports.
+/// An action for a node that isn't bound is ignored: only the defaults are bound, besides every
+/// sink and source while a window reads `Audio.devices` and every playing and recording stream
+/// while one reads `Audio.streams`. So are writes that wouldn't change what PipeWire reports.
 pub struct Audio {
     thread: Thread,
     reports: mpsc::UnboundedReceiver<Report>,
@@ -107,13 +107,11 @@ impl Service for Audio {
             .action(Self::set_muted)
             .action(Self::set_default)
             .action(Self::set_port)
+            .action(Self::set_profile)
             .event::<SinkChanged>()
             .event::<SourceChanged>()
             .event::<SinkMuteChanged>()
             .event::<SourceMuteChanged>();
-        surface
-            .global::<AudioProfilesView>()
-            .action(Self::set_profile);
         surface.global::<PrivacyView>();
     }
 
@@ -147,7 +145,7 @@ impl Service for Audio {
         if needs.reads(AudioView::STREAMS) {
             work.hold("streams", Self::follow_streams, Self::unfollow_streams);
         }
-        if needs.reads(AudioProfilesView::CARDS) {
+        if needs.reads(AudioView::CARDS) {
             work.hold("cards", Self::follow_cards, Self::unfollow_cards);
         }
         work
@@ -361,7 +359,7 @@ mod tests {
             needs = needs.read(AudioView::STREAMS);
         }
         if cards {
-            needs = needs.read(AudioProfilesView::CARDS);
+            needs = needs.read(AudioView::CARDS);
         }
         needs
     }
@@ -383,11 +381,11 @@ mod tests {
         demanded.read(AudioView::DEVICES);
         let demand = definition.demand(&demanded, &mut |error| panic!("{error}"));
         assert!(demand.reads(AudioView::DEVICES) && !demand.reads(AudioView::STREAMS));
-        assert!(!demand.reads(AudioProfilesView::CARDS));
+        assert!(!demand.reads(AudioView::CARDS));
         let mut demanded = Demanded::default();
-        demanded.read(AudioProfilesView::CARDS);
+        demanded.read(AudioView::CARDS);
         let demand = definition.demand(&demanded, &mut |error| panic!("{error}"));
-        assert!(demand.reads(AudioProfilesView::CARDS));
+        assert!(demand.reads(AudioView::CARDS));
         assert_eq!(
             definition.demand(&Demanded::default(), &mut |_| {}),
             Demand::default(),

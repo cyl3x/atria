@@ -54,7 +54,8 @@ impl fmt::Debug for Live {
 /// that have no answer wait their turn, and one that leaves the live set before its turn is never
 /// evaluated. An evaluation that outlasts the time limit kills the helper and fails its
 /// expression `timed-out`; a helper that ends on its own fails it `unavailable`. The next
-/// expression gets a new helper. It fails only when the helper can't be started.
+/// expression gets a new helper. The run fails only when the helper can't be started or ends
+/// before it is ready.
 #[derive(Debug)]
 pub struct Calculator {
     backends: Backends,

@@ -69,8 +69,9 @@ pub struct Backends {
 
 impl Backends {
     /// The machine's own: `/sys/class/backlight`, or the directory `$ATRIA_TEST_BACKLIGHT_SYSFS`
-    /// names; `/sys/class/leds`, or `$ATRIA_TEST_LEDS_SYSFS`; the kernel's uevents, or the Unix socket `$ATRIA_TEST_BACKLIGHT_UEVENTS` names; and
-    /// the system bus at `$DBUS_SYSTEM_BUS_ADDRESS` or, where that's unset, the standard address.
+    /// names; `/sys/class/leds`, or `$ATRIA_TEST_LEDS_SYSFS`; the kernel's uevents, or the Unix
+    /// socket `$ATRIA_TEST_BACKLIGHT_UEVENTS` names; and the system bus at
+    /// `$DBUS_SYSTEM_BUS_ADDRESS` or, where that's unset, the standard address.
     /// A test session sets the three backlight variables, so a brightness change on the machine
     /// reaches nothing in it.
     #[must_use]
@@ -91,9 +92,9 @@ impl Backends {
 
 /// The backlight service. A run opens the uevent monitor, publishes the devices read from sysfs,
 /// then reads them again on every uevent about a backlight or a keyboard LED, on a hardware change
-/// of a keyboard while a window reads one, and after each keyboard write. Writes go through logind's
-/// `SetBrightness` on the shell's session, which works unprivileged for the session in the
-/// foreground; the uevent that the write causes brings the new brightness into the state. Fails
+/// of a keyboard while a window reads one, and after each keyboard write. Writes go through
+/// logind's `SetBrightness` on the shell's session, which works unprivileged for the session in
+/// the foreground; the uevent that the write causes brings the new brightness into the state. Fails
 /// with:
 ///
 /// - every error, such as a uevent socket that breaks or a sysfs directory that can't be listed:

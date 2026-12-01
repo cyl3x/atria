@@ -8,17 +8,11 @@
 //!   NetworkManager calls back by unique name, and registers it with
 //!   `org.freedesktop.NetworkManager.AgentManager.RegisterWithCapabilities` (no capabilities: VPN
 //!   secrets need their plugin's dialog; `WireGuard` is NetworkManager's own setting, not a VPN
-//!   plugin's) while a shown window wants the requests.
-//! - **What is asked:** `802-11-wireless-security` (`psk`, `wep-key0` to `wep-key3`,
-//!   `leap-password`), `802-1x` (`password`, `private-key-password`) and `wireguard`
-//!   (`private-key`, and `peers.<public key>.preshared-key` for each peer), the keys
-//!   NetworkManager's hints name, else the ones the connection's settings need (`private-key` for
-//!   `WireGuard`). A `WireGuard` answer sends each peer's key as an entry of `peers`, which
-//!   NetworkManager matches by `public-key`. Any other setting is answered
-//!   `NoSecrets` at once, as is a call without `ALLOW_INTERACTION`: the agent keeps nothing, so
-//!   there is nothing to answer without the user. `SaveSecrets` and `DeleteSecrets` succeed and
-//!   store nothing, as the shell keeps no secret: a secret NetworkManager leaves to an agent is
-//!   asked every time.
+//!   plugin's) while a `Logic` window places `NetworkSecretAgent`.
+//! - **What is asked:** the settings and keys the crate docs list, the keys NetworkManager's hints
+//!   name, else the ones the connection's settings need (`private-key` for `WireGuard`). A
+//!   `WireGuard` answer sends each peer's key as an entry of `peers`, which NetworkManager matches
+//!   by `public-key`. `SaveSecrets` and `DeleteSecrets` succeed and store nothing.
 //! - **Answers:** the user's values, `UserCanceled` when the user cancels, `AgentCanceled` when
 //!   NetworkManager cancels (`CancelGetSecrets`) or asks again for the same setting of the same
 //!   connection, and `NoSecrets` when the agent can't be answered any more. The reply's

@@ -180,9 +180,9 @@ impl Use {
     }
 
     /// Makes the running binding depend on the probe of the query `callback` with `arguments`,
-    /// whose ask `parse` makes when the probe is new, and returns its answer in `answers`, the
-    /// service's latest, the answer's value, which stays the same one while the answer does, and
-    /// for a list answer the probe's model.
+    /// whose ask `parse` makes when the probe is new. Returns what the service's latest `answers`
+    /// hold for it: the answer, its value (the same one while the answer stays) and, for a list,
+    /// the probe's model.
     pub(crate) fn ask(
         &self,
         callback: &'static str,
@@ -539,7 +539,7 @@ impl Use {
         (reads, calls)
     }
 
-    /// What the window counts now, as `Global.member`, for `msg stats`.
+    /// What the window counts now, as `Global.member`, for `msg stats` and the tests.
     pub(crate) fn demand(&self, name: &dyn Fn(PropertyId) -> &'static str) -> Vec<String> {
         let counted = self.counted.borrow();
         let mut demand: Vec<String> = counted

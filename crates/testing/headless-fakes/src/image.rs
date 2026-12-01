@@ -66,7 +66,7 @@ fn coverage(x: u32, y: u32, side: u32) -> u32 {
 }
 
 /// Writes a square cover of `side` pixels: a diagonal gradient from `from` to `to` with a record
-/// in the middle, in the colour of `from`.
+/// in the middle, a third as bright as `from`.
 pub(crate) fn write_cover(path: &Path, side: u32, from: Colour, to: Colour) -> Result<(), Error> {
     let span = (side - 1).max(1) * 2;
     let mut pixels = Vec::new();

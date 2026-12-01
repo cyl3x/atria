@@ -25,13 +25,9 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`AudioPort`](AudioPort.md): One of a sink's or source's ports, such as headphones or speakers: a route of its sound card that can serve it.
 - [`AudioDevice`](AudioDevice.md): A sink or source.
 - [`AudioStream`](AudioStream.md): An application playing or recording.
-- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
-
-## audioprofiles.slint
-
 - [`AudioProfile`](AudioProfile.md): A profile of a card, as PipeWire lists it.
-- [`AudioProfileCard`](AudioProfileCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
-- [`AudioProfiles`](AudioProfiles.md): The profiles of the sound cards, such as a Bluetooth headset's A2DP and headset (HFP) profiles, from the audio service on PipeWire.
+- [`AudioCard`](AudioCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
+- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
 
 ## availability.slint
 
@@ -101,7 +97,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`ExecFailureReason`](ExecFailureReason.md): Why a command didn't run: what `Exec.run-attempt` says when it has failed.
 - [`ExecFailure`](ExecFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`ExecAttempt`](ExecAttempt.md): How the latest call of an action on a target went.
-- [`Exec`](Exec.md): Runs commands.
+- [`Exec`](Exec.md): Runs commands and programs in the background.
 
 ## gamma.slint
 
@@ -209,7 +205,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`NetworkFailure`](NetworkFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`NetworkAttempt`](NetworkAttempt.md): How the latest call of an action on a target went.
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
-- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
+- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-request`.
 
 ## niri.slint
 

@@ -140,7 +140,7 @@ pub(crate) fn declare(definition: &ComponentDefinition, library: &[&str]) -> Dec
     declared
 }
 
-/// Whether a property is named like one of the two the runtime reads.
+/// Whether a property's name starts with `script`, as `script` and `script-interval` do.
 pub(crate) fn reserved(name: &str) -> bool {
     name.replace('_', "-").starts_with("script")
 }
@@ -292,8 +292,8 @@ fn leak(name: &str) -> &'static str {
 }
 
 impl Declaration {
-    /// The properties a window's read of counts, in the order of their [`PropertyId`]s: the
-    /// fillable ones, then `available` and `availability`.
+    /// The properties a window's read counts, indexed by [`PropertyId::index`]: the fillable ones,
+    /// then `available` and `availability`.
     fn read_properties(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.fillable
             .iter()
@@ -391,8 +391,8 @@ impl Scripts {
     }
 
     /// Connects `instance`'s copies of the script globals its definition references: links them
-    /// to the common properties, implements their callbacks, watches their `script` and wishes,
-    /// and adds their uses to `uses`.
+    /// to the common properties, implements their callbacks, watches their `script` and
+    /// `script-interval`, and adds their uses to `uses`.
     pub(crate) fn connect(&self, instance: &ComponentInstance, uses: &mut Vec<Rc<Use>>) {
         let bindings = self.bindings.borrow().clone();
         if bindings.is_empty() {
@@ -796,7 +796,8 @@ impl Binding {
     }
 
     /// Joins what the counting windows do with the global, and starts, restarts or stops the
-    /// program, or tells it, as that says. Nothing while frozen: the thaw does it.
+    /// program, or tells it, as that says. Nothing while frozen: the thaw does it. Returns whether
+    /// the program started.
     fn recompute(&self) -> bool {
         if self.context.frozen.get() {
             return false;

@@ -1,13 +1,10 @@
-//! The backlight service: the screens' and the keyboard's backlight devices and their brightness,
-//! read from the kernel's backlight and leds classes in sysfs and written through logind.
+//! The `Backlight` global of the `@atria` library: the screens' and the keyboards' backlight
+//! devices and their brightness, read from the kernel's backlight and leds classes in sysfs and
+//! written through logind.
 //!
-//! [`Backlight`] is an actor on atria-core's runtime and publishes one [`BacklightState`]. Changes
-//! are seen through the kernel's uevents on tokio (no extra threads), and writes are logind's
-//! `SetBrightness`, so the shell needs no write access to sysfs. Its backends (the sysfs
-//! directories, the uevent source, the system bus) are given at construction ([`Backends`]). D-Bus
-//! types stay private: the state is plain data. The crate also declares the `Backlight` global of
-//! the `@atria` library: [`BacklightView`] is what it shows, and `ui/backlight.slint` is
-//! generated from it.
+//! [`Backlight`] sees changes through the kernel's uevents on tokio (no extra threads), and its
+//! writes are logind's `SetBrightness`, so the shell needs no write access to sysfs. The sysfs
+//! directories, the uevent source and the system bus are given at construction ([`Backends`]).
 //!
 //! # Notes
 //!
@@ -15,8 +12,8 @@
 //!   class's cached values, so reading them doesn't reach the hardware and they're read in place;
 //!   `actual_brightness` asks the driver and isn't read. The state lists every device, and
 //!   `Backlight.screens` has them in that order, the one to show first: by `type`, `firmware`
-//!   (ACPI), `platform`, `raw` (the GPU's register), as other tools prefer them, then by name. A
-//!   device whose values don't parse, or whose maximum is 0, is left out.
+//!   (ACPI), `platform`, `raw` (the GPU's register), as other tools prefer them, any other type
+//!   last, then by name. A device whose values don't parse, or whose maximum is 0, is left out.
 //! - **Keyboards** are the LEDs of the leds class (`/sys/class/leds/*`) whose name contains
 //!   `kbd_backlight` (`tpacpi::kbd_backlight`, `asus::kbd_backlight`, `dell::kbd_backlight`), with
 //!   the same `brightness` and `max_brightness`; other LEDs (`input3::capslock`) aren't listed.
@@ -53,11 +50,11 @@
 //!     `kbd_backlight`, on the same socket. The leds class sends `add` and `remove`, no `change`.
 //!
 //!   A keyboard's change, however it comes, is the `backlight-keyboard-changed` event, apart from
-//!   `backlight-screen-changed`, which the screens' on-screen display answers: a handler for one isn't
-//!   shown the other's. An LED that appears sends none.
+//!   `backlight-screen-changed`, which the screens' on-screen display answers: a handler for one
+//!   isn't shown the other's. An LED that appears sends none.
 //! - **Always followed:** the uevent socket is followed whether or not a window reads a property,
-//!   since a window that declares `backlight-screen-changed` (an on-screen display, hidden until it is
-//!   needed) reads nothing and still has to hear the change.
+//!   since a window that declares `backlight-screen-changed` (an on-screen display, hidden until
+//!   it is needed) reads nothing and still has to hear the change.
 //! - **Cost:** group 1 carries every subsystem's uevents, and the subsystem sits at no fixed offset
 //!   in them, so no socket filter can select them: other uevents wake the services thread too. On a
 //!   laptop running containers, that's a burst of about 70 network uevents every 5 minutes. udev's
@@ -66,20 +63,17 @@
 //! - **Writes:** logind's `SetBrightness("backlight", name, value)`, or `"leds"` for a keyboard, on
 //!   `/org/freedesktop/login1/session/auto`, the caller's session or, for a systemd user service,
 //!   its user's display session. logind refuses unless that session is its seat's active one and
-//!   the caller owns it. [`SetBrightness`] is a fraction of the device's maximum, rounded to the
-//!   nearest step of the device in its latest state, so `k / max` is step `k`, and the same
-//!   fraction is the same step whatever the brightness is now. [`StepBrightness`] moves by the
-//!   device's own steps from where the device is going, so keys in a row add up. A fraction above 0
-//!   never writes step 0, which switches some panels off, and a step never goes below step 1;
-//!   exactly 0 writes 0; a keyboard writes its nearest step, 0 included, and a step goes down to 0,
-//!   since off is a keyboard's normal state. The uevent the write causes brings the new value into
+//!   the caller owns it. [`SetBrightness`] rounds to the nearest step of the device in its latest
+//!   state, so the same fraction is the same step whatever the brightness is now.
+//!   [`StepBrightness`] starts from where the device is going (the latest write whose call hasn't
+//!   returned yet), so keys in a row add up. The uevent the write causes brings the new value into
 //!   the state. The system bus is connected on the first write. A failed write is logged and the
 //!   run goes on; so is one the bus or logind doesn't answer within 5 s (zbus waits forever by
 //!   default, and a hung write would hold every later write to its device behind it), and its
 //!   connection is made again for the next write.
-//! - **Recovery:** no device, or no class directory, is no error: the lists are empty until a uevent
-//!   brings a device. A sysfs directory that can't be listed, and a uevent socket that can't be
-//!   opened or breaks, are `Retry`.
+//! - **Recovery:** no device, or no class directory, is no error: the lists are empty until a
+//!   uevent brings a device. A sysfs directory that can't be listed, and a uevent socket that
+//!   can't be opened or breaks, are `Retry`.
 //! - **Backends are explicit** ([`Backends`]): the sysfs directories, the uevent source, and the
 //!   system bus address. `Backends::system()` is the machine's; tests use a fake directory, and
 //!   `Uevents::Socket` takes uevents in the kernel's format from a datagram socket the test sends

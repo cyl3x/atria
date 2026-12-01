@@ -186,13 +186,12 @@ pub struct NetworkSecretRequest {
 /// The network, from the network service on NetworkManager: devices, connections, Wi-Fi
 /// networks, and traffic rates (`traffic(device-id)`).
 ///
-/// Wi-Fi networks and traffic rates cost work: the service follows and scans for networks while
-/// a counting window reads `access-points`, and samples the counters while a binding asks
-/// `traffic(device-id)`.
+/// Wi-Fi networks and traffic rates cost work, so they are read only while a counting window reads
+/// `access-points` or a binding asks `traffic(device-id)`.
 ///
 /// A connection NetworkManager can't complete on its own (a saved Wi-Fi network whose password
 /// it doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one
-/// entry in `secret-requests`, which `answer-secret-request` answers with a value per field and
+/// `secret-request`, which `answer-secret-request` answers with a value per field and
 /// `cancel-secret-request` cancels. The shell is NetworkManager's secret agent only while a
 /// `Logic` window places `NetworkSecretAgent {}`; without one NetworkManager fails such a
 /// connection at once, as it does without an agent. Secrets are asked every time: the shell keeps
@@ -230,11 +229,15 @@ pub struct NetworkView {
     /// service asks for a scan every 30 s.
     #[view(key = id, watched)]
     pub access_points: Vec<NetworkAccessPoint>,
-    /// The requests for secrets that wait for the user, oldest first; empty unless a `Logic`
-    /// window places `NetworkSecretAgent`. The `id`s stay while the request waits. Show the first
-    /// (or each) and answer it.
-    #[view(key = id, activity = NetworkSecretAgent)]
-    pub secret_requests: Vec<NetworkSecretRequest>,
+    /// The oldest request for secrets that waits for the user; meaningful while
+    /// `has-secret-request`. Empty unless a `Logic` window places `NetworkSecretAgent`.
+    #[view(
+        activity = NetworkSecretAgent,
+        has_doc = "Whether a request for secrets waits: show the dialog."
+    )]
+    pub secret_request: Option<NetworkSecretRequest>,
+    /// How many more requests wait behind this one.
+    pub queued_secret_requests: u32,
 }
 
 impl Project<NetworkState> for NetworkView {
@@ -250,7 +253,9 @@ impl Project<NetworkState> for NetworkView {
             active_connections: state.active.iter().map(active).collect(),
             saved_connections: state.connections.iter().map(saved).collect(),
             access_points: state.access_points.iter().map(access_point).collect(),
-            secret_requests: state.secret_requests.iter().map(secret_request).collect(),
+            secret_request: state.secret_requests.first().map(secret_request),
+            queued_secret_requests: u32::try_from(state.secret_requests.len().saturating_sub(1))
+                .unwrap_or(u32::MAX),
         }
     }
 }
@@ -275,6 +280,9 @@ pub struct SetWirelessEnabled {
 /// Joins a Wi-Fi network with a device: its saved connection of that security if there is
 /// one, else a new one with the password (empty for an open network, or to have NetworkManager
 /// ask for it).
+///
+/// Its attempt (`connect-access-point-attempt`) ends when the connection is up or has failed. A
+/// new network's connection is saved once it is up.
 #[derive(Debug, Action)]
 #[action(command, no_wait, target = (device_id, ssid), attempt)]
 pub struct ConnectAccessPoint {
@@ -339,7 +347,7 @@ pub struct Forget {
     pub saved_connection_id: String,
 }
 
-/// Asks every Wi-Fi device to scan now, at most once every 10 s.
+/// Asks every Wi-Fi device to scan as soon as 10 s have passed since the last request.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Rescan;
@@ -372,10 +380,11 @@ pub(crate) fn request_number(request_id: &str) -> u64 {
 }
 
 /// The traffic through the device `device-id` names, the `id` of a `Network.devices` row (its
-/// interface name, such as `wlan0`): `known` is false until the second sample. The service
-/// samples the counters once a second, at every whole second of the wall clock, while a binding
-/// asks, and not at all otherwise. One read of the kernel's counters serves every device. A
-/// device the service doesn't know stays unknown, and the log says so.
+/// interface name, such as `wlan0`).
+///
+/// The counters are sampled once a second, at every whole second of the wall clock, while a
+/// binding asks, and not at all otherwise: `known` is false until the second sample. A device
+/// that isn't in `Network.devices` stays unknown, and the log says so.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = NetworkTraffic)]
 pub struct Traffic {
@@ -384,7 +393,7 @@ pub struct Traffic {
 }
 
 /// Makes the shell NetworkManager's secret agent while it exists: a connection that needs a
-/// secret NetworkManager doesn't hold shows in `Network.secret-requests`. Place it with the
+/// secret NetworkManager doesn't hold shows in `Network.secret-request`. Place it with the
 /// dialog that shows them.
 #[derive(Debug, Clone, Default, PartialEq, Activity)]
 #[activity(logic)]
@@ -630,7 +639,7 @@ mod tests {
     #[test]
     fn a_request_for_secrets_shows_its_connection_reason_and_fields() {
         let view = NetworkView::project(&state(), &());
-        let request = &view.secret_requests[0];
+        let request = view.secret_request.as_ref().unwrap();
         assert_eq!(request.id, "7");
         assert_eq!(
             (

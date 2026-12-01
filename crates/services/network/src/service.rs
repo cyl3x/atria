@@ -7,9 +7,10 @@
 //!
 //! **What holds the actor up:** the user's actions go to NetworkManager in tasks of their own,
 //! ordered per target ([`Ctx::task_in`]), and so do scans, so none of them waits for
-//! NetworkManager's answer. A task that ends an attempt waits for the state to say so. The start, NetworkManager's restart, the reads that follow a change of what is
-//! followed (the mirror's, the access points') and the agent's registration run on the actor,
-//! each call bounded by the 5 s timeout: actions and signals wait for them meanwhile.
+//! NetworkManager's answer. A task that ends an attempt waits for the state to say so. The start,
+//! NetworkManager's restart, the reads that follow a change of what is followed (the mirror's,
+//! the access points') and the agent's registration run on the actor, each call bounded by the
+//! 5 s timeout: actions and signals wait for them meanwhile.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
@@ -576,8 +577,8 @@ impl Network {
         });
     }
 
-    /// A join ended: its profile is saved if it came up and deleted otherwise, unless NetworkManager
-    /// restarted, whose profiles are not these.
+    /// A join ended: its profile is saved if it came up and deleted otherwise, unless
+    /// NetworkManager restarted, whose profiles are not these.
     fn end_join(
         &mut self,
         profile: &Path,
@@ -819,8 +820,9 @@ impl Network {
         }
     }
 
-    /// Samples the counters once for every device asked, and answers each the state shows: a
-    /// device the manager doesn't list fails its query `not-found`, and loopback stays unanswered.
+    /// Samples the counters once for every device asked, and answers each the state shows. A
+    /// device the manager doesn't list, and loopback, stay unanswered, and are logged once while
+    /// asked.
     fn sample(&mut self, devices: &BTreeSet<InterfaceName>, ctx: &mut Ctx<Self>) {
         self.meter.sample();
         for rates in self.store.traffic(self.meter.rates()) {
@@ -1066,9 +1068,10 @@ async fn follow(
     }
 }
 
-/// When the activation at `path` ended as the store has it: up for `up`, else down. Another owner of
-/// NetworkManager's name ends it as unavailable. An active connection that isn't read yet is no end
-/// before it has been read once, since the manager lists it a moment after the call is answered.
+/// When the activation at `path` ended as the store has it: up for `up`, else down. Another owner
+/// of NetworkManager's name ends it as unavailable. An active connection that isn't read yet is no
+/// end before it has been read once, since the manager lists it a moment after the call is
+/// answered.
 fn ended(
     owner: OwnedUniqueName,
     path: Path,

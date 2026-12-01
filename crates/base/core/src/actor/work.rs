@@ -1,6 +1,7 @@
-//! Declared work: what [`Service::work`](super::Service::work) returns. Each item has a kind, a static name, a key and
-//! params; the runtime ([`Running`](super::running::Running)) matches items by kind, name and key,
-//! starts new ones, stops gone ones, and hands a kept one its new params in place.
+//! Declared work: what [`Service::work`](super::Service::work) returns.
+//!
+//! Each item has a kind, a static name, a key and params. The runtime matches items by kind, name
+//! and key, starts new ones, stops gone ones, and hands a kept one its new params in place.
 
 use std::any::Any;
 use std::fmt::{self, Debug};
@@ -28,8 +29,7 @@ use crate::{Aligned, Followed, Process, ProcessError, error_chain, wait_for_due}
 /// Every item has a static name, which logs and `msg stats` use; keyed kinds have a key. Declaring
 /// one item twice keeps the later declaration's params, at the first one's place. Handlers are
 /// functions of the actor, never capturing closures: what an item needs is in its key and params,
-/// or in the actor. `work` builds it from the needs and the actor's fields alone and never reads
-/// the clock: a deadline comes from a field.
+/// or in the actor.
 pub struct Work<S: Actor> {
     pub(super) items: Vec<Box<dyn Item<S>>>,
 }
@@ -168,9 +168,10 @@ impl<S: Actor> Work<S> {
     /// It is for a poll over more than one field, such as the first ready one of many watches.
     ///
     /// **The waker lives in the source.** `poll` is called anew at every wake and must keep
-    /// `cx`'s waker in the actor's state, as `poll_recv` or `FileWatch::poll_event` do. A future made and dropped inside `poll` (`Notify::notified`,
-    /// `watch::Receiver::changed`, a `Sleep`) takes its waker with it: such a source is
-    /// unsupported, as its items then wait until something else wakes the actor. A timer is
+    /// `cx`'s waker in the actor's state, as `poll_recv` or `FileWatch::poll_event` do. A future
+    /// made and dropped inside `poll` (`Notify::notified`, `watch::Receiver::changed`, a `Sleep`)
+    /// takes its waker with it: such a source is unsupported, as its items then wait until
+    /// something else wakes the actor. A timer is
     /// [`every`](Self::every) or [`at`](Self::at), and a field that is a [`PollNext`] is
     /// [`events`](Self::events).
     pub fn poll<T: 'static, H, M>(

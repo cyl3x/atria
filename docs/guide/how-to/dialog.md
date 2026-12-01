@@ -22,6 +22,6 @@ export component LowBattery inherits LayerWindow {
 ```
 
 - **The rules** (`starts-hidden` is required, only the changes count, the last request wins, a per-output window follows its own condition) are in [showing a window while something holds](../window-behaviour.md#showing-a-window-while-something-holds).
-- **A request from a service** is the usual condition: `Polkit.has-request` ([an authentication dialog](polkit.md)), `Pinentry.has-request` ([a passphrase dialog](pinentry.md)), `Bluetooth.has-request` ([Bluetooth](bluetooth.md)), `Network.secret-requests.length > 0` ([a password dialog](wifi-password.md)). A dialog that asks for approval must not act on a stray key: [consent](consent.md).
+- **A request from a service** is the usual condition: `Polkit.has-request` ([an authentication dialog](polkit.md)), `Pinentry.has-request` ([a passphrase dialog](pinentry.md)), `Bluetooth.has-request` ([Bluetooth](bluetooth.md)), `Network.has-secret-request` ([a password dialog](wifi-password.md)). A dialog that asks for approval must not act on a stray key: [consent](consent.md).
 
 Reference: [`LayerWindow`](../reference/library/LayerWindow.md).
