@@ -535,8 +535,9 @@ impl fmt::Debug for WaylandPlatform {
 
 impl WaylandPlatform {
     /// Connects to the compositor `WAYLAND_DISPLAY` names, binds its globals, and sets up EGL,
-    /// only for [`Renderer::Gpu`]; otherwise the windows draw in software. Where EGL can't provide an OpenGL ES 3 context with 8-bit RGBA and a stencil
-    /// buffer, they draw in software too.
+    /// only for [`Renderer::Gpu`]; otherwise the windows draw in software. Where EGL can't
+    /// provide an OpenGL ES 3 context with 8-bit RGBA and a stencil buffer, they draw in software
+    /// too.
     ///
     /// # Errors
     ///

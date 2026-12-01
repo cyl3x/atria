@@ -6,7 +6,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ### `ATRIA_RENDERER` and `ATRIA_INPUT_METHOD` refuse unknown values
 
-Both are flags now, `--renderer <software|gpu>` and `--input-method <off|touch|always>`, which read the variable when the flag is not given; an empty variable counts as unset. A value outside the list is refused with a usage error and the shell does not start: before, any other value meant software and off. Fix a typo in the variable (`ATRIA_RENDERER=GPU` is `gpu`), or unset it. The values the NixOS and home-manager modules set are unchanged. `atria report` takes `--renderer` too and reports what it resolved.
+Both are flags now, `--renderer <software|gpu>` and `--input-method <off|touch|always>`, which read the variable when the flag is not given; an empty variable counts as unset. A value outside the list stops the shell at its start, with an error naming the variable (`ATRIA_RENDERER=GPU isn't one of software, gpu`); other `atria` commands, such as `atria msg`, ignore it. Before, any other value meant software and off. Fix a typo in the variable (`ATRIA_RENDERER=GPU` is `gpu`), or unset it. The values the NixOS and home-manager modules set are unchanged. `atria report` takes `--renderer` too and reports what it resolved.
 
 ### `Sources.user-dirs` became `User.dirs`
 

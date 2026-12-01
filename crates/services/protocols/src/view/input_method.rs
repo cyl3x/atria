@@ -11,9 +11,9 @@ use crate::state::{InputMethodStatus, InputPurpose, Text};
 /// `zwp_input_method_v2` and `zwp_virtual_keyboard_v1`, from the protocols service.
 ///
 /// It exists for an on-screen keyboard that types into other applications, and only where the
-/// user allowed that when starting the shell (`--input-method touch` or `always`, or `ATRIA_INPUT_METHOD`; the
-/// default is off, and `availability` says `not-configured`). Only clients that enable text input
-/// are seen. The shell's own windows are typed into with `Keyboard`, not through this. Another
+/// user allowed that when starting the shell (the input method `touch` or `always`; the default
+/// is off, and `availability` says `not-configured`). Only clients that enable text input are
+/// seen. The shell's own windows are typed into with `Keyboard`, not through this. Another
 /// input method on the seat (fcitx5) makes `availability` `in-use`, and a compositor without
 /// `zwp_input_method_v2` `not-supported`.
 ///
@@ -28,7 +28,7 @@ use crate::state::{InputMethodStatus, InputPurpose, Text};
 )]
 pub struct InputMethodView {
     /// Whether the shell waits for a touch device before it takes the input method: it was
-    /// started with `--input-method touch` and the seat has none.
+    /// started with the input method `touch` and the seat has none.
     #[view(activity = InputMethodKeyboard)]
     pub waiting_for_touch: bool,
     /// Whether a text field of another client has the keyboard and wants input.

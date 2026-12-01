@@ -49,17 +49,17 @@ Options:
       --hot
           Reload when the config or settings.toml changes on disk [default: off, reload with `atria msg reload`]
 
-      --renderer <renderer>
+      --renderer <RENDERER>
           How the windows draw; `check` skips the lints of what the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
           - gpu:      FemtoVG over EGL, software where EGL fails
           
-          [env: ATRIA_RENDERER=]
+          [env: ATRIA_RENDERER]
           [default: software]
 
-      --input-method <input-method>
+      --input-method <METHOD>
           Whether the `InputMethod` global may read and write the text fields of other applications
 
           Possible values:
@@ -67,7 +67,7 @@ Options:
           - touch:  While the seat has a touch device
           - always: Whenever a window needs it
           
-          [env: ATRIA_INPUT_METHOD=always]
+          [env: ATRIA_INPUT_METHOD]
           [default: off]
 
   -h, --help
@@ -76,7 +76,7 @@ Options:
   -V, --version
           Print version
 
-The log levels come from the environment variable RUST_LOG (default: info); see the environment reference page.
+The log levels come from the environment variable RUST_LOG (default: info); see docs/guide/reference/environment.md.
 ```
 
 ### `atria msg`
@@ -407,26 +407,15 @@ Options:
       --deny-warnings
           Exit 1 when the config has lints (pitfalls that compile fine, printed as warnings on stderr), as when it has errors
 
-      --renderer <renderer>
+      --renderer <RENDERER>
           How the windows draw; `check` skips the lints of what the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
           - gpu:      FemtoVG over EGL, software where EGL fails
           
-          [env: ATRIA_RENDERER=]
+          [env: ATRIA_RENDERER]
           [default: software]
-
-      --input-method <input-method>
-          Whether the `InputMethod` global may read and write the text fields of other applications
-
-          Possible values:
-          - off:    Never
-          - touch:  While the seat has a touch device
-          - always: Whenever a window needs it
-          
-          [env: ATRIA_INPUT_METHOD=always]
-          [default: off]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -448,14 +437,14 @@ Options:
       --config <DIR>
           The config: shell.slint and what it imports [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]
 
-      --renderer <renderer>
+      --renderer <RENDERER>
           How the windows draw; `check` skips the lints of what the GPU renderer draws
 
           Possible values:
           - software: Slint's software renderer into `wl_shm` buffers
           - gpu:      FemtoVG over EGL, software where EGL fails
           
-          [env: ATRIA_RENDERER=]
+          [env: ATRIA_RENDERER]
           [default: software]
 
   -h, --help
