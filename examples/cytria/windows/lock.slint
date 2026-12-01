@@ -3,6 +3,7 @@
 // (`[atria.lock.methods.<id>]` in settings.toml, a fingerprint reader for one).
 
 import { AttemptStatus, Keyboard, Lists, LockWindow, Surface } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
 import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
 import { PadKey } from "@atria/pad.slint";
 import { Strings } from "@atria/strings.slint";
@@ -21,7 +22,7 @@ export component LockScreen inherits LockWindow {
     // what the password did, under the card as polkit's field shows it (AuthStatus)
     pure function failure() -> string {
         if Lock.keyboard-elsewhere { return @tr("Don't type: another program has the keyboard"); }
-        if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {}", root.wait-text()); }
+        if Lock.has-retry-end { return @tr("Too many wrong passwords: try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))); }
         if lines.error >= 0 { return FingerprintCue.short(Lock.notices[lines.error].text); }
         if !root.failed { return ""; }
         return Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret ? @tr("Wrong password") : @tr("The password couldn't be checked");
@@ -47,20 +48,6 @@ export component LockScreen inherits LockWindow {
         // pam_fprintd's hints in its words, its cue shortened
         if method.has-message { return FingerprintCue.short(method.message.text); }
         return @tr("Or use: {}", method.label);
-    }
-
-    // Lock.retry-in is the wait as published, not counted down: the countdown is ours
-    property <duration> retry-in: Lock.retry-in;
-    property <duration> wait-left;
-    changed retry-in => { root.wait-left = root.retry-in; }
-    Timer {
-        interval: 1s;
-        running: root.wait-left > 0ms;
-        triggered => { root.wait-left = max(0ms, root.wait-left - 1s); }
-    }
-    pure function wait-text() -> string {
-        let seconds = Math.ceil(root.wait-left / 1s);
-        return seconds < 60 ? @tr("{} s", seconds) : @tr("{} min", Math.ceil(seconds / 60));
     }
 
     // an unsent password doesn't stay: 10 s after the last edit, and once the phase leaves locked
@@ -91,7 +78,6 @@ export component LockScreen inherits LockWindow {
 
     // a field on every output: the keys go where the compositor puts them
     init => {
-        root.wait-left = Lock.retry-in;
         field.focus-input();
     }
 
@@ -146,7 +132,7 @@ export component LockScreen inherits LockWindow {
                 accent: root.failed ? Theme.palette.red : Theme.accent;
                 placeholder: Lock.prompt != "" ? Strings.replace("\\s*:\\s*$", Lock.prompt, "") : @tr("Password");
                 editable: root.editable;
-                opacity: Lock.keyboard-elsewhere || Lock.retry-in > 0ms ? 0.4 : 1;
+                opacity: Lock.keyboard-elsewhere || Lock.has-retry-end ? 0.4 : 1;
                 // a held Return repeats empty answers, each a wrong password to the lock
                 key(event) => {
                     if event.text == Key.Return && event.repeat { return accept; }

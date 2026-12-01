@@ -1141,7 +1141,7 @@ fn a_wrong_password_is_the_answers_failed_attempt_until_the_next_answer() {
 }
 
 /// After five wrong passwords the service takes none for 30 s, the right one included, and the
-/// lock window shows the wait (`Lock.retry-in`) and disables its field. A restarted shell takes the
+/// lock window shows the wait (`Lock.retry-end`) and disables its field. A restarted shell takes the
 /// lock over without the wait: the test unlocks that way instead of waiting out the 30 s.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -1155,6 +1155,17 @@ fn five_wrong_passwords_make_the_lock_window_show_a_wait_and_drop_the_next_passw
         retries
             .iter()
             .any(|retry| retry.text().starts_with("try again in "))
+    });
+    let shown = retries
+        .iter()
+        .map(atria_e2e::Locator::text)
+        .find(|text| text.starts_with("try again in "))
+        .unwrap_or_default();
+    eventually("the wait to count down", || {
+        retries.iter().any(|retry| {
+            let text = retry.text();
+            text.starts_with("try again in ") && text != shown
+        })
     });
 
     // dropped, though it is right
