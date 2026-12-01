@@ -4,6 +4,21 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### Logical pixels are `length`, and `Tray` takes the window's coordinates
+
+`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
+
+| Before | After |
+|---|---|
+| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
+| `width: output.width * 1px;` | `width: output.width;` |
+| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
+| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
+| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
+| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
+
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. A tray that passed `0, 0` passes `0px, 0px`.
+
 ### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
 
 `Toplevels`, `Workspaces` and their structs `Toplevel` and `Workspace` are gone, with `toplevels.slint` and `workspaces.slint`. A bar or a switcher reads `Compositor.windows` and `Compositor.workspaces`; where no IPC compositor (sway, Hyprland, niri) answers, the protocols serve `Compositor`, with `workspace-id` empty, no geometry and no keyboard layouts. The windows a screen-share chooser lists are `Capture.windows` (`CaptureWindow`: `id`, `app-id`, `title`), the windows a capture can target.
