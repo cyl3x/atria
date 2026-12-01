@@ -179,7 +179,7 @@ export component BarModule inherits Rectangle {
         let panel = State.panel;
         let output = State.panel-output;
         if button == PointerEventButton.right && root.right-command != "" {
-            Exec.spawn(["sh", "-c", root.right-command]);
+            Exec.shell(root.right-command);
         }
         root.clicked(button);
         if State.panel == panel && State.panel-output == output {

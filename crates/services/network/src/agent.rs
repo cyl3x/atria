@@ -1,6 +1,6 @@
 //! The secret agent: `org.freedesktop.NetworkManager.SecretAgent` on zbus, which only
-//! NetworkManager may call. A `GetSecrets` is read into plain data here and handed to the run,
-//! which owns the requests and answers them when the config does; the call waits meanwhile.
+//! NetworkManager may call. A `GetSecrets` is read into plain data here and asked of the run,
+//! which keeps the requests and answers them when the config does; the call waits meanwhile.
 //!
 //! # Notes
 //!
@@ -25,11 +25,11 @@
 //!   dictionary holds copies of the secrets which the library doesn't wipe.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use atria_core::actor::{Asker, NoAnswer, Requests};
 use atria_core::{MAX_NAME_CHARS, Secret, bounded_line};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::broadcast::{self, error::RecvError};
 use zbus::message::Header;
 use zbus::names::{OwnedUniqueName, UniqueName};
 use zbus::{OwnedObjectPath, Variant};
@@ -46,8 +46,10 @@ pub(crate) const IDENTIFIER: &str = "org.atria.network";
 pub(crate) const ALLOW_INTERACTION: u32 = 0x1;
 /// `NM_SECRET_AGENT_GET_SECRETS_FLAG_REQUEST_NEW`: the last secret was wrong.
 pub(crate) const REQUEST_NEW: u32 = 0x2;
-/// How many calls wait for the run.
-const QUEUE: usize = 16;
+/// The most requests held at once; NetworkManager asks for one per connection it activates.
+pub(crate) const MAX_PENDING: usize = 8;
+/// How many cancellations wait for the calls they end.
+const CANCELS: usize = 16;
 
 const WIRELESS_SECURITY: &str = "802-11-wireless-security";
 const EIGHT_O_TWO_ONE_X: &str = "802-1x";
@@ -58,27 +60,50 @@ const PEER_SUFFIX: &str = ".preshared-key";
 /// How many characters of a peer's public key its label shows.
 const PEER_LABEL_CHARS: usize = 8;
 
-/// A call for the run to answer.
-#[derive(Debug)]
-pub(crate) enum Call {
-    Get {
-        asked: Asked,
-        answer: oneshot::Sender<Result<Vec<(String, Secret)>, Refusal>>,
-    },
-    Cancel {
-        connection_path: String,
-        setting: String,
-    },
-}
-
 /// What NetworkManager asked for, read.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Asked {
+pub(crate) struct SecretAsk {
     pub(crate) connection: ConnectionRef,
     pub(crate) connection_path: String,
     pub(crate) setting: String,
     pub(crate) rejected: bool,
     pub(crate) fields: Vec<SecretField>,
+}
+
+/// The requests for secrets that wait for the user.
+pub(crate) type Secrets = Requests<SecretAsk, Vec<(String, Secret)>, Refusal>;
+
+impl SecretAsk {
+    /// What the state shows of the request numbered `id`.
+    pub(crate) fn request(&self, id: u64) -> SecretRequest {
+        SecretRequest {
+            id,
+            connection: self.connection.clone(),
+            setting: self.setting.clone(),
+            reason: if self.rejected {
+                SecretReason::Rejected
+            } else {
+                SecretReason::Missing
+            },
+            fields: self.fields.clone(),
+        }
+    }
+
+    /// Whether `other` asks for the same setting of the same connection, which replaces this one:
+    /// NetworkManager has given up on it.
+    pub(crate) fn same_setting(&self, other: &Self) -> bool {
+        self.connection_path == other.connection_path && self.setting == other.setting
+    }
+
+    /// The user's `values`, keyed by the fields, if there is one for each field and none is empty,
+    /// which no secret is.
+    pub(crate) fn keyed(&self, values: Vec<Secret>) -> Option<Vec<(String, Secret)>> {
+        let fits = values.len() == self.fields.len() && !values.iter().any(Secret::is_empty);
+        fits.then(|| {
+            let keys = self.fields.iter().map(|field| field.key.clone());
+            keys.zip(values).collect()
+        })
+    }
 }
 
 /// Why a request ends without secrets.
@@ -118,26 +143,25 @@ impl From<Refusal> for AgentError {
 /// The interface object; it lives in the connection's object server.
 #[derive(Debug)]
 pub(crate) struct Server {
-    calls: mpsc::Sender<Call>,
+    asker: Asker<SecretAsk, Vec<(String, Secret)>, Refusal>,
     /// The unique name of NetworkManager's connection: the only caller let in.
     networkmanager: Arc<Mutex<OwnedUniqueName>>,
-}
-
-/// The channel the server's calls arrive on, and the server that fills it.
-pub(crate) fn server(
-    networkmanager: Arc<Mutex<OwnedUniqueName>>,
-) -> (Server, mpsc::Receiver<Call>) {
-    let (calls, received) = mpsc::channel(QUEUE);
-    (
-        Server {
-            calls,
-            networkmanager,
-        },
-        received,
-    )
+    /// The connection path and setting of each `CancelGetSecrets`, for the calls that wait.
+    cancelled: broadcast::Sender<(String, String)>,
 }
 
 impl Server {
+    pub(crate) fn new(
+        asker: Asker<SecretAsk, Vec<(String, Secret)>, Refusal>,
+        networkmanager: Arc<Mutex<OwnedUniqueName>>,
+    ) -> Self {
+        Self {
+            asker,
+            networkmanager,
+            cancelled: broadcast::channel(CANCELS).0,
+        }
+    }
+
     /// Refuses anyone but NetworkManager: whoever could call `GetSecrets` could put up a dialog
     /// that reads like NetworkManager's, and `CancelGetSecrets` could dismiss the real one.
     fn only_networkmanager(&self, header: &Header<'_>) -> Result<(), AgentError> {
@@ -184,21 +208,24 @@ impl Server {
         let Some(fields) = fields(&setting_name, &connection, &hints) else {
             return Err(Refusal::NoSecrets.into());
         };
-        let asked = Asked {
+        let mut cancels = self.cancelled.subscribe();
+        let key = (connection_path.to_string(), setting_name.clone());
+        let asked = SecretAsk {
             connection: connection_ref(&connection),
-            connection_path: connection_path.to_string(),
+            connection_path: key.0.clone(),
             setting: setting_name.clone(),
             rejected: flags & REQUEST_NEW != 0,
             fields,
         };
-        let (answer, answered) = oneshot::channel();
-        self.calls
-            .try_send(Call::Get { asked, answer })
-            .map_err(|_full_or_closed| restarting())?;
-        let values = answered
-            .await
-            .map_err(|_dropped| restarting())?
-            .map_err(AgentError::from)?;
+        // a call that is cancelled stops waiting, which withdraws the request
+        let answer = tokio::select! {
+            answer = self.asker.ask(asked) => answer,
+            () = cancelled(&mut cancels, &key) => Err(NoAnswer::Refused(Refusal::AgentCanceled)),
+        };
+        let values = answer.map_err(|no_answer| match no_answer {
+            NoAnswer::Refused(refusal) => AgentError::from(refusal),
+            NoAnswer::Gone => restarting(),
+        })?;
         Ok(HashMap::from([(setting_name, reply_setting(&values))]))
     }
 
@@ -209,12 +236,11 @@ impl Server {
         setting_name: String,
     ) -> Result<(), AgentError> {
         self.only_networkmanager(&header)?;
-        self.calls
-            .try_send(Call::Cancel {
-                connection_path: connection_path.to_string(),
-                setting: setting_name,
-            })
-            .map_err(|_full_or_closed| restarting())
+        // nobody waiting for it is no one to tell
+        self.cancelled
+            .send((connection_path.to_string(), setting_name))
+            .unwrap_or_default();
+        Ok(())
     }
 
     /// Succeeds without keeping anything: secrets the agent is asked for are asked every time.
@@ -275,6 +301,17 @@ fn peer_of(key: &str) -> Option<&str> {
     key.strip_prefix(PEER_PREFIX)?
         .strip_suffix(PEER_SUFFIX)
         .filter(|public_key| !public_key.is_empty())
+}
+
+/// Resolves when the request for `key`, a connection path and a setting, is cancelled.
+async fn cancelled(cancels: &mut broadcast::Receiver<(String, String)>, key: &(String, String)) {
+    loop {
+        match cancels.recv().await {
+            Ok(cancelled) if cancelled == *key => return,
+            Err(RecvError::Closed) => std::future::pending().await,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+        }
+    }
 }
 
 /// The run that answers calls has ended; the runtime starts a new one with a new connection.
@@ -415,144 +452,6 @@ fn field(key: &str) -> SecretField {
         key: key.to_owned(),
         label: label.to_owned(),
         secret: true,
-    }
-}
-
-/// Where an answer goes.
-type Answer = oneshot::Sender<Result<Vec<(String, Secret)>, Refusal>>;
-
-/// The requests being asked of the user, with where each one's `GetSecrets` waits.
-#[derive(Debug)]
-pub(crate) struct Requests {
-    /// The number of the last request, kept across runs so that ids don't repeat.
-    last_id: Arc<AtomicU64>,
-    pending: Vec<Pending>,
-}
-
-#[derive(Debug)]
-struct Pending {
-    request: SecretRequest,
-    connection_path: String,
-    answer: Answer,
-}
-
-/// The most requests held at once; NetworkManager asks for one per connection it activates.
-const MAX_PENDING: usize = 8;
-
-impl Requests {
-    pub(crate) fn new(last_id: Arc<AtomicU64>) -> Self {
-        Self {
-            last_id,
-            pending: Vec::new(),
-        }
-    }
-
-    /// What the state shows, oldest first.
-    pub(crate) fn published(&self) -> Vec<SecretRequest> {
-        self.pending
-            .iter()
-            .map(|pending| pending.request.clone())
-            .collect()
-    }
-
-    /// Takes a request. One for the setting of a connection that is asked already replaces the
-    /// older one, which NetworkManager has given up on; too many at once are refused.
-    pub(crate) fn ask(&mut self, asked: Asked, answer: Answer) {
-        self.cancel_setting(&asked.connection_path, &asked.setting);
-        if self.pending.len() >= MAX_PENDING {
-            // the caller may be gone, which leaves no one to tell
-            answer.send(Err(Refusal::NoSecrets)).unwrap_or_default();
-            return;
-        }
-        let id = self
-            .last_id
-            .fetch_add(1, Ordering::Relaxed)
-            .saturating_add(1);
-        self.pending.push(Pending {
-            request: SecretRequest {
-                id,
-                connection: asked.connection,
-                setting: asked.setting,
-                reason: if asked.rejected {
-                    SecretReason::Rejected
-                } else {
-                    SecretReason::Missing
-                },
-                fields: asked.fields,
-            },
-            connection_path: asked.connection_path,
-            answer,
-        });
-    }
-
-    /// Gives request `id` the user's values, in the order of its fields. Whether it was answered:
-    /// it isn't when there is no such request, when the number of values isn't the number of
-    /// fields, or when one is empty, which no secret is; it stays asked then.
-    pub(crate) fn answer(&mut self, id: u64, values: Vec<Secret>) -> bool {
-        let Some(position) = self
-            .pending
-            .iter()
-            .position(|pending| pending.request.id == id)
-        else {
-            return false;
-        };
-        let fits = self.pending.get(position).is_some_and(|pending| {
-            values.len() == pending.request.fields.len() && !values.iter().any(Secret::is_empty)
-        });
-        if !fits {
-            return false;
-        }
-        let pending = self.pending.remove(position);
-        let keyed = pending
-            .request
-            .fields
-            .into_iter()
-            .map(|field| field.key)
-            .zip(values)
-            .collect();
-        pending.answer.send(Ok(keyed)).unwrap_or_default();
-        true
-    }
-
-    /// Ends request `id` with `refusal`; whether there was one.
-    pub(crate) fn end(&mut self, id: u64, refusal: Refusal) -> bool {
-        let Some(position) = self
-            .pending
-            .iter()
-            .position(|pending| pending.request.id == id)
-        else {
-            return false;
-        };
-        self.pending
-            .remove(position)
-            .answer
-            .send(Err(refusal))
-            .unwrap_or_default();
-        true
-    }
-
-    /// NetworkManager gave up on the secrets of `setting` of the connection at `connection_path`.
-    pub(crate) fn cancel_setting(&mut self, connection_path: &str, setting: &str) {
-        let (cancelled, kept) =
-            std::mem::take(&mut self.pending)
-                .into_iter()
-                .partition(|pending| {
-                    pending.connection_path == connection_path && pending.request.setting == setting
-                });
-        self.pending = kept;
-        for pending in cancelled {
-            pending
-                .answer
-                .send(Err(Refusal::AgentCanceled))
-                .unwrap_or_default();
-        }
-    }
-
-    /// Ends every request with `refusal`.
-    pub(crate) fn end_all(&mut self, refusal: Refusal) {
-        for pending in std::mem::take(&mut self.pending) {
-            pending.answer.send(Err(refusal)).unwrap_or_default();
-        }
     }
 }
 

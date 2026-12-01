@@ -9,9 +9,9 @@ import { Media, MediaPlaybackStatus } from "@atria/media.slint";
 import { Network } from "@atria/network.slint";
 import { Notifications } from "@atria/notifications.slint";
 import { Power } from "@atria/power.slint";
-import { Sources } from "@atria/sources.slint";
 import { Strings } from "@atria/strings.slint";
 import { System } from "@atria/system.slint";
+import { User } from "@atria/user.slint";
 import { Actions } from "../actions.slint";
 import { Saved, State } from "../state.slint";
 import { Settings } from "../settings.slint";
@@ -92,12 +92,8 @@ component ShortcutTile inherits Tile {
 
 // The user: a picture with an accent ring, the name, `user@host`, the uptime, over the chosen wallpaper.
 component UserCard inherits Rectangle {
-    // the name, the login and the host, one per line
-    property <[string]> who: Strings.split(Sources.output({
-        command: "u=$(id -un); n=$(getent passwd \"$u\" | cut -d: -f5 | cut -d, -f1); printf '%s\\n%s\\n%s\\n' \"${n:-$u}\" \"$u\" \"$(cat /proc/sys/kernel/hostname)\"",
-    }).text, "\n");
-    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : "~/.face";
-    property <string> name: Settings.display-name != "" ? Settings.display-name : root.who.length > 0 ? root.who[0] : "";
+    property <string> picture: Settings.avatar-path != "" ? Settings.avatar-path : User.has-avatar ? User.avatar : "";
+    property <string> name: Settings.display-name != "" ? Settings.display-name : User.name;
 
     background: Theme.surface-container.with-alpha(Theme.card-opacity);
     border-radius: Theme.radius-xl;
@@ -130,7 +126,7 @@ component UserCard inherits Rectangle {
             spacing: 2px;
             Text { text: root.name; color: Theme.on-surface; font-size: Theme.text-title; font-weight: 700; overflow: elide; }
             Text {
-                text: Settings.display-name == "" && Settings.show-host && root.who.length > 2 ? root.who[1] + "@" + root.who[2] : "";
+                text: Settings.display-name == "" && Settings.show-host ? User.id + "@" + System.host-name : "";
                 color: Theme.on-surface-variant;
                 font-size: Theme.text-caption;
                 overflow: elide;

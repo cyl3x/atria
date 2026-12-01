@@ -25,7 +25,7 @@
 //!   TLP laptop a battery but no profiles daemon, and either part alone is worth showing.
 //! - **Names:** `Owners::follow` on UPower's name and both profile names (atria-dbus), which
 //!   subscribes to `NameOwnerChanged` before it reads the owners, applies a burst in the bus's
-//!   order, and `wait_any` is `wait_for_backend`. The current profiles name wins over the legacy
+//!   order; `any_bus_name` restarts the service. The current profiles name wins over the legacy
 //!   one. power-profiles-daemon owns both and signals on both paths; only the followed name's
 //!   object is mirrored. Every call goes to the followed daemon's unique name, so none can start a
 //!   daemon or reach a newcomer under the same name. An owner that changes is `forget`-ed in the
@@ -81,8 +81,8 @@
 //!   settled at the start and whenever the daemon appears; with no daemon it waits.
 //!   `PowerState::profile_lease` publishes it.
 //! - **Recovery:** neither daemon at the start, or the last one leaving, is `Unavailable`;
-//!   `wait_for_backend` subscribes to the name changes, then asks for the owners, and resolves once
-//!   either name has one. Everything else is `Retry`.
+//!   `retry_when` is `any_bus_name`: it subscribes to the name changes, then asks for the owners,
+//!   and the service restarts once either name has one. Everything else is `Retry`.
 
 mod error;
 mod profiles;

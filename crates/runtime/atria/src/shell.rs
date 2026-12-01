@@ -128,27 +128,47 @@ impl ShellBuilder {
     }
 
     /// Registers the services of the session's compositor, which the runtime always needs:
-    /// Hyprland's where `hyprland` names a live instance, sway's otherwise (unavailable, not
-    /// configured, where `sway` has no socket either). Both declare `Compositor`, so the service
-    /// of the other compositor keeps only its own global (`Sway` or `Hyprland`): a config that
-    /// imports either compiles on every session, and the service starts for it alone.
+    /// Hyprland's where `hyprland` names a live instance, else niri's where `niri` names a live
+    /// socket, else sway's (unavailable, not configured, where `sway` has no socket either). Each
+    /// declares `Compositor`, so the services of the other compositors keep only their own global
+    /// (`Hyprland`, `Niri` or `Sway`): a config that imports any of them compiles on every
+    /// session, and the service starts for it alone.
     #[must_use]
     fn compositor(
         mut self,
         hyprland: atria_hyprland::HyprlandConfig,
+        niri: atria_niri::NiriConfig,
         sway: atria_sway::SwayConfig,
     ) -> Self {
-        let result = if hyprland.in_session() {
-            self = self.service::<atria_hyprland::Hyprland>(hyprland);
-            let definition = atria_sway::Sway::definition().without_global("Compositor");
-            self.registry.add_with::<atria_sway::Sway>(sway, definition)
-        } else {
-            self = self.service::<atria_sway::Sway>(sway);
-            let definition = atria_hyprland::Hyprland::definition().without_global("Compositor");
-            self.registry
-                .add_with::<atria_hyprland::Hyprland>(hyprland, definition)
+        let hyprland_session = hyprland.in_session();
+        let niri_session = !hyprland_session && niri.in_session();
+        let alone = |definition: atria_core::definition::Definition| {
+            definition.without_global("Compositor")
         };
-        if let Err(problem) = result {
+        let hyprland_definition = atria_hyprland::Hyprland::definition();
+        let niri_definition = atria_niri::Niri::definition();
+        let sway_definition = atria_sway::Sway::definition();
+        let results = [
+            if hyprland_session {
+                self.registry.add::<atria_hyprland::Hyprland>(hyprland)
+            } else {
+                self.registry
+                    .add_with::<atria_hyprland::Hyprland>(hyprland, alone(hyprland_definition))
+            },
+            if niri_session {
+                self.registry.add::<atria_niri::Niri>(niri)
+            } else {
+                self.registry
+                    .add_with::<atria_niri::Niri>(niri, alone(niri_definition))
+            },
+            if hyprland_session || niri_session {
+                self.registry
+                    .add_with::<atria_sway::Sway>(sway, alone(sway_definition))
+            } else {
+                self.registry.add::<atria_sway::Sway>(sway)
+            },
+        ];
+        if let Some(problem) = results.into_iter().find_map(Result::err) {
             self.problem.get_or_insert(Error::Duplicate(problem));
         }
         self
@@ -286,10 +306,12 @@ impl Shell {
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
             .service::<atria_sources::Sources>(())
             .service::<atria_strings::Strings>(())
+            .service::<atria_sources::User>(atria_sources::UserConfig::system())
             .service::<atria_system::System>(atria_system::Backends::system())
             .service::<atria_tray::Tray>(atria_tray::TrayConfig::system())
             .compositor(
                 atria_hyprland::HyprlandConfig::system(ui.clone()),
+                atria_niri::NiriConfig::system(),
                 atria_sway::SwayConfig::system(ui),
             )
     }
@@ -1567,19 +1589,39 @@ mod tests {
         (dir, sockets, events)
     }
 
+    /// A socket niri listens on.
+    fn live_niri() -> (tempfile::TempDir, PathBuf, std::os::unix::net::UnixListener) {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("niri.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        (dir, socket, listener)
+    }
+
+    fn compositor_shell(
+        hyprland: Option<atria_hyprland::Sockets>,
+        niri: Option<PathBuf>,
+        sway: Option<PathBuf>,
+    ) -> Shell {
+        Shell::bare()
+            .compositor(
+                atria_hyprland::HyprlandConfig::new(
+                    hyprland.filter(atria_hyprland::Sockets::is_live),
+                    |_| {},
+                ),
+                atria_niri::NiriConfig::new(niri.filter(|socket| atria_niri::is_live(socket))),
+                atria_sway::SwayConfig::new(sway, |_| {}),
+            )
+            .build()
+            .unwrap()
+    }
+
     /// The service that serves `Compositor` in the session, and every global the library offers.
     fn compositor_session(
         hyprland: Option<atria_hyprland::Sockets>,
+        niri: Option<PathBuf>,
         sway: Option<PathBuf>,
     ) -> (String, Vec<String>) {
-        let builder = Shell::bare().compositor(
-            atria_hyprland::HyprlandConfig::new(
-                hyprland.filter(atria_hyprland::Sockets::is_live),
-                |_| {},
-            ),
-            atria_sway::SwayConfig::new(sway, |_| {}),
-        );
-        let shell = builder.build().unwrap();
+        let shell = compositor_shell(hyprland, niri, sway);
         let serving: Vec<&str> = shell
             .registry
             .definitions()
@@ -1611,72 +1653,78 @@ mod tests {
     }
 
     #[test]
-    fn the_session_is_hyprlands_first_then_sways() {
+    fn the_session_is_hyprlands_first_then_niris_then_sways() {
         let (_dir, sockets, _events) = live_hyprland();
+        let (_niri_dir, niri, _listener) = live_niri();
         let sway = Some(PathBuf::from("/nonexistent/sway-ipc.sock"));
-        let served = |hyprland, sway| compositor_session(hyprland, sway).0;
-        assert_eq!(served(Some(sockets.clone()), sway.clone()), "hyprland");
-        // a signature whose instance is gone doesn't claim a sway session
-        let gone = atria_hyprland::Sockets::in_dir(Path::new("/nonexistent/hypr"));
-        assert_eq!(served(Some(gone), sway.clone()), "sway");
-        assert_eq!(served(None, sway), "sway");
-        assert_eq!(served(Some(sockets), None), "hyprland");
-        assert_eq!(served(None, None), "sway");
-    }
-
-    #[test]
-    fn every_session_offers_sway_hyprland_and_compositor() {
-        let (_dir, sockets, _events) = live_hyprland();
-        let all = ["Compositor", "Hyprland", "Sway"].map(str::to_owned);
-        assert_eq!(compositor_session(Some(sockets), None).1, all);
-        assert_eq!(compositor_session(None, None).1, all);
-    }
-
-    #[test]
-    fn sway_beside_hyprland_declares_sway_alone_and_is_needed_by_reference() {
-        let (_dir, sockets, _events) = live_hyprland();
-        let builder = Shell::bare().compositor(
-            atria_hyprland::HyprlandConfig::new(Some(sockets), |_| {}),
-            atria_sway::SwayConfig::new(None, |_| {}),
-        );
-        let shell = builder.build().unwrap();
-        let sway = shell
-            .registry
-            .definitions()
-            .find(|definition| definition.service == "sway")
-            .unwrap();
-        let globals: Vec<_> = sway.globals.iter().map(|global| global.name).collect();
-        assert_eq!(globals, ["Sway"]);
+        let served = |hyprland, niri, sway| compositor_session(hyprland, niri, sway).0;
         assert_eq!(
-            sway.globals[0].needed,
-            atria_core::definition::Needed::ByReference
+            served(Some(sockets.clone()), Some(niri.clone()), sway.clone()),
+            "hyprland"
         );
-        // the whole definition beside Hyprland's would declare `Compositor` twice
+        assert_eq!(served(None, Some(niri.clone()), sway.clone()), "niri");
+        assert_eq!(served(None, Some(niri), None), "niri");
+        // a signature whose instance is gone doesn't claim a sway or niri session
+        let gone = atria_hyprland::Sockets::in_dir(Path::new("/nonexistent/hypr"));
+        assert_eq!(served(Some(gone), None, sway.clone()), "sway");
+        assert_eq!(served(None, None, sway.clone()), "sway");
+        // nor does a socket variable that names nobody
+        let stale = Some(PathBuf::from("/nonexistent/niri.sock"));
+        assert_eq!(served(None, stale, sway), "sway");
+        assert_eq!(served(Some(sockets), None, None), "hyprland");
+        assert_eq!(served(None, None, None), "sway");
+    }
+
+    #[test]
+    fn every_session_offers_sway_hyprland_niri_and_compositor() {
+        let (_dir, sockets, _events) = live_hyprland();
+        let (_niri_dir, niri, _listener) = live_niri();
+        let all = ["Compositor", "Hyprland", "Niri", "Sway"].map(str::to_owned);
+        assert_eq!(compositor_session(Some(sockets), None, None).1, all);
+        assert_eq!(compositor_session(None, Some(niri), None).1, all);
+        assert_eq!(compositor_session(None, None, None).1, all);
+    }
+
+    #[test]
+    fn the_compositors_beside_the_serving_one_declare_their_own_global_alone() {
+        let (_dir, sockets, _events) = live_hyprland();
+        let (_niri_dir, niri, _listener) = live_niri();
+        let sessions = [
+            (Some(sockets.clone()), Some(niri.clone()), "hyprland"),
+            (None, Some(niri), "niri"),
+            (None, None, "sway"),
+        ];
+        for (hyprland, niri, serving) in sessions {
+            let shell = compositor_shell(hyprland, niri, None);
+            for (service, global) in [("hyprland", "Hyprland"), ("niri", "Niri"), ("sway", "Sway")]
+            {
+                let definition = shell
+                    .registry
+                    .definitions()
+                    .find(|definition| definition.service == service)
+                    .unwrap();
+                let globals: Vec<_> = definition
+                    .globals
+                    .iter()
+                    .map(|global| global.name)
+                    .collect();
+                if service == serving {
+                    assert_eq!(globals, [global, "Compositor"], "{service} serving");
+                } else {
+                    assert_eq!(globals, [global], "{service} beside {serving}");
+                    assert_eq!(
+                        definition.globals[0].needed,
+                        atria_core::definition::Needed::ByReference
+                    );
+                }
+            }
+        }
+        // the whole definitions beside each other would declare `Compositor` twice
         let both = Shell::bare()
             .service::<atria_hyprland::Hyprland>(atria_hyprland::HyprlandConfig::new(None, |_| {}))
-            .service::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .service::<atria_niri::Niri>(atria_niri::NiriConfig::new(None))
             .build();
         assert_matches!(both, Err(Error::Duplicate(_)));
-    }
-
-    #[test]
-    fn hyprland_beside_sway_declares_hyprland_alone_and_is_needed_by_reference() {
-        let builder = Shell::bare().compositor(
-            atria_hyprland::HyprlandConfig::new(None, |_| {}),
-            atria_sway::SwayConfig::new(None, |_| {}),
-        );
-        let shell = builder.build().unwrap();
-        let hyprland = shell
-            .registry
-            .definitions()
-            .find(|definition| definition.service == "hyprland")
-            .unwrap();
-        let globals: Vec<_> = hyprland.globals.iter().map(|global| global.name).collect();
-        assert_eq!(globals, ["Hyprland"]);
-        assert_eq!(
-            hyprland.globals[0].needed,
-            atria_core::definition::Needed::ByReference
-        );
     }
 
     #[test]

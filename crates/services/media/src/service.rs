@@ -1,21 +1,18 @@
-//! The [`Media`] service, an actor: while a counting window reads the players, it follows the bus
-//! names of MPRIS players, mirrors the properties of each, keeps where each is in its track, and
-//! turns actions into calls on the player.
+//! The [`Media`] service: the MPRIS players on the session bus, mirrored while a counting window
+//! reads them or asks for a position, and the actions as calls on a player.
 //!
 //! **What holds the actor up:** actions and position reads go to the players on calls of their
-//! own (ordered per player, [`Ctx::spawn_in`] for actions), so a player that doesn't answer holds
-//! up no other and nothing else. The start of the following, a player appearing, and a connection
-//! checked for a sandbox run on the actor, each call bounded by the 5 s timeout: the following
-//! starts by waiting for the players found to answer or time out, so the first state lists them
-//! all, and actions wait meanwhile.
+//! own, the actions ordered per player and aspect ([`Ctx::spawn_in`]), so a player that doesn't
+//! answer holds up no other. The start of the following, a player appearing and a connection checked for a
+//! sandbox run on the actor, each call bounded by the 5 s timeout. The following starts by waiting
+//! for the players found to answer or time out, so the first state lists them all; actions wait
+//! meanwhile.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::{Pixels, error_chain};
 use atria_dbus::{Bus, Changes, Mirror, Name, Owners, is_sandboxed};
 use tracing::{debug, warn};
@@ -60,22 +57,21 @@ impl Backends {
     }
 }
 
-/// The media service. A run connects to the session bus; while a counting window reads `players`,
-/// `active` or `position` it follows the owners of `org.mpris.MediaPlayer2.*` names and mirrors
-/// the root and player interfaces of each player (atria-dbus's `Mirror`, which reads each with
-/// one `GetAll` and then applies the values a `PropertiesChanged` carries: a change costs no
-/// read). A player is listed once its player interface has been read, and leaves with its bus
-/// name's owner. A player that hangs keeps what was read last and holds up no other. A player is
-/// an app: the mirror takes at most 8 MiB of a reply or signal body from it and keeps only
-/// scalars, string arrays and the named entries of `Metadata`; at most 4 names of one connection
-/// and 32 players in all are followed.
+/// The media service. A run connects to the session bus. While a counting window reads `players`,
+/// `active` or `position`, or asks `position-of`, it follows the owners of `org.mpris.MediaPlayer2.*` names and mirrors
+/// each player's root and player interfaces. A player is listed once its player interface has
+/// been read, and leaves with its bus name's owner; a player that hangs keeps what was read last
+/// and holds up no other.
 ///
-/// MPRIS doesn't signal the position as it moves, so the service keeps where each player was when
-/// it last read it, and the state carries the active player's position computed at the moment the
-/// state was made. It is kept up to date from what the player says: `Seeked`, a `Position` that
-/// comes with a change, and a `Properties.Get` after a change of track and after each action that
-/// can move it. The only timers make the position go on, at the rate the windows read it at, and
-/// the asked positions go on, each only while a player plays.
+/// A player is an app, so the mirror takes at most 8 MiB of a reply or signal body from it and
+/// keeps only scalars, string arrays and the named entries of `Metadata`. At most 4 names of one
+/// connection and 32 players in all are followed.
+///
+/// MPRIS doesn't signal the position as it moves. The service keeps where each player was when it
+/// last read it, from `Seeked`, a `Position` that comes with a change, and a read after a change
+/// of track and after each action that can move it. The state carries the active player's
+/// position as of its making; a timer advances it at the rate the windows read it, and the asked
+/// positions go on, each only while a player plays.
 ///
 /// Every failure, such as a bus that can't be reached or closes the connection, is
 /// [`Recovery::Retry`](atria_core::Recovery).
@@ -131,14 +127,28 @@ struct ArtDecoded {
     pixels: Option<Pixels>,
 }
 
-#[service(
-    state = MediaState,
-    view = MediaView,
-    queries(PositionOf),
-    lane = Lane,
-    queue = 32
-)]
-impl Media {
+impl Service for Media {
+    const NAME: &'static str = "media";
+    const QUEUE: usize = 32;
+    type Config = Backends;
+    type State = MediaState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<MediaView>()
+            .query::<PositionOf>()
+            .action(Self::set_status)
+            .action(Self::next)
+            .action(Self::previous)
+            .action(Self::set_position)
+            .action(Self::seek)
+            .action(Self::set_volume)
+            .action(Self::set_loop_status)
+            .action(Self::set_shuffle)
+            .action(Self::raise);
+    }
+
     async fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let bus = Bus::connect(&backends.session_bus)
             .await
@@ -165,34 +175,25 @@ impl Media {
 
     /// The players, their names and the mirror while a window reads them; the clock of the
     /// position while it is read and some player plays. Nothing at rest.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.reads(MediaView::PLAYERS)
-            || demand.reads(MediaView::ACTIVE)
-            || demand.reads(MediaView::POSITION)
-            || demand.queries::<PositionOf>().next().is_some()
+        if needs.reads(MediaView::PLAYERS)
+            || needs.reads(MediaView::ACTIVE)
+            || needs.reads(MediaView::POSITION)
+            || needs.queries::<PositionOf>().next().is_some()
         {
-            work.held("players", Self::follow, Self::unfollow);
+            work.hold("players", Self::follow, Self::unfollow);
         }
         if self.owners.is_some() {
-            work.source(
-                "owners",
-                |media: &mut Self, cx: &mut Context<'_>| {
-                    media
-                        .owners
-                        .as_mut()
-                        .map_or(Poll::Pending, |owners| owners.poll_changed(cx))
-                },
-                Self::owner_moved,
-            )
-            .stream("mirror", |media| &mut media.mirror, Self::mirror_changed);
+            work.events("owners", |media| &mut media.owners, Self::owner_moved)
+                .events("mirror", |media| &mut media.mirror, Self::mirror_changed);
         }
         if self.playing
-            && let Some(rate) = demand.rate(MediaView::POSITION)
+            && let Some(rate) = needs.rate(MediaView::POSITION)
         {
             work.every("position", rate, Self::tick);
         }
-        let asked: BTreeSet<String> = demand
+        let asked: BTreeSet<String> = needs
             .queries::<PositionOf>()
             .map(|ask| ask.player_id.clone())
             .collect();
@@ -208,33 +209,30 @@ impl Media {
                 // one item for every player: one pass over the state answers them all
                 work.every_with(
                     "positions",
-                    (),
                     Duration::from_secs(1),
                     moving,
                     Self::answer_positions,
                 );
             }
-            work.held_with("asking", (), asked, Self::asked, Self::unasked);
+            work.hold_for("asking", asked, Self::asked, Self::unasked);
         }
         work
     }
+}
 
-    #[action]
+impl Media {
     fn set_status(&mut self, SetStatus { player_id, status }: SetStatus, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::SetStatus(status), ctx);
     }
 
-    #[action]
     fn next(&mut self, Next { player_id }: Next, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::Next, ctx);
     }
 
-    #[action]
     fn previous(&mut self, Previous { player_id }: Previous, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::Previous, ctx);
     }
 
-    #[action]
     fn set_position(&mut self, action: SetPosition, ctx: &mut Ctx<Self>) {
         let SetPosition {
             player_id,
@@ -246,7 +244,6 @@ impl Media {
     }
 
     /// A seek by 0, or by something that isn't a number, asks nothing.
-    #[action]
     fn seek(&mut self, Seek { player_id, offset }: Seek, ctx: &mut Ctx<Self>) {
         let Ok(distance) = Duration::try_from_secs_f64(offset.0.abs() / 1000.0) else {
             return;
@@ -261,12 +258,10 @@ impl Media {
         self.command(player_id, act, ctx);
     }
 
-    #[action]
     fn set_volume(&mut self, SetVolume { player_id, volume }: SetVolume, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::SetVolume(volume), ctx);
     }
 
-    #[action]
     fn set_loop_status(
         &mut self,
         SetLoopStatus {
@@ -278,18 +273,14 @@ impl Media {
         self.command(player_id, Act::SetLoop(loop_status), ctx);
     }
 
-    #[action]
     fn set_shuffle(&mut self, SetShuffle { player_id, shuffle }: SetShuffle, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::SetShuffle(shuffle), ctx);
     }
 
-    #[action]
     fn raise(&mut self, Raise { player_id }: Raise, ctx: &mut Ctx<Self>) {
         self.command(player_id, Act::Raise, ctx);
     }
-}
 
-impl Media {
     /// Follows the players: subscribes to the names before it reads who owns them, waits for
     /// every player found to answer or time out, and publishes them. The positions read now are
     /// stamped from before the wait, so a player that doesn't answer doesn't delay the others'.
@@ -362,7 +353,7 @@ impl Media {
         self.answer_positions(asked, ctx);
     }
 
-    fn unasked(&mut self, _ctx: &mut Ctx<Self>) {
+    fn unasked(&mut self, _asked: &BTreeSet<String>, _ctx: &mut Ctx<Self>) {
         self.asking.clear();
     }
 
@@ -999,8 +990,6 @@ mod tests {
     mod handlers {
         use std::sync::{Arc, Mutex};
 
-        use atria_core::actor::{Actor as _, Demand, DemandOf};
-
         use atria_test_support::PrivateBus;
         use zbus::{connection, interface};
 
@@ -1108,20 +1097,20 @@ mod tests {
             assert_eq!(*ctx.published(), MediaState::default());
         }
 
-        fn reading(players: bool, position: Option<Duration>) -> DemandOf<Media> {
-            let mut demand = Demand::default();
+        fn reading(players: bool, position: Option<Duration>) -> Needs<Media> {
+            let mut needs = Needs::default();
             if players {
-                demand = demand.read(MediaView::PLAYERS);
+                needs = needs.read(MediaView::PLAYERS);
             }
             if let Some(rate) = position {
-                demand = demand.read_every(MediaView::POSITION, rate);
+                needs = needs.read_every(MediaView::POSITION, rate);
             }
-            demand
+            needs
         }
 
-        fn asking(ids: &[&str]) -> DemandOf<Media> {
-            ids.iter().fold(Demand::default(), |demand, id| {
-                demand.query(PositionOf {
+        fn asking(ids: &[&str]) -> Needs<Media> {
+            ids.iter().fold(Needs::default(), |needs, id| {
+                needs.query(PositionOf {
                     player_id: (*id).into(),
                 })
             })
@@ -1134,35 +1123,32 @@ mod tests {
             let (mut media, mut ctx) = started(&bus).await;
             let asked = ["b", "a", "b"];
             assert_eq!(
-                media.work_for(&asking(&asked)).described(),
-                ["players[()](held, ())", "asking[()](held, {\"a\", \"b\"})"],
+                media.work(&asking(&asked)).described(),
+                ["players[()](held, ())", "asking[{\"a\", \"b\"}](held, ())"],
                 "nothing plays: answered once, no clock"
             );
-            assert_eq!(
-                media.work_for(&asking(&[])).described(),
-                Vec::<String>::new()
-            );
+            assert_eq!(media.work(&asking(&[])).described(), Vec::<String>::new());
 
             media.follow(&mut ctx).await.unwrap();
             let fake = NAME;
             let both = [fake, "a"];
-            let playing = media.work_for(&asking(&both)).described();
+            let playing = media.work(&asking(&both)).described();
             assert!(
                 playing.contains(&format!("positions[()](1s, {{\"{fake}\"}})")),
                 "{playing:?}"
             );
-            let paused = media.work_for(&asking(&["a"])).described();
+            let paused = media.work(&asking(&["a"])).described();
             assert!(!paused.iter().any(|item| item.starts_with("positions")));
 
             let asked = BTreeSet::from([fake.to_owned()]);
             media.asked(&asked, &mut ctx);
             assert_eq!(media.asking, asked);
-            media.unasked(&mut ctx);
+            media.unasked(&BTreeSet::new(), &mut ctx);
             assert_eq!(media.asking, BTreeSet::new());
         }
 
         #[tokio::test]
-        async fn work_for_is_a_table_of_demand_and_state() {
+        async fn work_is_a_table_of_needs_and_state() {
             let bus = PrivateBus::start();
             let (_player, _calls) = serve(&bus).await;
             let (mut media, mut ctx) = started(&bus).await;
@@ -1172,8 +1158,8 @@ mod tests {
                 (reading(true, None), vec!["players[()](held, ())"]),
                 (reading(false, second), vec!["players[()](held, ())"]),
             ];
-            for (demand, expected) in at_rest {
-                assert_eq!(media.work_for(&demand).described(), expected);
+            for (needs, expected) in at_rest {
+                assert_eq!(media.work(&needs).described(), expected);
             }
             assert!(
                 !media.playing,
@@ -1206,12 +1192,12 @@ mod tests {
                     ],
                 ),
             ];
-            for (demand, expected) in following {
-                assert_eq!(media.work_for(&demand).described(), expected);
+            for (needs, expected) in following {
+                assert_eq!(media.work(&needs).described(), expected);
             }
             media.playing = false;
             assert_eq!(
-                media.work_for(&reading(true, second)).described(),
+                media.work(&reading(true, second)).described(),
                 ["players[()](held, ())", "owners", "mirror"],
                 "nothing plays: the position stands still"
             );

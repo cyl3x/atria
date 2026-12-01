@@ -4,6 +4,7 @@
 import { ExclusiveZone, Layer, Lists, Logic, Screen } from "@atria/lib.slint";
 import { Images } from "@atria/images.slint";
 import { Source, Sources } from "@atria/sources.slint";
+import { User } from "@atria/user.slint";
 import { Strings } from "@atria/strings.slint";
 import { Pref, Settings } from "settings.slint";
 import { Saved, State } from "state.slint";
@@ -25,7 +26,7 @@ export component WallpaperDriver inherits Rectangle {
     // the folder's pictures, sorted; the folder is `wallpaper-dir`, else the Wallpapers folder of the pictures directory
     property <Source> listing: {
         command: "read -r dir; read -r pictures; [ -n \"$dir\" ] || dir=\"$pictures/Wallpapers\"; case \"$dir\" in \"~/\"*) dir=\"$HOME/${dir#\"~/\"}\";; esac; find -L \"$dir\" -maxdepth 2 -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) 2>/dev/null | sort",
-        input: Pref.wallpaper-dir + "\n" + Sources.user-dirs.pictures,
+        input: Pref.wallpaper-dir + "\n" + User.dirs.pictures,
     };
     property <[string]> files: Strings.split(Sources.output(self.listing).text, "\n");
     property <string> target: Saved.wallpaper != "" ? Saved.wallpaper : self.files.length > 0 ? self.files[0] : "";

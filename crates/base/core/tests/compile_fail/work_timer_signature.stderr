@@ -1,7 +1,7 @@
 error[E0277]: `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::tick}` isn't a handler here
-  --> tests/compile_fail/work_timer_signature.rs:33:52
+  --> tests/compile_fail/work_timer_signature.rs:41:52
    |
-33 |         work.every("tick", Duration::from_secs(1), Self::tick);
+41 |         work.every("tick", Duration::from_secs(1), Self::tick);
    |              -----                                 ^^^^^^^^^^ a handler here is `fn(&mut self, &mut Ctx<Self>)`, or an `async fn`
    |              |
    |              required by a bound introduced by this call

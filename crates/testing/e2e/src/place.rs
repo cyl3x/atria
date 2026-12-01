@@ -1,6 +1,7 @@
 //! Where a window sits on the screen: a layer-shell window's place is the compositor's secret,
 //! estimated from what the window asked for and the output's geometry, as layer shell arranges it;
-//! a normal window's is read from the compositor's own listing (sway's tree, Hyprland's clients).
+//! a normal window's is read from the compositor's own listing (sway's tree, Hyprland's clients,
+//! niri's windows).
 //!
 //! `click`, `hover` and `tap` wait for a still target before they aim: its geometry must be the
 //! same in two reads with a frame of its window between them, so a slide is waited out. A client
@@ -11,7 +12,7 @@
 use atria_ipc::{Anchors, Margins, WindowStats};
 use serde_json::Value;
 
-use crate::session::{Compositor, compositor, hyprctl_json};
+use crate::session::{Compositor, compositor, hyprctl_json, niri_json};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rect {
@@ -32,8 +33,10 @@ pub(crate) struct Output {
 
 /// The session's outputs in logical pixels, from its own compositor.
 pub(crate) fn outputs() -> Result<Vec<Output>, String> {
-    if compositor() == Compositor::Hyprland {
-        return hyprland_outputs();
+    match compositor() {
+        Compositor::Hyprland => return hyprland_outputs(),
+        Compositor::Niri => return niri_outputs(),
+        Compositor::Sway => {}
     }
     let json = crate::session::sway_json("get_outputs")?;
     let number = |rect: &Value, key: &str| {
@@ -112,9 +115,50 @@ fn hyprland_outputs() -> Result<Vec<Output>, String> {
     Ok(list)
 }
 
+/// niri's outputs, an object by name. Its one output has the focus, and niri has no power state.
+fn niri_outputs() -> Result<Vec<Output>, String> {
+    let json = niri_json(&["outputs"])?;
+    let parse = |output: &Value| {
+        let logical = output.get("logical")?;
+        let number = |key: &str| {
+            logical
+                .get(key)
+                .and_then(Value::as_i64)
+                .and_then(|value| i32::try_from(value).ok())
+        };
+        Some(Output {
+            name: output.get("name")?.as_str()?.to_owned(),
+            focused: true,
+            scale: logical.get("scale")?.as_f64()?,
+            powered: true,
+            rect: Rect {
+                x: number("x")?,
+                y: number("y")?,
+                width: number("width")?,
+                height: number("height")?,
+            },
+        })
+    };
+    let list: Vec<Output> = json
+        .as_object()
+        .map(|outputs| outputs.values().filter_map(parse).collect())
+        .unwrap_or_default();
+    if list.is_empty() {
+        return Err("niri lists no outputs".to_owned());
+    }
+    Ok(list)
+}
+
 /// The names of every output the compositor lists, a disabled one included, which [`outputs`]
 /// leaves out.
 pub(crate) fn all_output_names() -> Result<Vec<String>, String> {
+    if compositor() == Compositor::Niri {
+        let json = niri_json(&["outputs"])?;
+        return Ok(json
+            .as_object()
+            .map(|outputs| outputs.keys().cloned().collect())
+            .unwrap_or_default());
+    }
     if compositor() == Compositor::Hyprland {
         let json = hyprctl_json(&["monitors", "all"])?;
         return Ok(json
@@ -141,6 +185,22 @@ pub(crate) fn all_output_names() -> Result<Vec<String>, String> {
 
 /// The workspace each output shows, as `(workspace, output)`, from the session's own compositor.
 pub(crate) fn visible_workspaces() -> Result<Vec<(String, String)>, String> {
+    if compositor() == Compositor::Niri {
+        // a workspace is its index: niri renumbers them as empty ones go
+        let json = niri_json(&["workspaces"])?;
+        return Ok(json
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|workspace| workspace.get("is_active").and_then(Value::as_bool) == Some(true))
+            .filter_map(|workspace| {
+                Some((
+                    workspace.get("idx")?.as_u64()?.to_string(),
+                    workspace.get("output")?.as_str()?.to_owned(),
+                ))
+            })
+            .collect());
+    }
     if compositor() == Compositor::Hyprland {
         let json = hyprctl_json(&["monitors"])?;
         return Ok(json
@@ -174,8 +234,8 @@ pub(crate) fn visible_workspaces() -> Result<Vec<(String, String)>, String> {
         .unwrap_or_default())
 }
 
-/// A window of the compositor's (an `xdg_toplevel`) as the compositor lists it: sway's tree, or
-/// Hyprland's clients.
+/// A window of the compositor's (an `xdg_toplevel`) as the compositor lists it: sway's tree,
+/// Hyprland's clients or niri's windows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwayWindow {
     /// Its app id.
@@ -257,8 +317,53 @@ fn hyprland_window(app_id: &str) -> Result<Option<SwayWindow>, String> {
         }))
 }
 
+/// The first window of `app_id` in niri's windows. niri 26.04 gives a position only to a floating
+/// window, so a tiled window is at 0,0; its size is the window's.
+fn niri_window(app_id: &str) -> Result<Option<SwayWindow>, String> {
+    let windows = niri_json(&["windows"])?;
+    let pair = |value: &Value, index: usize| {
+        value.get(index).and_then(Value::as_f64).map(|number| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a window's size and place are a few thousand pixels"
+            )]
+            let rounded = number.round() as i32;
+            rounded
+        })
+    };
+    Ok(windows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|window| window.get("app_id").and_then(Value::as_str) == Some(app_id))
+        .and_then(|window| {
+            let layout = window.get("layout")?;
+            let tile = layout.get("tile_pos_in_workspace_view");
+            let offset = layout.get("window_offset_in_tile");
+            let at = |index: usize| {
+                let tile = tile.and_then(|tile| pair(tile, index)).unwrap_or(0);
+                let offset = offset.and_then(|offset| pair(offset, index)).unwrap_or(0);
+                tile + offset
+            };
+            let size = layout.get("window_size")?;
+            Some(SwayWindow {
+                app_id: app_id.to_owned(),
+                title: window.get("title")?.as_str()?.to_owned(),
+                floating: window.get("is_floating")?.as_bool()?,
+                focused: window.get("is_focused")?.as_bool()?,
+                x: at(0),
+                y: at(1),
+                width: pair(size, 0)?,
+                height: pair(size, 1)?,
+            })
+        }))
+}
+
 /// The window of `app_id` in the session's compositor, if one is mapped.
 pub(crate) fn sway_window(app_id: &str) -> Result<Option<SwayWindow>, String> {
+    if compositor() == Compositor::Niri {
+        return niri_window(app_id);
+    }
     if compositor() == Compositor::Hyprland {
         return hyprland_window(app_id);
     }

@@ -1,15 +1,16 @@
-//! The `Exec` global and its service: shell lines (`shell`) and programs that outlive the shell
-//! (`spawn`).
+//! The `Exec` global and its service: shell lines (`shell`) and programs (`spawn`) that outlive
+//! the shell, and commands whose output a window reads (`run`, `result`).
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::{Future, ready};
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::{Action, Project, View, service};
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
+use atria_core::definition::{Action, Project, View};
 use atria_dbus::Launcher;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::task::JoinSet;
@@ -24,8 +25,8 @@ const OUTPUT_KEPT: usize = 16 * 1024;
 /// them open.
 const PIPE_GRACE: Duration = Duration::from_millis(100);
 
-/// Runs commands. Stopping the service leaves a `shell` command running until the shell's unit
-/// ends, and the programs `spawn` started outlive it in their scopes.
+/// Runs commands. Stopping the service leaves what `shell` and `spawn` started running; under
+/// systemd it outlives the shell in its scope.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Exec")]
 pub(crate) struct ExecView {}
@@ -40,28 +41,33 @@ impl Project<ExecState> for ExecView {
     }
 }
 
-/// Runs a shell command (`sh -c`) in the background; what it prints is dropped, and it gets
-/// the shell's environment without the variables of the shell's own systemd unit. Applications
-/// are started with `spawn`. Text from outside (a window title, a notification) never goes into
-/// the command line: it is an argument of `spawn`.
+/// Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in
+/// a scope of its own under systemd, so an application started from a command string outlives a
+/// restart of the shell, and with an xdg-activation token for the window that called, so it gets
+/// focus. What it prints is dropped. Pass text from outside (a window title, a notification) as
+/// an argument of `spawn`, never inside `command`: the shell would run what it contains.
 #[derive(Debug, Action)]
-#[action(command)]
+#[action(command, activates)]
 pub(crate) struct Shell {
     /// The command line.
     pub(crate) command: String,
+    /// The activation token the window got.
+    #[action(token)]
+    pub(crate) token: Option<String>,
 }
 
-/// Starts a program in the background: `argv[0]` is the program, looked up in the shell's
-/// `PATH`, and the rest its arguments, no shell, so nothing needs quoting; an empty `argv`
-/// does nothing. What it prints is dropped, and it keeps the shell's environment, except
-/// the variables of the shell's own systemd unit (`NOTIFY_SOCKET`, `INVOCATION_ID` and the
-/// like). Under systemd it runs in a scope of its own (`app-atria-<program>-<pid>.scope`),
-/// and so does everything it starts, so all of it outlives a restart of the shell's
-/// service; without a user manager it runs in the shell's service, as with `shell`. The
-/// program gets an xdg-activation token for the window that called, in
-/// `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor
-/// opens its first window where the user was and a running application can raise its
-/// window.
+/// Starts a program in the background, without a shell: `argv[0]` is the program, looked up in
+/// the shell's `PATH`, and the rest its arguments, so nothing needs quoting.
+///
+/// An empty `argv` does nothing, and what the program prints is dropped. It keeps the shell's
+/// environment except the variables of the shell's own systemd unit (`NOTIFY_SOCKET`,
+/// `INVOCATION_ID` and the like). Under systemd it runs in a scope of its own
+/// (`app-atria-<program>-<pid>.scope`) with everything it starts, which outlives a restart of
+/// the shell's service; without a user manager it runs in the shell's service.
+///
+/// It gets an xdg-activation token for the window that called, in `XDG_ACTIVATION_TOKEN` and
+/// `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor opens its first window where the
+/// user was and a running application can raise its window.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub(crate) struct Spawn {
@@ -116,40 +122,53 @@ pub struct Exec {
     runs: u64,
 }
 
-#[service(
-    state = ExecState,
-    view = ExecView,
-    failure = ExecFailureReason,
-    queue = 32,
-    queries(ResultOf)
-)]
-impl Exec {
-    fn start(config: &ExecConfig, ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Exec {
+    const NAME: &'static str = "exec";
+    const QUEUE: usize = 32;
+    type Config = ExecConfig;
+    type State = ExecState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ExecView>()
+            .failure::<ExecFailureReason>()
+            .action(Self::shell)
+            .action(Self::run)
+            .action(Self::spawn)
+            .query::<ResultOf>();
+    }
+
+    fn start(
+        config: &ExecConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(ExecState);
-        Ok(Self {
+        ready(Ok(Self {
             launcher: config.launcher.clone(),
             rows: HashMap::new(),
             runs: 0,
-        })
+        }))
     }
 
     /// Each id asked about holds its result.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        for ask in demand.queries::<ResultOf>() {
-            work.held_with("result", ask.id.clone(), (), Self::asked, Self::dropped);
+        for ask in needs.queries::<ResultOf>() {
+            work.hold_for("result", ask.id.clone(), Self::asked, Self::dropped);
         }
         work
     }
+}
 
-    #[action]
-    fn shell(&mut self, Shell { command }: Shell, ctx: &mut Ctx<Self>) {
+impl Exec {
+    fn shell(&mut self, Shell { command, token }: Shell, ctx: &mut Ctx<Self>) {
         if !command.is_empty() {
-            ctx.detach(shell(command));
+            let argv = vec!["sh".to_owned(), "-c".to_owned(), command];
+            ctx.detach(spawn(argv, self.launcher.with_activation_token(token)));
         }
     }
 
-    #[action]
     fn run(&mut self, Run { id, command }: Run, ctx: &mut Ctx<Self>) -> Done<ExecFailureReason> {
         if command.is_empty() {
             return Err(Failure::new(
@@ -186,7 +205,6 @@ impl Exec {
         Ok(())
     }
 
-    #[action]
     fn spawn(&mut self, Spawn { argv, token }: Spawn, ctx: &mut Ctx<Self>) {
         if argv.is_empty() {
             tracing::debug!("Exec.spawn with an empty argv does nothing");
@@ -194,9 +212,7 @@ impl Exec {
         }
         ctx.detach(spawn(argv, self.launcher.with_activation_token(token)));
     }
-}
 
-impl Exec {
     /// An id is asked about: its result, if a `run` made one before the ask.
     fn asked(&mut self, id: &String, ctx: &mut Ctx<Self>) {
         if let Some(row) = self.rows.get(id) {
@@ -227,7 +243,7 @@ impl Exec {
         if self.rows.get(&id).map(|row| row.run) != Some(run) {
             return;
         }
-        if ctx.demand().queries::<ResultOf>().any(|ask| ask.id == id) {
+        if ctx.needs().queries::<ResultOf>().any(|ask| ask.id == id) {
             answer_to(ctx, &id, result.clone());
             self.rows.insert(id, Row { run, result });
         } else {
@@ -268,7 +284,7 @@ impl Tail {
         }
     }
 
-    /// The text from the first line start that was kept whole, without the final newline.
+    /// The text from the first line start that was kept whole, without trailing whitespace.
     fn text(&self) -> String {
         let mut bytes = self.bytes.as_slice();
         if self.dropped.is_some_and(|byte| byte != b'\n') {
@@ -295,22 +311,15 @@ async fn drain(mut pipe: impl AsyncRead + Unpin, tail: Arc<Mutex<Tail>>) {
 }
 
 /// `sh -c command` in a process group of its own, with the environment of the shell without its
-/// unit's variables; its output goes to pipes when `capture`, else nowhere.
-fn sh(command: &str, capture: bool) -> tokio::process::Command {
-    let output = || {
-        if capture {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        }
-    };
+/// unit's variables; its output goes to pipes.
+fn sh(command: &str) -> tokio::process::Command {
     let mut shell = tokio::process::Command::new("sh");
     shell
         .arg("-c")
         .arg(command)
         .stdin(Stdio::null())
-        .stdout(output())
-        .stderr(output())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .process_group(0);
     atria_dbus::clear_unit_environment(&mut shell);
     shell
@@ -319,7 +328,7 @@ fn sh(command: &str, capture: bool) -> tokio::process::Command {
 /// Runs `command` until it ends and returns what it did. What a child it left running writes
 /// later is dropped.
 async fn run_command(command: String) -> (ExecResult, Option<Failure<ExecFailureReason>>) {
-    run_command_with(sh(&command, true)).await
+    run_command_with(sh(&command)).await
 }
 
 /// Runs `shell` (with piped output) until it ends.
@@ -393,18 +402,6 @@ async fn run_command_with(
     }
 }
 
-/// Runs `command` in a process group of its own, until it ends.
-async fn shell(command: String) {
-    let shell = sh(&command, false);
-    match atria_core::spawn_child(shell).await {
-        // waited for, so it doesn't linger as a zombie
-        Ok(mut child) => {
-            let _status = child.wait().await;
-        }
-        Err(error) => tracing::warn!(command, %error, "command didn't run"),
-    }
-}
-
 /// Starts `argv[0]` with the rest as arguments through the launcher and returns when it ends. A
 /// launch never fails for want of a user manager; a program that isn't there is logged.
 async fn spawn(argv: Vec<String>, launcher: Launcher) {
@@ -425,7 +422,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::{Demand, DemandOf};
     use atria_core::definition::{
         AnyQuery, AttemptKey, AttemptValue, Service as _, Wants, check_generated,
     };
@@ -467,13 +464,13 @@ mod tests {
             runs: 0,
         };
         assert_eq!(
-            exec.work_for(&DemandOf::<Exec>::default()).described(),
+            exec.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }
 
     #[test]
-    fn a_spawn_asks_its_window_for_a_token_and_a_shell_line_doesnt() {
+    fn a_spawn_and_a_shell_line_ask_their_window_for_a_token() {
         let definition = Exec::definition();
         let global = &definition.globals[0];
         let activates = |name: &str| {
@@ -483,7 +480,7 @@ mod tests {
                 .find(|action| action.name == name)
                 .map(|action| action.activates)
         };
-        assert_eq!(activates("shell"), Some(false));
+        assert_eq!(activates("shell"), Some(true));
         assert_eq!(activates("spawn"), Some(true));
     }
 
@@ -498,6 +495,7 @@ mod tests {
                 let marker = dir.path().join("ran");
                 running.mailbox.act(Shell {
                     command: format!("echo hi > {}", marker.display()),
+                    token: None,
                 });
                 // the shell writes the file before it ends, so wait for the whole line
                 written(&marker, "hi\n").await;
@@ -526,6 +524,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shell_line_hands_the_program_its_activation_token() {
+        LocalSet::new()
+            .run_until(async {
+                let mut running = Running::<Exec>::start(ExecConfig::without_scopes());
+                // a command sent while the service starts is dropped
+                running.until_available().await;
+                let dir = tempfile::tempdir().unwrap();
+                let marker = dir.path().join("token");
+                running.mailbox.act(Shell {
+                    command: format!("echo \"[$XDG_ACTIVATION_TOKEN]\" > {}", marker.display()),
+                    token: Some("token-1".to_owned()),
+                });
+                written(&marker, "[token-1]\n").await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
     async fn the_service_starts_argv_zero_with_the_rest_and_an_empty_argv_does_nothing() {
         LocalSet::new()
             .run_until(async {
@@ -537,6 +554,7 @@ mod tests {
                 running.mailbox.act(spawn_of(&[], None));
                 running.mailbox.act(Shell {
                     command: String::new(),
+                    token: None,
                 });
                 let line = format!("printf '%s|%s' \"$1\" \"$2\" > {}", marker.display());
                 running.mailbox.act(spawn_of(
@@ -547,14 +565,6 @@ mod tests {
                 running.shutdown().await;
             })
             .await;
-    }
-
-    #[tokio::test]
-    async fn shell_runs_the_command_to_its_end() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("ran");
-        shell(format!("echo hi > {}", marker.display())).await;
-        assert_eq!(std::fs::read_to_string(marker).unwrap(), "hi\n");
     }
 
     fn asking(ids: &[&str]) -> DemandOf<Exec> {
@@ -569,6 +579,11 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn needs_asking(ids: &[&str]) -> Needs<Exec> {
+        ids.iter()
+            .fold(Needs::default(), |needs, id| needs.query(result_of(id)))
     }
 
     fn result_of(id: &str) -> ResultOf {
@@ -587,7 +602,7 @@ mod tests {
     /// Runs `command` under `"x"`, asked about, to its end.
     async fn ran(command: &str) -> ExecResult {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "x".to_owned(),
@@ -674,7 +689,7 @@ mod tests {
     #[tokio::test]
     async fn a_command_clears_the_last_result_while_it_runs() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         assert!(ctx.answer_of(&result_of("x")).is_none());
         exec.run(
             Run {
@@ -694,7 +709,7 @@ mod tests {
     #[tokio::test]
     async fn a_second_run_of_an_id_replaces_the_first() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         for command in ["sleep 0.3; echo first", "echo second"] {
             exec.run(
                 Run {
@@ -718,7 +733,7 @@ mod tests {
     #[tokio::test]
     async fn an_ask_after_the_run_finds_its_result() {
         let (mut exec, mut ctx) = started();
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "y".to_owned(),
@@ -727,7 +742,7 @@ mod tests {
             &mut ctx,
         )
         .unwrap();
-        ctx.set_demand(asking(&["x", "y"]));
+        ctx.set_needs(&needs_asking(&["x", "y"]));
         exec.asked(&"y".to_owned(), &mut ctx);
         assert_eq!(
             ctx.answer_of(&result_of("y")).cloned(),
@@ -751,7 +766,7 @@ mod tests {
         Ctx::settle(&mut exec, &mut ctx).await.unwrap();
         assert!(exec.rows.is_empty());
 
-        ctx.set_demand(asking(&["x"]));
+        ctx.set_needs(&needs_asking(&["x"]));
         exec.run(
             Run {
                 id: "x".to_owned(),
@@ -770,7 +785,7 @@ mod tests {
     fn each_id_asked_about_is_held() {
         let (exec, _ctx) = started();
         assert_eq!(
-            exec.work_for(&asking(&["a", "b"])).described(),
+            exec.work(&needs_asking(&["a", "b"])).described(),
             vec![
                 "result[\"a\"](held, ())".to_owned(),
                 "result[\"b\"](held, ())".to_owned()

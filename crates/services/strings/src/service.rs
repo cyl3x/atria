@@ -1,33 +1,46 @@
-//! The strings service: it publishes nothing and works for nothing.
+//! The strings service: the text functions of `Strings`.
 
 use std::convert::Infallible;
+use std::future::{Future, ready};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Service, Surface};
 
 use crate::view::{
     Bytes, Capture, Duration, Filter, FirstMatch, Join, Lower, Matches, Number, Replace, Split,
     StringsState, StringsView, Trim, Upper,
 };
 
-/// The strings service. It has no backend, so it never fails, and the functions need no state.
+/// The strings service. It has no backend and runs nothing; its functions answer on the UI thread.
 #[derive(Debug)]
 pub struct Strings;
 
-#[service(
-    state = StringsState,
-    view = StringsView,
-    functions(Matches, Replace, Capture, Split, FirstMatch, Join, Trim, Lower, Upper, Number,
-              Bytes, Duration, Filter)
-)]
-impl Strings {
-    fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-        ctx.publish(StringsState);
-        Ok(Self)
+impl Service for Strings {
+    const NAME: &'static str = "strings";
+    type Config = ();
+    type State = StringsState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<StringsView>()
+            .function::<Matches, _>()
+            .function::<Replace, _>()
+            .function::<Capture, _>()
+            .function::<Split, _>()
+            .function::<FirstMatch, _>()
+            .function::<Join, _>()
+            .function::<Trim, _>()
+            .function::<Lower, _>()
+            .function::<Upper, _>()
+            .function::<Number, _>()
+            .function::<Bytes, _>()
+            .function::<Duration, _>()
+            .function::<Filter, _>();
     }
 
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
-        Work::new()
+    fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> {
+        ctx.publish(StringsState);
+        ready(Ok(Self))
     }
 }
 
@@ -35,7 +48,7 @@ impl Strings {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Needs;
     use atria_core::definition::{Callable, Service as _, Value, check_generated};
     use atria_test_support::Running;
     use tokio::task::LocalSet;
@@ -51,7 +64,7 @@ mod tests {
     #[test]
     fn nothing_is_ever_worked_for() {
         assert_eq!(
-            Strings.work_for(&Demand::default()).described(),
+            Strings.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }

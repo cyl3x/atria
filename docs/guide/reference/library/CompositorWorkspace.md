@@ -12,7 +12,7 @@ import { CompositorWorkspace } from "@atria/compositor.slint";
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its name on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only a name. |
+| `id` | `string` | What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its name on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only a name; on niri its own id as text, which stays when workspaces are reordered. |
 | `name` | `string` | Its name, such as `1` or `2: web`; the same as `id` on sway. |
 | `has-number` | `bool` | Whether its name starts with a number: `number` is meaningful while it does. |
 | `number` | `int` | The number its name starts with. |

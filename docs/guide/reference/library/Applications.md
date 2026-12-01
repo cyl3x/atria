@@ -13,7 +13,8 @@ on and followed while it stays on.
 
 `search` is for a binding over a text field, `Applications.search(field.text, 8)`: it is
 answered at once from the list as last read, and asks again when the list changes. It ranks by
-how well the text matches and by how often and how lately the user launched an application.
+how well the text matches and by how often and how lately the user launched an application, as
+`LaunchSearch.search` does.
 
 `entry-for` and `launch` don't need the list: a dock that shows its windows' applications always
 asks `Applications.entry-for(window.app-id)` and calls `launch` without wanting every
@@ -29,7 +30,7 @@ application in every window.
 
 | Signature | Description |
 |---|---|
-| `pure callback search(text: string, limit: int) -> [ApplicationEntry]` | The applications that match `text`, best first. Every word of `text` has to match a name, generic name, keyword, program name or comment (fuzzily: `ffx` finds Firefox), the name counting most and the comment least; what was launched often and lately ranks higher. An empty `text` lists all, the most launched first.<br><br>Answered at once from the service's latest state: a binding that calls this runs again at every new state.<br><br>A counting window that calls this reads `applications` too. |
+| `pure callback search(text: string, limit: int) -> [ApplicationEntry]` | The applications that match `text`, best first. By the title first (an exact match, then a prefix, then the start of a word), then by the match and the launches, then by the title. Every word of `text` has to match a name, generic name, keyword, program name or comment (fuzzily: `ffx` finds Firefox), the name counting most and the comment least; what was launched often and lately ranks higher. An empty `text` lists all, the most launched first.<br><br>Answered at once from the service's latest state: a binding that calls this runs again at every new state.<br><br>A counting window that calls this reads `applications` too. |
 | `pure callback entry-for(app-id: string) -> ApplicationEntry` | The desktop entry of the application whose windows carry `app-id` (a window's `app-id`), found without the list of applications: the entry named after the id (also in lower case), else the one whose `StartupWMClass` is the id in any case. An empty `ApplicationEntry` (empty `id`) while it is looked up, and when there is none, such as for an entry that is `NoDisplay` or `Hidden`. `launches` is the shell's count. `Applications.entry-for(window.app-id).name`.<br><br>The answer arrives later: until it does, this returns one whose fields are all zero, empty or false. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
 
 ## Actions
