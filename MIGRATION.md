@@ -4,6 +4,20 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Pad.set-grabbed` became the element `PadGrab`
+
+`Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).
+
+```slint
+// fragment: before
+changed modal => { Pad.set-grabbed(root.modal); }
+```
+
+```slint
+// fragment: after
+if root.modal: PadGrab { }
+```
+
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.
