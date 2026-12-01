@@ -21,7 +21,8 @@ pub use endpoint::Endpoint;
 pub use error::Error;
 pub use protocol::{
     Element, ErrorCode, Handler, Instances, Listing, MAX_LINE, PROTOCOL, Parameter, Refusal,
-    Request, Response, Selector, SurfaceRole, TestEvent, TestEvents, Window,
+    Request, Response, Selector, SurfaceRole, TestEvent, TestEvents, Tree, TreeNode, TreeWindow,
+    Window,
 };
 pub use stats::{
     Anchors, Cache, CompiledSize, Config, Frames, Gpu, Heap, Margins, Mark, Memory, Part,

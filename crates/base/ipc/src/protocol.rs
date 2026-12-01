@@ -118,6 +118,17 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
+    /// Dump the element tree of the windows: each element's type, layout, geometry and opacity.
+    /// Read-only, so a shell answers it outside test mode too. Alignment, padding and spacing
+    /// are compiled into the children's geometry; a layout's kind is all the tree says of it.
+    Tree {
+        /// Only the windows with this layer-shell namespace; every window when `None`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        namespace: Option<String>,
+        /// Only the instance on this output.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+    },
     /// Run the accessible default action of the one element the selector names, without any input
     /// through Wayland. Answered only by a shell started with `ATRIA_TEST_MODE=1`; an error
     /// if the selector is empty or unless exactly one element matches.
@@ -212,6 +223,9 @@ pub enum Response {
         /// What a [`Request::Why`] asks for. Left out on the wire when `None`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<Box<Why>>,
+        /// What a [`Request::Tree`] asks for. Left out on the wire when `None`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree: Option<Box<Tree>>,
     },
     /// Not done.
     Error {
@@ -335,6 +349,74 @@ pub struct Element {
     pub opacity: f64,
     /// Whether the element is inside a `PopupWindow`.
     pub popup: bool,
+}
+
+/// What a [`Request::Tree`] answers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tree {
+    /// The windows asked for, in the order the config declares them.
+    pub windows: Vec<TreeWindow>,
+}
+
+/// One window of a [`Tree`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreeWindow {
+    /// The window's layer-shell namespace.
+    pub namespace: String,
+    /// The output of a per-output window's instance; `None` for a single window.
+    pub output: Option<String>,
+    /// Whether the window is on screen. A hidden window has no `root`.
+    pub shown: bool,
+    /// The window's root element; left out on the wire when the window is hidden.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<TreeNode>,
+}
+
+/// One element of a window's Slint tree. Geometry is logical, relative to the window's surface.
+/// Text and accessible values are never part of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreeNode {
+    /// The element's type name: `Rectangle`, `HorizontalLayout`, a component's name.
+    #[serde(rename = "type")]
+    pub type_name: String,
+    /// The types it inherits from, nearest first.
+    pub bases: Vec<String>,
+    /// The element's Slint `id`; left out on the wire when it has none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// `horizontal`, `vertical`, `grid` or `flexbox` for a layout; left out on the wire otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    /// Distance from the window's left edge; for an element in a popup, the popup's own origin is
+    /// added as for [`Element`].
+    pub x: f64,
+    /// Distance from the window's top edge; see `x` for popups.
+    pub y: f64,
+    /// Width.
+    pub width: f64,
+    /// Height.
+    pub height: f64,
+    /// The opacity the element draws with: its own times its parents'.
+    pub opacity: f64,
+    /// Whether no parent clips the element away: false for `visible: false` and for a hidden
+    /// parent. An element outside the window's bounds is still true.
+    pub visible: bool,
+    /// Slint's accessible role in kebab case; left out on the wire when it has none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub role: String,
+    /// `accessible-label`; left out on the wire when unset. Also left out for a text, whose label
+    /// defaults to its content, and for a text input, which may hold a password.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Whether the tree ends here though the element has children: it is nested too deep.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+    /// The elements inside it, in tree order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<TreeNode>,
 }
 
 /// A request the shell refuses: why, and what to try.
@@ -479,7 +561,7 @@ pub enum SurfaceRole {
 
 impl Request {
     /// The `command` of every request, as it goes over the wire.
-    const COMMANDS: [&str; 17] = [
+    const COMMANDS: [&str; 18] = [
         "reload",
         "quit",
         "version",
@@ -494,6 +576,7 @@ impl Request {
         "call",
         "action",
         "elements",
+        "tree",
         "activate",
         "tap",
         "test-events",
@@ -542,6 +625,7 @@ impl Response {
             services: Vec::new(),
             protocol: None,
             why: None,
+            tree: None,
         }
     }
 
@@ -556,6 +640,7 @@ impl Response {
             services: Vec::new(),
             protocol: Some(PROTOCOL),
             why: None,
+            tree: None,
         }
     }
 
@@ -576,6 +661,7 @@ impl Response {
             services: Vec::new(),
             protocol: None,
             why: None,
+            tree: None,
         }
     }
 
@@ -590,6 +676,7 @@ impl Response {
             services: Vec::new(),
             protocol: None,
             why: None,
+            tree: None,
         }
     }
 
@@ -604,6 +691,7 @@ impl Response {
             services: Vec::new(),
             protocol: None,
             why: None,
+            tree: None,
         }
     }
 
@@ -618,6 +706,7 @@ impl Response {
             services,
             protocol: None,
             why: None,
+            tree: None,
         }
     }
 
@@ -632,6 +721,22 @@ impl Response {
             services: Vec::new(),
             protocol: None,
             why: Some(Box::new(why)),
+            tree: None,
+        }
+    }
+
+    /// Done, with the answer to a [`Request::Tree`].
+    #[must_use]
+    pub fn tree(tree: Tree) -> Self {
+        Self::Ok {
+            value: None,
+            listing: None,
+            stats: None,
+            elements: Vec::new(),
+            services: Vec::new(),
+            protocol: None,
+            why: None,
+            tree: Some(Box::new(tree)),
         }
     }
 
@@ -788,6 +893,14 @@ mod tests {
                     label: Some("answer".into()),
                     role: Some("text-input".into()),
                 },
+                output: Some("eDP-1".into()),
+            },
+            Request::Tree {
+                namespace: None,
+                output: None,
+            },
+            Request::Tree {
+                namespace: Some("bar".into()),
                 output: Some("eDP-1".into()),
             },
             Request::Activate {
@@ -1259,6 +1372,7 @@ mod tests {
             listing: None,
             protocol: None,
             why: None,
+            tree: None,
             stats: Some(Box::new(Stats {
                 services: vec![Service {
                     global: "Clock".into(),
@@ -1323,6 +1437,54 @@ mod tests {
         let old: OldStats = serde_json::from_str(&wire).unwrap();
         assert_eq!(old.services[0].global, "Network");
         assert_eq!(old.services[0].snapshots, 5);
+    }
+
+    #[test]
+    fn a_tree_leaves_out_what_is_unset_and_round_trips() {
+        assert_eq!(
+            Request::Tree {
+                namespace: None,
+                output: None
+            }
+            .to_line(),
+            b"{\"command\":\"tree\"}\n"
+        );
+        let tree = Tree {
+            windows: vec![
+                TreeWindow {
+                    namespace: "bar".into(),
+                    shown: true,
+                    root: Some(TreeNode {
+                        type_name: "Bar".into(),
+                        opacity: 1.0,
+                        visible: true,
+                        children: vec![TreeNode {
+                            type_name: "HorizontalLayout".into(),
+                            layout: Some("horizontal".into()),
+                            id: "row".into(),
+                            ..TreeNode::default()
+                        }],
+                        ..TreeNode::default()
+                    }),
+                    ..TreeWindow::default()
+                },
+                TreeWindow {
+                    namespace: "menu".into(),
+                    ..TreeWindow::default()
+                },
+            ],
+        };
+        let wire = String::from_utf8(Response::tree(tree.clone()).to_line()).unwrap();
+        assert!(
+            wire.contains(
+                r#""type":"HorizontalLayout","bases":[],"id":"row","layout":"horizontal""#
+            )
+        );
+        assert!(wire.contains(r#"{"namespace":"menu","output":null,"shown":false}"#));
+        assert_eq!(
+            Response::from_line(wire.as_bytes()).unwrap(),
+            Response::tree(tree)
+        );
     }
 
     #[test]
@@ -1506,6 +1668,8 @@ mod properties {
                 x,
                 y
             }),
+            (option::of(text()), option::of(text()))
+                .prop_map(|(namespace, output)| Request::Tree { namespace, output }),
             any::<u64>().prop_map(|after| Request::TestEvents { after }),
         ]
     }
@@ -1583,6 +1747,7 @@ mod properties {
                         services: Vec::new(),
                         protocol: Some(protocol),
                         why: None,
+                        tree: None,
                     },
                     other => other,
                 }

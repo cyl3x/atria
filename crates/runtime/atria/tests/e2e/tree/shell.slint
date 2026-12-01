@@ -1,0 +1,215 @@
+// Windows for `atria msg tree` (tests/e2e/tree.rs): `test-tree` has a row with known padding and
+// spacing holding three rectangles of fixed width and a column, a popup the `open` button shows,
+// and a password field that takes the typed text; `test-tree-hidden` starts hidden; `test-tree-deep`
+// holds a popup below the depth the tree reports.
+
+import { KeyboardFocus, LayerWindow } from "@atria/lib.slint";
+
+export component Tree inherits LayerWindow {
+    namespace: "test-tree";
+    anchors: { top: true, left: true };
+    width: 300px;
+    height: 120px;
+    keyboard-focus: KeyboardFocus.exclusive;
+    forward-focus: secret;
+    background: #202020;
+
+    row := HorizontalLayout {
+        padding: 6px;
+        spacing: 10px;
+        alignment: start;
+        first := Rectangle {
+            width: 40px;
+            height: 30px;
+            background: #903030;
+            accessible-role: button;
+            accessible-id: "open";
+            TouchArea {
+                clicked => { menu.show(); }
+            }
+        }
+        Rectangle {
+            width: 50px;
+            height: 30px;
+            background: #309030;
+        }
+        Rectangle {
+            width: 60px;
+            height: 30px;
+            background: #303090;
+        }
+        column := VerticalLayout {
+            width: 80px;
+            spacing: 4px;
+            Rectangle {
+                height: 10px;
+            }
+            secret := TextInput {
+                height: 16px;
+                color: white;
+                input-type: InputType.password;
+                accessible-role: text-input;
+                accessible-id: "secret";
+            }
+            // shows what is typed, so a label or a text of the tree would carry it
+            Text {
+                text: secret.text;
+                color: white;
+                accessible-role: text;
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 20px;
+        y: 60px;
+        width: 100px;
+        height: 30px;
+        Rectangle {
+            background: #404040;
+            inside := Rectangle {
+                x: 10px;
+                y: 5px;
+                width: 20px;
+                height: 20px;
+                background: #906030;
+                accessible-role: button;
+                accessible-id: "inside";
+            }
+        }
+    }
+}
+
+export component Hidden inherits LayerWindow {
+    namespace: "test-tree-hidden";
+    starts-hidden: true;
+    width: 50px;
+    height: 20px;
+    background: #202020;
+}
+
+export component Deep inherits LayerWindow {
+    namespace: "test-tree-deep";
+    width: 60px;
+    height: 40px;
+    background: #202020;
+    callback show-menus();
+    show-menus => { shallow.show(); deep.show(); }
+
+    shallow := PopupWindow {
+        x: 10px;
+        y: 10px;
+        width: 30px;
+        height: 20px;
+        Rectangle {
+            accessible-role: button;
+            accessible-id: "shallow";
+        }
+    }
+
+    Rectangle {
+        Rectangle {
+            Rectangle {
+                Rectangle {
+                    Rectangle {
+                        Rectangle {
+                            Rectangle {
+                                Rectangle {
+                                    Rectangle {
+                                        Rectangle {
+                                            Rectangle {
+                                                Rectangle {
+                                                    Rectangle {
+                                                        Rectangle {
+                                                            Rectangle {
+                                                                Rectangle {
+                                                                    Rectangle {
+                                                                        Rectangle {
+                                                                            Rectangle {
+                                                                                Rectangle {
+                                                                                    Rectangle {
+                                                                                        Rectangle {
+                                                                                            Rectangle {
+                                                                                                Rectangle {
+                                                                                                    Rectangle {
+                                                                                                        Rectangle {
+                                                                                                            Rectangle {
+                                                                                                                Rectangle {
+                                                                                                                    Rectangle {
+                                                                                                                        Rectangle {
+                                                                                                                            Rectangle {
+                                                                                                                                Rectangle {
+                                                                                                                                    Rectangle {
+                                                                                                                                        Rectangle {
+                                                                                                                                            Rectangle {
+                                                                                                                                                Rectangle {
+                                                                                                                                                    Rectangle {
+                                                                                                                                                        Rectangle {
+                                                                                                                                                            Rectangle {
+                                                                                                                                                                Rectangle {
+                                                                                                                                                                    Rectangle {
+                                                                                                                                                                        Rectangle {
+                                                                                                                                                                            Rectangle {
+                                                                                                                                                                                Rectangle {
+                                                                                                                                                                                    Rectangle {
+                                                                                                                                                                                        Rectangle {
+                                                                                                                                                                                            Rectangle {
+                                                                                                                                                                                                Rectangle {
+                                                                                                                                                                                                    Rectangle {
+                                                                                                                                                                                                        Rectangle {
+                                                                                                                                                                                                            deep := PopupWindow {
+                                                                                                                                                                                                                width: 10px;
+                                                                                                                                                                                                                height: 10px;
+                                                                                                                                                                                                                Rectangle { }
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                }
+                                                                                                                                                                                            }
+                                                                                                                                                                                        }
+                                                                                                                                                                                    }
+                                                                                                                                                                                }
+                                                                                                                                                                            }
+                                                                                                                                                                        }
+                                                                                                                                                                    }
+                                                                                                                                                                }
+                                                                                                                                                            }
+                                                                                                                                                        }
+                                                                                                                                                    }
+                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                                        }
+                                                                                                                                    }
+                                                                                                                                }
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
