@@ -62,7 +62,7 @@ Check, in this order:
 
 ## An element in the wrong place
 
-`atria msg tree [WINDOW]` prints the elements of a shown window, each with its type, `#id`, layout kind, `x,y` and `width×height` in logical pixels from the window's top left corner (`--json` for a tool). A hidden window is listed without elements.
+`atria msg tree [NAMESPACE]` prints the elements of a shown window, each with its type, `#id`, layout kind, `x,y` and `width×height` in logical pixels from the window's top left corner (`--json` for a tool). A hidden window is listed without elements.
 
 ```
 $ atria msg tree bar
@@ -73,7 +73,7 @@ bar
       Rectangle  56,6 50×28
 ```
 
-A layout's `padding`, `spacing` and `alignment` are not in the tree; read them from the children. Here the first child is 6 from the row's edge (the padding), the second starts 10 after the first ends (the spacing, from `56 - (6 + 40)`), and the children stop well short of the right edge, which is `alignment: start`. An element with opacity under 1 or one that is clipped away says so on its line (`opacity 0.5`, `hidden`). It works without test mode and shows no text.
+A layout's `padding`, `spacing` and `alignment` are not in the tree; read them from the children. Here the first child is 6 from the row's edge (the padding) and the second starts 10 after the first ends (the spacing, from `56 - (6 + 40)`). Free space at an end of the row is the alignment, but fixed-size children leave the same space with the default `stretch` as with `start`, so the tree can't tell those two apart. An element with opacity under 1, or one that a parent clips away (`visible: false`, a hidden parent), says so on its line (`opacity 0.5`, `hidden`); an element outside the window's bounds is not marked. It works without test mode. Typed text, text content and values are left out, but accessible labels are shown and can carry data such as a notification's summary or a window's title: read the dump before you share it.
 
 ## A value that stays empty
 

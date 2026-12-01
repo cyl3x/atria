@@ -76,7 +76,7 @@ Commands:
   why          Print why the service behind a global runs or doesn't: which of the config's windows reference the global, what each shown window and `Logic` reads, asks and places of it, and which work items of the service run
   action       Send an internal action of the service behind a global, one no window's callback sends
   elements     List the accessible elements of a window's Slint tree: for end-to-end tests and for debugging a selector. Needs a shell started with `ATRIA_TEST_MODE=1`
-  tree         Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode; text and accessible values are not part of it
+  tree         Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode. Typed text, text content and accessible values are left out; accessible labels are shown, and a label can carry data such as a notification's summary or a window's title: read the dump before sharing it
   test-events  Print the events the shell recorded after number SEQ: for end-to-end tests. Needs a shell started with `ATRIA_TEST_MODE=1`
   call         Call a handler: a public callback of the config's windows (see `list`)
   help         Print this message or the help of the given subcommand(s)
@@ -325,7 +325,7 @@ Options:
 #### `atria msg tree`
 
 ```text
-Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode; text and accessible values are not part of it.
+Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode. Typed text, text content and accessible values are left out; accessible labels are shown, and a label can carry data such as a notification's summary or a window's title: read the dump before sharing it.
 
 A layout's `alignment`, `padding` and `spacing` are compiled into the children's geometry: read them from the children's positions and the parent's layout kind.
 
