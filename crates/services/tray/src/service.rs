@@ -13,6 +13,7 @@
 //! blocking pool, so an item that hangs or sends a lot holds up nothing else.
 
 use std::collections::BTreeSet;
+use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -303,11 +304,13 @@ impl Service for Tray {
             .event::<MenuRequested>();
     }
 
-    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
-    async fn start(config: &TrayConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
+    fn start(
+        config: &TrayConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Error>> {
         let (requests_sender, requests) = mpsc::channel(REQUEST_QUEUE);
         ctx.publish(TrayState::default());
-        Ok(Self {
+        ready(Ok(Self {
             bus: config.bus.clone(),
             icon_size: config.icon_size,
             proc: config.proc.clone(),
@@ -322,7 +325,7 @@ impl Service for Tray {
             following: false,
             next_menu: 0,
             serial: 0,
-        })
+        }))
     }
 
     /// Nothing at rest. While a watcher is placed, its connection; once it is hosted, the

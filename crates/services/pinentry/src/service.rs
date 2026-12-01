@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::future::{Future, ready};
 use std::io;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -683,9 +684,13 @@ impl Service for Pinentry {
             .activity::<PinentryAgent>();
     }
 
-    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
-    async fn start(config: &PinentryConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
-        let backends = config.backends.clone().ok_or(Error::NoRuntimeDir)?;
+    fn start(
+        config: &PinentryConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Error>> {
+        let Some(backends) = config.backends.clone() else {
+            return ready(Err(Error::NoRuntimeDir));
+        };
         let (events_sender, events) = mpsc::channel(EVENT_QUEUE);
         let pinentry = Self {
             backends,
@@ -703,7 +708,7 @@ impl Service for Pinentry {
             queue: Queue::new(Arc::clone(&config.kept)),
         };
         ctx.publish(pinentry.queue.state(pinentry.locked));
-        Ok(pinentry)
+        ready(Ok(pinentry))
     }
 
     /// The lock, always; the socket and what the requests need while it is listening, which is
