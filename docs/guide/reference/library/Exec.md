@@ -2,8 +2,8 @@
 
 A global of the `@atria` library, declared in `exec.slint`.
 
-Runs commands. Stopping the service leaves a `shell` command running until the shell's unit
-ends, and the programs `spawn` started outlive it in their scopes.
+Runs commands. Stopping the service leaves what `shell` and `spawn` started running; under
+systemd it outlives the shell in its scope.
 
 ## Queries
 
@@ -16,9 +16,9 @@ ends, and the programs `spawn` started outlive it in their scopes.
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback shell(command: string)` | command | Runs a shell command (`sh -c`) in the background; what it prints is dropped, and it gets the shell's environment without the variables of the shell's own systemd unit. Applications are started with `spawn`. Text from outside (a window title, a notification) never goes into the command line: it is an argument of `spawn`. |
+| `callback shell(command: string)` | command | Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in a scope of its own under systemd, so an application started from a command string outlives a restart of the shell, and with an xdg-activation token for the window that called, so it gets focus. What it prints is dropped. Text from outside (a window title, a notification) never goes into the command line: it is an argument of `spawn`. |
 | `callback run(id: string, command: string)` | command | Runs a shell command (`sh -c`) in the background and keeps what it did under `id`, for `result`: it gets the shell's environment without the variables of the shell's own systemd unit, and its stdin is closed. A `run` with an id whose command still runs replaces that id's result: the earlier command goes on, and its output is dropped. Text from outside (a window title, a notification) never goes into the command line: it is an argument of `spawn`. The attempt (`run-attempt`) of an id is `busy` while the command runs and `done` when it ended, whatever its exit code; it is `failed` when the command couldn't start, or is empty. The same command called again while it runs joins that run, and another command replaces it. A command's result is kept only while a window asks `result` with its id, so a window that wants it asks before the command ends. |
-| `callback spawn(argv: [string])` | command | Starts a program in the background: `argv[0]` is the program, looked up in the shell's `PATH`, and the rest its arguments, no shell, so nothing needs quoting; an empty `argv` does nothing. What it prints is dropped, and it keeps the shell's environment, except the variables of the shell's own systemd unit (`NOTIFY_SOCKET`, `INVOCATION_ID` and the like). Under systemd it runs in a scope of its own (`app-atria-<program>-<pid>.scope`), and so does everything it starts, so all of it outlives a restart of the shell's service; without a user manager it runs in the shell's service, as with `shell`. The program gets an xdg-activation token for the window that called, in `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor opens its first window where the user was and a running application can raise its window. |
+| `callback spawn(argv: [string])` | command | Starts a program in the background: `argv[0]` is the program, looked up in the shell's `PATH`, and the rest its arguments, no shell, so nothing needs quoting; an empty `argv` does nothing. What it prints is dropped, and it keeps the shell's environment, except the variables of the shell's own systemd unit (`NOTIFY_SOCKET`, `INVOCATION_ID` and the like). Under systemd it runs in a scope of its own (`app-atria-<program>-<pid>.scope`), and so does everything it starts, so all of it outlives a restart of the shell's service; without a user manager it runs in the shell's service. The program gets an xdg-activation token for the window that called, in `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` (not the shell's own), so the compositor opens its first window where the user was and a running application can raise its window. |
 
 ## Use
 
