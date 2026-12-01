@@ -72,4 +72,16 @@ export global Clock {
     /// How many days a month has, 0 for one out of range; months outside 1 to 12 count as for
     /// `date`.
     pure callback days-in-month(year: int, month: int) -> int;
+    /// The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up
+    /// to whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))`
+    /// counts down.
+    ///
+    /// While a counting window asks, the service answers on each second boundary relative to `end`,
+    /// once more with 0 at `end`, and then no more. Every ask shares one timer.
+    ///
+    /// The answer arrives later: until it does, this returns `0`. A binding that calls this asks
+    /// while its window counts, and runs again when the answer changes. A call that an `||`, `&&`
+    /// or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback remaining(end: float) -> duration;
 }
