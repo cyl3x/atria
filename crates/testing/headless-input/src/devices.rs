@@ -265,7 +265,8 @@ impl Devices {
         self.sync()
     }
 
-    /// Types `text`, one key per character, with Shift held for the characters that need it (`*` is Shift and `8`, `A` is Shift and `a`).
+    /// Types `text`, one key per character, with Shift held for the characters that need it
+    /// (`*` is Shift and `8`, `A` is Shift and `a`).
     ///
     /// # Errors
     ///
