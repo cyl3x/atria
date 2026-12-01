@@ -1804,14 +1804,9 @@ async fn requests_are_shown_oldest_first_and_the_next_moves_up() {
         let shown = |state: &NetworkState| {
             let view =
                 <NetworkView as atria_core::definition::Project<NetworkState>>::project(state, &());
-            let queued: Vec<_> = view
-                .queued_secret_requests
-                .iter()
-                .map(|request| request.connection.name.clone())
-                .collect();
             (
                 view.secret_request.map(|request| request.connection.name),
-                queued,
+                view.queued_secret_requests,
             )
         };
 
@@ -1825,7 +1820,7 @@ async fn requests_are_shown_oldest_first_and_the_next_moves_up() {
             state.secret_requests.len() == 2
         })
         .await;
-        assert_eq!(shown(&state), (Some("home".into()), vec!["work".into()]));
+        assert_eq!(shown(&state), (Some("home".into()), 1));
 
         running.mailbox.act(answer(
             state.secret_requests[0].id,
@@ -1836,7 +1831,7 @@ async fn requests_are_shown_oldest_first_and_the_next_moves_up() {
             state.secret_requests.len() == 1
         })
         .await;
-        assert_eq!(shown(&state), (Some("work".into()), Vec::new()));
+        assert_eq!(shown(&state), (Some("work".into()), 0));
 
         running.mailbox.act(cancel(state.secret_requests[0].id));
         assert_eq!(
@@ -1847,7 +1842,7 @@ async fn requests_are_shown_oldest_first_and_the_next_moves_up() {
             state.secret_requests.is_empty()
         })
         .await;
-        assert_eq!(shown(&state), (None, Vec::new()));
+        assert_eq!(shown(&state), (None, 0));
         running.shutdown().await;
     })
     .await;

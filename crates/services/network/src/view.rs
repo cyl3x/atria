@@ -237,10 +237,8 @@ pub struct NetworkView {
         has_doc = "Whether a request for secrets waits: show the dialog."
     )]
     pub secret_request: Option<NetworkSecretRequest>,
-    /// The requests that wait behind `secret-request`, oldest first. The `id`s stay while a
-    /// request waits; one moves up when the shown one is answered or cancelled.
-    #[view(key = id, activity = NetworkSecretAgent)]
-    pub queued_secret_requests: Vec<NetworkSecretRequest>,
+    /// How many more requests wait behind this one.
+    pub queued_secret_requests: u32,
 }
 
 impl Project<NetworkState> for NetworkView {
@@ -257,12 +255,8 @@ impl Project<NetworkState> for NetworkView {
             saved_connections: state.connections.iter().map(saved).collect(),
             access_points: state.access_points.iter().map(access_point).collect(),
             secret_request: state.secret_requests.first().map(secret_request),
-            queued_secret_requests: state
-                .secret_requests
-                .iter()
-                .skip(1)
-                .map(secret_request)
-                .collect(),
+            queued_secret_requests: u32::try_from(state.secret_requests.len().saturating_sub(1))
+                .unwrap_or(u32::MAX),
         }
     }
 }

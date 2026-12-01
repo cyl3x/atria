@@ -10,5 +10,5 @@ export component Dialog inherits LayerWindow {
     shown-while: Network.has-secret-request;
     Text { text: Network.devices.length; }
     // atria: allow(activity-missing)
-    Text { text: Network.queued-secret-requests.length; }
+    Text { text: Network.secret-request.id; }
 }

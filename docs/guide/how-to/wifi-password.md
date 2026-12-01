@@ -50,7 +50,7 @@ export component PasswordDialog inherits LayerWindow {
 ```
 
 - **The agent** is `NetworkSecretAgent {}` in a `Logic` window: the shell is NetworkManager's secret agent while it exists. Without one NetworkManager fails a connection that needs a secret at once. Secrets are asked every time and the shell keeps none.
-- **`Network.secret-request`** is the oldest request that waits, while `Network.has-secret-request`; show the dialog with `shown-while: Network.has-secret-request`. `Network.queued-secret-requests` are the ones behind it, oldest first, and the next moves up when this one is answered or cancelled. Their `id`s stay while a request waits.
+- **`Network.secret-request`** is the oldest request that waits, while `Network.has-secret-request`; show the dialog with `shown-while: Network.has-secret-request`. `Network.queued-secret-requests` is how many wait behind it, oldest first; the next moves up when this one is answered or cancelled.
 - **A request** has the `connection` it is for, the `setting` that needs the secret, a `reason` (`missing`, or `rejected` after a wrong one: ask again and say so) and `fields`: each with an `id`, a `label` and whether it is `secret`.
 - **Answering.** `answer-secret-request(secret-request-id, values)` takes one value per field, in the order of `fields`; `cancel-secret-request(secret-request-id)` tells NetworkManager the user refused. An 802.1X connection has several fields (an identity and a password): loop over `fields` and collect the values before answering.
 - **The field** is a [`SecretField`](lock-screen.md): `key: request.id` clears it when a new request arrives. A dialog that must not act on a stray key adds [`Armed`](consent.md).

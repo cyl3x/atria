@@ -36,7 +36,7 @@ secrets aren't asked.
 | `access-points` | `in` | \[[`NetworkAccessPoint`](NetworkAccessPoint.md)\] | The Wi-Fi networks in range, one per name and device: the connected one first, then by strength. The `id` stays while the device sees the network. While they are read, the service asks for a scan every 30 s.<br><br>Kept current only while a counting window reads it. |
 | `has-secret-request` | `in` | `bool` | Whether a request for secrets waits: show the dialog. |
 | `secret-request` | `in` | [`NetworkSecretRequest`](NetworkSecretRequest.md) | The oldest request for secrets that waits for the user; meaningful while `has-secret-request`. Empty unless a `Logic` window places `NetworkSecretAgent`. |
-| `queued-secret-requests` | `in` | \[[`NetworkSecretRequest`](NetworkSecretRequest.md)\] | The requests that wait behind `secret-request`, oldest first. The `id`s stay while a request waits; one moves up when the shown one is answered or cancelled. |
+| `queued-secret-requests` | `in` | `int` | How many more requests wait behind this one. |
 
 ## Queries
 
