@@ -1127,10 +1127,7 @@ mod tests {
                 ["players[()](held, ())", "asking[{\"a\", \"b\"}](held, ())"],
                 "nothing plays: answered once, no clock"
             );
-            assert_eq!(
-                media.work(&asking(&[])).described(),
-                Vec::<String>::new()
-            );
+            assert_eq!(media.work(&asking(&[])).described(), Vec::<String>::new());
 
             media.follow(&mut ctx).await.unwrap();
             let fake = NAME;
