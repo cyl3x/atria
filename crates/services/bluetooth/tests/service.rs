@@ -112,7 +112,7 @@ fn values(properties: &BTreeMap<String, Prop>) -> HashMap<String, Variant<'stati
 #[derive(Debug, Clone)]
 enum Script {
     Fail(&'static str, &'static str),
-    /// For `StartDiscovery`: the property changes first, the reply comes this long after.
+    /// For `StartDiscovery` and `Set`: the property changes first, the reply comes this long after.
     SlowReply(Duration),
 }
 
@@ -477,12 +477,14 @@ async fn answer(connection: Connection, shared: Arc<Shared>, message: Message) {
                 Prop::Bool,
             );
             shared.record(format!("Set {name}={prop:?} {path}"));
-            if let Some(Script::Fail(error, detail)) =
-                shared.scripted(&format!("Set {name}"), &path)
-            {
+            let script = shared.scripted(&format!("Set {name}"), &path);
+            if let Some(Script::Fail(error, detail)) = script {
                 connection.reply_error(&header, error, &(detail,)).await
             } else {
                 set(&connection, &shared, &path, &target, &name, prop).await;
+                if let Some(Script::SlowReply(delay)) = script {
+                    tokio::time::sleep(delay).await;
+                }
                 connection.reply(&header, &()).await
             }
         }
@@ -1939,6 +1941,74 @@ async fn the_adapter_becomes_visible_and_hidden_again() {
             !state.adapters[0].discoverable
         })
         .await;
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hiding_the_adapter_while_the_call_that_showed_it_waits_for_its_reply_is_sent() {
+    local(async {
+        let bus = PrivateBus::start();
+        let mut bluez = FakeBluez::start(&bus, a_laptop()).await;
+        bluez.script(
+            "Set Discoverable",
+            HCI0,
+            vec![Script::SlowReply(Duration::from_millis(500))],
+        );
+        let mut running = no_rfkill(&bus);
+        running.mailbox.demand(wants(OBJECTS));
+        running.reach(&Availability::Available).await;
+
+        running.mailbox.act(SetDiscoverable {
+            adapter_id: adapter_id(),
+            discoverable: true,
+        });
+        // BlueZ's change signal comes before the reply
+        until(&mut running.snapshot, |state| {
+            state.adapters[0].discoverable
+        })
+        .await;
+        running.mailbox.act(SetDiscoverable {
+            adapter_id: adapter_id(),
+            discoverable: false,
+        });
+        bluez
+            .called("Set Discoverable=Bool(false) /org/bluez/hci0")
+            .await;
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn distrusting_a_device_while_the_call_that_trusted_it_waits_for_its_reply_is_sent() {
+    local(async {
+        let bus = PrivateBus::start();
+        let mut bluez = FakeBluez::start(&bus, a_laptop()).await;
+        bluez.script(
+            "Set Trusted",
+            PHONE,
+            vec![Script::SlowReply(Duration::from_millis(500))],
+        );
+        let mut running = no_rfkill(&bus);
+        running.mailbox.demand(wants(OBJECTS));
+        running.reach(&Availability::Available).await;
+
+        for trusted in [true, false] {
+            running.mailbox.act(SetTrusted {
+                device_id: id(PHONE).to_string(),
+                trusted,
+            });
+            if trusted {
+                bluez
+                    .called(&format!("Set Trusted=Bool(true) {PHONE}"))
+                    .await;
+            }
+        }
+        bluez
+            .called(&format!("Set Trusted=Bool(false) {PHONE}"))
+            .await;
         running.shutdown().await;
     })
     .await;
