@@ -31,6 +31,7 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::net::UnixStream;
 
+use crate::actor::PollNext;
 use crate::{Recover, Recovery};
 
 /// Holds at least one event: 16 bytes plus a name of up to 256.
@@ -449,6 +450,14 @@ fn translate(
         change,
         is_dir: event.mask.contains(EventMask::ISDIR),
     })
+}
+
+impl PollNext for FileWatch {
+    type Item = Result<FileEvent, FileWatchError>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_event(cx).map(Some)
+    }
 }
 
 #[cfg(test)]
