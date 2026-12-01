@@ -6,7 +6,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
-`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown).
+`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). `SwayOutput.power` has no replacement yet; `Sway.run("output * power off")` still turns screens off.
 
 ```slint
 // fragment: before
