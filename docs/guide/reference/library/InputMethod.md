@@ -32,10 +32,10 @@ they need the same grant and an `InputMethodKeyboard`, and do nothing without th
 
 | Signature | Kind | Description |
 |---|---|---|
-| `callback commit(text: string)` | command | Puts text into the field. Does nothing while no field is `active`, and for a text with a NUL. A long text goes in parts. |
-| `callback delete(before: int, after: int)` | command | Deletes text around the cursor. Does nothing while no field is `active`. |
-| `callback press(key: string)` | command | Presses a key on the seat's keyboard, which goes to the client that has the keyboard, and holds it until `release`. For what isn't text: Backspace where a field sent no text, arrows, Return, Tab, Escape, Ctrl combinations, and text for a client that never enables text input. Only while `available`. |
-| `callback release(key: string)` | command | Releases a key pressed with `press`. Does nothing for a key that isn't held. |
+| `callback commit(text: string)` | command | Puts `text` into the field. Does nothing while no field is `active`, and for a text with a NUL. A long text goes in parts. |
+| `callback delete(before: int, after: int)` | command | Deletes `before` bytes before the cursor and `after` bytes after it.<br><br>It does nothing while no field is `active`, and for a count that is negative or a million or more. |
+| `callback press(key: string)` | command | Presses `key` on the seat's keyboard and holds it until `release`.<br><br>It goes to the client that has the keyboard, for what isn't text: Backspace where a field sent no text, arrows, Return, Tab, Escape, Ctrl combinations, and text for a client that never enables text input. `key` is a `Key` value (`Key.Backspace`, `Key.LeftArrow`) or one character, typed with the Shift or `AltGr` its place in the layout needs. A modifier (`Key.Control`, `Key.Shift`, `Key.Alt`, `Key.AltGr`, `Key.Meta`) is held until its `release`, and counts for the keys pressed meanwhile. A key the layout can't type is ignored. Only while `available`. |
+| `callback release(key: string)` | command | Releases `key`, which `press` held. Does nothing for a key that isn't held. |
 
 ## Use
 

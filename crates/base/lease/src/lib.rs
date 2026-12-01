@@ -66,7 +66,6 @@ impl<T: Clone + PartialEq> Lease<T> {
         &self.applied
     }
 
-    /// The value the setting held before the lease.
     #[cfg(test)]
     fn restore(&self) -> &T {
         &self.restore
@@ -77,8 +76,8 @@ impl<T: Clone + PartialEq> Lease<T> {
         self.ends_at
     }
 
-    /// Makes it end at `now`, unless it ends sooner: a release the service can't carry out yet,
-    /// which the next [`Lease::expired`] check at the setting's return carries out.
+    /// Brings the end forward to `now`, unless it is earlier already. For a release the service
+    /// can't carry out yet: the next [`Lease::expired`] check, once the setting is back, ends it.
     pub fn end_by(&mut self, now: SystemTime) {
         self.ends_at = Some(self.ends_at.map_or(now, |end| end.min(now)));
     }
@@ -104,14 +103,16 @@ impl<T: Clone + PartialEq> Lease<T> {
 }
 
 impl Held {
-    /// The end as seconds since the epoch: what a config's `…-ends-at` property holds.
+    /// The end as seconds since the epoch: what a config's `…-ends-at` property holds. `None`
+    /// without an end, or before the epoch.
     pub fn ends_at_seconds(&self) -> Option<f64> {
         let end = self.ends_at?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
         Some(end.as_secs_f64())
     }
 }
 
-/// The end of a lease that lasts `duration` from `now`; `None` for a lease without a duration.
+/// The end of a lease that lasts `duration` from `now`; `None` for a lease without a duration, or
+/// when the end isn't representable.
 pub fn ends_at(now: SystemTime, duration: Option<Duration>) -> Option<SystemTime> {
     now.checked_add(duration?)
 }
@@ -123,27 +124,21 @@ enum Error {
     /// The file exists but can't be read.
     #[error("reading {path}")]
     Read {
-        /// The file.
         path: PathBuf,
-        /// Why it failed.
         #[source]
         source: io::Error,
     },
     /// The file isn't a lease of this setting.
     #[error("parsing {path}")]
     Parse {
-        /// The file.
         path: PathBuf,
-        /// Why it failed.
         #[source]
         source: serde_json::Error,
     },
     /// The file can't be written.
     #[error("writing {path}")]
     Write {
-        /// The file.
         path: PathBuf,
-        /// Why it failed.
         #[source]
         source: io::Error,
     },
@@ -151,7 +146,8 @@ enum Error {
 
 /// Where leases are kept: `leases/` in `atria` under `$XDG_STATE_HOME`, or under
 /// `$HOME/.local/state` where that's unset. Relative paths in either don't count, as the XDG base
-/// directory specification says. `None` without either.
+/// directory specification says. `None` without either. `env` looks up an environment variable
+/// by name.
 pub fn leases_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let absolute = |name: &str| {
         env(name)
@@ -171,7 +167,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// The store of `setting` (`power-profile`, `do-not-disturb`, `gamma`) in the directory `dir`,
+    /// The store of `setting` (`power-profile`, `do-not-disturb`) in the directory `dir`,
     /// usually [`leases_dir`].
     pub fn new(dir: &Path, setting: &str) -> Self {
         Self {

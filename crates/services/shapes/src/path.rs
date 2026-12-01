@@ -34,8 +34,7 @@ fn push_point(out: &mut String, command: char, x: f64, y: f64) {
 }
 
 /// An arc of the circle at (`x`, `y`) from `start` degrees over `sweep` degrees, which runs
-/// clockwise on screen when positive. Empty for a radius that isn't positive, a zero sweep or
-/// anything that isn't a number; a sweep of a whole turn or more is one turn, drawn as two halves.
+/// clockwise on screen when positive; empty where `Shapes.arc` is. A turn is drawn as two halves.
 pub(crate) fn arc(x: f64, y: f64, radius: f64, start: f64, sweep: f64) -> String {
     let (Some(x), Some(y), Some(radius)) = (coordinate(x), coordinate(y), coordinate(radius))
     else {

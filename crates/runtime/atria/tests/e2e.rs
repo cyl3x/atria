@@ -4240,6 +4240,9 @@ mod startup_errors;
 #[path = "e2e/teardown.rs"]
 mod teardown;
 
+#[path = "e2e/tree.rs"]
+mod tree;
+
 #[path = "e2e/wallpaper.rs"]
 mod wallpaper;
 

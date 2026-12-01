@@ -90,12 +90,13 @@ impl Project<ClockState> for ClockView {
 
 /// `time` (seconds since the Unix epoch, like `now`) in the local time zone, written with a
 /// strftime pattern: `%H:%M`, `%a, %d.%m, %H:%M`, `%A, %-d. %B %Y`, `%V` for the ISO week.
+///
 /// The names of days and months (`%a %A %b %B`, `%p`) and the formats `%x %X %c %r` follow the
-/// locale of the shell's environment (`LC_ALL`, `LC_TIME`, `LANG`), read once at start;
-/// `C`, `POSIX` and a locale the shell doesn't know give English. `%^a` (and `%^B`, `%^p`, …)
-/// write the name in capitals. A pattern that doesn't parse comes back as it is, and so does
-/// one with a width such as `%5a` or `%3d`: unlike jiff's, the directives take `-`, `_` and
-/// `0` as padding flags and no width.
+/// locale of the shell's environment (`LC_ALL`, `LC_TIME`, `LANG`), read once at start; `C`,
+/// `POSIX` and a locale the shell doesn't know give English. `%^a` (and `%^B`, `%^p`, …) write
+/// the name in capitals. The directives take `-`, `_` and `0` as padding flags and no width: a
+/// pattern with a width such as `%5a` or `%3d`, or one that doesn't parse, comes back as it is. A
+/// `time` out of range gives an empty text.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = String)]
 pub struct Format {
@@ -130,9 +131,12 @@ pub struct FormatIn {
     pub pattern: String,
 }
 
-/// The start of a day in the local time zone, in seconds since the Unix epoch; a month
-/// outside 1 to 12 counts on into the next or back into the previous year, as calendars
-/// paging through months need.
+/// The start of a day in the local time zone, in seconds since the Unix epoch; 0 for a date out
+/// of range.
+///
+/// A month outside 1 to 12 counts on into the next or back into the previous year, as calendars
+/// paging through months need. A day past the month's end is its last day, and one below 1 its
+/// first.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = f64)]
 pub struct Date {
@@ -144,7 +148,7 @@ pub struct Date {
     pub day: i32,
 }
 
-/// How many days a month has; months outside 1 to 12 count as for `date`.
+/// How many days a month has, 0 for one out of range; months outside 1 to 12 count as for `date`.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = i64)]
 pub struct DaysInMonth {
@@ -156,8 +160,7 @@ pub struct DaysInMonth {
 
 /// What the clock's functions share on the UI thread: the locale of the day and month names,
 /// read from the environment once, and the zones `format-in` found by name, each looked up once
-/// since bindings ask at every evaluation. The local zone isn't kept: jiff caches the system's
-/// for five minutes, so a change of the time zone shows within that, at the cost of a lock.
+/// since bindings ask at every evaluation. The local zone isn't kept: jiff caches it.
 #[derive(Debug)]
 pub struct ClockContext {
     named: RefCell<HashMap<String, TimeZone>>,

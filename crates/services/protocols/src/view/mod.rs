@@ -13,7 +13,7 @@ pub mod workspaces;
 use atria_core::UnavailableReason;
 
 /// Why a global that needs a protocol can't work: the compositor hasn't said whether it has it
-/// (`supported` is `None`), or lacks it.
+/// (`supported` is `None`), or lacks it. `None` when it has it.
 pub(crate) fn needs_protocol(supported: Option<bool>) -> Option<UnavailableReason> {
     match supported {
         Some(true) => None,

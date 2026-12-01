@@ -2,9 +2,10 @@
 
 A global of the `@atria` library, declared in `greetd.slint`.
 
-Logging in through greetd, for a greeter config: the users and sessions to choose from, the
-login as PAM asks its questions. The shell quits once greetd accepted a session, so greetd can
-start it.
+Logging in through greetd, for a greeter config: the users and sessions to choose from, and the
+login as PAM asks its questions.
+
+The shell quits once greetd accepted a session, so greetd can start it.
 
 `user-id` and `prompt` are empty outside the phases that give them meaning, and `phase` says
 which. A question PAM leaves blank is a `prompt` phase with an empty `prompt`.

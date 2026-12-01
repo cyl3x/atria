@@ -1,20 +1,21 @@
 use atria_core::{Recover, Recovery, UnavailableReason};
 
-/// Errors of atria-polkit.
+/// Errors of atria-polkit, with the [`Recovery`] each leads to: [`Retry`](Recovery::Retry) unless
+/// a variant says otherwise.
 ///
 /// A password that's refused isn't one: polkit's helper asks again, and the request's state says
 /// how often it was refused.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// There is no way to authenticate: neither polkit's helper socket nor a setuid helper exists.
-    /// The service stays unavailable until one does.
+    /// The service is unavailable until one appears.
     #[error("no polkit agent helper: {reason}")]
     NoHelper {
         /// What is missing.
         reason: String,
     },
     /// The session this process belongs to couldn't be found, so polkit can't be told whose agent
-    /// this is.
+    /// this is. Unavailable where logind isn't on the bus, until polkitd and logind both are.
     #[error("finding the session to register the agent for")]
     Session {
         /// What failed.
@@ -22,10 +23,12 @@ pub enum Error {
         source: Box<zbus::Error>,
     },
     /// polkitd refused the registration: an agent is registered for the session already (polkit
-    /// allows one), such as polkit-gnome or another shell's.
+    /// allows one), such as polkit-gnome or another shell's. Unavailable as `in use`; looked at
+    /// again every 30 s.
     #[error("another authentication agent is registered for this session")]
     AgentExists,
-    /// polkitd failed the registration for another reason, or isn't there.
+    /// polkitd failed the registration for another reason, or isn't there: unavailable then,
+    /// until polkitd and logind are both on the bus.
     #[error("registering the authentication agent with polkit")]
     Register {
         /// What failed.

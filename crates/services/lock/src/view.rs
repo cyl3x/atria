@@ -116,9 +116,10 @@ impl From<&MethodStatus> for LockMethodView {
 /// must not use `pam_faillock`: the conversations nobody is at would count toward locking the
 /// password out, so such a method is unavailable. The NixOS module installs the PAM services.
 ///
-/// A lock window clears its password field after 10 s without an edit and whenever `phase` leaves
-/// `locked`, and disables it while `keyboard-elsewhere`: an answer that was typed and not sent
-/// would otherwise sit in a field on a screen anyone can walk up to.
+/// A lock window's password field should be a `SecretField`, which clears after 10 s without an
+/// edit, and should be cleared whenever `phase` leaves `locked` and disabled while
+/// `keyboard-elsewhere`: an answer that was typed and not sent would otherwise sit in a field on a
+/// screen anyone can walk up to.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -145,11 +146,10 @@ pub struct LockView {
     pub awaiting: bool,
     /// How many answers were refused or couldn't be checked since the session locked.
     pub failures: u32,
-    /// Whether another client has the keyboard while the session is locked, which sway allows a
-    /// layer surface that maps and an Xwayland window that asks for it. What is typed goes to that
-    /// client, so a lock window disables its field and says so while this is true. The runtime
-    /// takes the keyboard back by making the lock surface again, a few times per lock, and this
-    /// turns false when a lock surface has it.
+    /// Whether another client has the keyboard while the session is locked. What is typed goes to
+    /// that client, so a lock window disables its field and says so while this is true. The
+    /// runtime takes the keyboard back by making the lock surface again, up to three times per
+    /// lock, and this turns false when a lock surface has it.
     pub keyboard_elsewhere: bool,
     /// How long `answer` refuses text still: after five wrong answers in a lock the service
     /// waits 30 s, which doubles with each wrong one after, up to ten minutes, and a new lock
@@ -187,9 +187,9 @@ pub struct Lock;
 /// question it waits at (`awaiting`). Accepted by PAM, it unlocks the session. Its attempt
 /// (`answer-attempt`) is `busy` while PAM checks, then `done` once PAM accepted or asks a further
 /// question, or `failed`: `wrong-secret` for a refusal, `error` for a check that couldn't be
-/// made, `not-allowed` unless `answerable` is true or the method is `awaiting`. The text isn't
-/// kept, logged, or put in any state: clear the field that held it, here and after 10 s without
-/// an edit.
+/// made, `not-allowed` unless `answerable` is true or the method is `awaiting`; an empty `text`
+/// that isn't taken is `done` and does nothing. The text isn't kept, logged, or put in any state:
+/// clear the field that held it.
 #[derive(Debug, Action)]
 #[action(command, no_wait, target = none, attempt)]
 pub struct Answer {

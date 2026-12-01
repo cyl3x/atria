@@ -29,6 +29,7 @@ The variant is the `command` field; its fields sit next to it.
 | `call` | `name`, `args` (strings, default none), `wait` (default false) | Calls a handler, a public callback of the config's windows. Arguments are converted to the handler's parameter types: `string`, `int`, `float`, `bool`. |
 | `action` | `global`, `action`, `args` (strings, default none) | Sends an internal action of the service behind the global, one no window's callback sends, such as `reconnect` for `Network`. Arguments are converted to the action's parameter types. |
 | `elements` | `namespace`; the selector `id`, `label`, `role` and `output` (each optional) | Lists the accessible elements of the namespace's windows, shown or hidden, that match every selector field given: `id` is the element's `accessible-id`, `label` its accessible label, `role` its role. Only in a shell started with `ATRIA_TEST_MODE=1`; otherwise an error. |
+| `tree` | `namespace` and `output` (each optional) | Answers with the element tree of the windows with the namespace, or of every window without one, on `output` only if given. A hidden window is listed without its elements. Read-only, so a shell answers it outside test mode too; an unknown namespace is an error that lists the windows. |
 | `activate` | `namespace`; the selector `id`, `label`, `role` (at least one) and `output` (optional) | Runs the accessible default action of the one element the selector names, skipping Wayland input. Only in test mode; an error for an empty selector, or unless exactly one element matches. |
 | `tap` | `namespace`, `x` and `y` (the window's logical pixels) | Puts a finger down and up at that point of the one window with the namespace, through the code a touch screen's events take. Only in test mode; an error unless exactly one window has the namespace. For tests: headless compositors have no touch device. |
 | `test-events` | `after`: the last event number the client has seen (0 for all) | The events the shell recorded after that number, oldest first, as JSON in `value`: the latest number (`last`), how many the ring no longer holds (`lost`), each name's total (`counts`) and the events. Only in test mode; not public interface. |
@@ -41,7 +42,7 @@ The variant is the `status` field.
 
 | `status` | Fields | Means |
 |---|---|---|
-| `ok` | `value` (a handler's string result), `listing` (for `list`), `stats` (for `stats`), `elements` (for `elements`, a list), `services` (for `status`, a list), `why` (for `why`), `protocol` (for `version`); each left out when absent or empty | Done. |
+| `ok` | `value` (a handler's string result), `listing` (for `list`), `stats` (for `stats`), `elements` (for `elements`, a list), `tree` (for `tree`), `services` (for `status`, a list), `why` (for `why`), `protocol` (for `version`); each left out when absent or empty | Done. |
 | `error` | `code` (one of the codes below, left out for an unknown kind); `message` (for a person to read, never to match); `hints` (short lines on what to try) left out when empty | Not done. |
 | `pending` | none | The handler answers later; the final response follows on the same connection. Sent only to a `call` with `wait`. |
 
@@ -57,6 +58,8 @@ A `stats` answer is for people and for `msg stats --sample`, which takes the dif
 A `status` answer holds `services`, one entry per service by its library `global`: `running` (false when it failed to start and is tried again at the next load), `wanted` (the loaded config imports the global), `available` (`null` for a service that never says), `unavailable_reason`, `waiting_for` (words; empty while available), `since_ms_ago` (since the availability last changed, `null` if it never did), `restarts` (runs that failed), `last_error` (the last failure with its source chain, kept after recovery; empty if none) and `demand` and `demanded_by` (the costly reads, queries and placed elements that counting windows have of it, and which windows). It is the `services` of a `stats` answer without the costs, answered at once; a client ignores fields it doesn't know.
 
 An `elements` answer lists, in tree order, the elements that have an accessible role: `namespace`, `output` (or `null`), `role` (`button`, `text`, `text-input`, `list-item`, …), `label`, `id`, `value`, `description`, `placeholder`, `enabled`, `checked` (`null` unless checkable), `x`, `y`, `width`, `height` (logical, relative to the window's surface), `opacity` and `popup` (true for an element inside a `PopupWindow`). A popup's elements are placed where the compositor put the popup (it flips and slides popups, so not where the config's `x` and `y` say): their `x` and `y` already include the popup's origin, so the point is the window's surface for every element.
+
+A `tree` answer holds `windows`: per window `namespace`, `output` (or `null`), `shown` and, for a shown window, `root`, an element with `type`, `bases` (the types it inherits, nearest first), `id` (the Slint `id`), `layout` (`horizontal`, `vertical`, `grid` or `flexbox`, for a layout), `x`, `y`, `width`, `height` (logical, relative to the window's surface, and for a popup's elements including the popup's origin, as in `elements`), `opacity` (its own times its parents'), `visible` (false when a parent clips the element away: `visible: false` or a hidden parent; an element outside the window's bounds is still true), `role` and `label` (the accessible ones), `truncated` and `children`; `id`, `layout`, `role`, `label`, `truncated` and `children` are left out when unset or empty. Typed text, text content and accessible values are never part of it, and neither is the `label` of a text (whose label defaults to its content) or a text input. Other labels are, and can carry data such as a notification's summary or a window's title. A layout's `alignment`, `padding` and `spacing` are compiled into its children's geometry and aren't in the tree. Elements nested deeper than 48 levels are left out and the last one is marked `truncated`.
 
 A `why` answer holds `global`, `service` (its name in the logs), `running`, `reason` (in words), `referenced_by` (the loaded window definitions that reference the global), `windows` (per counting window: `window` as `namespace` or `namespace@output`, and what it `reads`, `asks` (its queries) and `places` of the service) and `work` (the service's work items that run, each with `item` and a `state` of `running`, `starting` or `backing off`).
 
@@ -84,7 +87,7 @@ A client acts on `code`, never on the wording of `message`. A client treats a co
 From 1.0 on, a change to what is stable is a major version.
 
 - **Stable:** the requests `reload`, `quit`, `show` (with `argument`), `hide`, `toggle`, `list`, `status`, `call` (with `wait`), `pending` and `version`; the `ok` fields they answer with; the `error` response with its `code`s; and the CLI's exit codes 0 to 3 ([command line](cli.md)). What grows additively (a request, a field, a code) is not a break, and the protocol number stays: the optional `output` of `show`, `hide` and `toggle` is such a field.
-- **Not promised:** `stats`, `why`, `log` and their JSON or lines (diagnostics, which change with the shell's internals), `action`, and the test-only `elements`, `activate`, `tap` and `test-events`.
+- **Not promised:** `stats`, `why`, `log` and their JSON or lines (diagnostics, which change with the shell's internals), `action`, `tree`, and the test-only `elements`, `activate`, `tap` and `test-events`.
 - **The protocol number** is `version`'s `protocol`. It goes up for a change an older client can't ignore: a field or request changing its meaning, or one removed.
 
 ## An exchange
@@ -103,6 +106,8 @@ From 1.0 on, a change to what is stable is a major version.
 → {"command":"call","name":"pick","wait":true}
 ← {"status":"pending"}
 ← {"status":"ok","value":"Monitor: DP-1"}
+→ {"command":"tree","namespace":"calculator"}
+← {"status":"ok","tree":{"windows":[{"namespace":"calculator","output":null,"shown":true,"root":{"type":"LayerWindow","bases":["Window"],"id":"root","x":0.0,"y":0.0,"width":264.0,"height":96.0,"opacity":1.0,"visible":true,"children":[{"type":"VerticalLayout","bases":[],"layout":"vertical","x":0.0,"y":0.0,"width":264.0,"height":96.0,"opacity":1.0,"visible":true}]}}]}}
 → {"command":"elements","namespace":"calculator","label":"answer"}
 ← {"status":"ok","elements":[{"namespace":"calculator","output":null,"role":"text","label":"answer","id":"","value":"42","description":"","placeholder":"","enabled":true,"checked":null,"x":12.0,"y":48.0,"width":240.0,"height":32.0,"opacity":1.0,"popup":false}]}
 → {"command":"call","name":"volum"}

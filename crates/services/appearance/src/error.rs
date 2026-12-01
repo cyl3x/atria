@@ -6,7 +6,9 @@ type Source = Box<dyn std::error::Error + Send + Sync>;
 /// Errors of atria-appearance.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The session bus or the portal can't be asked for the colour scheme.
+    /// The session bus or the portal can't be asked for the colour scheme, or answers something
+    /// that isn't one. A portal that isn't on the bus makes the service unavailable; anything else
+    /// is retried.
     #[error("asking the settings portal for the colour scheme")]
     Portal(#[source] Source),
     /// Following the portal's name on the bus failed.

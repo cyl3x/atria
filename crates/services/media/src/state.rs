@@ -13,22 +13,19 @@ use rustix::time::{ClockId, clock_gettime};
 pub struct MediaState {
     /// The players, the active one first: those playing, the one that started last first; then
     /// those that played before, the one that stopped last first; then those never seen playing,
-    /// in the order they appeared. A player is listed once its properties have been read.
+    /// in the order they appeared. A player is listed once its properties have been read; the
+    /// service keeps when each last started or stopped playing, a change of its status between
+    /// playing and not.
     pub players: Vec<Player>,
-    /// Where in its track the active player is, as of the last state: its position computed at
-    /// the moment the state was made; zero without an active player or a position.
+    /// Where in its track the active player is, computed when the state was made; zero without an
+    /// active player or a position.
     pub position: Duration,
 }
 
 impl MediaState {
-    /// The active player, the one a bar shows: the playing player that started last; else the
-    /// paused one that was last playing, or one first seen paused and never playing, in the
-    /// order they appeared. `None` when no player plays or is paused: a stopped player doesn't
-    /// count. Playerctld's mirror is never listed, so never active.
-    ///
-    /// The service keeps when each player last started or stopped playing, which orders
-    /// [`players`](Self::players); a start and a stop of playback is a change of its status
-    /// between playing and not.
+    /// The active player, the one a bar shows: the first of [`players`](Self::players) that is
+    /// playing, else the first that is paused. `None` when none is: a stopped player doesn't
+    /// count.
     pub fn active(&self) -> Option<&Player> {
         let with = |status| self.players.iter().find(|player| player.status == status);
         with(PlaybackStatus::Playing).or_else(|| with(PlaybackStatus::Paused))
@@ -36,7 +33,7 @@ impl MediaState {
 }
 
 /// A player's bus name, such as `org.mpris.MediaPlayer2.spotify`, or
-/// `org.mpris.MediaPlayer2.firefox.instance_1_23` for one of several instances. Commands name the
+/// `org.mpris.MediaPlayer2.firefox.instance_1_23` for one of several instances. Actions name the
 /// player by it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PlayerName(pub String);
@@ -91,11 +88,10 @@ impl Player {
     /// Where in the track it is at `now`: the position read, plus the time since at [`rate`]
     /// while it's playing, at most the track's length. `None` when the position isn't known.
     ///
-    /// MPRIS signals no position changes, only jumps (`Seeked`), so a position shown as it moves
-    /// is computed: a UI that shows one calls this with [`Timestamp::now`] on a clock tick of its
-    /// own, only while the position is visible and the player is
-    /// [`Playing`](PlaybackStatus::Playing). Every change of status or rate, every jump, every
-    /// new track and every command starts the computation again from where the player is then.
+    /// MPRIS signals jumps, not the position as it moves, so a UI that shows one calls this with
+    /// [`Timestamp::now`] on a clock tick of its own. A change of status or rate, a jump, a new
+    /// track and an action that can move the player in its track start the computation again
+    /// from where the player is then.
     ///
     /// [`rate`]: Self::rate
     pub fn position_at(&self, now: Timestamp) -> Option<Duration> {
@@ -233,12 +229,11 @@ pub struct Track {
     pub album: String,
     /// `mpris:length`; `None` when unknown, as for a stream.
     pub length: Option<Duration>,
-    /// `mpris:artUrl` as the player sends it: usually `file://` or `https://`; empty for a file
-    /// of a player that is sandboxed or can't be checked.
+    /// `mpris:artUrl` as the player sends it, usually `file://` or `https://`; empty for a file of
+    /// a player that is sandboxed or can't be checked.
     pub art_url: String,
-    /// The file of a `file://` `mpris:artUrl` as a plain path; empty when there
-    /// is none: another scheme, a host, a query, or a player that is sandboxed or can't be
-    /// checked.
+    /// The file of a `file://` `mpris:artUrl` as a plain path; empty for another scheme, a host,
+    /// a query, or a player that is sandboxed or can't be checked.
     pub art_file: String,
     /// `xesam:url`, the media's location.
     pub url: String,

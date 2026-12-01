@@ -25,9 +25,9 @@ impl Project<AudioState> for AudioProfilesView {
     }
 }
 
-/// Makes a profile the card's, and PipeWire's session manager remembers it, as `pavucontrol`
-/// does; `cards` follows once PipeWire has made the change. A card or profile `cards` doesn't
-/// list is ignored.
+/// Makes the profile `profile-id` the profile of the card `card-id`, and PipeWire's session manager
+/// remembers it, as `pavucontrol` does; `cards` follows once PipeWire has made the change. A card
+/// or profile `cards` doesn't list is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(setter, target = card_id)]
 pub struct SetProfile {

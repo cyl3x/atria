@@ -8,23 +8,18 @@
 //!
 //! # Notes
 //!
-//! - **The login** is `Idle`, `Busy`, `Prompt` (the question's kind and text), `Authenticated`,
-//!   `Started`, or `Failed` (an `auth` refusal or another error, with greetd's description). The
-//!   actions are absolute. `login(user, password)` begins a login, ending the one under way; the
-//!   password answers PAM's first secret question, while a visible question before it shows as a
-//!   prompt. `answer` answers the shown question and is dropped without one. `start` starts the
-//!   session once PAM accepts the user, at once when it already has, so a config sends `login`
-//!   and `start` from one key press without reacting to state changes (Slint's `changed`
-//!   callbacks are discouraged). `cancel` goes back to `Idle`.
+//! - **The actions** are absolute. `login(user, password)` begins a login, ending the one under
+//!   way; the password answers PAM's first secret question, while a visible question before it
+//!   shows as a prompt. `answer` answers the shown question and is dropped without one. `start`
+//!   starts the session once PAM accepts the user, at once when it already has, so a config
+//!   sends `login` and `start` from one key press without reacting to state changes. `cancel`
+//!   goes back to `Idle`.
 //! - **PAM's info and error messages** are acknowledged at once (`response: null`) and collected as
 //!   notices, oldest first: what a security key or a second factor asks for, or why an account is
 //!   locked. They're kept when the login fails and emptied by the next `login` or `cancel`.
-//! - **Failures:** greetd's `error` fails the login, and the service cancels it with greetd, as
-//!   agreety does: a login greetd still holds would refuse the next `create_session` as "already
-//!   being configured". A login or cancel while greetd works (a module waiting for a key's touch)
-//!   waits for greetd's answer, then cancels what greetd holds and begins the latest login; greetd
-//!   reads nothing until it answers. `Started` is final: greetd has scheduled the session, which no
-//!   cancel stops.
+//! - **Failures:** greetd's `error` fails the login, and the service cancels it with greetd: a
+//!   login greetd still holds would refuse the next `create_session` as "already being
+//!   configured". `Started` is final: greetd has scheduled the session, which no cancel stops.
 //! - **Starting:** greetd joins `cmd` with spaces and runs it through `sh -c`, so the session's
 //!   `Exec` line goes as one string and keeps its quoting. The environment adds
 //!   `XDG_SESSION_TYPE=wayland`, `XDG_SESSION_DESKTOP` (the desktop file's id), and

@@ -1,9 +1,12 @@
-//! Pictures from files nobody vetted, as pixels: icons, which the icon theme and the services that
-//! take a path from outside share, so the rules exist once. A file is read only when it is a
-//! regular file under a size cap, never waiting on a FIFO or opening a device ([`files`]); SVGs
-//! link no file or data URL, are never gunzipped and carry no DTD or flood of nodes; rasters decode
-//! within limits on width, height and allocation. It owns no cache and no thread: callers run it on
-//! the blocking pool.
+//! Pictures from files nobody vetted, as pixels. The icon theme and the services that take a path
+//! from outside share these rules.
+//!
+//! - A file is read only when it is a regular file under a size cap, never waiting on a FIFO or
+//!   opening a device ([`files`]).
+//! - An SVG links no file or data URL, is never gunzipped and carries no DTD or flood of nodes.
+//! - A raster decodes within limits on width, height and allocation.
+//!
+//! It owns no cache and no thread: callers run it on the blocking pool.
 
 pub mod files;
 
@@ -38,7 +41,7 @@ pub fn file_path(name: &str) -> Option<PathBuf> {
 }
 
 /// The picture a path or a `file://` URL names, at `size` pixels ([`decoded`]); `None` when `name`
-/// is neither.
+/// is neither (see [`file_path`]) or its file doesn't decode.
 pub fn load(name: &str, size: u32) -> Option<Pixels> {
     decoded(&file_path(name)?, size)
 }
@@ -46,7 +49,8 @@ pub fn load(name: &str, size: u32) -> Option<Pixels> {
 /// The picture at `path`, an SVG (by its extension) or a PNG or JPEG, at `size` pixels: a
 /// vector drawing fits `size` square, a raster is shrunk to fit it and never enlarged.
 /// `None` when the file is no regular file, is over its cap ([`SVG_CAP`], [`RASTER_CAP`]), or
-/// doesn't decode within the limits. Blocks on file I/O and decoding: call it from the blocking pool.
+/// doesn't decode within the limits. Blocks on file I/O and decoding: call it from the blocking
+/// pool.
 pub fn decoded(path: &Path, size: u32) -> Option<Pixels> {
     let decoded = if path.extension().is_some_and(|extension| extension == "svg") {
         svg(path, size)

@@ -12,7 +12,7 @@ import { Workspace } from "@atria/workspaces.slint";
 
 | Field | Type | Description |
 |---|---|---|
-| `id` | `string` | The workspace's identifier: the compositor's own, or its name where it sends none. |
+| `id` | `string` | The workspace's identifier: the compositor's own, or a made-up one where it sends none. |
 | `name` | `string` | Its name. |
 | `has-output` | `bool` | Whether `output` is known: the workspace belongs to a group that has an output. |
 | `output` | `string` | The name of the first output of the workspace's group, such as `HDMI-A-1`. |

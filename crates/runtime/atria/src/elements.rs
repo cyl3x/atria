@@ -1,14 +1,16 @@
-//! Element queries for end-to-end tests: Slint's own element search over a window's component,
-//! behind `ATRIA_TEST_MODE=1`. Handles live on the UI thread and are used within one request.
+//! Element queries over a window's component: the element search and actions of end-to-end tests,
+//! behind `ATRIA_TEST_MODE=1`, and the read-only element tree (`tree`), which works without it.
+//! Handles live on the UI thread and are used within one request.
 
-use atria_ipc::{Element, ErrorCode, Refusal, Selector};
+use atria_ipc::{Element, ErrorCode, Refusal, Selector, TreeNode};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
 use std::rc::Rc;
 
-use i_slint_core::item_tree::{ItemRc, ItemTreeRc};
-use i_slint_core::items::{InputType, TextInput};
+use i_slint_core::accessibility::AccessibleStringProperty;
+use i_slint_core::item_tree::{ItemRc, ItemTreeRc, ParentItemTraversalMode};
+use i_slint_core::items::{ComplexText, InputType, Opacity, SimpleText, StyledTextItem, TextInput};
 use i_slint_core::window::{PopupWindowLocation, WindowAdapter, WindowInner};
-use slint::ComponentHandle as _;
+use slint::{ComponentHandle as _, SharedString};
 use slint_interpreter::ComponentInstance;
 
 use crate::bridge::Window;
@@ -77,6 +79,24 @@ struct OpenPopup {
     opener: ItemRc,
 }
 
+/// The popups of a window that are windows of their own, with the element that opened each.
+fn open_popups(inner: &WindowInner) -> Vec<OpenPopup> {
+    inner
+        .active_popups()
+        .iter()
+        .filter_map(|record| {
+            let PopupWindowLocation::TopLevel(adapter) = &record.location else {
+                return None;
+            };
+            Some(OpenPopup {
+                adapter: Rc::clone(adapter),
+                content: record.component.clone(),
+                opener: record.parent_item.upgrade()?,
+            })
+        })
+        .collect()
+}
+
 /// Appends, for each element Slint's search lists under `root` (a popup's content at the
 /// element that opened it), the popup it is in.
 fn visit(root: &ItemRc, popup: Option<usize>, popups: &[OpenPopup], tags: &mut Vec<Option<usize>>) {
@@ -115,20 +135,7 @@ fn popup_offsets(
     origin_of: &dyn Fn(&slint::Window) -> Option<(i32, i32)>,
 ) -> Vec<Option<(f64, f64)>> {
     let inner = WindowInner::from_pub(instance.window());
-    let popups: Vec<OpenPopup> = inner
-        .active_popups()
-        .iter()
-        .filter_map(|record| {
-            let PopupWindowLocation::TopLevel(adapter) = &record.location else {
-                return None;
-            };
-            Some(OpenPopup {
-                adapter: Rc::clone(adapter),
-                content: record.component.clone(),
-                opener: record.parent_item.upgrade()?,
-            })
-        })
-        .collect();
+    let popups = open_popups(inner);
     let origin = |index: usize| {
         let (x, y) = popups
             .get(index)
@@ -236,16 +243,235 @@ pub(crate) fn find_in(
                 .into(),
             enabled: handle.accessible_enabled().unwrap_or(true),
             checked,
-            x: f64::from(position.x) + offset.map_or(0.0, |(x, _)| x),
-            y: f64::from(position.y) + offset.map_or(0.0, |(_, y)| y),
-            width: f64::from(size.width),
-            height: f64::from(size.height),
-            opacity: f64::from(handle.computed_opacity()),
+            x: finite(f64::from(position.x) + offset.map_or(0.0, |(x, _)| x)),
+            y: finite(f64::from(position.y) + offset.map_or(0.0, |(_, y)| y)),
+            width: finite(f64::from(size.width)),
+            height: finite(f64::from(size.height)),
+            opacity: finite(f64::from(handle.computed_opacity())),
             popup: offset.is_some(),
         };
         found.push((element, handle));
     }
     found
+}
+
+/// The deepest nesting [`tree`] reports. The wire format nests two JSON levels for each, and
+/// readers stop at 128.
+const MAX_DEPTH: usize = 48;
+
+/// An element of [`tree`] before it is put under its parent.
+struct Flat {
+    node: TreeNode,
+    parent: Option<usize>,
+    depth: usize,
+}
+
+/// What the elements of one item share, read once and only when the item holds one.
+struct Shared {
+    position: i_slint_core::api::LogicalPosition,
+    size: (f32, f32),
+    visible: bool,
+    role: String,
+    label: String,
+}
+
+impl Shared {
+    fn of(item: &ItemRc) -> Self {
+        let geometry = item.geometry();
+        let role = item.accessible_role();
+        let role = (role != AccessibleRole::None).then(|| role_name(role));
+        let shows_content = item.downcast::<SimpleText>().is_some()
+            || item.downcast::<ComplexText>().is_some()
+            || item.downcast::<StyledTextItem>().is_some()
+            || item.downcast::<TextInput>().is_some();
+        let label = if role.is_some() && !shows_content {
+            item.accessible_string_property(AccessibleStringProperty::Label)
+                .unwrap_or_default()
+        } else {
+            SharedString::default()
+        };
+        Self {
+            position: i_slint_core::builtin_functions::item_absolute_position(item.clone()),
+            size: (geometry.size.width, geometry.size.height),
+            visible: item.is_visible(),
+            role: role.unwrap_or_default(),
+            label: label.to_string(),
+        }
+    }
+}
+
+/// `value`, or 0 for a NaN or an infinity, which JSON can't carry as a number.
+fn finite(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+struct Walk<'a> {
+    flat: Vec<Flat>,
+    popups: Vec<OpenPopup>,
+    origin_of: &'a dyn Fn(&slint::Window) -> Option<(i32, i32)>,
+}
+
+impl Walk<'_> {
+    /// Adds the elements of `item` as a chain under `parent` and returns the innermost, which the
+    /// item's children go under; `parent` for an item with compiler-made elements only. `None`
+    /// when the tree is too deep to hold the item, and when there is no `parent` to return.
+    fn item(
+        &mut self,
+        item: &ItemRc,
+        parent: Option<usize>,
+        offset: (f64, f64),
+        opacity: f32,
+    ) -> Option<usize> {
+        let count = item.element_count()?;
+        let mut parent = parent;
+        let mut shared: Option<Shared> = None;
+        for index in 0..count {
+            let infos = item.element_type_names_and_ids(index).unwrap_or_default();
+            let mut names = infos.into_iter();
+            let (type_name, id) = names.next().unwrap_or_default();
+            // the compiler's own items, such as the one an `opacity` adds, have no type
+            if type_name.is_empty() {
+                continue;
+            }
+            let depth = parent
+                .and_then(|parent| self.flat.get(parent))
+                .map_or(0, |parent| parent.depth + 1);
+            if depth >= MAX_DEPTH {
+                if let Some(parent) = parent.and_then(|parent| self.flat.get_mut(parent)) {
+                    parent.node.truncated = true;
+                }
+                return None;
+            }
+            let shared = shared.get_or_insert_with(|| Shared::of(item));
+            let bases: Vec<String> = names
+                .map(|(name, _)| name)
+                .filter(|name| !name.is_empty())
+                .map(Into::into)
+                .collect();
+            let layout = match item.element_layout_kind(index).as_deref() {
+                Some("h-box") => Some("horizontal"),
+                Some("v-box") => Some("vertical"),
+                Some("grid") => Some("grid"),
+                Some("flex-box") => Some("flexbox"),
+                _ => bases.iter().find_map(|base| match base.as_str() {
+                    "HorizontalLayout" => Some("horizontal"),
+                    "VerticalLayout" => Some("vertical"),
+                    "GridLayout" => Some("grid"),
+                    "FlexboxLayout" => Some("flexbox"),
+                    _ => None,
+                }),
+            };
+            let node = TreeNode {
+                type_name: type_name.into(),
+                bases,
+                id: id.rsplit("::").next().unwrap_or_default().to_owned(),
+                layout: layout.map(str::to_owned),
+                x: finite(f64::from(shared.position.x) + offset.0),
+                y: finite(f64::from(shared.position.y) + offset.1),
+                width: finite(f64::from(shared.size.0)),
+                height: finite(f64::from(shared.size.1)),
+                opacity: finite(f64::from(opacity)),
+                visible: shared.visible,
+                role: shared.role.clone(),
+                label: shared.label.clone(),
+                truncated: false,
+                children: Vec::new(),
+            };
+            self.flat.push(Flat {
+                node,
+                parent,
+                depth,
+            });
+            parent = Some(self.flat.len() - 1);
+        }
+        parent
+    }
+
+    /// Adds `root` and everything below it under `parent`, then the popups that elements of it
+    /// opened.
+    fn subtree(&mut self, root: &ItemRc, parent: Option<usize>, offset: (f64, f64)) {
+        let opacity_of = |item: &ItemRc, above: f32| {
+            item.downcast::<Opacity>()
+                .map_or(above, |own| above * own.as_pin_ref().opacity())
+        };
+        let root_opacity = opacity_of(root, 1.0);
+        let first = self.item(root, parent, offset, root_opacity);
+        if first.is_some() {
+            self.popups_of(root, first);
+        }
+        let mut stack = vec![(root.clone(), first.or(parent), root_opacity)];
+        root.visit_descendants(|item| {
+            let above = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+            while stack.len() > 1 && stack.last().map(|(top, ..)| top) != above.as_ref() {
+                stack.pop();
+            }
+            let Some(&(_, under, above)) = stack.last() else {
+                return std::ops::ControlFlow::<()>::Continue(());
+            };
+            let opacity = opacity_of(item, above);
+            let last = self.item(item, under, offset, opacity);
+            if last.is_some() {
+                self.popups_of(item, last);
+            }
+            stack.push((item.clone(), last.or(under), opacity));
+            std::ops::ControlFlow::Continue(())
+        });
+    }
+
+    fn popups_of(&mut self, opener: &ItemRc, under: Option<usize>) {
+        let origins: Vec<(ItemTreeRc, (f64, f64))> = self
+            .popups
+            .iter()
+            .filter(|popup| popup.opener == *opener)
+            .map(|popup| {
+                let (x, y) = (self.origin_of)(popup.adapter.window()).unwrap_or_default();
+                (popup.content.clone(), (f64::from(x), f64::from(y)))
+            })
+            .collect();
+        for (content, origin) in origins {
+            self.subtree(&ItemRc::new_root(content), under, origin);
+        }
+    }
+}
+
+/// The element tree of a window's component with the open popups under the elements that
+/// opened them, placed in the window's surface as [`find`] places them. Text and accessible
+/// values are left out. `None` when the component has no element information.
+pub(crate) fn tree(
+    window: &Window,
+    origin_of: &dyn Fn(&slint::Window) -> Option<(i32, i32)>,
+) -> Option<TreeNode> {
+    let root = tree_in(window.instance(), origin_of);
+    // reading a label evaluates a binding no frame drew, whose asks no frame will count
+    window.settle();
+    root
+}
+
+/// [`tree`] for a component instance that is no [`Window`].
+pub(crate) fn tree_in(
+    instance: &ComponentInstance,
+    origin_of: &dyn Fn(&slint::Window) -> Option<(i32, i32)>,
+) -> Option<TreeNode> {
+    let inner = WindowInner::from_pub(instance.window());
+    let mut walk = Walk {
+        flat: Vec::new(),
+        popups: open_popups(inner),
+        origin_of,
+    };
+    walk.subtree(&ItemRc::new_root(inner.component()), None, (0.0, 0.0));
+    // a parent comes before its children, so the last element is complete once its turn comes
+    let mut flat = walk.flat;
+    while let Some(Flat {
+        mut node, parent, ..
+    }) = flat.pop()
+    {
+        node.children.reverse();
+        match parent {
+            Some(parent) => flat.get_mut(parent)?.node.children.push(node),
+            None => return Some(node),
+        }
+    }
+    None
 }
 
 /// Slint's role as the kebab-case name of its variant: `TextInput` is `text-input`.
@@ -522,6 +748,198 @@ mod tests {
         assert_eq!(refusal.code, ErrorCode::BadArguments);
         assert!(refusal.message.contains("needs an id, a label or a role"));
         assert_eq!(clicks(&window), Value::Number(1.0));
+    }
+
+    const LAYOUT: &str = r#"
+        import { LayerWindow } from "@atria/lib.slint";
+        component Wrapped inherits Rectangle {
+            height: 20px;
+            accessible-role: button;
+            accessible-label: "wrapped";
+        }
+        export component Shown inherits LayerWindow {
+            width: 200px;
+            height: 80px;
+            HorizontalLayout {
+                padding: 5px;
+                spacing: 3px;
+                row := Rectangle { width: 30px; }
+                Wrapped { width: 40px; }
+                VerticalLayout {
+                    Text { text: "secret"; }
+                    TextInput { input-type: password; text: "hunter2"; accessible-label: "hunter2"; }
+                    Rectangle { opacity: 0.5; Rectangle { width: 4px; height: 4px; } }
+                }
+            }
+        }
+    "#;
+
+    fn nodes(node: &TreeNode) -> Vec<&TreeNode> {
+        std::iter::once(node)
+            .chain(node.children.iter().flat_map(nodes))
+            .collect()
+    }
+
+    #[test]
+    fn the_tree_has_types_ids_layouts_and_the_geometry_the_layout_gave() {
+        let window = test_window(LAYOUT);
+        let root = tree(&window, &no_popups).unwrap();
+        assert_eq!(root.type_name, "LayerWindow");
+        let [row] = root.children.as_slice() else {
+            panic!("{root:#?}");
+        };
+        assert_eq!(row.layout.as_deref(), Some("horizontal"));
+        let [first, wrapped, column] = row.children.as_slice() else {
+            panic!("{row:#?}");
+        };
+        assert_eq!(
+            (first.type_name.as_str(), first.id.as_str()),
+            ("Rectangle", "row")
+        );
+        assert_eq!((first.x, first.width), (5.0, 30.0));
+        assert_eq!(
+            (wrapped.type_name.as_str(), wrapped.bases.as_slice()),
+            ("Wrapped", ["Rectangle".to_owned()].as_slice())
+        );
+        assert_eq!(wrapped.x, first.x + first.width + 3.0, "spacing");
+        assert_eq!(
+            (wrapped.role.as_str(), wrapped.label.as_str()),
+            ("button", "wrapped")
+        );
+        assert_eq!(column.layout.as_deref(), Some("vertical"));
+        assert_eq!(column.x, wrapped.x + wrapped.width + 3.0);
+        assert!(nodes(&root).iter().all(|node| node.visible));
+    }
+
+    #[test]
+    fn an_opacity_is_inherited_and_the_compilers_own_items_are_not_elements() {
+        let window = test_window(LAYOUT);
+        let root = tree(&window, &no_popups).unwrap();
+        let inner = nodes(&root)
+            .into_iter()
+            .find(|node| {
+                node.type_name == "Rectangle" && node.children.is_empty() && node.opacity < 1.0
+            })
+            .unwrap();
+        assert_eq!(inner.opacity, 0.5);
+        assert!(nodes(&root).iter().all(|node| !node.type_name.is_empty()));
+    }
+
+    #[test]
+    fn a_trees_text_and_labels_of_content_are_never_returned() {
+        let window = test_window(LAYOUT);
+        let root = tree(&window, &no_popups).unwrap();
+        let wire = serde_json::to_string(&root).unwrap();
+        assert!(
+            !wire.contains("secret") && !wire.contains("hunter2"),
+            "{wire}"
+        );
+        let input = nodes(&root)
+            .into_iter()
+            .find(|node| node.role == "text-input")
+            .unwrap();
+        assert_eq!(input.label, "");
+    }
+
+    #[test]
+    fn a_component_that_inherits_a_layout_is_a_layout() {
+        let window = test_window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            import { HorizontalBox } from "std-widgets.slint";
+            component Row inherits HorizontalLayout {
+                in property <string> name;
+                Text { text: root.name; }
+            }
+            component Nested inherits Row { }
+            export component Shown inherits LayerWindow {
+                VerticalLayout {
+                    fact := Row { name: "a"; }
+                    Nested { Rectangle { } }
+                    HorizontalBox { Rectangle { } }
+                    Rectangle { }
+                }
+            }
+            "#,
+        );
+        let root = tree(&window, &no_popups).unwrap();
+        let kinds: Vec<(&str, Option<&str>)> = nodes(&root)
+            .into_iter()
+            .map(|node| (node.type_name.as_str(), node.layout.as_deref()))
+            .collect();
+        assert!(kinds.contains(&("Row", Some("horizontal"))), "{kinds:?}");
+        assert!(kinds.contains(&("Nested", Some("horizontal"))), "{kinds:?}");
+        assert!(
+            kinds.contains(&("HorizontalBox", Some("horizontal"))),
+            "{kinds:?}"
+        );
+        assert!(kinds.contains(&("Rectangle", None)), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_number_json_cannot_carry_is_zero_and_the_answers_still_read_back() {
+        let window = test_window(
+            r#"
+            import { LayerWindow } from "@atria/lib.slint";
+            export component Shown inherits LayerWindow {
+                property <float> zero: 0;
+                Rectangle {
+                    x: 1px / root.zero;
+                    opacity: root.zero / root.zero;
+                    width: 10px;
+                    height: 10px;
+                    accessible-role: button;
+                }
+            }
+            "#,
+        );
+        let root = tree(&window, &no_popups).unwrap();
+        let inner = nodes(&root)
+            .into_iter()
+            .find(|node| node.role == "button")
+            .unwrap();
+        assert_eq!((inner.x, inner.opacity), (0.0, 0.0));
+        let wire = atria_ipc::Response::tree(atria_ipc::Tree {
+            windows: vec![atria_ipc::TreeWindow {
+                shown: true,
+                root: Some(root),
+                ..atria_ipc::TreeWindow::default()
+            }],
+        });
+        assert_eq!(
+            atria_ipc::Response::from_line(&wire.to_line()).unwrap(),
+            wire
+        );
+        let found: Vec<Element> = find(&window, "test", None, &Selector::default(), &no_popups)
+            .into_iter()
+            .map(|(element, _)| element)
+            .collect();
+        assert!(
+            found
+                .iter()
+                .all(|e| e.x.is_finite() && e.opacity.is_finite())
+        );
+        let wire = atria_ipc::Response::elements(found);
+        assert_eq!(
+            atria_ipc::Response::from_line(&wire.to_line()).unwrap(),
+            wire
+        );
+    }
+
+    #[test]
+    fn a_tree_deeper_than_the_limit_ends_with_a_mark() {
+        let mut source = String::from(
+            "import { LayerWindow } from \"@atria/lib.slint\";\nexport component Shown inherits LayerWindow {\n",
+        );
+        for _ in 0..MAX_DEPTH + 10 {
+            source.push_str("Rectangle {\n");
+        }
+        source.push_str(&"}\n".repeat(MAX_DEPTH + 11));
+        let root = tree(&test_window(&source), &no_popups).unwrap();
+        let all = nodes(&root);
+        assert_eq!(all.len(), MAX_DEPTH);
+        assert!(all.last().unwrap().truncated);
+        assert!(all.iter().rev().skip(1).all(|node| !node.truncated));
     }
 
     #[test]

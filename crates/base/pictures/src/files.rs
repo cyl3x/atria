@@ -14,7 +14,8 @@ pub const RASTER_CAP: u64 = 16 << 20;
 pub const ENTRY_CAP: u64 = 256 << 10;
 
 /// The contents of the regular file at `path`, or `None` when it's anything else (a FIFO, a
-/// device, a directory), larger than `cap` bytes, or unreadable.
+/// device, a directory), larger than `cap` bytes, or unreadable. A symlink counts as what it
+/// points to.
 ///
 /// Checks the type before opening, so a device or FIFO is never opened: opening a terminal device
 /// without `O_NOCTTY` can make it the shell's controlling terminal, and its hangup then ends the

@@ -141,7 +141,8 @@ impl Project<PowerState> for PowerView {
     }
 }
 
-/// Makes a profile of `profiles` the one in effect.
+/// Makes `profile`, one of `profiles`, the one in effect. A name the daemon doesn't offer is
+/// dropped.
 #[derive(Debug, Action)]
 #[action(setter, target = none)]
 pub struct SetProfile {
@@ -149,11 +150,11 @@ pub struct SetProfile {
     pub profile: String,
 }
 
-/// Holds a profile of `profiles` for the duration, or until `release-profile` for 0. When the
-/// lease ends, the profile found when it began comes back, unless the profile is another one
-/// by then: a change by anyone else, `set-profile` included, ends the lease and wins. Taking
-/// a lease over a lease keeps the first one's profile to go back to. The lease survives a
-/// restart of the shell, which resumes it.
+/// Holds `profile`, one of `profiles`, for `duration`, or until `release-profile` when it is 0.
+/// When the lease ends, the profile found when it began comes back, unless the profile is another
+/// one by then: a change by anyone else, `set-profile` included, ends the lease and wins. A lease
+/// taken over a lease goes back to the first one's profile. The lease survives a restart of the
+/// shell, which resumes it.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct LeaseProfile {
@@ -179,11 +180,11 @@ pub struct PowerBatteryAlert {
     pub levels: Vec<f64>,
 }
 
-/// The computer's battery is discharging and its charge is below one of the levels the windows
-/// place a `PowerBatteryAlert` with: the lowest level it is below, once. It is sent when the
-/// charge falls below a level, and also when the battery is already below one at the first
-/// reading after the service starts or when a level is first wanted. A level is armed again
-/// when the battery charges or rises 2 percentage points above it.
+/// The computer's battery is discharging and its charge is below one of the levels of a
+/// `PowerBatteryAlert`: `level` is the lowest it is below, as in `PowerBatteryAlert.levels`. It is
+/// sent once per crossing, and also when the battery is already below a level at the first reading
+/// or when the level is first wanted. A level is armed again when the battery charges or rises 2
+/// percentage points above it.
 #[derive(Debug, Event)]
 pub struct BatteryLow {
     /// The level, as it is in `PowerBatteryAlert.levels`.

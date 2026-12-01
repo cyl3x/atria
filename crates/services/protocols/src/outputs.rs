@@ -14,7 +14,7 @@ use crate::state::{
     Head, Mode, ModeId, OutputFailureReason, OutputId, OutputStatus, OutputsState, Transform,
 };
 
-/// How often a rollback is tried again when the outputs changed under it.
+/// How often a rollback is tried when the outputs changed under it.
 const ROLLBACK_ATTEMPTS: u8 = 3;
 
 /// One property of an output to change, absolutely.
@@ -576,7 +576,7 @@ impl<K> Default for Transaction<K> {
 }
 
 impl<K: Clone + PartialEq> Transaction<K> {
-    /// Whether something is out or waited for: the connection must stay.
+    /// Whether something is out or waited for: the outputs must stay bound.
     pub(crate) fn busy(&self) -> bool {
         !matches!(self.phase, Phase::Idle)
     }

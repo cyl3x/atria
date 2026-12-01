@@ -67,10 +67,11 @@ impl Project<ProtocolsState> for GammaView {
     }
 }
 
-/// Tints every output without a tint of its own while it exists, also while every bar is hidden
-/// (a dimmed screen must not light up behind a fullscreen window), and puts the tint all outputs
-/// had back when it goes: the one `set-all` gave, or none. Elements that disagree give the
-/// warmest and dimmest of their values.
+/// Tints every output without a tint of its own while it exists.
+///
+/// It holds also while every bar is hidden: a dimmed screen must not light up behind a fullscreen
+/// window. When it goes, the tint all outputs had comes back: the one `set-all` gave, or none.
+/// Elements that disagree give the warmest and dimmest of their values.
 #[derive(Debug, Clone, PartialEq, Activity)]
 #[activity(logic)]
 pub struct GammaLease {
@@ -99,9 +100,11 @@ impl GammaLease {
     }
 }
 
-/// Tints the output until `reset` or the end of the shell's run. Beats `set-all` and a
-/// `GammaLease` for that output. The temperature is in kelvin, 1000 to 10000 (6500 is neutral,
-/// lower is warmer), the brightness 0.1 to 1; values outside are brought in.
+/// Tints the output `output-id` until `reset` or the end of the shell's run.
+///
+/// It beats `set-all` and a `GammaLease` for that output. The temperature is in kelvin, 1000 to
+/// 10000 (6500 is neutral, lower is warmer), the brightness 0.1 to 1; values outside are brought
+/// in.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = output_id)]
 pub struct Set {
@@ -115,6 +118,7 @@ pub struct Set {
 
 /// Tints every output, the ones that appear later too, except those with a tint of their own,
 /// until `reset-all` or the end of the shell's run. A `GammaLease` shows over it while it exists.
+/// `temperature` and `brightness` are as for `set`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(setter, target = none)]
 pub struct SetAll {
@@ -124,7 +128,8 @@ pub struct SetAll {
     pub brightness: f32,
 }
 
-/// Takes the tint off the output, whatever `set-all` says; a later `set` tints it again.
+/// Takes the tint off the output `output-id`, whatever `set-all` says; a later `set` tints it
+/// again.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
 pub struct Reset {

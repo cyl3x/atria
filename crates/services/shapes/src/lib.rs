@@ -1,5 +1,5 @@
 //! The `Shapes` global of the `@atria` library: functions that answer `Path` commands. The
-//! [`Shapes`] service has nothing to run: the UI thread answers every function at once.
+//! [`Shapes`] service has nothing to run: the UI thread answers every function in the call.
 
 mod path;
 mod service;

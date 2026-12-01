@@ -357,7 +357,7 @@ pub struct KeyLocks {
 /// Where the compositor's session lock is (`ext-session-lock-v1`), as far as this client knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LockState {
-    /// No lock: the session is as it was, or this client's lock ended.
+    /// No lock: none was asked for, or this client's lock ended.
     #[default]
     Unlocked,
     /// A lock was asked for and the compositor hasn't confirmed it yet: lock surfaces are being
@@ -400,11 +400,12 @@ pub struct Output {
     pub name: String,
     /// Its scale: physical pixels per logical pixel, fractional where the compositor scales so
     /// (the current mode's width over the logical width); the integer `wl_output` scale where
-    /// the compositor sends no logical size.
+    /// the compositor sends no logical size or the output has no mode.
     pub scale: f64,
-    /// Its left edge in the compositor's logical space; 0 where the compositor sends none.
+    /// Its left edge in the compositor's logical space; where the compositor sends no logical
+    /// position, the `wl_output` geometry's.
     pub x: i32,
-    /// Its top edge in the compositor's logical space; 0 where the compositor sends none.
+    /// Its top edge in the compositor's logical space, likewise.
     pub y: i32,
     /// Its width in logical pixels; the current mode's width over the integer scale where the
     /// compositor sends no logical size, 0 without a mode.
@@ -534,14 +535,15 @@ impl fmt::Debug for WaylandPlatform {
 }
 
 impl WaylandPlatform {
-    /// Connects to the compositor `WAYLAND_DISPLAY` names, binds its globals, and sets up EGL,
-    /// only for [`Renderer::Gpu`]; otherwise the windows draw in software. Where EGL can't
-    /// provide an OpenGL ES 3 context with 8-bit RGBA and a stencil buffer, they draw in software
-    /// too.
+    /// Connects to the compositor `WAYLAND_DISPLAY` names and binds its globals. Windows draw in
+    /// software unless `renderer` is [`Renderer::Gpu`] and EGL provides an OpenGL ES 3
+    /// context with 8-bit RGBA and a stencil buffer.
     ///
     /// # Errors
     ///
-    /// When there's no compositor to connect to, or it lacks `wlr-layer-shell`.
+    /// [`Error::Connect`] when there's no compositor to connect to, [`Error::Bind`] when it lacks
+    /// `wl_compositor`, `wl_shm` or `wlr-layer-shell`, and [`Error::Globals`],
+    /// [`Error::Roundtrip`] or [`Error::EventLoop`] when the setup fails.
     pub fn new(renderer: Renderer) -> Result<Self, Error> {
         let connection = Connection::connect_to_env().map_err(Error::Connect)?;
         let (globals, mut queue) =
@@ -735,8 +737,8 @@ impl Handle {
 
     /// Calls `callback` whenever the outputs change: added, removed, renamed, and after the
     /// compositor closed a surface, which it does to the surfaces on an output that goes; their
-    /// windows are hidden by then. The first call comes when the event loop starts, so windows per
-    /// output can be made in one place. Replaces an earlier callback.
+    /// windows are hidden by then. The first call comes when the event loop starts, if an output
+    /// exists, so windows per output can be made in one place. Replaces an earlier callback.
     ///
     /// It runs on the UI thread from the event loop, and may create, show and drop windows.
     pub fn on_outputs_changed(&self, callback: impl FnMut() + 'static) {
@@ -988,10 +990,10 @@ impl Handle {
     }
 
     /// Sets the parts of `window`, or of a popup of it, whose background the compositor blurs, as
-    /// rounded rectangles in logical pixels from its top-left corner; an empty list removes the blur. A change made by
-    /// a [`before_frame`](Self::before_frame) hook is committed with that frame; the regions stay
-    /// through hiding, showing and scale changes. Without `ext_background_effect_manager_v1`
-    /// they do nothing.
+    /// rounded rectangles in logical pixels from its top-left corner; an empty list removes the
+    /// blur. A change made by a [`before_frame`](Self::before_frame) hook is committed with that
+    /// frame; the regions stay through hiding, showing and scale changes. Without
+    /// `ext_background_effect_manager_v1` they do nothing.
     ///
     /// # Errors
     ///
@@ -1021,18 +1023,17 @@ impl Handle {
         Ok(())
     }
 
-    /// Makes a strip that senses the pointer along the edge of a window placed by `window`, which
-    /// isn't shown: a transparent layer surface on the window's layer, anchors and output, on the
-    /// output's edge itself (the window's margin from that edge left out, its margins along it
-    /// kept), `thickness` logical pixels deep and `extent` long along the edge where the anchors
-    /// leave that to the window (the whole output side where they stretch it). It takes the pointer
-    /// and touch, never the keyboard, and reserves nothing. `on_reveal` runs on the UI thread, from
-    /// the event loop, when the pointer enters the strip or a finger goes down on it. The strip
-    /// exists until the returned guard is dropped; the surface is made and removed in the next
-    /// event-loop iteration.
+    /// Makes a transparent layer surface that senses the pointer along the edge of a hidden window
+    /// placed by `window`, and calls `on_reveal` when the pointer enters it or a finger goes down
+    /// on it. `None` when `window` has no edge ([`Anchor::edge`](crate::Anchor::edge)).
     ///
-    /// `None` when `window` has no edge: anchored to none, to two opposite sides only, or to a
-    /// corner ([`Anchor::edge`](crate::Anchor::edge)).
+    /// The strip has the window's layer, anchors and output, and sits on the output's edge itself
+    /// (the window's margin from that edge left out, its margins along it kept). It is `thickness`
+    /// logical pixels deep and `extent` long along the edge where the anchors leave that to the
+    /// window, the whole output side where they stretch it. It takes the pointer and touch, never
+    /// the keyboard, and reserves nothing. `on_reveal` runs on the UI thread, from the event loop.
+    /// The strip exists until the returned guard is dropped; its surface is made and removed in
+    /// the next event-loop iteration.
     pub fn reveal_strip(
         &self,
         window: &LayerConfig,
@@ -1093,12 +1094,12 @@ impl Handle {
         }
     }
 
-    /// Shows `hook` every key and pointer motion for `window` and its popups before Slint gets
-    /// them, whether they come from the keyboard (a held key's repeats included),
-    /// [`send_key`](Self::send_key) or the controller's keys; one the hook takes (it returns
-    /// `true`) never reaches Slint. A window without a hook
-    /// pays one check per event. The hook runs on the UI thread inside the event dispatch, as
-    /// Slint's own handlers do, and replaces an earlier one.
+    /// Shows `hook` every key press and release and every pointer motion (an enter is not one) in
+    /// `window` and its popups before Slint gets them, whether the key comes from the keyboard (a
+    /// held key's repeats included), [`send_key`](Self::send_key) or a controller; one the hook
+    /// takes (it returns `true`) never reaches Slint. A window without a hook pays one check per
+    /// event. The hook runs on the UI thread inside the event dispatch, as Slint's own handlers
+    /// do, and replaces an earlier one.
     ///
     /// # Errors
     ///
@@ -1235,8 +1236,8 @@ impl Handle {
     }
 
     /// Runs `hook` once, after the next frame `window` commits to the compositor, with either
-    /// renderer: at once if that frame is the one being committed. Costs nothing for a window
-    /// nobody waits on. UI thread only.
+    /// renderer: at once if that frame is the one being committed. A frame of one of its popups
+    /// counts too. Costs nothing for a window nobody waits on. UI thread only.
     ///
     /// # Errors
     ///
@@ -1378,8 +1379,8 @@ impl Handle {
         ours.popup_origin_in_root().map(|(origin, _)| origin)
     }
 
-    /// Whether `window` has the keyboard now, as `on_keyboard` last told; `false` when `window`
-    /// doesn't belong to this platform.
+    /// Whether `window` has the keyboard now, as [`on_keyboard`](Self::on_keyboard) last told;
+    /// `false` when `window` doesn't belong to this platform.
     pub fn has_keyboard(&self, window: &slint::Window) -> bool {
         self.ours(window).is_ok_and(|ours| ours.has_keyboard())
     }

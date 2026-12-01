@@ -17,4 +17,4 @@ import { PolkitFailureReason } from "@atria/polkit.slint";
 - `timed-out`: It didn't end in time.
 - `invalid`: The answer isn't one PAM can take: it has a line break, or is longer than 510 bytes.
 - `wrong-secret`: PAM refused the answer. The helper asks again, and `failures` counts it.
-- `ended`: The helper ended without a verdict (a locked account, or a helper that broke): only `cancel` or another identity ends the request. `detail` is what it reported.
+- `ended`: The helper ended without a verdict, as `phase` `failed` says. `detail` is what it reported.

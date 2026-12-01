@@ -1,6 +1,7 @@
 use atria_core::{Recover, Recovery};
 
-/// Errors of atria-power.
+/// Why the power service's run ends: [`NotRunning`](Self::NotRunning) and
+/// [`Left`](Self::Left) make the service unavailable until a daemon is back, the other is retried.
 ///
 /// A daemon that answers a read with an error, or refuses a profile, isn't one: that's logged,
 /// and the service keeps running.

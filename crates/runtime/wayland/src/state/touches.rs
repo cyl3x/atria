@@ -157,7 +157,7 @@ impl State {
         }
     }
 
-    /// Whether `window` takes keyboard input at all: a layer window with the keyboard focus
+    /// Whether `window` takes keyboard input at all: a layer window with keyboard interactivity
     /// `none` (an on-screen keyboard's own) doesn't.
     fn takes_keyboard(&self, window: &Weak<LayerWindow>) -> bool {
         !self

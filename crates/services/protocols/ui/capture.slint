@@ -42,7 +42,8 @@ export struct CaptureRegion {
 
 /// Why `Capture.capture-attempt`, `save-attempt` or `copy-attempt` has failed.
 export enum CaptureFailureReason {
-    /// It didn't work, and the service doesn't say why: a capture dropped before it came.
+    /// It didn't work, and the service doesn't say why: the still was dropped before it came, or a
+    /// newer `copy` took the clipboard first.
     failed,
     /// The service isn't running, or went away meanwhile.
     unavailable,
@@ -109,44 +110,52 @@ export global Capture {
     ///
     /// Kept current only while a counting window reads it.
     in property <image> still;
-    /// The still's size in pixels; 0 without `has-still`.
+    /// The still's width in pixels; 0 without `has-still`.
     in property <int> still-width;
     /// The still's height in pixels; 0 without `has-still`.
     in property <int> still-height;
     /// The file the still was last written to; empty until it was.
     in property <string> saved-path;
-    /// Captures the target at its full resolution as the still. Its attempt (`capture-attempt`) is
-    /// `busy` until the compositor gave the still, then `done`, or `failed`: `not-found` (the
-    /// output or window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when
-    /// `discard` dropped it first. Needs no read of `still`, so it works before the window that
-    /// shows the still is shown: the still is then held until `discard()`, or until a window that
-    /// read the still doesn't any more.
+    /// Captures the target at its full resolution as the still.
+    ///
+    /// Its attempt (`capture-attempt`) is `busy` until the compositor gave the still, then `done`,
+    /// or `failed`: `not-found` (the output or window isn't there), `not-supported`, `compositor`,
+    /// `timed-out`, or `failed` when `discard` dropped it first. It needs no read of `still`, so it
+    /// works before the window that shows the still is shown: the still is then held until
+    /// `discard()`, or until a window that read the still doesn't any more.
     ///
     /// A command.
     callback capture(target: CaptureTarget);
-    /// Writes the whole still to the path as a PNG that only its owner can read, replacing a file
-    /// there (a symlink there is replaced, not followed). Missing directories on the way are
-    /// created. A leading `~/` is the home directory. The one place pixels are written to. Its
-    /// attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is written,
-    /// then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the detail)
-    /// or `not-ready` (no still, or a newer one is on its way). A failed save leaves the still
-    /// where it was.
+    /// Writes the whole still to the path as a PNG that only its owner can read.
+    ///
+    /// A file there is replaced, and a symlink there is replaced, not followed. Missing directories
+    /// on the way are created. A leading `~/` is the home directory. This and `save-region` are the
+    /// only places pixels are written to.
+    ///
+    /// Its attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is
+    /// written, then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the
+    /// detail) or `not-ready` (no still, or a newer one is on its way). A failed save leaves the
+    /// still where it was.
     ///
     /// A command.
     callback save(path: string);
-    /// As `save`, for a rectangle of the still, cut to its size; it reports on `save-attempt`.
+    /// As `save`, for a rectangle of the still, cut to the still; it reports on `save-attempt`. A
+    /// rectangle with nothing left of it fails `write`.
     ///
     /// A command.
     callback save-region(path: string, region: CaptureRegion);
-    /// Makes the whole still the clipboard's selection as `image/png`. Needs no read of
-    /// `Clipboard`; the service serves the picture until another client copies something, as for
-    /// `Clipboard.set-text`, even after the window and the still are gone. Its attempt
-    /// (`copy-attempt`, which `copy-region` feeds too) is `busy` until the clipboard has it, then
-    /// `done`, or `failed` as `write` or `not-ready`.
+    /// Makes the whole still the clipboard's selection as `image/png`.
+    ///
+    /// It needs no read of `Clipboard`. The service serves the picture until another client copies
+    /// something, as for `Clipboard.set-text`, even after the window and the still are gone. Its
+    /// attempt (`copy-attempt`, which `copy-region` feeds too) is `busy` until the clipboard has
+    /// it, then `done`, or `failed`: `write`, `not-ready`, or `failed` when a newer copy took its
+    /// place.
     ///
     /// A command.
     callback copy();
-    /// As `copy`, for a rectangle of the still; it reports on `copy-attempt`.
+    /// As `copy`, for a rectangle of the still; it reports on `copy-attempt`. A rectangle with
+    /// nothing left of it fails `write`.
     ///
     /// A command.
     callback copy-region(region: CaptureRegion);
@@ -154,12 +163,13 @@ export global Capture {
     ///
     /// A command.
     callback discard();
-    /// A picture of an output or a window, taken once when it is first asked for and scaled down to
-    /// fit a box of `width` by `height` (never enlarged), decoded at the pixels of the window that
-    /// shows it: the box is in logical pixels, so the picture has that many times the window's
-    /// scale of them. Empty until the first frame arrives, and for a target that is gone or can't
-    /// be captured. Another window that asks for the same target at a larger size makes the picture
-    /// at least that large.
+    /// A picture of an output or a window, scaled down to fit a box of `width` by `height`, never
+    /// enlarged.
+    ///
+    /// It is taken once, when first asked for. The box is in logical pixels, so the picture has the
+    /// asking window's scale times as many pixels. It is empty until the first frame arrives, and
+    /// for a target that is gone or can't be captured. A larger box asked for by any other preview
+    /// makes the pictures that large.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call

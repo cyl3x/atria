@@ -62,8 +62,7 @@ pub(crate) fn first_weekday(locale: Locale) -> i32 {
     first_weekday_of(first, week.and_then(|week| week.get(1).copied()))
 }
 
-/// glibc's defaults, which a locale that doesn't say otherwise has: the week starts on the day
-/// `week_1stday` is, 19971130 (a Sunday).
+/// glibc's default `week_1stday`, which a locale that doesn't set one has: 19971130, a Sunday.
 const SUNDAY_BASED: i64 = 19_971_130;
 
 /// The first weekday from the two numbers glibc keeps: `first_weekday`, counting from 1 at the

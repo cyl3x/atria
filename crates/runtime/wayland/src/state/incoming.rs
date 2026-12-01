@@ -62,7 +62,7 @@ pub(super) struct Incoming {
 
 impl Incoming {
     /// A drag entered at `position`; `readable` says whether it offers a type the window takes and
-    /// may be taken now (not while the session is locked, not by a window that takes no input).
+    /// may be taken now (it entered a window of ours, and the session isn't locked).
     pub(super) fn enter(generation: u64, position: (f64, f64), readable: bool) -> (Self, Step) {
         let (phase, step) = if readable {
             (Phase::Reading, Step::Nothing)

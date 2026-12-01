@@ -324,8 +324,8 @@ impl<W: Clone + PartialEq> Focus<W> {
     }
 
     /// `window` was hidden. If it had the keyboard, it stops being active, which clears the
-    /// modifiers Slint holds for every window without key events a hidden window's handlers would
-    /// act on.
+    /// modifiers Slint holds for it without the key events a hidden window's handlers would act
+    /// on.
     pub(crate) fn hide(&mut self, window: &W) -> Vec<Tell<W>> {
         let had = self.current.as_ref() == Some(window) || self.left.as_ref() == Some(window);
         if !had {
