@@ -107,6 +107,25 @@ fn an_open_popups_elements_carry_the_popups_origin() {
     );
 }
 
+fn truncated(node: &TreeNode) -> bool {
+    node.truncated || node.children.iter().any(truncated)
+}
+
+/// A popup opened by an element below the depth the tree reports is left out: it doesn't take the
+/// window's place as the root.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_popup_below_the_depth_limit_does_not_replace_the_windows_tree() {
+    let shell = Shell::start(SHELL, repo(CONFIG));
+    let window = shell.window("test-tree-deep");
+    shell.call("show-menus", &[]);
+    expect(window.id("shallow")).to_be_visible();
+    let answer = tree(Some("test-tree-deep"));
+    let root = answer.windows[0].root.as_ref().expect("the elements");
+    assert_eq!(root.type_name, "LayerWindow");
+    assert!(truncated(root));
+}
+
 /// What is typed into a password field is in no part of the tree.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -125,6 +144,8 @@ fn a_password_fields_text_is_in_no_part_of_the_tree() {
         output.status.success() && json.contains("TextInput"),
         "{json}"
     );
+    // a text that shows the typed text is in the window, and the tree has the text's place only
+    assert!(json.contains(r#""role":"text""#), "{json}");
     for typed in ["QJZ", "Q", "J", "Z"] {
         assert!(!json.contains(typed), "{typed} in {json}");
     }
