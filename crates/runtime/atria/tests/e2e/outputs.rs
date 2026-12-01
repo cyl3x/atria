@@ -208,7 +208,7 @@ fn an_output_change_works_from_a_call_while_no_window_reads_the_outputs() {
     let _kept = session.keep_outputs();
     let shell = shell(&session);
     let output = session.outputs().remove(0);
-    // shown, so that the call holds nothing for it, and it reads no `heads`
+    // shown, so that the call holds nothing for it, and it reads no `outputs`
     shell.show("test-outputs-keys");
     expect(&shell.window("test-outputs-keys")).to_be_shown();
     shell.call("scale-to", &[&output, "2"]);

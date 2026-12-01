@@ -27,7 +27,7 @@ pub struct OutputMode {
 
 /// One output, switched on or not.
 #[derive(Debug, Clone, PartialEq, Shape)]
-pub struct OutputHead {
+pub struct Output {
     /// The output's name, such as `DP-1`; the same as `Screen.name` of a window on it.
     pub id: String,
     /// A description to show a person; empty when the compositor sends none.
@@ -74,7 +74,7 @@ pub struct OutputHead {
 /// within the timeout given to `apply`, the previous setup is restored. `status` says whether
 /// the new setup waits for its confirmation or was taken back; `apply-attempt` and `test-attempt`
 /// say how the last `apply` and `test` went. A change works from anywhere, a key binding or
-/// `atria msg action` included: no window has to read `heads`, and staged changes keep the
+/// `atria msg action` included: no window has to read `outputs`, and staged changes keep the
 /// outputs bound until they are applied or discarded.
 #[derive(Debug, Clone, PartialEq, View)]
 #[view(
@@ -86,7 +86,7 @@ pub struct OutputsView {
     /// Every output, switched on or off, in the order the compositor announced them. The `id`s
     /// stay put.
     #[view(key = id, watched)]
-    pub heads: Vec<OutputHead>,
+    pub outputs: Vec<Output>,
     /// Whether changes are staged and not yet applied.
     pub staged: bool,
     /// Whether the new setup waits for its confirmation, or was taken back.
@@ -99,7 +99,7 @@ pub struct OutputsView {
 impl Default for OutputsView {
     fn default() -> Self {
         Self {
-            heads: Vec::new(),
+            outputs: Vec::new(),
             staged: false,
             status: OutputStatus::Idle,
             confirm_end: 0.0,
@@ -111,7 +111,7 @@ impl Project<ProtocolsState> for OutputsView {
     fn project(state: &ProtocolsState, (): &()) -> Self {
         let outputs = &state.outputs;
         Self {
-            heads: outputs.heads.iter().map(head).collect(),
+            outputs: outputs.heads.iter().map(head).collect(),
             staged: outputs.staged,
             status: outputs.status,
             confirm_end: outputs.confirm_end,
@@ -133,8 +133,8 @@ fn mode(mode: &Mode) -> OutputMode {
     }
 }
 
-fn head(head: &Head) -> OutputHead {
-    OutputHead {
+fn head(head: &Head) -> Output {
+    Output {
         id: head.id.0.clone(),
         description: head.description.clone(),
         make: head.make.clone(),

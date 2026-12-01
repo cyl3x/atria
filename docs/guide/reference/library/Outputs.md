@@ -10,8 +10,8 @@ on screen; `apply` tests everything staged and applies it at once, and unless `c
 within the timeout given to `apply`, the previous setup is restored. `status` says whether the
 new setup waits for its confirmation or was taken back; `apply-attempt` and `test-attempt` say
 how the last `apply` and `test` went. A change works from anywhere, a key binding or
-`atria msg action` included: no window has to read `heads`, and staged changes keep the outputs
-bound until they are applied or discarded.
+`atria msg action` included: no window has to read `outputs`, and staged changes keep the
+outputs bound until they are applied or discarded.
 
 ## Properties
 
@@ -19,7 +19,7 @@ bound until they are applied or discarded.
 |---|---|---|---|
 | `available` | `in` | `bool` | Whether the service reaches the compositor and the compositor has `wlr-output-management`; `availability` is `not-supported` when it hasn't. The rest is empty while it isn't. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
-| `heads` | `in` | \[[`OutputHead`](OutputHead.md)\] | Every output, switched on or off, in the order the compositor announced them. The `id`s stay put.<br><br>Kept current only while a counting window reads it. |
+| `outputs` | `in` | \[[`Output`](Output.md)\] | Every output, switched on or off, in the order the compositor announced them. The `id`s stay put.<br><br>Kept current only while a counting window reads it. |
 | `staged` | `in` | `bool` | Whether changes are staged and not yet applied. |
 | `status` | `in` | [`OutputStatus`](OutputStatus.md) | Whether the new setup waits for its confirmation, or was taken back. |
 | `confirm-end` | `in` | `float` | While `status` is `confirming`: when the confirmation runs out, in seconds since the Unix epoch (`Clock.now`'s unit); 0 otherwise. `Clock.remaining(confirm-end)` counts it down. |

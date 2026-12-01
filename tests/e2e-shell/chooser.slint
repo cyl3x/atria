@@ -131,7 +131,7 @@ export component Chooser inherits ShellWindow {
     // how many tiles the pointer is over: a tile's touch area is in front of the frame's
     property <int> hovered-tiles;
     property <bool> pointer-in-frame: root.hovered-tiles > 0 || hover.has-hover;
-    property <int> count: Outputs.heads.length + Toplevels.toplevels.length;
+    property <int> count: Outputs.outputs.length + Toplevels.toplevels.length;
     // a single row while the tiles fit in it
     property <int> columns: clamp(root.count, 1, 4);
     property <length> tile-width: 172pt;
@@ -184,8 +184,8 @@ export component Chooser inherits ShellWindow {
 
     function choose(index: int) {
         if !armed.armed || index < 0 || index >= root.count { return; }
-        let outputs = Outputs.heads.length;
-        root.answer(index < outputs ? "Monitor: " + Outputs.heads[index].id : "Window: " + Toplevels.toplevels[index - outputs].id);
+        let outputs = Outputs.outputs.length;
+        root.answer(index < outputs ? "Monitor: " + Outputs.outputs[index].id : "Window: " + Toplevels.toplevels[index - outputs].id);
     }
 
     // moves the selection with the keyboard and scrolls it into view; a hovered tile never scrolls
@@ -244,7 +244,7 @@ export component Chooser inherits ShellWindow {
                         width: root.columns * root.tile-width;
                         content-width: self.width;
                         content-height: root.rows * root.tile-height;
-                        for output[index] in Outputs.heads: Tile {
+                        for output[index] in Outputs.outputs: Tile {
                             x: Math.mod(index, root.columns) * root.tile-width;
                             y: floor(index / root.columns) * root.tile-height;
                             width: root.tile-width;
@@ -262,7 +262,7 @@ export component Chooser inherits ShellWindow {
                             chosen => { root.choose(index); }
                         }
                         for window[window-index] in Toplevels.toplevels: Tile {
-                            property <int> index: Outputs.heads.length + window-index;
+                            property <int> index: Outputs.outputs.length + window-index;
                             x: Math.mod(self.index, root.columns) * root.tile-width;
                             y: floor(self.index / root.columns) * root.tile-height;
                             width: root.tile-width;

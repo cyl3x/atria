@@ -15,7 +15,7 @@
 //! |---|---|
 //! | windows | `Toplevels.toplevels` is read, or a window is the target of a preview or still |
 //! | workspaces | `Workspaces.workspaces` is read |
-//! | outputs | `Outputs.heads` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
+//! | outputs | `Outputs.outputs` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
 //! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |
 //! | gamma | `Gamma.outputs` is read, a tint is set, or a `GammaLease` is placed |
@@ -122,6 +122,6 @@ pub use view::capture::{CaptureImages, CaptureView};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
 pub use view::gamma::{GammaLease, GammaView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};
-pub use view::outputs::{OutputHead, OutputMode, OutputsView};
+pub use view::outputs::{Output, OutputMode, OutputsView};
 pub use view::toplevels::ToplevelsView;
 pub use view::workspaces::WorkspacesView;

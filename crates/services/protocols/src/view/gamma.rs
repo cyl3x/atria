@@ -11,7 +11,7 @@ use crate::state::OutputId;
 #[derive(Debug, Clone, PartialEq, Shape)]
 #[shape(name = "GammaOutput")]
 pub struct GammaOutputRow {
-    /// The output's name, such as `DP-1`; the same as `OutputHead.id`.
+    /// The output's name, such as `DP-1`; the same as `Output.id`.
     pub id: String,
     /// Whether the shell holds the output's gamma with a tint on it. False for an output without
     /// a tint, and for one that another client took.

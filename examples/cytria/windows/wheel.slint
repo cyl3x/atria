@@ -6,7 +6,7 @@ import { Logic, Lists, Screen, Surface, PointerInput, Layer, Shell } from "@atri
 import { Compositor } from "@atria/compositor.slint";
 import { NotificationUrgency, Notifications } from "@atria/notifications.slint";
 import { Exec } from "@atria/exec.slint";
-import { Pad, PadButton, PadDesktop, PadKey, PadLayout, PadKeysToShell, PadPointer } from "@atria/pad.slint";
+import { Pad, PadButton, PadDesktop, PadKey, PadGrab, PadLayout, PadKeysToShell, PadPointer } from "@atria/pad.slint";
 import { Caption, Glyph, Label } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
@@ -16,11 +16,13 @@ import { Keyboards, Menus, State } from "../state.slint";
 import { Motion } from "../style.slint";
 
 // desktop mode lasts while its pointer is placed; its D-pad, cross and circle go to the shell
-// while the wheel, a dropdown or a menu is open. A Logic window, as a hidden window's reads
+// while the wheel, a dropdown or a menu is open. The controllers are grabbed while something modal
+// shows, so a game doesn't get the presses too. A Logic window, as a hidden window's reads
 // don't count and the wheel's hides.
 export component PadKeys inherits Logic {
     if State.pad-desktop: PadPointer { }
     if Pad.wheel-open || State.panel != "" || State.menu != "": PadKeysToShell { }
+    if Pad.wheel-open || State.typing || Pad.desktop == PadDesktop.on || State.panel != "" || State.keyboard-shown: PadGrab { }
 }
 
 // a controller button as a round cap, and what it does
@@ -72,8 +74,6 @@ export component PadWheel inherits ThemedWindow {
     // this window handled the pick of the desktop slice, so it tells if desktop mode fails
     property <bool> asked-desktop;
 
-    // the controllers are grabbed while modal, so a game doesn't get the presses too
-    property <bool> modal: Pad.wheel-open || State.typing || Pad.desktop == PadDesktop.on || State.panel != "" || State.keyboard-shown;
     property <bool> to-shell: Pad.wheel-open || State.panel != "" || State.menu != "";
     property <bool> wheel-open: Pad.wheel-open;
     property <PadDesktop> desktop: Pad.desktop;
@@ -138,7 +138,6 @@ export component PadWheel inherits ThemedWindow {
         if !root.mapped && !root.open { root.shown = false; }
     }
 
-    changed modal => { Pad.set-grabbed(root.modal); }
     changed controllers => {
         if root.controllers == 0 && State.pad-desktop { State.pad-desktop = false; }
     }
