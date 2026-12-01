@@ -3520,3 +3520,23 @@ async fn quiet_waits_for_a_blocking_job_the_service_started_by_itself() {
     })
     .await;
 }
+
+struct Listed(std::collections::VecDeque<u32>);
+
+impl futures_core::Stream for Listed {
+    type Item = u32;
+
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<u32>> {
+        Poll::Ready(self.0.pop_front())
+    }
+}
+
+#[test]
+fn a_streamed_stream_yields_its_items_and_ends_when_it_does() {
+    let mut cx = Context::from_waker(std::task::Waker::noop());
+    let mut streamed = Streamed(Listed([1, 2].into()));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(Some(1)));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(Some(2)));
+    assert_eq!(streamed.poll_next(&mut cx), Poll::Ready(None));
+    const { assert!(<Streamed<Listed> as PollNext>::CLOSED_ENDS) };
+}

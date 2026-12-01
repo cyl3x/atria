@@ -61,7 +61,7 @@ pub use requests::{Asked, Asker, Incoming, NoAnswer, RequestIds, Requests};
 pub use retry::{RetryWhen, WatchError};
 pub use service::{Global, Reason, Service, Surface};
 pub use tasks::ActorRef;
-pub use work::{AddedEvery, AddedEveryWith, PollNext, ProcessEvent, Work};
+pub use work::{AddedEvery, AddedEveryWith, PollNext, ProcessEvent, Streamed, Work};
 
 use crate::Recover;
 use crate::definition::Failed;

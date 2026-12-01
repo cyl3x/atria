@@ -10,6 +10,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 
+use futures_core::Stream;
 use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 use tokio::task::{JoinError, JoinSet};
@@ -100,6 +101,27 @@ impl<C: PollNext> PollNext for Option<C> {
             Some(source) => source.poll_next(cx),
             None => Poll::Pending,
         }
+    }
+}
+
+/// A [`futures_core::Stream`] as a [`PollNext`] field, for a type that isn't ours to implement it
+/// on: a zbus signal stream, or one a shell author makes. A finished stream ends the run, as a
+/// channel does.
+///
+/// ```ignore
+/// struct Changes { signals: Streamed<SettingChangedStream> }
+///
+/// work.events("changes", |s| &mut s.signals, Self::changed);
+/// ```
+#[derive(Debug)]
+pub struct Streamed<S>(pub S);
+
+impl<S: Stream + Unpin> PollNext for Streamed<S> {
+    type Item = S::Item;
+    const CLOSED_ENDS: bool = true;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<S::Item>> {
+        Stream::poll_next(Pin::new(&mut self.0), cx)
     }
 }
 

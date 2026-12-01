@@ -452,6 +452,7 @@ name = "atria-core"
 version = "0.1.0"
 dependencies = [
  "atria-macros",
+ "futures-core",
  "inotify",
  "nucleo-matcher",
  "proptest",
