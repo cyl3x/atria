@@ -17,21 +17,17 @@
 //!   one (500 ms, doubling up to 30 s).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use atria_core::actor::{Ctx, DemandOf, ProcessEvent, Work};
 use atria_core::definition::service;
-use atria_core::{
-    EntryChange, FileEvent, FileWatch, FileWatchError, Process, Recover, Recovery, WatchId,
-};
+use atria_core::{EntryChange, FileEvent, FileWatch, FileWatchError, Process, Recover, Recovery};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::{debug, warn};
 
-use crate::source::{COMMAND_TIMEOUT, Failure, Spec, file_path, place, read_file};
-use crate::user_dirs;
+use crate::source::{COMMAND_TIMEOUT, Failure, Spec, Watched, file_path, place, read_file};
 use crate::view::{Output, Refresh, SourceFailureReason, SourceOutput, SourcesState, SourcesView};
 
 /// Why a followed command's item starts it again.
@@ -69,13 +65,6 @@ struct Row {
     watch: Option<Watched>,
 }
 
-/// A file's watch, which a source places before its first read.
-#[derive(Debug)]
-struct Watched {
-    watch: FileWatch,
-    id: WatchId,
-}
-
 /// What a read gave: the source, which read it, and what it found, `None` when it was ended.
 type Read = (Spec, u64, Option<Result<String, Failure>>);
 
@@ -90,9 +79,6 @@ pub struct Sources {
     reads: u64,
     /// The home directory, `$HOME`; empty when it isn't set.
     home: String,
-    /// `user-dirs.dirs`, and its watch while a counting window reads the folders.
-    user_dirs_file: PathBuf,
-    user_dirs_watch: Option<Watched>,
 }
 
 #[service(
@@ -102,12 +88,9 @@ pub struct Sources {
 )]
 impl Sources {
     fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Error> {
-        ctx.publish(SourcesState::default());
-        let home = std::env::var("HOME").unwrap_or_default();
-        let config_home = std::env::var("XDG_CONFIG_HOME").ok();
+        ctx.publish(SourcesState);
         Ok(Self {
-            user_dirs_file: user_dirs::file_in(&home, config_home.as_deref()),
-            home,
+            home: std::env::var("HOME").unwrap_or_default(),
             ..Self::default()
         })
     }
@@ -117,16 +100,6 @@ impl Sources {
     /// and a retry timer waits for the earliest failed read.
     fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.reads(SourcesView::USER_DIRS) {
-            work.held("user-dirs", Self::user_dirs_begin, Self::user_dirs_end);
-        }
-        if self.user_dirs_watch.is_some() {
-            work.source(
-                "user-dirs-watch",
-                Self::poll_user_dirs_watch,
-                Self::user_dirs_changed,
-            );
-        }
         if self.rows.values().any(|row| row.watch.is_some()) {
             work.source("files", Self::poll_watches, Self::watched);
         }
@@ -194,82 +167,6 @@ impl Sources {
         if spec.interval.0.is_zero() && !spec.follows() {
             self.read(spec, ctx);
         }
-    }
-
-    /// A counting window reads the folders: the file is watched, then read, so a change in
-    /// between isn't missed.
-    fn user_dirs_begin(&mut self, ctx: &mut Ctx<Self>) {
-        self.place_user_dirs_watch();
-        self.read_user_dirs(ctx);
-    }
-
-    /// No window reads the folders any more: the watch goes, the last value stays.
-    fn user_dirs_end(&mut self, _ctx: &mut Ctx<Self>) {
-        self.user_dirs_watch = None;
-    }
-
-    fn place_user_dirs_watch(&mut self) {
-        let (mut watch, earlier) = match self.user_dirs_watch.take() {
-            Some(Watched { watch, id }) => (watch, Some(id)),
-            None => match FileWatch::new() {
-                Ok(watch) => (watch, None),
-                Err(error) => {
-                    warn!(%error, "can't watch the user directories' file");
-                    return;
-                }
-            },
-        };
-        match place(&mut watch, &self.user_dirs_file, true, earlier) {
-            Ok(id) => self.user_dirs_watch = Some(Watched { watch, id }),
-            Err(error) => warn!(%error, "can't watch the user directories' file"),
-        }
-    }
-
-    fn poll_user_dirs_watch(
-        &mut self,
-        cx: &mut Context<'_>,
-    ) -> Poll<Result<FileEvent, FileWatchError>> {
-        match &mut self.user_dirs_watch {
-            Some(watched) => watched.watch.poll_event(cx),
-            None => Poll::Pending,
-        }
-    }
-
-    fn user_dirs_changed(&mut self, event: Result<FileEvent, FileWatchError>, ctx: &mut Ctx<Self>) {
-        match event {
-            Ok(FileEvent::Entry {
-                change: EntryChange::Changed,
-                ..
-            }) => {}
-            Ok(_) => self.place_user_dirs_watch(),
-            Err(error) => {
-                warn!(%error, "the user directories' file isn't watched any more");
-                self.user_dirs_watch = None;
-            }
-        }
-        self.read_user_dirs(ctx);
-    }
-
-    /// Reads the file on the blocking pool; a file that isn't there gives the defaults.
-    fn read_user_dirs(&mut self, ctx: &mut Ctx<Self>) {
-        let file = self.user_dirs_file.clone();
-        ctx.spawn(
-            async move {
-                atria_core::spawn_blocking(move || read_file(&file).unwrap_or_default())
-                    .await
-                    .unwrap_or_default()
-            },
-            Self::user_dirs_read,
-        );
-    }
-
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "a handler takes the result of its call"
-    )]
-    fn user_dirs_read(&mut self, text: String, ctx: &mut Ctx<Self>) {
-        let dirs = user_dirs::parse(&text, &self.home);
-        ctx.update(|state| state.user_dirs = dirs);
     }
 
     /// No counting window asks about the source any more: its read, watch and value go.
@@ -714,47 +611,6 @@ mod tests {
             vec!["files".to_owned()]
         );
         sources.end(&watched, &mut ctx);
-        assert_eq!(
-            sources.work_for(&asking(&[])).described(),
-            Vec::<String>::new()
-        );
-    }
-
-    #[tokio::test]
-    async fn the_user_dirs_are_read_and_followed_while_a_window_reads_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("user-dirs.dirs");
-        fs::write(&file, "XDG_PICTURES_DIR=\"$HOME/Bilder\"\n").unwrap();
-        let (mut sources, mut ctx) = started().await;
-        sources.home = "/home/ann".to_owned();
-        sources.user_dirs_file = file.clone();
-        let reading = Demand::default().read(SourcesView::USER_DIRS);
-        assert_eq!(
-            sources.work_for(&asking(&[])).described(),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            sources.work_for(&reading).described(),
-            ["user-dirs[()](held, ())"]
-        );
-
-        sources.user_dirs_begin(&mut ctx);
-        Ctx::settle(&mut sources, &mut ctx).await.unwrap();
-        let dirs = ctx.published().user_dirs.clone();
-        assert_eq!(dirs.pictures, "/home/ann/Bilder");
-        assert_eq!(dirs.music, "/home/ann/Music");
-        assert_eq!(
-            sources.work_for(&reading).described(),
-            ["user-dirs[()](held, ())", "user-dirs-watch"]
-        );
-
-        fs::write(&file, "XDG_PICTURES_DIR=\"$HOME/Fotos\"\n").unwrap();
-        let event = std::future::poll_fn(|cx| sources.poll_user_dirs_watch(cx)).await;
-        sources.user_dirs_changed(event, &mut ctx);
-        Ctx::settle(&mut sources, &mut ctx).await.unwrap();
-        assert_eq!(ctx.published().user_dirs.pictures, "/home/ann/Fotos");
-
-        sources.user_dirs_end(&mut ctx);
         assert_eq!(
             sources.work_for(&asking(&[])).described(),
             Vec::<String>::new()
