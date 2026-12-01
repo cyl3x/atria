@@ -17,8 +17,9 @@ pub struct PowerState {
     /// The power profile, from power-profiles-daemon or a daemon with its interface (tlp-pd,
     /// tuned-ppd).
     pub profiles: Option<Profiles>,
-    /// The lease on the power profile, while one is held (the `LeaseProfile` action); it ends by
-    /// restoring the profile it found, unless someone else changed the profile meanwhile.
+    /// The lease on the power profile, while one is held ([`LeaseProfile`](crate::LeaseProfile));
+    /// it ends by restoring the profile it found, unless someone else changed the profile
+    /// meanwhile.
     pub profile_lease: Option<Held>,
 }
 
@@ -270,8 +271,8 @@ pub struct Profiles {
     pub performance_degraded: Option<String>,
 }
 
-/// A power profile's name as the daemon has it, such as `balanced`, which actions set it by.
-/// Saved in the lease, so it serialises.
+/// A power profile's name as the daemon has it, such as `balanced`; actions name a profile by it.
+/// It serialises because the lease saves it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProfileName(pub String);
 
