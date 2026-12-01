@@ -6,7 +6,6 @@
 //! them. Nothing here can be absent, so the global has no `available`.
 
 use std::path::{Path, PathBuf};
-use std::task::{Context, Poll};
 
 use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::definition::{Project, View};
@@ -136,7 +135,11 @@ impl Service for User {
             work.hold("dirs", Self::dirs_begin, Self::dirs_end);
         }
         if self.dirs_watch.is_some() {
-            work.poll("dirs-watch", Self::poll_dirs_watch, Self::dirs_changed);
+            work.events(
+                "dirs-watch",
+                |user| &mut user.dirs_watch,
+                Self::dirs_changed,
+            );
         }
         work
     }
@@ -169,13 +172,6 @@ impl User {
         match place(&mut watch, &self.dirs_file, true, earlier) {
             Ok(id) => self.dirs_watch = Some(Watched { watch, id }),
             Err(error) => warn!(%error, "can't watch the user directories' file"),
-        }
-    }
-
-    fn poll_dirs_watch(&mut self, cx: &mut Context<'_>) -> Poll<Result<FileEvent, FileWatchError>> {
-        match &mut self.dirs_watch {
-            Some(watched) => watched.watch.poll_event(cx),
-            None => Poll::Pending,
         }
     }
 
@@ -271,6 +267,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
+    use atria_core::actor::PollNext;
     use atria_core::definition::{Service as _, check_generated};
 
     use super::*;
@@ -382,7 +379,9 @@ mod tests {
         );
 
         fs::write(&file, "XDG_PICTURES_DIR=\"$HOME/Fotos\"\n").unwrap();
-        let event = std::future::poll_fn(|cx| user.poll_dirs_watch(cx)).await;
+        let event = std::future::poll_fn(|cx| user.dirs_watch.poll_next(cx))
+            .await
+            .unwrap();
         user.dirs_changed(event, &mut ctx);
         Ctx::settle(&mut user, &mut ctx).await.unwrap();
         assert_eq!(ctx.published().dirs.pictures, "/home/ann/Fotos");
