@@ -16,6 +16,7 @@ per asked path every 30 seconds while shown.
 
 | Name | Direction | Type | Description |
 |---|---|---|---|
+| `host-name` | `in` | `string` | The machine's name, as `hostname` prints it. Read when the service starts: a change while the shell runs shows after a restart. |
 | `has-cpu` | `in` | `bool` | Whether `cpu` is known: it is meaningful only while this is true. |
 | `cpu` | `in` | [`SystemCpu`](SystemCpu.md) | CPU usage; meaningful while `has-cpu`, one interval after it is first read.<br><br>Read every 2 s while a counting window reads it, or at the shortest interval a binding asks with `cpu-every(interval)`. |
 | `has-memory` | `in` | `bool` | Whether `memory` is known: it is meaningful only while this is true. |
@@ -53,6 +54,6 @@ per asked path every 30 seconds while shown.
 import { System } from "@atria/system.slint";
 ```
 
-Shown in `examples/features/system`, `examples/cytria`, `examples/noctria`, `examples/features/demand` and 1 more.
+Shown in `examples/features/system`, `examples/cytria`, `examples/noctria`, `examples/features/demand` and 2 more.
 
 How-to: [Ticking only while shown](../../how-to/timer-while-shown.md).

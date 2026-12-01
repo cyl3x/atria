@@ -19,6 +19,8 @@ use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::task::{Context, Poll, ready};
 
+use atria_core::actor::PollNext;
+
 use rustix::io::Errno;
 use rustix::net::netlink::{self, SocketAddrNetlink};
 use rustix::net::{AddressFamily, RecvFlags, SocketFlags, SocketType, bind, recv, socket_with};
@@ -104,6 +106,14 @@ impl Monitor {
     #[cfg(test)]
     pub(crate) async fn changed(&mut self) -> Result<(), Error> {
         poll_fn(|cx| self.poll_changed(cx)).await
+    }
+}
+
+impl PollNext for Monitor {
+    type Item = Result<(), Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_changed(cx).map(Some)
     }
 }
 

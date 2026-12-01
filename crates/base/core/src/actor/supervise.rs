@@ -22,8 +22,9 @@ use super::events::{EVENTS, EventQueue, Events};
 use super::handlers::{BoxedAction, Handlers};
 use super::mailbox::{Mailbox, Queue};
 use super::running::Running;
+use super::tasks::drive;
 use super::work::Due;
-use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf};
+use super::{Actor, DemandOf, LocalBoxFuture, SnapshotOf, WatchError};
 use crate::definition::{Attempts, Shared};
 use crate::metrics::{Counters, Registered, jobs_done, metered, timed};
 use crate::{Availability, Recover, Recovery, UnavailableReason, error_chain};
@@ -286,7 +287,7 @@ async fn supervise<S: Actor>(
                 }
             }
             match stop
-                .run_until_cancelled(caught(S::wait_for_backend(config, cause)))
+                .run_until_cancelled(caught(wait_for_backend::<S>(config, cause)))
                 .await
             {
                 None => return,
@@ -297,7 +298,7 @@ async fn supervise<S: Actor>(
                 Some(Ok(Err(watch_error))) => {
                     let delay = backoff.next_delay();
                     error!(
-                        error = error_chain(&watch_error),
+                        error = error_chain(&*watch_error),
                         restart_in = ?delay,
                         "can't watch for the backend"
                     );
@@ -353,7 +354,14 @@ async fn run<S: Actor>(
         Arc::clone(&inbox.attempts),
         inbox.epoch,
     );
-    let starting = caught(timed(counters, "start", S::start(config, &mut ctx)));
+    ctx.declare_events(handlers.events());
+    // `start` sees what the windows need now, and answers to what nobody asks are dropped
+    let needed = Arc::clone(&inbox.demand.borrow());
+    ctx.track(&needed);
+    // `start` may return a future without having run: its body is run inside the guards
+    let starting = caught(timed(counters, "start", async {
+        S::start(config, &mut ctx).await
+    }));
     let mut actor = match stop.run_until_cancelled(starting).await {
         None => return Ok(()),
         Some(Err(message)) => return Err(Failure::Panic(message)),
@@ -446,6 +454,8 @@ enum Event<S: Actor> {
     /// A call's task panicked.
     Panicked(Panic),
     Item(usize, Due),
+    /// A task woke, or a task's `with` waits.
+    Tasks,
 }
 
 /// Serves events until a stop (`Ok`) or a failure.
@@ -462,9 +472,10 @@ async fn serve<S: Actor>(
     loop {
         let event = next_event(actor, ctx, running, inbox, stop, counters, after_action).await;
         after_action = matches!(event, Event::Action(_));
+        let tasks_turn = matches!(event, Event::Tasks);
         let handled = match event {
             Event::Stop => return Ok(()),
-            Event::Demand => Some(Ok(())),
+            Event::Demand | Event::Tasks => Some(Ok(())),
             Event::Done(None) => continue,
             // the run fails as a handler's panic does, with the call's own payload
             Event::Panicked(payload) => resume_unwind(payload),
@@ -517,13 +528,21 @@ async fn serve<S: Actor>(
             // an action that returned and didn't keep its attempt ended it
             Some(Ok(())) => ctx.end_current(),
         }
+        // the tasks go before the flush, so that what they end shows after the state of the turn
+        let with_ran = drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
         if let Some(why) = ctx.take_ended() {
             return Err(Failure::Closed(why));
         }
+        // only a `with` changes the actor in a turn the tasks woke
+        if tasks_turn && !with_ran {
+            continue;
+        }
         reconcile(actor, ctx, running, &mut inbox.demand, stop, counters)
             .await
             .map_err(Failure::Error)?;
+        // the work's starts and stops change the state the tasks wait for
+        drive(actor, ctx).map_err(Failure::Error)?;
         ctx.flush(&inbox.demand);
     }
 }
@@ -542,7 +561,7 @@ async fn reconcile<S: Actor>(
         // shared, and the borrow let go: the UI thread's next demand mustn't wait for `work_for`
         let demand = Arc::clone(&demand.borrow_and_update());
         ctx.track(&demand);
-        let work = actor.work_for(&demand);
+        let work = actor.work_for_needs(ctx.needs());
         let ran = running.reconcile(work, actor, ctx, counters, stop).await;
         running.publish(counters);
         if !ran? || stop.is_cancelled() {
@@ -568,6 +587,8 @@ async fn next_event<S: Actor>(
     let mut stopped = pin!(stop.cancelled());
     let mut demanded = pin!(inbox.demand.changed());
     let out = ctx.calls.out();
+    let ctx_tasks = &ctx.tasks;
+    let tasks_out = ctx_tasks.out();
     let mut done = pin!(ctx.calls.next());
     let queue = &inbox.queue;
     // a finished future isn't polled again: a closed demand channel, or no call out
@@ -593,16 +614,34 @@ async fn next_event<S: Actor>(
                 None => calls_out = false,
             }
         }
+        if ctx_tasks.poll_ready(cx).is_ready() {
+            return Poll::Ready(Event::Tasks);
+        }
         if let Poll::Ready((index, due)) = running.poll(actor, cx) {
             return Poll::Ready(Event::Item(index, due));
         }
         if after_action && let Poll::Ready(action) = queue.poll_next(cx) {
             return Poll::Ready(Event::Action(action));
         }
-        queue.idle(look, |mark| out.after(mark) || counters.jobs_out(mark));
+        queue.idle(look, |mark| {
+            out.after(mark) || tasks_out.after(mark) || counters.jobs_out(mark)
+        });
         Poll::Pending
     })
     .await
+}
+
+/// What a run that ended as unavailable waits for before it starts again.
+async fn wait_for_backend<S: Actor>(
+    config: &S::Config,
+    cause: &S::Error,
+) -> Result<(), WatchError> {
+    match S::retry_when(config, cause).into_wait() {
+        Some(wait) => wait.await,
+        None => S::wait_for_backend(config, cause)
+            .await
+            .map_err(|error| Box::new(error) as WatchError),
+    }
 }
 
 /// Runs `future`, catching a panic in any of its polls as its message. The future is dropped

@@ -6,10 +6,11 @@
 //!   is generated from it.
 
 use std::convert::Infallible;
+use std::future::{Future, ready};
 
 use atria::{Shell, ShellBuilder};
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::{Action, Project, View, service};
+use atria_core::actor::{Ctx, Service, Surface};
+use atria_core::definition::{Action, Project, View};
 
 /// What the counter publishes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,19 +47,23 @@ pub struct Counter {
     count: u32,
 }
 
-#[service(state = CounterState, view = CounterView)]
-impl Counter {
-    fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+impl Service for Counter {
+    const NAME: &'static str = "counter";
+    type Config = ();
+    type State = CounterState;
+    type Error = Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface.global::<CounterView>().action(Self::bump);
+    }
+
+    fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> {
         ctx.publish(CounterState::default());
-        Ok(Self { count: 0 })
+        ready(Ok(Self { count: 0 }))
     }
+}
 
-    /// Nothing runs between actions: the count changes only when `bump` does.
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
-        Work::new()
-    }
-
-    #[action]
+impl Counter {
     fn bump(&mut self, _: Bump, ctx: &mut Ctx<Self>) {
         self.count = self.count.saturating_add(1);
         ctx.publish(CounterState { count: self.count });
@@ -75,7 +80,7 @@ pub fn builder() -> ShellBuilder {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::Actor as _;
+    use atria_core::actor::Needs;
     use atria_core::definition::{Service as _, check_generated};
     use atria_test_support::{Running, until};
     use tokio::task::LocalSet;
@@ -99,7 +104,7 @@ mod tests {
 
     #[test]
     fn the_counter_has_no_work() {
-        let work = Counter { count: 0 }.work_for(&DemandOf::<Counter>::default());
+        let work = Counter { count: 0 }.work(&Needs::default());
         assert_eq!(work.described(), Vec::<String>::new());
     }
 

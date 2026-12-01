@@ -1,8 +1,8 @@
-//! The `Sources` and `Exec` globals of the `@atria` library: values read from shell commands and
-//! files on the services runtime while a counting window asks for them, and commands run in the
-//! background. [`Sources`] reads one source for every distinct `Sources.output` call that a
+//! The `Sources`, `Exec` and `User` globals of the `@atria` library: values read from shell
+//! commands and files on the services runtime while a counting window asks for them, commands run
+//! in the background, and who runs the shell. [`Sources`] reads one source for every distinct `Sources.output` call that a
 //! counting window's binding makes, and answers it with its value, and its attempt says whether it
-//! runs; [`Exec`] starts programs.
+//! runs; [`Exec`] starts programs; [`User`] is the account and its folders.
 //!
 //! # Notes
 //!
@@ -13,9 +13,9 @@
 //!   yet is followed from the nearest directory that is. Only regular files are read: a named
 //!   pipe, a device and a directory are `not supported`, since reading one can wait for ever.
 //!   Files in `/proc` and `/sys` announce nothing and keep their interval.
-//! - **`Sources.user-dirs`** is read from `user-dirs.dirs` while a counting window reads it, with
-//!   a watch on the file's directory that exists only as long; `$HOME` is the only variable
-//!   expanded, and `$HOME` alone counts as not set.
+//! - **`User.dirs`** is read from `user-dirs.dirs` while a counting window reads it, with a watch
+//!   on the file's directory that exists only as long; `$HOME` is the only variable expanded, and
+//!   `$HOME` alone counts as not set. The rest of [`User`] is read once, when the service starts.
 //! - **`Exec.spawn`** starts `argv[0]` with the rest (no shell, a process group of its own) and
 //!   asks the user manager over zbus (`StartTransientUnit`,
 //!   `app-atria-<program>-<pid>.scope`) to move it into a scope (all of it is
@@ -32,6 +32,7 @@ mod exec;
 mod exec_result;
 mod service;
 mod source;
+mod user;
 mod user_dirs;
 mod view;
 
@@ -39,5 +40,6 @@ pub use exec::{Exec, ExecConfig, ExecState};
 pub use exec_result::{ExecFailureReason, ExecResult, Result as ExecResultAsk};
 pub use service::{Error, Sources};
 pub use source::{Input, Interval, Spec};
+pub use user::{User, UserConfig, UserState};
 pub use user_dirs::UserDirs;
 pub use view::{Output, Refresh, SourceFailureReason, SourceOutput, SourcesState, SourcesView};

@@ -1,6 +1,6 @@
-//! The messages the derives and `#[service]` give for input they refuse, one case per file in
-//! `tests/compile_fail/` with its expected output beside it. `TRYBUILD=overwrite` writes the
-//! expected output anew.
+//! The messages the derives and a service's `Surface` give for input they refuse, one case per
+//! file in `tests/compile_fail/` with its expected output beside it. `TRYBUILD=overwrite` writes
+//! the expected output anew.
 
 // so clippy's allowances for tests (clippy.toml) cover the helpers too
 #![cfg(test)]

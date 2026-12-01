@@ -4,6 +4,7 @@
 //! A protocol is bound when something demands it and torn down when nothing does; the connection
 //! stays.
 
+use atria_core::actor::PollNext;
 use atria_core::{EventCounter, event_counter};
 use std::collections::HashMap;
 use std::path::Path;
@@ -706,5 +707,13 @@ impl Dispatch<WlSeat, ()> for Client {
                 state.touch_changed();
             }
         }
+    }
+}
+
+impl PollNext for Wayland {
+    type Item = Result<(), Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_events(cx).map(Some)
     }
 }

@@ -127,7 +127,6 @@ mod tests {
         type Wants = ();
         type Query = ();
         type Answer = ();
-        type Lane = ();
         type Error = Broke;
 
         fn handlers(handlers: &mut Handlers<Self>) {

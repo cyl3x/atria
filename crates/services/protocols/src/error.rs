@@ -21,9 +21,6 @@ pub enum Error {
         #[source]
         source: Source,
     },
-    /// Waiting for the compositor's socket to appear failed.
-    #[error("watching for the compositor's socket")]
-    Watch(#[source] atria_core::FileWatchError),
     /// The connection to the compositor failed or the compositor broke the protocol.
     #[error("talking to the compositor")]
     Connection {
@@ -37,7 +34,7 @@ impl Recover for Error {
     fn recovery(&self) -> Recovery {
         match self {
             Self::NotConfigured | Self::Connect { .. } => Recovery::Unavailable,
-            Self::Connection { .. } | Self::Watch(_) => Recovery::Retry,
+            Self::Connection { .. } => Recovery::Retry,
         }
     }
 

@@ -1,12 +1,10 @@
 //! The [`Appearance`] service: the portal's colour scheme, and its changes.
 
-use std::pin::Pin;
-use std::task::Context;
-
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
-use atria_dbus::{Bus, Name, Owners, wait_any};
+use atria_core::actor::{Ctx, Needs, PollNext, RetryWhen, Service, Surface, Work};
+use atria_dbus::{Bus, Name, Owners, any_bus_name};
 use futures_core::Stream;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use tracing::debug;
 use zbus::names::OwnedUniqueName;
 use zbus::proxy::CacheProperties;
@@ -81,7 +79,8 @@ fn portal_error(source: zbus::Error) -> Error {
 /// - [`Error::Portal`], when the bus or the portal can't be asked or answers something that isn't
 ///   a colour scheme: [`Recovery::Unavailable`](atria_core::Recovery) where the portal isn't
 ///   there, [`Recovery::Retry`](atria_core::Recovery) otherwise;
-/// - [`Error::Watch`], when following the portal's name fails.
+/// - [`Error::Watch`], when following the portal's name fails:
+///   [`Recovery::Retry`](atria_core::Recovery).
 #[derive(Debug)]
 pub struct Appearance {
     settings: SettingsProxy<'static>,
@@ -90,12 +89,16 @@ pub struct Appearance {
     owner: Option<OwnedUniqueName>,
 }
 
-#[service(
-    state = ColorScheme,
-    view = AppearanceView,
-    name = "appearance"
-)]
-impl Appearance {
+impl Service for Appearance {
+    const NAME: &'static str = "appearance";
+    type Config = Backends;
+    type State = ColorScheme;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface.global::<AppearanceView>();
+    }
+
     async fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let bus = Bus::connect(&backends.session_bus)
             .await
@@ -126,16 +129,14 @@ impl Appearance {
     }
 
     /// The portal's signal and its owner, always: they are what keeps the scheme right.
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, _needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
+        work.events(
             "changes",
-            |appearance: &mut Self, cx: &mut Context<'_>| {
-                Pin::new(&mut appearance.changes).poll_next(cx)
-            },
+            |appearance| &mut appearance.changes,
             Self::changed,
         )
-        .stream(
+        .events(
             "owners",
             |appearance| &mut appearance.owners,
             Self::owner_moved,
@@ -143,10 +144,17 @@ impl Appearance {
         work
     }
 
-    async fn wait_for_backend(backends: &Backends, _cause: &Error) -> Result<(), Error> {
-        wait_any(&backends.session_bus, &[Name::Exact(NAME)])
-            .await
-            .map_err(|source| Error::Watch(source.into()))
+    fn retry_when(backends: &Backends, _cause: &Error) -> RetryWhen {
+        any_bus_name(&backends.session_bus, &[Name::Exact(NAME)])
+    }
+}
+
+/// `None` is the stream ended, which the handler takes as an item.
+impl PollNext for SettingChangedStream {
+    type Item = Option<SettingChanged>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Stream::poll_next(Pin::new(self), cx).map(Some)
     }
 }
 
@@ -201,7 +209,7 @@ impl Appearance {
 mod tests {
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Needs;
     use atria_core::definition::{Service as _, check_generated};
     use atria_test_support::PrivateBus;
 
@@ -259,7 +267,7 @@ mod tests {
             let (_portal, appearance, ctx) = started(&bus, 1).await;
             assert_eq!(*ctx.published(), ColorScheme::PreferDark);
             assert_eq!(
-                appearance.work_for(&Demand::default()).described(),
+                appearance.work(&Needs::default()).described(),
                 ["changes", "owners"]
             );
         }

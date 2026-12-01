@@ -165,7 +165,7 @@ export component PadWheel inherits ThemedWindow {
         let slice = Settings.wheel[root.selected];
         Pad.close-wheel();
         if slice.kind == WheelKind.exec && slice.navigate {
-            Exec.spawn(["sh", "-c", slice.target]);
+            Exec.shell(slice.target);
             // in desktop mode the keys reach whatever has the focus anyway
             if Pad.desktop != PadDesktop.on {
                 State.typing-desktop = true;
@@ -199,7 +199,7 @@ export component PadWheel inherits ThemedWindow {
             let focused = Lists.find-compositor-window(Compositor.windows, [Lists.equals("focused", "true")]);
             if focused >= 0 { Compositor.close(Compositor.windows[focused].id); }
         } else if target != "" {
-            Exec.spawn(["sh", "-c", target]);
+            Exec.shell(target);
         }
     }
 
