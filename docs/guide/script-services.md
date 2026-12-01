@@ -38,9 +38,16 @@ The global can sit in any file of the config: the runtime reaches every `export 
 
 ## When it runs
 
-The program runs while a counting window reads one of the global's properties, queries one of its pure callbacks, or calls one of its callbacks ([counting windows](concepts.md#counting-windows)). Reads from a `Logic` window count, so a script global that must keep running is read there. When nothing counts, the program's whole process group is killed, and it starts again from zero when something does. A change of `script` restarts it, and an empty `script` is not running. `script` and `script-interval` themselves are no reads.
+The program runs while a counting window reads one of the global's properties or queries one of its pure callbacks ([counting windows](concepts.md#counting-windows)). Reads from a `Logic` window count, so a script global that must keep running is read there. When nothing counts, the program's whole process group is killed, and it starts again from zero when something does.
 
-`script-interval`, an `out property <duration>`, runs the program once at each multiple of the interval on the wall clock and on every call, instead of keeping it running. While nothing reads or asks its global it has no timer, and runs only for a call it is sent. A periodic program also runs at the fastest rate any window asks of a property, when that is faster than the interval.
+A call to one of its other callbacks starts the program when nothing runs it, and the program gets the call. It then stops when nothing counts and the call has taken effect:
+
+- **An interval program** stops once the run the call started has ended and its output is applied. Calls in a burst are all delivered, in order, by the runs that follow.
+- **A followed program** stops 30 s after the last call, or when it exits by itself, whichever comes first. Any line it printed before or after the call is no sign of an answer, so a slow answer still arrives.
+
+A call while the program runs for a read or a query is sent to it as it is, and changes nothing about when it stops. A call to a program that cannot start waits for it as any call to an unavailable service does, and is dropped when it doesn't. A change of `script` restarts it, and an empty `script` is not running. `script` and `script-interval` themselves are no reads.
+
+`script-interval`, an `out property <duration>`, runs the program once at each multiple of the interval on the wall clock and on every call, instead of keeping it running. While nothing reads or queries its global it has no timer, and runs only for a call it is sent. A periodic program also runs at the fastest rate any window asks of a property, when that is faster than the interval.
 
 ## Lines out
 
@@ -61,7 +68,7 @@ The runtime writes one JSON object per line to the program's stdin:
 - **`reads`** holds every property a counting window reads. The value is the shortest interval in milliseconds that a window asks of it with `<property>-every(interval)`, or `null` when it is only read. A program computes what is read and skips what is not, so a costly value is computed only while someone reads it.
 - **A rate query** `<property>-every(interval)` is declared as `pure callback <property>-every(interval: duration) -> T` for a property `<property>` of type `T` that the program fills. The runtime answers it with the property's current value at once, and the interval reaches the program in `reads`. A periodic program runs at the fastest interval asked.
 - **A query** is a pure callback with a return value. The program answers whenever it can with `{"answer": 4, "value": "sunny"}`; the value is converted to the callback's return type as a property's is, so a struct is an object and a list is an array. Until the answer arrives, the query returns the default of its type, and a struct with a `pending: bool` field has it set. An ask that leaves the live set (the binding changed its arguments, the window hid) is forgotten with its answer, and a program that starts or restarts is asked every live query again. The ids are the runtime's and are not reused within a run. The arguments of a query are kept while it is live: pass no secret.
-- **A call** while the program is not running is dropped.
+- **A call** is written as a line, after the `reads` line, to a program that runs; one that doesn't is started for it.
 - **With `script-interval`,** each run gets the `reads` line, every live query and the calls since the last run on stdin, which is then closed; a new query or a call runs the program at once.
 
 ## Availability

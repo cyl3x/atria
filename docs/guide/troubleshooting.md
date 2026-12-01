@@ -46,7 +46,7 @@ If the config compiles but behaves wrongly, look at what the [lints](lints.md) s
 
 - **A filter that finds nothing:** `Lists` conditions name fields as text (`Lists.equals("urgency", "critical")`), and a field the row does not have never matches ([`list-field-unknown`](lints.md#list-field-unknown)).
 - **A handler that never runs:** an event is a callback named `<global>-<event>` of a window; a misspelt name or other argument types are [`event-unknown`](lints.md#event-unknown) and [`event-signature`](lints.md#event-signature). A hidden window's `shown()` and `hidden()` are events too, and `atria msg call` does not list them.
-- **A script global that stays empty:** the log has one warning per skipped key or wrong value, and `atria check` reports a malformed `script` ([script services](script-services.md)). The program runs only while a counting window reads, queries or calls the global.
+- **A script global that stays empty:** the log has one warning per skipped key or wrong value, and `atria check` reports a malformed `script` ([script services](script-services.md)). The program runs while a counting window reads or queries the global, and for a call.
 
 ## A window that does not appear
 
