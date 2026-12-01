@@ -150,9 +150,10 @@ pub(crate) fn placement(shell: &Shell) -> Result<(), String> {
 ///
 /// # Errors
 ///
-/// When a window the crop names is not shown, an element it names is clipped by its window, the
-/// compositor's place for the window is unknown, or the crop lies outside the output. An element
-/// that is missing or ambiguous fails the test instead.
+/// When a window the crop names is not shown, its elements can't be listed or none of them shows,
+/// an element it names is clipped by its window, the compositor's place for the window is unknown,
+/// or the crop lies outside the output. An element that is missing or ambiguous fails the test
+/// instead.
 pub(crate) fn crop(
     shell: &Shell,
     crop: &Crop,
