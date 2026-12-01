@@ -967,6 +967,38 @@ mod tests {
         assert_eq!(config.runnable(&typed), Ok(()));
     }
 
+    /// The wait ends once a PAM file appears in a service directory, or the helper becomes
+    /// executable: each is a directory of its own here.
+    #[tokio::test]
+    async fn the_retry_waits_for_the_pam_file_and_the_helper() {
+        let dir = TempDir::new().unwrap();
+        let pam = dir.path().join("pam.d");
+        fs::create_dir(&pam).unwrap();
+        let config = config(&dir, false).with_service_dirs(vec![pam.clone()]);
+        let cause = Error::NotUsable {
+            reason: String::new(),
+        };
+        let waiting = || {
+            <Lock as Service>::retry_when(&config, &cause)
+                .into_wait()
+                .unwrap()
+        };
+        let patience = Duration::from_secs(5);
+        let unresolved = Duration::from_millis(300);
+
+        let mut wait = waiting();
+        assert!(tokio::time::timeout(unresolved, &mut wait).await.is_err());
+        fs::write(pam.join("password"), "").unwrap();
+        tokio::time::timeout(patience, wait).await.unwrap().unwrap();
+
+        let helper = dir.path().join("atria-lock-auth");
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
+        let mut wait = waiting();
+        assert!(tokio::time::timeout(unresolved, &mut wait).await.is_err());
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        tokio::time::timeout(patience, wait).await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn work_is_a_table_of_needs_and_state() {
         let dir = TempDir::new().unwrap();
