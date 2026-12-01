@@ -20,7 +20,8 @@ export component ClickArea inherits TouchArea {
     /// A click (press and release inside) with `button`: left, right or middle. A left click calls
     /// `clicked` too.
     callback clicked-with(button: PointerEventButton);
-    /// A button went down in the area (a second button pressed meanwhile is ignored): a key that acts when touched, not when lifted.
+    /// A button went down in the area (a second button pressed meanwhile is ignored): a key that
+    /// acts when touched, not when lifted.
     callback pressed-with(button: PointerEventButton);
     /// The press ended: the button was released, wherever the pointer is, or the system cancelled
     /// a touch. Every `pressed-with` is followed by one, so a key pressed there is never left down.
@@ -87,9 +88,9 @@ export component ClickArea inherits TouchArea {
 }
 
 /// Turns presses, drags, the wheel and accessible increments into a value from 0 to `maximum`
-/// (1 by default), without drawing anything and without assigning its own `value`, so `value` can stay bound to a service.
-/// What it contains is drawn beneath its input. Set `accessible-label` on it. It takes no keyboard
-/// focus: keys stay the config's.
+/// (1 by default), without drawing anything and without assigning its own `value`, so `value` can
+/// stay bound to a service. What it contains is drawn beneath its input. Set `accessible-label`
+/// on it. It takes no keyboard focus: keys stay the config's.
 ///
 /// It is a Rectangle around a TouchArea and not a TouchArea itself, because a TouchArea's own
 /// `moved` callback has no parameter and this one carries the value.

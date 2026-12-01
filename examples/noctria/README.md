@@ -88,7 +88,7 @@ The dock from the screen's edge, the launcher, the control center, then three pa
 
 ## Dependencies
 
-atria needs sway 1.11 or later ([install](../../docs/guide/install-other-distributions.md)). Each service says `not running` while its daemon is missing, and the shell carries on without that part.
+atria needs sway 1.11 or later ([install](../../docs/guide/install-other-distributions.md)). Each service says `not-running` while its daemon is missing, and the shell carries on without that part.
 
 - **Daemons:**
   - NetworkManager for Wi-Fi and the Network tab;
@@ -144,7 +144,7 @@ bindsym XF86MonBrightnessUp   exec brightnessctl set 5%+
 bindsym XF86MonBrightnessDown exec brightnessctl set 5%-
 ```
 
-`atria msg call osd KIND LEVEL MUTED MESSAGE` shows the OSD for a script's own value, and `atria msg call dmenu` is the launcher as a menu. `control-center` takes `home`, `media`, `audio`, `monitor`, `power`, `network`, `bluetooth`, `calendar` or `notifications`.
+`atria msg call osd KIND LEVEL MUTED MESSAGE` shows the OSD for a script's own value, and `atria msg call dmenu` is the launcher as a menu. `toggle-control-center` takes `home`, `media`, `audio`, `monitor`, `power`, `network`, `bluetooth`, `calendar` or `notifications`.
 
 The bar floats and reserves its space; thin borders and small gaps go well with it:
 

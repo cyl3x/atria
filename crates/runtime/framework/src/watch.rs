@@ -38,7 +38,8 @@ pub struct WatchPaths {
 /// What changed in one batch. A batch has at least one change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
-    /// A `.slint` file or a directory in the config directory, or the directory itself.
+    /// A `.slint` file or a directory in the config directory, the directory itself, or a
+    /// directory above it.
     pub config: bool,
     /// `settings.toml`, or a directory on its path.
     pub settings: bool,
