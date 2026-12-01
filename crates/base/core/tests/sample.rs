@@ -1127,7 +1127,7 @@ fn an_attempt_value_reads_its_failure_as_the_reason_says() {
 
 #[test]
 fn a_wait_is_written_with_its_unit() {
-    assert_eq!(Sample::WAIT, Duration::from_millis(1500));
+    assert_eq!(Sample::definition().wait, Duration::from_millis(1500));
 }
 
 #[test]
