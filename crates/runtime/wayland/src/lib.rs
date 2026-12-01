@@ -2,7 +2,7 @@
 //! a layer surface, or an `xdg_toplevel` when it asks, with its popups and input.
 //!
 //! Windows draw with Slint's software renderer into `wl_shm` buffers, which loads no GL driver,
-//! or with `ATRIA_RENDERER=gpu` with `FemtoVG` through one shared EGL context. The platform also
+//! or with [`Renderer::Gpu`] with `FemtoVG` through one shared EGL context. The platform also
 //! owns the session lock, the clipboard and drag and drop.
 //!
 //! It owns the Wayland connection and everything on it. It doesn't know what a window shows or
@@ -52,9 +52,7 @@ pub use keys::{KeyAction, KeyModifiers};
 pub use layer::{
     Anchor, Edge, ExclusiveZone, KeyboardInteractivity, Layer, LayerConfig, Margins, Rect,
 };
-pub use platform::{
-    Handle, KeyLocks, LockScreen, LockState, Output, WaylandPlatform, gpu_renderer_chosen,
-};
+pub use platform::{Handle, KeyLocks, LockScreen, LockState, Output, Renderer, WaylandPlatform};
 pub use presentation::Presentation;
 pub use strip::RevealStrip;
 pub use toplevel::{Decorations, ToplevelConfig};

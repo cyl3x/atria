@@ -1,12 +1,12 @@
 // Shows InputMethod: the text field of another application that wants input (its purpose and the
 // text around the cursor), two buttons that write text into it and four that send keys (Backspace,
 // the arrows, Return), as an on-screen keyboard would. Only where the shell is started allowing
-// it: `ATRIA_INPUT_METHOD=always` (or `touch` for a machine with a touch screen); otherwise
+// it: `--input-method always` (or `touch` for a machine with a touch screen); otherwise
 // `InputMethod.availability` is `not-configured`.
 //
-// Run: `ATRIA_INPUT_METHOD=always atria --config examples/features/input-method`. In the headless
+// Run: `atria --input-method always --config examples/features/input-method`. In the headless
 // session, which keeps it off your desktop (docs/testing.md): `headless -n demo fakes`, then
-// `headless -n demo spawn env ATRIA_INPUT_METHOD=always target/debug/atria --config
+// `headless -n demo spawn target/debug/atria --input-method always --config
 // examples/features/input-method`, and `headless -n demo shot out.png`.
 // Try: focus a GTK or Qt text field in another window, then click "hi", "back" and the keys.
 // Test hooks: the `accessible-id`s are what tests/e2e/input-method, a copy of this, is found by.

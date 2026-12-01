@@ -29,7 +29,9 @@ On sway, `bindsym … nop atria WORDS` hands `WORDS` to the shell without starti
 ## `atria`
 
 ```text
-Runs a shell config written in Slint, or sends a command to the running one
+Runs a shell config written in Slint, or sends a command to the running one.
+
+Commands under `msg` ask the running shell; the others work without one.
 
 Usage: atria [OPTIONS]
        atria <COMMAND>
@@ -49,11 +51,34 @@ Options:
       --hot
           Reload when the config or settings.toml changes on disk [default: off, reload with `atria msg reload`]
 
+      --renderer <RENDERER>
+          How the windows draw; `check` skips the lints of what the GPU renderer draws
+
+          Possible values:
+          - software: Slint's software renderer into `wl_shm` buffers
+          - gpu:      FemtoVG over EGL, software where EGL fails
+          
+          [env: ATRIA_RENDERER]
+          [default: software]
+
+      --input-method <METHOD>
+          Whether the `InputMethod` global may read and write the text fields of other applications
+
+          Possible values:
+          - off:    Never
+          - touch:  While the seat has a touch device
+          - always: Whenever a window needs it
+          
+          [env: ATRIA_INPUT_METHOD]
+          [default: off]
+
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 
   -V, --version
           Print version
+
+The log levels come from the environment variable RUST_LOG (default: info); see docs/guide/reference/environment.md.
 ```
 
 ### `atria msg`
@@ -409,8 +434,18 @@ Options:
       --deny-warnings
           Exit 1 when the config has lints (pitfalls that compile fine, printed as warnings on stderr), as when it has errors
 
+      --renderer <RENDERER>
+          How the windows draw; `check` skips the lints of what the GPU renderer draws
+
+          Possible values:
+          - software: Slint's software renderer into `wl_shm` buffers
+          - gpu:      FemtoVG over EGL, software where EGL fails
+          
+          [env: ATRIA_RENDERER]
+          [default: software]
+
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 
 Exit codes:
   0  no problems
@@ -429,8 +464,18 @@ Options:
       --config <DIR>
           The config: shell.slint and what it imports [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]
 
+      --renderer <RENDERER>
+          How the windows draw; `check` skips the lints of what the GPU renderer draws
+
+          Possible values:
+          - software: Slint's software renderer into `wl_shm` buffers
+          - gpu:      FemtoVG over EGL, software where EGL fails
+          
+          [env: ATRIA_RENDERER]
+          [default: software]
+
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ### `atria docs`
@@ -485,7 +530,7 @@ fallback pinentry, or refuses every request as cancelled.
 
 Options:
       --fallback PROGRAM  The pinentry to run when no shell shows requests
-                          [default: $ATRIA_PINENTRY_FALLBACK, or none]
+                          [env: ATRIA_PINENTRY_FALLBACK]
   -h, --help              Print this help
   -V, --version           Print the version
 

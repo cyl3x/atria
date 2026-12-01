@@ -6,11 +6,11 @@ The text field of another client that has the keyboard and wants text, on a comp
 `zwp_input_method_v2` and `zwp_virtual_keyboard_v1`, from the protocols service.
 
 It exists for an on-screen keyboard that types into other applications, and only where the user
-allowed that when starting the shell (`ATRIA_INPUT_METHOD`, `touch` or `always`; the default is
-off, and `availability` says `not-configured`). Only clients that enable text input are seen.
-The shell's own windows are typed into with `Keyboard`, not through this. Another input method
-on the seat (fcitx5) makes `availability` `in-use`, and a compositor without
-`zwp_input_method_v2` `not-supported`.
+allowed that when starting the shell (the input method `touch` or `always`; the default is off,
+and `availability` says `not-configured`). Only clients that enable text input are seen. The
+shell's own windows are typed into with `Keyboard`, not through this. Another input method on
+the seat (fcitx5) makes `availability` `in-use`, and a compositor without `zwp_input_method_v2`
+`not-supported`.
 
 `press` and `release` send keys that aren't text through a virtual keyboard that has the seat's
 own keymap, to whatever client has the keyboard, whether or not it has a text field `active`:
@@ -22,7 +22,7 @@ they need the same grant and an `InputMethodKeyboard`, and do nothing without th
 |---|---|---|---|
 | `available` | `in` | `bool` | Whether the input method works: the service reaches the compositor, the shell was started allowing it, the compositor has `zwp_input_method_v2` and no other input method holds the seat. `availability` says which of them is missing: `starting` until the compositor answered or while nothing places an `InputMethodKeyboard`, `not-configured`, `not-supported` or `in-use`. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
-| `waiting-for-touch` | `in` | `bool` | Whether the shell waits for a touch device before it takes the input method: it was started with `ATRIA_INPUT_METHOD=touch` and the seat has none. |
+| `waiting-for-touch` | `in` | `bool` | Whether the shell waits for a touch device before it takes the input method: it was started with the input method `touch` and the seat has none. |
 | `active` | `in` | `bool` | Whether a text field of another client has the keyboard and wants input. |
 | `purpose` | `in` | [`InputMethodPurpose`](InputMethodPurpose.md) | What the field wants to be filled with. |
 | `surrounding-text` | `in` | `string` | The text around the cursor. Empty for a password, a PIN and a field that hides its text. |

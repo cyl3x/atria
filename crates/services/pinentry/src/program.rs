@@ -34,7 +34,7 @@ fallback pinentry, or refuses every request as cancelled.
 
 Options:
       --fallback PROGRAM  The pinentry to run when no shell shows requests
-                          [default: $ATRIA_PINENTRY_FALLBACK, or none]
+                          [env: ATRIA_PINENTRY_FALLBACK]
   -h, --help              Print this help
   -V, --version           Print the version
 

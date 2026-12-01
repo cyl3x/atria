@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use atria::ShellBuilder;
+use atria::{Renderer, ShellBuilder};
 use atria_ipc::{self as ipc, Request, Response};
 
 /// What a compositor's socket gets to answer a version query.
@@ -34,7 +34,9 @@ struct Facts {
     /// The compositor the session's backend talks to and its version, when known.
     compositor: Option<(String, Option<String>)>,
     desktop: Option<String>,
-    renderer: Option<String>,
+    /// What this command resolved from `--renderer` and `ATRIA_RENDERER`: a running shell's own
+    /// choice isn't reachable over IPC.
+    renderer: &'static str,
     wayland_display_set: bool,
     /// The lines of `atria check` and the lints; the reason when nothing could be checked.
     config: Vec<String>,
@@ -51,8 +53,8 @@ struct Running {
     log: Result<Vec<String>, String>,
 }
 
-pub(crate) fn run(shell: ShellBuilder, config: Option<PathBuf>) -> ExitCode {
-    let facts = gather(shell, config);
+pub(crate) fn run(shell: ShellBuilder, config: Option<PathBuf>, renderer: Renderer) -> ExitCode {
+    let facts = gather(shell, config, renderer);
     let home = std::env::var("HOME").unwrap_or_default();
     crate::msg::print(
         std::io::stdout(),
@@ -61,7 +63,11 @@ pub(crate) fn run(shell: ShellBuilder, config: Option<PathBuf>) -> ExitCode {
     )
 }
 
-fn gather(shell: ShellBuilder, config: Option<PathBuf>) -> Facts {
+fn gather(shell: ShellBuilder, config: Option<PathBuf>, renderer: Renderer) -> Facts {
+    let renderer = match renderer {
+        Renderer::Software => "software",
+        Renderer::Gpu => "gpu",
+    };
     let config = match crate::check_cli::check(shell, config, false) {
         Ok((checked, lints)) => checked
             .lines
@@ -83,7 +89,7 @@ fn gather(shell: ShellBuilder, config: Option<PathBuf>) -> Facts {
             .and_then(|text| pretty_name(&text)),
         compositor: compositor(),
         desktop: var("XDG_CURRENT_DESKTOP"),
-        renderer: var("ATRIA_RENDERER"),
+        renderer,
         wayland_display_set: std::env::var_os("WAYLAND_DISPLAY").is_some(),
         config,
         shell: running(),
@@ -249,9 +255,9 @@ fn render(facts: &Facts) -> String {
     };
     let _infallible = write!(
         text,
-        "## Session\n\n- compositor: {compositor}\n- XDG_CURRENT_DESKTOP: {}\n- ATRIA_RENDERER: {}\n- WAYLAND_DISPLAY: {}\n\n",
+        "## Session\n\n- compositor: {compositor}\n- XDG_CURRENT_DESKTOP: {}\n- renderer (this command's, not a running shell's): {}\n- WAYLAND_DISPLAY: {}\n\n",
         facts.desktop.as_deref().unwrap_or("unset"),
-        facts.renderer.as_deref().unwrap_or("unset"),
+        facts.renderer,
         if facts.wayland_display_set {
             "set"
         } else {
@@ -330,7 +336,7 @@ mod tests {
             distribution: Some("NixOS 26.05".into()),
             compositor: Some(("sway".into(), Some("1.10.1".into()))),
             desktop: Some("sway".into()),
-            renderer: None,
+            renderer: "software",
             wayland_display_set: true,
             config: Vec::new(),
             shell: None,
@@ -367,7 +373,10 @@ mod tests {
         assert!(text.contains("- running shell: not running\n"), "{text}");
         assert!(text.contains("## Running shell\n\nnot running\n"), "{text}");
         assert!(text.contains("- compositor: sway 1.10.1\n"), "{text}");
-        assert!(text.contains("- ATRIA_RENDERER: unset\n"), "{text}");
+        assert!(
+            text.contains("- renderer (this command's, not a running shell's): software\n"),
+            "{text}"
+        );
         assert!(text.contains("- WAYLAND_DISPLAY: set\n"), "{text}");
         assert!(text.contains("`atria check`: no problems"), "{text}");
         assert!(text.ends_with(REVIEW), "{text}");

@@ -594,7 +594,7 @@ impl<'a> Linter<'a> {
                 &at,
                 TRANSFORM_NOT_DRAWN,
                 format!(
-                    "`{name}` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the element draws untransformed. With `ATRIA_RENDERER=gpu` it draws, and the check skips this lint"
+                    "`{name}` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint"
                 ),
                 Some(
                     "animate the size, the position or the opacity instead, or draw the shape with a `Path`"
@@ -616,9 +616,9 @@ impl<'a> Linter<'a> {
             self.report(
                 &at,
                 BACKDROP_BLUR_NOT_DRAWN,
-                "`backdrop-blur` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the rectangle draws without the blur. With `ATRIA_RENDERER=gpu` it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
+                "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
                 Some(
-                    "draw a translucent `background` without the blur, or set `ATRIA_RENDERER=gpu` and allow the lint where the blur is meant"
+                    "draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant"
                         .to_owned(),
                 ),
             );

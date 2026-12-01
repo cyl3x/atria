@@ -146,7 +146,7 @@ fn say(line: &str) {
 /// Runs the example with `args` as its command line, `--lock` and the others of the header.
 pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
-    let platform = WaylandPlatform::new()?;
+    let platform = WaylandPlatform::new(atria_wayland::Renderer::Software)?;
     let handle = platform.handle();
     slint::platform::set_platform(Box::new(platform))?;
 

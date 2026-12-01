@@ -319,13 +319,14 @@ impl Shared {
     }
 }
 
-/// Whether `ATRIA_RENDERER=gpu` asks for the GPU renderer; anything else draws in software.
-pub fn gpu_renderer_chosen() -> bool {
-    gpu_requested(std::env::var("ATRIA_RENDERER").ok().as_deref())
-}
-
-fn gpu_requested(value: Option<&str>) -> bool {
-    value == Some("gpu")
+/// How the windows draw.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Renderer {
+    /// Slint's software renderer into `wl_shm` buffers; no GL driver loads.
+    #[default]
+    Software,
+    /// FemtoVG over EGL, falling back to software where EGL fails.
+    Gpu,
 }
 
 /// The GPU context, or `None` to draw in software when none can be had: a driver without OpenGL
@@ -535,19 +536,19 @@ impl fmt::Debug for WaylandPlatform {
 
 impl WaylandPlatform {
     /// Connects to the compositor `WAYLAND_DISPLAY` names and binds its globals. Windows draw in
-    /// software unless `ATRIA_RENDERER=gpu` asks for the GPU renderer and EGL provides an OpenGL ES
-    /// 3 context with 8-bit RGBA and a stencil buffer.
+    /// software unless `renderer` is [`Renderer::Gpu`] and EGL provides an OpenGL ES 3
+    /// context with 8-bit RGBA and a stencil buffer.
     ///
     /// # Errors
     ///
     /// [`Error::Connect`] when there's no compositor to connect to, [`Error::Bind`] when it lacks
     /// `wl_compositor`, `wl_shm` or `wlr-layer-shell`, and [`Error::Globals`],
     /// [`Error::Roundtrip`] or [`Error::EventLoop`] when the setup fails.
-    pub fn new() -> Result<Self, Error> {
+    pub fn new(renderer: Renderer) -> Result<Self, Error> {
         let connection = Connection::connect_to_env().map_err(Error::Connect)?;
         let (globals, mut queue) =
             registry_queue_init::<State>(&connection).map_err(Error::Globals)?;
-        let egl = if gpu_renderer_chosen() {
+        let egl = if renderer == Renderer::Gpu {
             or_software(EglContext::new(&connection))
         } else {
             None
@@ -1384,7 +1385,7 @@ impl Handle {
         self.ours(window).is_ok_and(|ours| ours.has_keyboard())
     }
 
-    /// Whether `window` draws with the software renderer: `ATRIA_RENDERER=gpu` wasn't set, or the
+    /// Whether `window` draws with the software renderer: [`Renderer::Gpu`] wasn't chosen, or the
     /// GPU context was lost or couldn't be made. `false` when `window` doesn't belong
     /// to this platform.
     pub fn is_software_rendering(&self, window: &slint::Window) -> bool {
@@ -1458,15 +1459,6 @@ impl Handle {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_gpu_asks_for_the_gpu_renderer() {
-        assert!(!gpu_requested(None));
-        assert!(!gpu_requested(Some("software")));
-        assert!(gpu_requested(Some("gpu")));
-        assert!(!gpu_requested(Some("GPU")));
-        assert!(!gpu_requested(Some("")));
-    }
 
     #[test]
     fn no_gpu_context_at_startup_draws_in_software() {

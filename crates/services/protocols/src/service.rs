@@ -14,6 +14,7 @@
 //! through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use atria_core::ImageAnswer;
 
@@ -62,38 +63,40 @@ pub enum InputMethodPolicy {
     Always,
 }
 
-impl InputMethodPolicy {
-    /// The policy a value of `ATRIA_INPUT_METHOD` stands for: `touch` or `always`; anything else,
-    /// and no value, is off.
-    #[must_use]
-    pub fn parse(value: Option<&str>) -> Self {
-        match value {
-            Some("touch") => Self::Touch,
-            Some("always") => Self::Always,
-            _ => Self::Off,
-        }
-    }
-}
-
 /// Where the service finds the compositor and what it may do there, kept across restarts.
 #[derive(Debug, Clone)]
 pub struct ProtocolsConfig {
     socket: Option<PathBuf>,
-    input_method: InputMethodPolicy,
+    /// Shared by the copies, so a shell sets it after it registered the config.
+    input_method: Arc<Mutex<InputMethodPolicy>>,
 }
 
 impl ProtocolsConfig {
-    /// The machine's own: the compositor at [`compositor_socket`], and the input method as
-    /// `$ATRIA_INPUT_METHOD` allows. Without a display the service is unavailable, not
-    /// configured.
+    /// The machine's own: the compositor at [`compositor_socket`], and no input method. Without a
+    /// display the service is unavailable, not configured.
     #[must_use]
     pub fn system() -> Self {
         Self {
             socket: compositor_socket(),
-            input_method: InputMethodPolicy::parse(
-                std::env::var("ATRIA_INPUT_METHOD").ok().as_deref(),
-            ),
+            input_method: Arc::default(),
         }
+    }
+
+    /// Sets the input method policy of every copy of this config.
+    pub fn set_input_method(&self, policy: InputMethodPolicy) {
+        *self
+            .input_method
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = policy;
+    }
+
+    /// The input method policy.
+    #[must_use]
+    pub fn input_method(&self) -> InputMethodPolicy {
+        *self
+            .input_method
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// For the compositor listening on `socket`: for a shell that starts its own compositor and
@@ -102,7 +105,7 @@ impl ProtocolsConfig {
     pub fn new(socket: impl Into<PathBuf>, input_method: InputMethodPolicy) -> Self {
         Self {
             socket: Some(socket.into()),
-            input_method,
+            input_method: Arc::new(Mutex::new(input_method)),
         }
     }
 }
@@ -269,7 +272,7 @@ impl Service for Protocols {
         let socket = config.socket.as_ref().ok_or(Error::NotConfigured)?;
         let wayland = Wayland::connect(socket).await?;
         let support = wayland.support();
-        let mut updates = Updates::resting(config.input_method);
+        let mut updates = Updates::resting(config.input_method());
         support.rest(&mut updates);
         let mut state = ProtocolsState::default();
         updates.into_state(&mut state);
@@ -278,7 +281,7 @@ impl Service for Protocols {
         Ok(Self {
             wayland,
             support,
-            policy: config.input_method,
+            policy: config.input_method(),
             demand: Demand::default(),
             tints: GammaDemand::default(),
             still: StillRequest::default(),
@@ -1086,28 +1089,13 @@ mod tests {
         // the environment doesn't change under a running shell
         let unset = ProtocolsConfig {
             socket: None,
-            input_method: InputMethodPolicy::Off,
+            input_method: Arc::default(),
         };
         assert!(
             timeout(Duration::from_millis(300), wait_for(&unset))
                 .await
                 .is_err()
         );
-    }
-
-    #[test]
-    fn the_input_method_policy_is_what_the_environment_says() {
-        assert_eq!(
-            InputMethodPolicy::parse(Some("touch")),
-            InputMethodPolicy::Touch
-        );
-        assert_eq!(
-            InputMethodPolicy::parse(Some("always")),
-            InputMethodPolicy::Always
-        );
-        for other in [None, Some(""), Some("yes")] {
-            assert_eq!(InputMethodPolicy::parse(other), InputMethodPolicy::Off);
-        }
     }
 
     #[test]

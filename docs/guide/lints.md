@@ -181,25 +181,25 @@ Fix: ask the same interval everywhere, or move the faster read under the `if` th
 
 ### `transform-not-drawn`
 
-The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. `atria check` reads `ATRIA_RENDERER` as the shell does and skips this lint when it is `gpu`. Otherwise the lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
+The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. `atria check --renderer gpu` (or `ATRIA_RENDERER=gpu`) skips this lint. Otherwise the lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
 
 ```
-warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the element draws untransformed. With `ATRIA_RENDERER=gpu` it draws, and the check skips this lint
+warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint
   help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
 ```
 
-Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform sets `ATRIA_RENDERER=gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
+Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform runs the shell and the check with `--renderer gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
 
 ### `backdrop-blur-not-drawn`
 
-The software renderer, the default, does not draw `backdrop-blur`: the rectangle draws without the blur. Only the GPU renderer does, and it blurs what the same window drew under the rectangle, never another window's content. `atria check` reads `ATRIA_RENDERER` as the shell does and skips this lint when it is `gpu`. Otherwise the lint reports every binding of `backdrop-blur`.
+The software renderer, the default, does not draw `backdrop-blur`: the rectangle draws without the blur. Only the GPU renderer does, and it blurs what the same window drew under the rectangle, never another window's content. `atria check --renderer gpu` (or `ATRIA_RENDERER=gpu`) skips this lint. Otherwise the lint reports every binding of `backdrop-blur`.
 
 ```
-warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software renderer this check assumes (`ATRIA_RENDERER` is not `gpu`): the rectangle draws without the blur. With `ATRIA_RENDERER=gpu` it blurs only what its own window drew under it, and the check skips this lint
-  help: draw a translucent `background` without the blur, or set `ATRIA_RENDERER=gpu` and allow the lint where the blur is meant
+warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint
+  help: draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant
 ```
 
-Fix: a translucent `background` alone, or `ATRIA_RENDERER=gpu` ([performance](performance.md#the-renderer)) with the lint allowed where the blur is meant.
+Fix: a translucent `background` alone, or `--renderer gpu` ([performance](performance.md#the-renderer)) with the lint allowed where the blur is meant.
 
 ## Bindings and lists
 

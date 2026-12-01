@@ -14,14 +14,183 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use atria::Shell;
+use atria::{InputMethodPolicy, Renderer, Shell};
 use atria_core::error_chain;
 use atria_ipc as ipc;
 use tracing::{error, info};
 
+/// What an option with a value from a fixed list took: the value, or the text that isn't on the
+/// list, kept so that only the command that uses the option refuses it. An empty value, as an
+/// empty variable is, is the default.
+#[derive(Clone, Debug)]
+enum Choice<T> {
+    Known(T),
+    Unknown(String),
+}
+
+#[derive(Clone)]
+struct Lenient<T: clap::ValueEnum + Clone + Send + Sync + 'static>(
+    clap::builder::EnumValueParser<T>,
+);
+
+impl<T: clap::ValueEnum + Clone + Send + Sync + Default + 'static> clap::builder::TypedValueParser
+    for Lenient<T>
+{
+    type Value = Choice<T>;
+
+    fn parse_ref(
+        &self,
+        command: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<Choice<T>, clap::Error> {
+        if value.is_empty() {
+            return Ok(Choice::Known(T::default()));
+        }
+        Ok(self.0.parse_ref(command, arg, value).map_or_else(
+            |_| Choice::Unknown(value.to_string_lossy().into_owned()),
+            Choice::Known,
+        ))
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        self.0.possible_values()
+    }
+}
+
+fn lenient<T: clap::ValueEnum + Clone + Send + Sync + 'static>() -> Lenient<T> {
+    Lenient(clap::builder::EnumValueParser::new())
+}
+
+/// The value of option `id` that `matches` hold for the command that uses it, or the refusal:
+/// naming the variable when the value came from the environment, else the flag.
+fn chosen<T: clap::ValueEnum + Clone>(
+    choice: &Choice<T>,
+    matches: &clap::ArgMatches,
+    id: &str,
+    variable: &str,
+) -> Result<T, String> {
+    let value = match choice {
+        Choice::Known(known) => return Ok(known.clone()),
+        Choice::Unknown(value) => value,
+    };
+    let names: Vec<String> = T::value_variants()
+        .iter()
+        .filter_map(clap::ValueEnum::to_possible_value)
+        .map(|possible| possible.get_name().to_owned())
+        .collect();
+    let from_env = scope(matches).value_source(id) == Some(clap::parser::ValueSource::EnvVariable);
+    Err(if from_env {
+        format!("{variable}={value} isn't one of {}", names.join(", "))
+    } else {
+        format!(
+            "invalid value '{value}' for '--{id}': one of {}",
+            names.join(", ")
+        )
+    })
+}
+
+/// The matches of the subcommand that runs, or the top level's own.
+fn scope(matches: &clap::ArgMatches) -> &clap::ArgMatches {
+    matches.subcommand().map_or(matches, |(_, sub)| sub)
+}
+
+/// How the windows draw.
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum RendererArg {
+    /// Slint's software renderer into `wl_shm` buffers
+    #[default]
+    Software,
+    /// FemtoVG over EGL, software where EGL fails
+    Gpu,
+}
+
+impl From<RendererArg> for Renderer {
+    fn from(arg: RendererArg) -> Self {
+        match arg {
+            RendererArg::Software => Self::Software,
+            RendererArg::Gpu => Self::Gpu,
+        }
+    }
+}
+
+/// Whether the shell may type into other clients' text fields.
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum InputMethodArg {
+    /// Never
+    #[default]
+    Off,
+    /// While the seat has a touch device
+    Touch,
+    /// Whenever a window needs it
+    Always,
+}
+
+impl From<InputMethodArg> for InputMethodPolicy {
+    fn from(arg: InputMethodArg) -> Self {
+        match arg {
+            InputMethodArg::Off => Self::Off,
+            InputMethodArg::Touch => Self::Touch,
+            InputMethodArg::Always => Self::Always,
+        }
+    }
+}
+
+/// The renderer, as `atria`, `check` and `report` take it.
+#[derive(Debug, clap::Args)]
+struct RendererOption {
+    #[arg(
+        id = "renderer",
+        long = "renderer",
+        value_name = "RENDERER",
+        value_parser = lenient::<RendererArg>(),
+        env = "ATRIA_RENDERER",
+        hide_env_values = true,
+        default_value = "software",
+        help = "How the windows draw; `check` skips the lints of what the GPU renderer draws"
+    )]
+    value: Choice<RendererArg>,
+}
+
+impl RendererOption {
+    fn get(&self, matches: &clap::ArgMatches) -> Result<Renderer, String> {
+        chosen(&self.value, matches, "renderer", "ATRIA_RENDERER").map(Into::into)
+    }
+}
+
+/// The input method policy, as `atria` takes it.
+#[derive(Debug, clap::Args)]
+struct InputMethodOption {
+    #[arg(
+        id = "input-method",
+        long = "input-method",
+        value_name = "METHOD",
+        value_parser = lenient::<InputMethodArg>(),
+        env = "ATRIA_INPUT_METHOD",
+        hide_env_values = true,
+        default_value = "off",
+        help = "Whether the `InputMethod` global may read and write the text fields of other applications"
+    )]
+    value: Choice<InputMethodArg>,
+}
+
+impl InputMethodOption {
+    fn get(&self, matches: &clap::ArgMatches) -> Result<InputMethodPolicy, String> {
+        chosen(&self.value, matches, "input-method", "ATRIA_INPUT_METHOD").map(Into::into)
+    }
+}
+
 /// Runs a shell config written in Slint, or sends a command to the running one.
+///
+/// Commands under `msg` ask the running shell; the others work without one.
 #[derive(Debug, clap::Parser)]
-#[command(version, args_conflicts_with_subcommands = true)]
+#[command(
+    version,
+    args_conflicts_with_subcommands = true,
+    after_help = "The log levels come from the environment variable RUST_LOG (default: info); see docs/guide/reference/environment.md."
+)]
 struct Args {
     #[arg(
         long,
@@ -36,6 +205,10 @@ struct Args {
                 [default: off, reload with `atria msg reload`]"
     )]
     hot: bool,
+    #[command(flatten)]
+    renderer: RendererOption,
+    #[command(flatten)]
+    input_method: InputMethodOption,
     #[command(subcommand)]
     action: Option<Action>,
 }
@@ -77,6 +250,8 @@ enum Action {
                     warnings on stderr), as when it has errors"
         )]
         deny_warnings: bool,
+        #[command(flatten)]
+        renderer: RendererOption,
     },
     /// Print the facts for a bug report as Markdown: versions, session, config check, the running
     /// shell's state and recent warnings. Review it before sharing.
@@ -88,6 +263,8 @@ enum Action {
                     [default: $XDG_CONFIG_HOME/atria, or ~/.config/atria]"
         )]
         config: Option<PathBuf>,
+        #[command(flatten)]
+        renderer: RendererOption,
     },
     /// Write the generated reference pages (the `@atria` library, the command line) as Markdown,
     /// or the library's `.slint` files for an editor
@@ -385,13 +562,26 @@ fn lists_what_is_missing(kind: clap::error::ErrorKind) -> bool {
     )
 }
 
+fn parse() -> Result<(Args, clap::ArgMatches), clap::Error> {
+    let matches = <Args as clap::CommandFactory>::command().try_get_matches()?;
+    let args = <Args as clap::FromArgMatches>::from_arg_matches(&matches)?;
+    Ok((args, matches))
+}
+
+/// Prints `message` as a usage error, exit code 2 as clap's are.
+fn usage_error(message: &str) -> ExitCode {
+    // a closed stderr has nobody left to tell
+    let _closed = writeln!(std::io::stderr(), "error: {message}");
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
     if let Some(code) = atria::run_helper() {
         return code;
     }
     let shell = Shell::builder();
-    let args = match <Args as clap::Parser>::try_parse() {
-        Ok(args) => args,
+    let (args, matches) = match parse() {
+        Ok(parsed) => parsed,
         // --help and --version arrive here too, printed on stdout with a success code
         Err(error) => {
             let code = u8::try_from(error.exit_code()).map_or(ExitCode::FAILURE, ExitCode::from);
@@ -411,8 +601,21 @@ fn main() -> ExitCode {
             config,
             stats,
             deny_warnings,
-        }) => return check_cli::run(shell, config, stats, deny_warnings),
-        Some(Action::Report { config }) => return report::run(shell, config),
+            renderer,
+        }) => {
+            let renderer = match renderer.get(&matches) {
+                Ok(renderer) => renderer,
+                Err(message) => return usage_error(&message),
+            };
+            return check_cli::run(shell.renderer(renderer), config, stats, deny_warnings);
+        }
+        Some(Action::Report { config, renderer }) => {
+            let renderer = match renderer.get(&matches) {
+                Ok(renderer) => renderer,
+                Err(message) => return usage_error(&message),
+            };
+            return report::run(shell.renderer(renderer), config, renderer);
+        }
         Some(Action::Docs {
             out,
             library,
@@ -454,7 +657,16 @@ fn main() -> ExitCode {
     }
     atria::logging::init();
     info!(version = env!("CARGO_PKG_VERSION"), "process start");
-    let ran = with_config(shell.hot_reload(args.hot), args.config).and_then(Shell::run);
+    let (renderer, input_method) =
+        match (args.renderer.get(&matches), args.input_method.get(&matches)) {
+            (Ok(renderer), Ok(input_method)) => (renderer, input_method),
+            (Err(message), _) | (_, Err(message)) => return usage_error(&message),
+        };
+    let shell = shell
+        .hot_reload(args.hot)
+        .renderer(renderer)
+        .input_method(input_method);
+    let ran = with_config(shell, args.config).and_then(Shell::run);
     match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

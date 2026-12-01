@@ -15,7 +15,8 @@ use atria_framework::{
     Changes, Settings, Surfaces, WatchPaths, Watcher, WindowKind, ipc as serving,
 };
 use atria_ipc as ipc;
-use atria_wayland::{Handle, LockState, WaylandPlatform};
+use atria_protocols::InputMethodPolicy;
+use atria_wayland::{Handle, LockState, Renderer, WaylandPlatform};
 use i_slint_core::properties::ChangeTracker;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::{debug, error, info, warn};
@@ -80,6 +81,9 @@ pub struct ShellBuilder {
     queue: UnboundedReceiver<Command>,
     /// The lock service's config, whose methods the settings give when the shell is built.
     lock: Option<atria_lock::LockConfig>,
+    /// The built-in protocols service's config, whose input method policy `input_method` sets.
+    protocols: Option<atria_protocols::ProtocolsConfig>,
+    renderer: Renderer,
 }
 
 impl ShellBuilder {
@@ -115,6 +119,14 @@ impl ShellBuilder {
             self.problem.get_or_insert(Error::Duplicate(problem));
         }
         self
+    }
+
+    /// Registers the protocols service, keeping its config for [`input_method`](Self::input_method).
+    #[must_use]
+    fn protocols(mut self) -> Self {
+        let config = atria_protocols::ProtocolsConfig::system();
+        self.protocols = Some(config.clone());
+        self.service::<atria_protocols::Protocols>(config)
     }
 
     /// Registers the lock service, whose methods come from the `atria.lock` table of `settings.toml`
@@ -228,6 +240,24 @@ impl ShellBuilder {
         self
     }
 
+    /// How the windows draw; software by default. [`Shell::lint`] follows it.
+    #[must_use]
+    pub fn renderer(mut self, renderer: Renderer) -> Self {
+        self.renderer = renderer;
+        self
+    }
+
+    /// Whether the shell may type into other clients' text fields; off by default. It sets the
+    /// policy of the built-in protocols service, whatever the order of calls; a config given to
+    /// [`replace`](Self::replace) keeps its own.
+    #[must_use]
+    pub fn input_method(self, policy: InputMethodPolicy) -> Self {
+        if let Some(protocols) = &self.protocols {
+            protocols.set_input_method(policy);
+        }
+        self
+    }
+
     /// The shell.
     ///
     /// # Errors
@@ -246,6 +276,7 @@ impl ShellBuilder {
                 started: self.started,
                 commands: self.commands,
                 queue: self.queue,
+                renderer: self.renderer,
             }),
         }
     }
@@ -261,6 +292,7 @@ pub struct Shell {
     started: Instant,
     commands: Commands,
     queue: UnboundedReceiver<Command>,
+    renderer: Renderer,
 }
 
 impl Shell {
@@ -300,7 +332,7 @@ impl Shell {
             .service::<atria_pinentry::Pinentry>(atria_pinentry::PinentryConfig::system(ui.clone()))
             .service::<atria_polkit::Polkit>(atria_polkit::PolkitConfig::system(ui.clone()))
             .service::<atria_power::Power>(atria_power::Backends::system())
-            .service::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::system())
+            .protocols()
             .service::<atria_session::Session>(atria_session::Backends::system())
             .service::<atria_shapes::Shapes>(())
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
@@ -328,6 +360,8 @@ impl Shell {
             commands,
             queue,
             lock: None,
+            protocols: None,
+            renderer: Renderer::default(),
         }
     }
 
@@ -376,7 +410,7 @@ impl Shell {
     ///
     /// [`Error::NoConfigDir`], when there's no directory to look at.
     pub fn lint(&self) -> Result<Vec<Lint>, Error> {
-        self.lint_for(atria_wayland::gpu_renderer_chosen())
+        self.lint_for(self.renderer == Renderer::Gpu)
     }
 
     /// [`lint`](Self::lint) for the GPU renderer or the software one.
@@ -454,9 +488,10 @@ fn run(shell: Shell) -> Result<(), Error> {
         started,
         commands,
         queue,
+        renderer,
         ..
     } = shell;
-    let platform = WaylandPlatform::new().map_err(Error::Platform)?;
+    let platform = WaylandPlatform::new(renderer).map_err(Error::Platform)?;
     let handle = platform.handle();
     slint::platform::set_platform(Box::new(platform)).map_err(Error::SetPlatform)?;
     let thread = ServicesThread::start().map_err(Error::ServicesThread)?;
@@ -1594,6 +1629,27 @@ impl Runtime {
 mod tests {
     use super::*;
     use std::assert_matches;
+
+    #[test]
+    fn the_input_method_policy_reaches_the_protocols_config_in_either_order() {
+        let policy = |builder: &ShellBuilder| builder.protocols.as_ref().unwrap().input_method();
+        let builder = Shell::builder();
+        assert_eq!(policy(&builder), InputMethodPolicy::Off);
+        let builder = builder.input_method(InputMethodPolicy::Touch);
+        assert_eq!(policy(&builder), InputMethodPolicy::Touch);
+        let socket = atria_protocols::ProtocolsConfig::new("sock", InputMethodPolicy::Always);
+        let replaced = builder
+            .replace::<atria_protocols::Protocols>(socket.clone())
+            .input_method(InputMethodPolicy::Off);
+        assert_eq!(policy(&replaced), InputMethodPolicy::Off);
+        assert_eq!(socket.input_method(), InputMethodPolicy::Always);
+        let early = Shell::builder()
+            .input_method(InputMethodPolicy::Always)
+            .replace::<atria_protocols::Protocols>(socket.clone());
+        assert_eq!(policy(&early), InputMethodPolicy::Always);
+        assert_eq!(socket.input_method(), InputMethodPolicy::Always);
+        assert!(early.build().is_ok());
+    }
 
     #[test]
     fn a_shell_doesnt_watch_the_config_unless_asked() {

@@ -55,6 +55,8 @@ Each step links the part of [writing a service](../../development/services.md) t
        .build()?;
    ```
 
+   The environment variables `ATRIA_RENDERER` and `ATRIA_INPUT_METHOD` are read by the `atria` binary only; your binary passes the choice to `ShellBuilder::renderer` and `ShellBuilder::input_method`.
+
 6. **Generate the Slint file.** `ui/counter.slint` is written from the Rust types and committed, and a test fails while it is out of date ([the generated file](../../development/services.md#the-generated-file)). A config imports it as `@atria/counter.slint`.
 7. **Use it in a config.** `atria check` accepts this fragment only in a binary that registers the service:
 
