@@ -13,12 +13,7 @@ use crate::view::needs_protocol;
 
 /// What the global shows of `state`.
 pub(crate) fn compositor_state(state: &ProtocolsState) -> CompositorState {
-    let focused_window_output = state
-        .toplevels
-        .toplevels
-        .iter()
-        .find(|toplevel| toplevel.activated)
-        .and_then(|toplevel| toplevel.output.as_deref());
+    let focused_window_output = state.toplevels.focused_output.as_deref();
     CompositorState {
         windows: state.toplevels.toplevels.iter().map(window).collect(),
         workspaces: state
@@ -174,6 +169,10 @@ mod tests {
             toplevels: Arc::new(ToplevelsState {
                 supported: Some(true),
                 identified: true,
+                focused_output: toplevels
+                    .iter()
+                    .find(|toplevel| toplevel.activated)
+                    .and_then(|toplevel| toplevel.output.clone()),
                 toplevels,
             }),
             workspaces: Arc::new(WorkspacesState {

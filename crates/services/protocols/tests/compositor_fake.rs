@@ -1881,7 +1881,8 @@ async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them
                 id: atria_protocols::ToplevelId("id-1".into()),
                 minimized: true,
             });
-            // a setter that follows one not yet served replaces it: the first is served before the second goes
+            // setters of one window that wait together in the mailbox are one: the last wins; so
+            // the first is served before the second goes
             fake.saw("wlr_handle.set_minimized").await;
             running.commands.send(Command::SetMinimized {
                 id: atria_protocols::ToplevelId("id-1".into()),
@@ -1952,7 +1953,8 @@ async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_t
                 state.workspaces_done();
             });
             let state = until(&mut running.states.compositor, |state| {
-                state.workspaces.len() == 2 && state.windows.iter().any(|window| window.focused)
+                state.workspaces.len() == 2
+                    && state.workspaces.iter().any(|workspace| workspace.focused)
             })
             .await;
             let [one, two] = state.workspaces.as_slice() else {
@@ -2000,6 +2002,38 @@ async fn a_window_action_with_no_reader_binds_the_windows_until_it_reaches_the_w
             fake.saw("wlr_handle.activate").await;
             // the windows are let go again
             fake.unbound(Proto::WlrToplevels).await;
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn actions_in_a_burst_with_no_reader_all_reach_the_window_in_order() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            let id = || atria_protocols::ToplevelId("id-1".into());
+            running.commands.send(Command::SetMinimized {
+                id: id(),
+                minimized: false,
+            });
+            running.commands.send(Command::Activate(id()));
+            fake.bound(Proto::WlrToplevels).await;
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[]);
+            });
+            fake.saw("wlr_handle.activate").await;
+            let requests: Vec<_> = fake
+                .seen()
+                .into_iter()
+                .filter(
+                    |seen| matches!(seen, Seen::Request(name) if name.starts_with("wlr_handle.") && *name != "wlr_handle.destroy"),
+                )
+                .collect();
+            assert_eq!(
+                requests,
+                ["wlr_handle.unset_minimized", "wlr_handle.activate"].map(Seen::Request)
+            );
             running.shutdown().await;
         })
         .await;
@@ -2067,6 +2101,8 @@ async fn windows_not_read_publish_nothing_for_a_title_and_only_the_focused_outpu
             .await;
             settle().await;
             running.snapshot.borrow_and_update();
+            // no row of the list is published for a window nobody reads
+            assert_eq!(running.states.toplevels.get().toplevels, []);
 
             // titles change, and nothing is published
             for title in ["a", "b", "c"] {

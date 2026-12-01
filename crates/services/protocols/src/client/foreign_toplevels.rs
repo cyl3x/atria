@@ -18,7 +18,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_m
     self, ZwlrForeignToplevelManagerV1,
 };
 
-use crate::state::{Toplevel, ToplevelId, ToplevelsState};
+use crate::state::{ToplevelId, ToplevelsState};
 use crate::toplevels::{self, Bound, Flags};
 
 #[derive(Default)]
@@ -39,30 +39,6 @@ impl LiveToplevels {
             wlr: self.manager.is_some(),
         }
     }
-}
-
-/// `windows` as they are when `listed`; else the focused window's output alone, which is all the
-/// workspaces need of them and which a change of title or application id leaves as it is.
-fn reduced_unless(listed: bool, windows: Vec<Toplevel>) -> Vec<Toplevel> {
-    if listed {
-        return windows;
-    }
-    windows
-        .into_iter()
-        .find(|window| window.activated)
-        .map(|window| Toplevel {
-            id: ToplevelId(String::new()),
-            app_id: String::new(),
-            title: String::new(),
-            output: window.output,
-            activated: true,
-            fullscreen: false,
-            maximized: false,
-            minimized: false,
-            controllable: false,
-        })
-        .into_iter()
-        .collect()
 }
 
 impl Client {
@@ -115,10 +91,15 @@ impl Client {
         let outputs = self.output_names();
         if let Some(live) = &self.toplevels {
             let bound = live.bound();
+            let toplevels = live.book.snapshot(bound, &outputs);
             self.updates.toplevels = Some(ToplevelsState {
                 supported: Some(bound.ext || bound.wlr),
                 identified: bound.ext,
-                toplevels: reduced_unless(live.listed, live.book.snapshot(bound, &outputs)),
+                focused_output: toplevels
+                    .iter()
+                    .find(|window| window.activated)
+                    .and_then(|window| window.output.clone()),
+                toplevels: if live.listed { toplevels } else { Vec::new() },
             });
         }
     }

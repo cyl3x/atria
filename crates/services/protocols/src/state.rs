@@ -56,6 +56,9 @@ pub struct ToplevelsState {
     /// Whether the ids are `ext-foreign-toplevel-list-v1` identifiers, which a capture takes: not
     /// where the compositor has only `wlr-foreign-toplevel-management`.
     pub identified: bool,
+    /// The output of the window that has the focus, which `Compositor.workspaces` needs; kept
+    /// beside the list, which is empty while no window reads it.
+    pub focused_output: Option<String>,
     /// The windows, most recently activated first. Windows never activated since the service
     /// began to watch them follow, in the order the compositor announced them.
     pub toplevels: Vec<Toplevel>,

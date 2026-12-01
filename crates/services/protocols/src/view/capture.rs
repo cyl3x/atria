@@ -372,6 +372,7 @@ mod tests {
             toplevels: std::sync::Arc::new(crate::ToplevelsState {
                 supported: Some(true),
                 identified,
+                focused_output: None,
                 toplevels: vec![window("b", "second"), window("a", "first")],
             }),
             ..ProtocolsState::default()

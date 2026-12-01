@@ -341,26 +341,27 @@ impl Wayland {
         self.client.command(command);
     }
 
-    /// Sends `command`; one for a window or a workspace whose protocol isn't bound waits for it
-    /// (`waits_for_windows`, `waits_for_workspaces`), up to [`HOLD`]. Whether it waits.
+    /// Sends `command` once its target is known, in the order the requests came: until then it
+    /// waits, up to [`HOLD`], and the protocol is bound for it (`waits_for_windows`,
+    /// `waits_for_workspaces`). Whether any request waits.
     pub(crate) fn act(&mut self, command: Command) -> bool {
-        if self.client.needs_binding(&command) {
-            self.client.waiting.push((command, Instant::now() + HOLD));
-            true
-        } else {
-            self.client.command(&command);
-            false
-        }
+        self.client.waiting.push((command, Instant::now() + HOLD));
+        self.run_waiting();
+        !self.client.waiting.is_empty()
     }
 
-    /// Sends the waiting requests whose target is known now, and drops those that waited out.
+    /// Sends the waiting requests whose target is known, in order, and drops those that waited
+    /// out; the first that still waits holds back the ones after it.
     pub(crate) fn run_waiting(&mut self) {
         let now = Instant::now();
-        for (command, due) in std::mem::take(&mut self.client.waiting) {
+        let mut waiting = std::mem::take(&mut self.client.waiting).into_iter();
+        while let Some((command, due)) = waiting.next() {
             if self.client.target_known(&command) {
                 self.client.command(&command);
             } else if now < due {
                 self.client.waiting.push((command, due));
+                self.client.waiting.extend(waiting);
+                return;
             } else {
                 tracing::debug!(?command, "dropped: no target by that id");
             }
@@ -667,18 +668,6 @@ impl Client {
     fn bind_seat(&mut self) {
         if self.seat.is_none() {
             self.seat = self.globals.bind(&self.qh, 1..=1, ()).ok();
-        }
-    }
-
-    /// Whether `command` acts through a protocol that isn't bound.
-    fn needs_binding(&self, command: &Command) -> bool {
-        match command {
-            Command::Activate(_)
-            | Command::Close(_)
-            | Command::SetMinimized { .. }
-            | Command::SetFullscreen { .. } => self.toplevels.is_none(),
-            Command::ActivateWorkspace(_) => self.workspaces.is_none(),
-            _ => false,
         }
     }
 
