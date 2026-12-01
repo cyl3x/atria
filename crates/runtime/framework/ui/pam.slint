@@ -1,0 +1,9 @@
+// What PAM says, for the services that relay it.
+
+/// Something a PAM module said that needs no answer.
+export struct PamNotice {
+    /// Whether it reports a problem, such as a locked account, rather than what to do next.
+    error: bool,
+    /// The message, in the language the module chose, such as `Place your finger on the reader`.
+    text: string,
+}

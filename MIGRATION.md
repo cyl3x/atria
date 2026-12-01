@@ -4,6 +4,23 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
+
+The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.
+
+```slint
+// fragment: before
+import { Lock, LockNotice } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+```slint
+// fragment: after
+import { PamNotice } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.

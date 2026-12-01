@@ -59,6 +59,4 @@ pub use service::{Backends, Lock, LockConfig};
 pub use state::{
     LockFailure, LockPhase, LockState, MessageKind, MethodState, MethodStatus, Notice, Prompt,
 };
-pub use view::{
-    Answer, Lock as LockAction, LockFailureReason, LockMethodView, LockNotice, LockView,
-};
+pub use view::{Answer, Lock as LockAction, LockFailureReason, LockMethodView, LockView};
