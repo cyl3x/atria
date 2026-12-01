@@ -484,9 +484,12 @@ impl Scripts {
     }
 }
 
-/// How long a followed program that answered a call must be silent before the call counts as
-/// answered: its lines for several calls come one after the other.
-const ANSWER_GAP: Duration = Duration::from_millis(250);
+/// Whether a followed program has gone, given the availability it shows now; `up` remembers that
+/// it was available.
+fn left(up: &mut bool, now: &Availability) -> bool {
+    *up |= *now == Availability::Available;
+    (*up && *now != Availability::Available) || matches!(now, Availability::Unavailable { .. })
+}
 
 /// One script global's program as the windows meet it.
 struct Binding {
@@ -965,8 +968,8 @@ impl Binding {
 
     /// Sends a call of the global to the program, which a call starts when no read or ask runs it.
     /// A program that runs for calls stops once the last one's effect has landed: an interval
-    /// program's run has ended, a followed program has printed after it and paused, or [`ACTION_BOUND`] has
-    /// passed. Arguments never reach the log.
+    /// program's run has ended, or a followed program has left by itself or [`ACTION_BOUND`] has
+    /// passed since the last call. Arguments never reach the log.
     fn call(&self, callback: &str, args: &[Value]) {
         let global = self.declaration.global;
         let args: Result<Vec<_>, _> = args
@@ -985,15 +988,12 @@ impl Binding {
                 self.show_availability();
             }
         }
-        let (quiet, snapshot, follows) = {
+        let (quiet, mut availability, follows) = {
             let state = self.state.borrow();
             let Some(running) = &state.running else {
                 debug!(global, callback, "call dropped: the script isn't running");
                 return;
             };
-            // marked before the call is sent: the program's answer may come before the hold's task runs
-            let mut snapshot = running.snapshot.clone();
-            snapshot.mark_unchanged();
             running.mailbox.act(Call {
                 name: callback.to_owned(),
                 args,
@@ -1003,29 +1003,21 @@ impl Binding {
             }
             (
                 running.mailbox.quiet(),
-                snapshot,
+                running.availability.clone(),
                 running.spec.interval.is_zero(),
             )
         };
         self.state.borrow_mut().kept += 1;
         let this = Weak::clone(&self.this);
         let task = async move {
-            let mut snapshot = snapshot;
             let landed = async {
                 if follows {
-                    // its process is out for as long as it runs, so the actor is never quiet: the
-                    // answer is the program's next lines, which end when it pauses
-                    if snapshot.changed().await.is_ok() {
-                        loop {
-                            let mut gap = pin!(After::new(ANSWER_GAP));
-                            tokio::select! {
-                                () = &mut gap => break,
-                                changed = snapshot.changed() => {
-                                    if changed.is_err() {
-                                        break;
-                                    }
-                                }
-                            }
+                    // its process is out for as long as it runs, so the actor is never quiet and
+                    // nothing says when it has answered: it stays for the bound, or leaves by itself
+                    let mut up = false;
+                    while availability.changed().await.is_ok() {
+                        if left(&mut up, &availability.borrow_and_update()) {
+                            return;
                         }
                     }
                 } else {
@@ -1035,10 +1027,11 @@ impl Binding {
             let mut deadline = pin!(After::new(ACTION_BOUND));
             tokio::select! {
                 () = landed => {}
-                () = &mut deadline => warn!(
-                    global,
-                    "a script's program didn't answer a call in time: it stops"
-                ),
+                () = &mut deadline => {
+                    if !follows {
+                        warn!(global, "a script's run didn't end in time: the program stops");
+                    }
+                }
             }
             if let Some(binding) = this.upgrade() {
                 binding.apply();

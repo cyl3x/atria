@@ -1095,4 +1095,19 @@ fn an_empty_first_line_delivers_too() {
     rig.services.release(hold);
     rig.pump("the program to stop", |_| !available(&panel));
 }
+
+#[test]
+fn a_followed_program_has_left_when_it_goes_unavailable_or_stops_being_available() {
+    use atria_core::{Availability, UnavailableReason};
+    let unavailable = Availability::Unavailable {
+        reason: UnavailableReason::Starting,
+        detail: String::new(),
+    };
+    let mut up = false;
+    assert!(!super::left(&mut up, &Availability::Starting));
+    assert!(!super::left(&mut up, &Availability::Available));
+    assert!(super::left(&mut up, &Availability::Starting), "restarted");
+    assert!(super::left(&mut false, &unavailable), "never came up");
+}
+
 use atria_core::runtime::ServicesThread;

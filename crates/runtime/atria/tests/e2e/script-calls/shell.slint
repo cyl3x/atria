@@ -2,7 +2,7 @@
 // window reads neither global. `Pulse` is an interval program and `Follow` a followed one; each
 // appends every line it gets to a file in `$HOME` and answers a call with the key `called`, which
 // the hidden `Probe` window shows once it is opened.
-// Test hooks: the `test-…` namespaces and the `accessible-id`s `pulse`, `follow`,
+// Test hooks: the `test-…` namespaces and the `accessible-id`s `pulse`, `follow`, `slow`,
 // `pulse-burst`, `follow-burst`, `pulse-answer` and `follow-answer`.
 
 import { LayerWindow } from "@atria/lib.slint";
@@ -20,6 +20,13 @@ export global Follow {
     in property <string> called;
     callback refresh();
     callback pick(int);
+}
+
+// prints its value at start, like many followed scripts, and answers a call after a second
+export global Slow {
+    out property <[string]> script: ["sh", "-c", "echo '{\"called\": \"start\"}'; while IFS= read -r line; do case \"$line\" in *'\"call\"'*) sleep 1; echo '{\"called\": \"slow\"}';; esac; done"];
+    in property <string> called;
+    callback refresh();
 }
 
 component Button inherits Rectangle {
@@ -43,6 +50,7 @@ export component Buttons inherits LayerWindow {
     HorizontalLayout {
         Button { hook: "pulse"; clicked => { Pulse.refresh(); } }
         Button { hook: "follow"; clicked => { Follow.refresh(); } }
+        Button { hook: "slow"; clicked => { Slow.refresh(); } }
         Button { hook: "pulse-burst"; clicked => { Pulse.pick(1); Pulse.pick(2); Pulse.pick(3); } }
         Button { hook: "follow-burst"; clicked => { Follow.pick(1); Follow.pick(2); Follow.pick(3); } }
     }
@@ -53,12 +61,20 @@ export component Probe inherits LayerWindow {
     starts-hidden: true;
     anchors: { bottom: true, left: true };
     width: 200px;
-    height: 20px;
+    height: 40px;
     background: #202020;
+    VerticalLayout {
     Text {
         text: "\{Pulse.called}\{Follow.called}";
         color: white;
         accessible-role: text;
         accessible-id: "called";
+    }
+    Text {
+        text: Slow.called;
+        color: white;
+        accessible-role: text;
+        accessible-id: "slow-called";
+    }
     }
 }

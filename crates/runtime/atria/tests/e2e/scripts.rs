@@ -184,8 +184,11 @@ fn a_call_to_a_script_global_nothing_reads_starts_its_program_and_it_stops_after
     );
 
     buttons.id("follow").click();
-    eventually("the call to start the followed program and stop it", || {
-        started(&shell, "Follow") == 1 && stopped(&shell, "Follow") == 1
+    eventually("the call to start the followed program", || {
+        started(&shell, "Follow") == 1
+    });
+    eventually("the call to reach the followed program", || {
+        lines(&shell, "follow.log").len() == 1
     });
     assert_eq!(
         lines(&shell, "follow.log"),
@@ -201,6 +204,20 @@ fn a_call_to_a_script_global_nothing_reads_starts_its_program_and_it_stops_after
     expect(probe.id("called")).to_have_text("pulsefollow");
 }
 
+/// A followed program that prints a line at start and answers a call a second later is still
+/// there for the answer.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_followed_program_started_for_a_call_stays_for_a_slow_answer() {
+    let shell = calls_shell();
+    shell.window("test-script-calls").id("slow").click();
+    wait(Duration::from_secs(3));
+    let probe = shell.window("test-script-probe");
+    shell.show("test-script-probe");
+    expect(&probe).to_be_shown();
+    expect(probe.id("slow-called")).to_have_text("slow");
+}
+
 /// Calls in one handler reach the program in order, and keep it until the last has landed.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -212,11 +229,10 @@ fn calls_in_a_burst_all_reach_a_program_started_for_them() {
         .into();
     buttons.id("pulse-burst").click();
     buttons.id("follow-burst").click();
-    eventually("the burst to reach both programs and stop them", || {
+    eventually("the burst to reach both programs", || {
         picks(&shell, "pulse.log").len() == 3
             && picks(&shell, "follow.log").len() == 3
             && stopped(&shell, "Pulse") == 1
-            && stopped(&shell, "Follow") == 1
     });
     for file in ["pulse.log", "follow.log"] {
         assert_eq!(picks(&shell, file), all, "{file}: {}", log(&shell));

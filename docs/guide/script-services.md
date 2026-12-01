@@ -43,7 +43,7 @@ The program runs while a counting window reads one of the global's properties or
 A call to one of its other callbacks starts the program when nothing runs it, and the program gets the call. It then stops when nothing counts and the call has taken effect:
 
 - **An interval program** stops once the run the call started has ended and its output is applied. Calls in a burst are all delivered, in order, by the runs that follow.
-- **A followed program** stops once it has printed a line after the call and then paused for 250 ms, or after 30 s. A followed program that never answers a call runs for those 30 s.
+- **A followed program** stops 30 s after the last call, or when it exits by itself, whichever comes first. Any line it printed before or after the call is no sign of an answer, so a slow answer still arrives.
 
 A call while the program runs for a read or a query is sent to it as it is, and changes nothing about when it stops. A call to a program that cannot start waits for it as any call to an unavailable service does, and is dropped when it doesn't. A change of `script` restarts it, and an empty `script` is not running. `script` and `script-interval` themselves are no reads.
 
