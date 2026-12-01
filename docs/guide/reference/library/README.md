@@ -211,7 +211,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`NetworkFailure`](NetworkFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`NetworkAttempt`](NetworkAttempt.md): How the latest call of an action on a target went.
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
-- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
+- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-request`.
 
 ## niri.slint
 

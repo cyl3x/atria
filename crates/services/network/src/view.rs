@@ -192,7 +192,7 @@ pub struct NetworkSecretRequest {
 ///
 /// A connection NetworkManager can't complete on its own (a saved Wi-Fi network whose password
 /// it doesn't hold, a wrong password, an 802.1X connection) asks the shell for its secrets: one
-/// entry in `secret-requests`, which `answer-secret-request` answers with a value per field and
+/// `secret-request`, which `answer-secret-request` answers with a value per field and
 /// `cancel-secret-request` cancels. The shell is NetworkManager's secret agent only while a
 /// `Logic` window places `NetworkSecretAgent {}`; without one NetworkManager fails such a
 /// connection at once, as it does without an agent. Secrets are asked every time: the shell keeps
@@ -230,11 +230,17 @@ pub struct NetworkView {
     /// service asks for a scan every 30 s.
     #[view(key = id, watched)]
     pub access_points: Vec<NetworkAccessPoint>,
-    /// The requests for secrets that wait for the user, oldest first; empty unless a `Logic`
-    /// window places `NetworkSecretAgent`. The `id`s stay while the request waits. Show the first
-    /// (or each) and answer it.
+    /// The oldest request for secrets that waits for the user; meaningful while
+    /// `has-secret-request`. Empty unless a `Logic` window places `NetworkSecretAgent`.
+    #[view(
+        activity = NetworkSecretAgent,
+        has_doc = "Whether a request for secrets waits: show the dialog."
+    )]
+    pub secret_request: Option<NetworkSecretRequest>,
+    /// The requests that wait behind `secret-request`, oldest first. The `id`s stay while a
+    /// request waits; one moves up when the shown one is answered or cancelled.
     #[view(key = id, activity = NetworkSecretAgent)]
-    pub secret_requests: Vec<NetworkSecretRequest>,
+    pub queued_secret_requests: Vec<NetworkSecretRequest>,
 }
 
 impl Project<NetworkState> for NetworkView {
@@ -250,7 +256,13 @@ impl Project<NetworkState> for NetworkView {
             active_connections: state.active.iter().map(active).collect(),
             saved_connections: state.connections.iter().map(saved).collect(),
             access_points: state.access_points.iter().map(access_point).collect(),
-            secret_requests: state.secret_requests.iter().map(secret_request).collect(),
+            secret_request: state.secret_requests.first().map(secret_request),
+            queued_secret_requests: state
+                .secret_requests
+                .iter()
+                .skip(1)
+                .map(secret_request)
+                .collect(),
         }
     }
 }
@@ -384,7 +396,7 @@ pub struct Traffic {
 }
 
 /// Makes the shell NetworkManager's secret agent while it exists: a connection that needs a
-/// secret NetworkManager doesn't hold shows in `Network.secret-requests`. Place it with the
+/// secret NetworkManager doesn't hold shows in `Network.secret-request`. Place it with the
 /// dialog that shows them.
 #[derive(Debug, Clone, Default, PartialEq, Activity)]
 #[activity(logic)]
@@ -630,7 +642,7 @@ mod tests {
     #[test]
     fn a_request_for_secrets_shows_its_connection_reason_and_fields() {
         let view = NetworkView::project(&state(), &());
-        let request = &view.secret_requests[0];
+        let request = view.secret_request.as_ref().unwrap();
         assert_eq!(request.id, "7");
         assert_eq!(
             (

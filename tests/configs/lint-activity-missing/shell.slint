@@ -1,4 +1,4 @@
-// The lint `activity-missing`: `Network.secret-requests` is filled only while a window places
+// The lint `activity-missing`: `Network.secret-request` is filled only while a window places
 // `NetworkSecretAgent`, and no window of this config does. The devices need no activity, and the
 // silenced read is fine.
 
@@ -7,8 +7,8 @@ import { Network } from "@atria/network.slint";
 
 export component Dialog inherits LayerWindow {
     starts-hidden: true;
-    shown-while: Network.secret-requests.length > 0;
+    shown-while: Network.has-secret-request;
     Text { text: Network.devices.length; }
     // atria: allow(activity-missing)
-    Text { text: Network.secret-requests.length; }
+    Text { text: Network.queued-secret-requests.length; }
 }

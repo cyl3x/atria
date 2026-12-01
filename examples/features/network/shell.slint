@@ -247,16 +247,16 @@ export component SecretsDialog inherits LayerWindow {
     layer: Layer.overlay;
     keyboard-focus: KeyboardFocus.exclusive;
     starts-hidden: true;
-    shown-while: Network.secret-requests.length > 0;
+    shown-while: Network.has-secret-request;
     forward-focus: first;
 
-    property <string> request-id: Network.secret-requests.length > 0 ? Network.secret-requests[0].id : "";
-    property <bool> two-fields: Network.secret-requests.length > 0 && Network.secret-requests[0].fields.length > 1;
+    property <string> request-id: Network.secret-request.id;
+    property <bool> two-fields: Network.has-secret-request && Network.secret-request.fields.length > 1;
     // Return answers only once the dialog has been on screen for a moment and the request is new
     armed := Armed { key: root.request-id; }
 
     function answer() {
-        if !armed.armed || Network.secret-requests.length == 0 { return; }
+        if !armed.armed || !Network.has-secret-request { return; }
         if root.two-fields {
             Network.answer-secret-request(root.request-id, [first.text, second.text]);
         } else {
@@ -280,7 +280,7 @@ export component SecretsDialog inherits LayerWindow {
             padding: 9pt;
             spacing: 6pt;
             Text {
-                text: Network.secret-requests.length > 0 ? Network.secret-requests[0].connection.name : "";
+                text: Network.secret-request.connection.name;
                 accessible-role: text;
                 accessible-id: "title";
                 color: Palette.foreground;
@@ -288,17 +288,17 @@ export component SecretsDialog inherits LayerWindow {
                 vertical-alignment: center;
             }
             Text {
-                text: Network.secret-requests.length == 0 ? ""
-                    : Network.secret-requests[0].reason == NetworkSecretReason.rejected ? @tr("Wrong password, try again")
+                text: !Network.has-secret-request ? ""
+                    : Network.secret-request.reason == NetworkSecretReason.rejected ? @tr("Wrong password, try again")
                     : @tr("A password is needed");
-                color: Network.secret-requests.length > 0 && Network.secret-requests[0].reason == NetworkSecretReason.rejected ? red : Palette.foreground.transparentize(0.4);
+                color: Network.has-secret-request && Network.secret-request.reason == NetworkSecretReason.rejected ? red : Palette.foreground.transparentize(0.4);
                 accessible-role: text;
                 accessible-id: "reason";
                 font-size: 7.5pt;
                 vertical-alignment: center;
             }
             Text {
-                text: Network.secret-requests.length > 0 ? Network.secret-requests[0].fields[0].label : "";
+                text: Network.secret-request.fields[0].label;
                 accessible-role: text;
                 accessible-id: "label";
                 color: Palette.foreground.transparentize(0.4);
@@ -339,7 +339,7 @@ export component SecretsDialog inherits LayerWindow {
                 visible: root.two-fields;
                 height: root.two-fields ? self.preferred-height : 0pt;
                 Text {
-                    text: root.two-fields ? Network.secret-requests[0].fields[1].label : "";
+                    text: root.two-fields ? Network.secret-request.fields[1].label : "";
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;

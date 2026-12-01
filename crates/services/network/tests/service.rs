@@ -1796,6 +1796,64 @@ async fn asking_again_for_a_setting_replaces_the_request_that_waits() {
 }
 
 #[tokio::test]
+async fn requests_are_shown_oldest_first_and_the_next_moves_up() {
+    local(async {
+        let bus = PrivateBus::start();
+        let dir = TempDir::new().unwrap();
+        let (fake, mut running) = with_the_agent(&bus, &dir).await;
+        let shown = |state: &NetworkState| {
+            let view =
+                <NetworkView as atria_core::definition::Project<NetworkState>>::project(state, &());
+            let queued: Vec<_> = view
+                .queued_secret_requests
+                .iter()
+                .map(|request| request.connection.name.clone())
+                .collect();
+            (
+                view.secret_request.map(|request| request.connection.name),
+                queued,
+            )
+        };
+
+        let home = fake.get_secrets("home", WIFI_SECURITY, &["psk"], ALLOW_INTERACTION);
+        until(&mut running.snapshot, |state| {
+            state.secret_requests.len() == 1
+        })
+        .await;
+        let work = fake.get_secrets("work", WIFI_SECURITY, &["psk"], ALLOW_INTERACTION);
+        let state = until(&mut running.snapshot, |state| {
+            state.secret_requests.len() == 2
+        })
+        .await;
+        assert_eq!(shown(&state), (Some("home".into()), vec!["work".into()]));
+
+        running.mailbox.act(answer(
+            state.secret_requests[0].id,
+            vec![Secret::from("one")],
+        ));
+        home.await.unwrap().unwrap();
+        let state = until(&mut running.snapshot, |state| {
+            state.secret_requests.len() == 1
+        })
+        .await;
+        assert_eq!(shown(&state), (Some("work".into()), Vec::new()));
+
+        running.mailbox.act(cancel(state.secret_requests[0].id));
+        assert_eq!(
+            refusal(work.await.unwrap()),
+            format!("{AGENT_ERROR}.UserCanceled")
+        );
+        let state = until(&mut running.snapshot, |state| {
+            state.secret_requests.is_empty()
+        })
+        .await;
+        assert_eq!(shown(&state), (None, Vec::new()));
+        running.shutdown().await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn only_networkmanager_may_call_the_agent() {
     local(async {
         let bus = PrivateBus::start();
