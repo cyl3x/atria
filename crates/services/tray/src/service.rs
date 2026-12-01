@@ -1,4 +1,4 @@
-//! The [`Tray`] service: hosts the StatusNotifierWatcher, or registers with the one that owns the
+//! The [`Tray`] service: hosts the `StatusNotifierWatcher`, or registers with the one that owns the
 //! name, and follows the items and their menus.
 //!
 //! **What holds the actor up:**
@@ -117,7 +117,7 @@ impl TrayConfig {
     }
 }
 
-/// Hosts the StatusNotifierWatcher, or joins the one that does, while a `Logic` window places
+/// Hosts the `StatusNotifierWatcher`, or joins the one that does, while a `Logic` window places
 /// [`TrayWatcher`], and follows the items and their menus.
 ///
 /// It connects to the bus and requests `org.kde.StatusNotifierWatcher`, queueing for it and
@@ -303,6 +303,7 @@ impl Service for Tray {
             .event::<MenuRequested>();
     }
 
+    #[expect(clippy::unused_async_trait_impl, reason = "nothing to await")]
     async fn start(config: &TrayConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let (requests_sender, requests) = mpsc::channel(REQUEST_QUEUE);
         ctx.publish(TrayState::default());
