@@ -2,8 +2,7 @@
 //! focus order, and focusing a window or switching a workspace by an id the shell knows, from
 //! niri's IPC socket.
 //!
-//! [`Niri`] is an actor on atria-core's runtime. It publishes one [`NiriState`], which two globals
-//! of the `@atria` library show: `Niri` ([`NiriView`]: the overview; `ui/niri.slint` is generated
+//! [`Niri`] publishes one [`NiriState`], which two globals of the `@atria` library show: `Niri` ([`NiriView`]: the overview; `ui/niri.slint` is generated
 //! from it) and `Compositor`, which holds the `atria-compositor` crate's plain data
 //! ([`CompositorState`](atria_compositor::CompositorState)); niri's JSON types stay private. The
 //! runtime registers it as the service of `Compositor` where the session is niri's, and with the
@@ -44,9 +43,8 @@
 //! - **Geometry:** a window's `x` and `y` are its position in the workspace view, relative to its
 //!   output, and `width` and `height` its tile's size. niri 26.04 gives a position only for
 //!   floating windows. A tiled one has its size, `x` and `y` 0 and `visible: false`, so that
-//!   geometry-based UI leaves it out instead of drawing it wrong; a niri that gives the position
-//!   (the tile's `tile_pos_in_workspace_view` is read whenever it is there) needs no change here.
-//!   The workspace's area is `0`, `0` and its output's logical size: niri doesn't expose the
+//!   geometry-based UI leaves it out instead of drawing it wrong; the position is read whenever
+//!   niri gives it (`tile_pos_in_workspace_view`). The workspace's area is `0`, `0` and its output's logical size: niri doesn't expose the
 //!   working area. `visible` is false too for a window on a workspace its output doesn't show.
 //!   `z` puts floating windows above tiled ones, each by focus with the latest on top. A
 //!   workspace's `windows` lists tiled windows by column and row, then floating ones by focus.
@@ -59,7 +57,7 @@
 //!   isn't listed does nothing (a debug line). `Activate` is `FocusWindow`, `ActivateWorkspace`
 //!   `FocusWorkspace`, `MoveToWorkspace` `MoveWindowToWorkspace` without following the window,
 //!   `SetFloating` `MoveWindowToFloating` or `MoveWindowToTiling`. The text of a request is built
-//!   from what niri reported. One a niri refuses is a `warn` line naming the request.
+//!   from what niri reported. A request niri refuses is a `warn` line naming it.
 //! - **Bindings:** a niri binding can only start a process: `Mod+Tab { spawn "atria" "msg" "call"
 //!   "switcher-next"; }`.
 //! - **`Niri.action`** sends `{"Action": …}` with the config's JSON, which must be one object (the
