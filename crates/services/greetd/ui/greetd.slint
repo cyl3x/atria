@@ -8,6 +8,8 @@
 
 import { ServiceAvailability } from "availability.slint";
 
+import { PamNotice } from "pam.slint";
+
 import { AttemptStatus } from "attempt.slint";
 
 /// Where the login stands. Whether greetd is working (checking an answer, starting the session, or
@@ -24,14 +26,6 @@ export enum GreetdPhase {
     authenticated,
     /// greetd starts the session once the greeter has exited, which the shell does by quitting.
     started,
-}
-
-/// Something PAM said during the login that needs no answer.
-export struct GreetdNotice {
-    /// Whether it reports a problem, such as a locked account, rather than what to do next.
-    error: bool,
-    /// The message.
-    text: string,
 }
 
 /// A user to log in as.
@@ -123,7 +117,7 @@ export global Greetd {
     in property <bool> prompt-secret;
     /// What PAM said during the login, oldest first: what a security key or a second factor asks
     /// for, or why an account is locked. Kept when the login fails.
-    in property <[GreetdNotice]> notices;
+    in property <[PamNotice]> notices;
     /// The users to choose from, by uid: accounts with a login shell and a uid from 1000 to 60000.
     in property <[GreetdUser]> users;
     /// The Wayland sessions to choose from, by name.

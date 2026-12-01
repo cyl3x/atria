@@ -23,7 +23,7 @@ use tracing::{debug, warn};
 
 use crate::history::{self, History};
 use crate::ipc::{Connection, Frame};
-use crate::reply::{self, Event, InputReply, Node, OutputReply, WindowChange, WorkspaceReply};
+use crate::reply::{self, Event, InputReply, Node, WindowChange, WorkspaceReply};
 use crate::state::{self, Snapshot, WindowId};
 use crate::view::{Refresh, Run, SwayState, SwayView, ZonesApplied, view};
 use crate::{Error, compositor};
@@ -268,7 +268,7 @@ impl Sway {
         let snapshot = self.replies.snapshot(&self.history);
         ctx.publish(SwayState {
             compositor: compositor::project(&snapshot, &self.replies.inputs, &self.registry),
-            sway: view(&snapshot, &self.replies.outputs, &self.replies.mode),
+            sway: view(&snapshot, &self.replies.mode),
         });
     }
 
@@ -457,7 +457,6 @@ struct After {
 struct Stale {
     tree: bool,
     workspaces: bool,
-    outputs: bool,
     mode: bool,
     inputs: bool,
     /// The replies already hold the change (a title taken from its event): publish, read nothing.
@@ -468,7 +467,6 @@ impl Stale {
     const NOTHING: Self = Self {
         tree: false,
         workspaces: false,
-        outputs: false,
         mode: false,
         inputs: false,
         republish: false,
@@ -489,12 +487,10 @@ impl Stale {
         tree: true,
         ..Self::NOTHING
     };
-    // a workspace or output event can move workspaces between outputs, change which one an output
-    // shows, and resize them
+    // a workspace or output event can move workspaces between outputs and resize them
     const LAYOUT: Self = Self {
         tree: true,
         workspaces: true,
-        outputs: true,
         ..Self::NOTHING
     };
 
@@ -510,7 +506,6 @@ impl Stale {
         Self {
             tree: self.tree || other.tree,
             workspaces: self.workspaces || other.workspaces,
-            outputs: self.outputs || other.outputs,
             mode: self.mode || other.mode,
             inputs: self.inputs || other.inputs,
             republish: self.republish || other.republish,
@@ -523,7 +518,6 @@ impl Stale {
 struct Replies {
     tree: Node,
     workspaces: Vec<WorkspaceReply>,
-    outputs: Vec<OutputReply>,
     mode: String,
     inputs: Vec<InputReply>,
 }
@@ -534,7 +528,6 @@ impl Replies {
         Ok(Self {
             tree: Node::default(),
             workspaces: requests.workspaces().await?,
-            outputs: requests.outputs().await?,
             mode: requests.binding_mode().await?,
             inputs: requests.inputs().await?,
         })
@@ -546,9 +539,6 @@ impl Replies {
         }
         if stale.workspaces {
             self.workspaces = requests.workspaces().await?;
-        }
-        if stale.outputs {
-            self.outputs = requests.outputs().await?;
         }
         if stale.mode {
             self.mode = requests.binding_mode().await?;
@@ -591,7 +581,6 @@ mod tests {
             replies: Replies {
                 tree,
                 workspaces: Vec::new(),
-                outputs: Vec::new(),
                 mode: String::new(),
                 inputs: Vec::new(),
             },

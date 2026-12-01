@@ -3,7 +3,7 @@
 //! config uses.
 
 use atria_core::Secret;
-use atria_core::definition::{Action, Activity, Project, Shape, View, failure_reason};
+use atria_core::definition::{Action, Activity, PamNotice, Project, Shape, View, failure_reason};
 
 use crate::{Phase, PolkitState, PromptKind};
 
@@ -37,15 +37,6 @@ pub enum PolkitFailureReason {
     /// The helper ended without a verdict, as `phase` `failed` says. `detail` is what it
     /// reported.
     Ended,
-}
-
-/// Something PAM said during the request that needs no answer.
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
-pub struct PolkitNotice {
-    /// Whether it reports a problem rather than what to do next.
-    pub error: bool,
-    /// The message, such as `Place your finger on the reader`.
-    pub text: String,
 }
 
 /// A user who may authenticate the request.
@@ -96,7 +87,7 @@ pub struct PolkitRequest {
     /// What PAM said during the request, oldest first: what a fingerprint reader or a security key
     /// asks for, or what went wrong. Empty again once an answer was sent, and after another
     /// identity is picked.
-    pub notices: Vec<PolkitNotice>,
+    pub notices: Vec<PamNotice>,
     /// How many answers PAM refused since this identity was chosen; 0 again after another
     /// identity is picked or the session was locked. The helper asks again after each refusal.
     ///
@@ -226,7 +217,7 @@ fn request_view(request: &crate::Request) -> PolkitRequest {
         notices: request
             .notices
             .iter()
-            .map(|notice| PolkitNotice {
+            .map(|notice| PamNotice {
                 error: notice.error,
                 text: notice.text.clone(),
             })
@@ -331,7 +322,7 @@ mod tests {
         assert_eq!(request.identity_id, "alice");
         assert_eq!(
             request.notices,
-            [PolkitNotice {
+            [PamNotice {
                 error: false,
                 text: "Place your finger".into(),
             }]

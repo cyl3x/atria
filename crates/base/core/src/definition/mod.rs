@@ -26,6 +26,7 @@ pub(crate) mod attempts;
 mod check;
 mod demand;
 mod kinds;
+mod pam;
 mod shape;
 mod slint;
 pub(crate) mod tables;
@@ -57,6 +58,7 @@ pub use kinds::{
     Activity, Argument, Callback, Context, Event, Function, FunctionOver, Join, ListDef, Needed,
     ParameterDef, Progress, Project, PropertyDef, PropertyId, Query, RateDef, ReadDef, View,
 };
+pub use pam::PamNotice;
 pub use shape::{Angle, Declarations, Length, Shape};
 pub use value::{ArgumentError, Value};
 

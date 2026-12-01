@@ -16,7 +16,7 @@
 //! |---|---|
 //! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for the windows to arrive (a target not in them is dropped then; 2 s at most) |
 //! | workspaces | `Compositor.workspaces` is read, or `activate-workspace` waits for its target |
-//! | outputs | `Outputs.heads` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
+//! | outputs | `Outputs.outputs` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
 //! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |
 //! | gamma | `Gamma.outputs` is read, a tint is set, or a `GammaLease` is placed |
@@ -126,4 +126,4 @@ pub use view::capture::{CaptureImages, CaptureView, CaptureWindow};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
 pub use view::gamma::{GammaLease, GammaView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};
-pub use view::outputs::{OutputHead, OutputMode, OutputsView};
+pub use view::outputs::{Output, OutputMode, OutputsView};

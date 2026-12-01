@@ -393,7 +393,7 @@ impl Wanting {
             (self.toplevels, CaptureView::WINDOWS),
             (self.workspaces, CompositorView::WORKSPACES),
             (self.compositor_windows, CompositorView::WINDOWS),
-            (self.outputs, OutputsView::HEADS),
+            (self.outputs, OutputsView::OUTPUTS),
             (self.clipboard, ClipboardView::SELECTION),
             (self.still, CaptureView::STILL),
             (self.gamma, GammaView::OUTPUTS),

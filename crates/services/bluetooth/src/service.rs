@@ -12,7 +12,8 @@
 //! - the agent's registration;
 //! - an action that names an object while nothing follows them, which reads the objects once.
 //!
-//! Ending discovery waits at most 500 ms for BlueZ.
+//! Ending discovery waits at most 500 ms for the starts still out, then at most 500 ms for each
+//! adapter's stop.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;

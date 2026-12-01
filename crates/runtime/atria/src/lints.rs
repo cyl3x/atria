@@ -2184,7 +2184,7 @@ mod tests {
             "import { LayerWindow, Logic } from \"@atria/lib.slint\";\n\
              import { Network, NetworkSecretAgent } from \"@atria/network.slint\";\n\
              export component Agents inherits Logic { NetworkSecretAgent { } }\n\
-             export component Dialog inherits LayerWindow { Text { text: Network.secret-requests.length; } }\n",
+             export component Dialog inherits LayerWindow { Text { text: Network.secret-request.id; } }\n",
         )
         .unwrap();
         assert_eq!(

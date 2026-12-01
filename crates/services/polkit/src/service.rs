@@ -163,7 +163,10 @@ enum Waited {
 /// - [`Error::NoHelper`], when no helper can be reached:
 ///   [`Recovery::Unavailable`](atria_core::Recovery), until one appears;
 /// - [`Error::AgentExists`], when the session has an agent already: the same, with the reason
-///   `in use`, checked again every 30 s.
+///   `in use`, checked again every 30 s;
+/// - [`Error::Session`] and [`Error::Register`], when logind or polkitd isn't on the bus:
+///   [`Recovery::Unavailable`](atria_core::Recovery) until both names have an owner, otherwise
+///   [`Recovery::Retry`](atria_core::Recovery), as every other error is.
 ///
 /// A polkitd that restarts ends every request and is registered with again.
 pub struct Polkit {

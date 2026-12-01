@@ -4,7 +4,7 @@
 
 | Compositor | `Compositor` | Window ids | Keys without a process | Its own global |
 |---|---|---|---|---|
-| sway | 1.11 and later; an earlier sway sends no identifier, so ids are `sway:<number>` and are not in `Capture.windows` | the `ext-foreign-toplevel-list` identifier, equal to `CaptureWindow.id` | `bindsym … nop atria …` | `Sway` (outputs, scratchpad, binding mode, `run`) |
+| sway | 1.11 and later; an earlier sway sends no identifier, so ids are `sway:<number>` and are not in `Capture.windows` | the `ext-foreign-toplevel-list` identifier, equal to `CaptureWindow.id` | `bindsym … nop atria …` | `Sway` (scratchpad, binding mode, `run`) |
 | Hyprland | **alpha:** 0.54 and later; an earlier version is `not-supported` | the same identifier (`stableId`) | the `event` dispatcher ([a key binding](how-to/key-binding.md)) | `Hyprland` (submap, special workspaces, `dispatch`) |
 | niri | **alpha:** 25.08 and later; an earlier version is `not-supported` | `niri:<number>`: niri's IPC has no identifier, so ids are not in `Capture.windows` | `spawn "atria" "msg" …` ([a key binding](how-to/key-binding.md)) | `Niri` (overview, `action`) |
 | any other | the protocols: windows from `ext-foreign-toplevel-list` and `wlr-foreign-toplevel-management`, workspaces from `ext-workspace`; no workspace of a window, no geometry, no keyboard layouts | the `ext-foreign-toplevel-list` identifier; `wlr-N`, made up and changing when the windows are bound again, where only `wlr-foreign-toplevel-management` lists windows | `atria msg call …` from the compositor's own binding | |

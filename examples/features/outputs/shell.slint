@@ -63,38 +63,38 @@ export component Panel inherits LayerWindow {
                 padding: 9pt;
                 spacing: 6pt;
                 Text {
-                    text: Outputs.available ? Outputs.heads.length + " outputs" : @tr("no output management");
+                    text: Outputs.available ? Outputs.outputs.length + " outputs" : @tr("no output management");
                     accessible-role: text;
                     accessible-label: "count";
                     color: Palette.foreground;
                     vertical-alignment: center;
                 }
-                for head in Outputs.heads: VerticalLayout {
+                for output in Outputs.outputs: VerticalLayout {
                     spacing: 6pt;
                     Text {
-                        text: head.id + (head.enabled ? "" : " (off)") + ": " + head.width + "x" + head.height
-                            + " at " + head.x + "," + head.y + ", scale " + head.scale
-                            + (head.has-current-mode-id ? ", mode " + head.current-mode-id : "")
-                            + (head.has-adaptive-sync ? (head.adaptive-sync ? ", vrr" : ", no vrr") : "");
+                        text: output.id + (output.enabled ? "" : " (off)") + ": " + output.width + "x" + output.height
+                            + " at " + output.x + "," + output.y + ", scale " + output.scale
+                            + (output.has-current-mode-id ? ", mode " + output.current-mode-id : "")
+                            + (output.has-adaptive-sync ? (output.adaptive-sync ? ", vrr" : ", no vrr") : "");
                         accessible-role: text;
-                        accessible-label: "output " + head.id;
+                        accessible-label: "output " + output.id;
                         color: Palette.foreground.transparentize(0.4);
                         font-size: 7.5pt;
                         vertical-alignment: center;
                     }
                     HorizontalLayout {
                         spacing: 6pt;
-                        Action { text: "scale 1 " + head.id; clicked => { Outputs.set-scale(head.id, 1); } }
-                        Action { text: "scale 1.5 " + head.id; clicked => { Outputs.set-scale(head.id, 1.5); } }
-                        Action { text: "scale 2 " + head.id; clicked => { Outputs.set-scale(head.id, 2); } }
-                        Action { text: "rotate " + head.id; clicked => { Outputs.set-transform(head.id, OutputTransform.rotated-90); } }
-                        Action { text: "unrotate " + head.id; clicked => { Outputs.set-transform(head.id, OutputTransform.normal); } }
-                        Action { text: "toggle " + head.id; clicked => { Outputs.set-enabled(head.id, !head.enabled); } }
-                        Action { text: "vrr " + head.id; clicked => { Outputs.set-adaptive-sync(head.id, !head.adaptive-sync); } }
+                        Action { text: "scale 1 " + output.id; clicked => { Outputs.set-scale(output.id, 1); } }
+                        Action { text: "scale 1.5 " + output.id; clicked => { Outputs.set-scale(output.id, 1.5); } }
+                        Action { text: "scale 2 " + output.id; clicked => { Outputs.set-scale(output.id, 2); } }
+                        Action { text: "rotate " + output.id; clicked => { Outputs.set-transform(output.id, OutputTransform.rotated-90); } }
+                        Action { text: "unrotate " + output.id; clicked => { Outputs.set-transform(output.id, OutputTransform.normal); } }
+                        Action { text: "toggle " + output.id; clicked => { Outputs.set-enabled(output.id, !output.enabled); } }
+                        Action { text: "vrr " + output.id; clicked => { Outputs.set-adaptive-sync(output.id, !output.adaptive-sync); } }
                     }
                     HorizontalLayout {
                         spacing: 6pt;
-                        for mode in head.modes: Action { text: "mode " + mode.id + " " + head.id; clicked => { Outputs.set-mode(head.id, mode.id); } }
+                        for mode in output.modes: Action { text: "mode " + mode.id + " " + output.id; clicked => { Outputs.set-mode(output.id, mode.id); } }
                     }
                 }
                 Text {

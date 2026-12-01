@@ -34,6 +34,21 @@ import { Compositor } from "@atria/compositor.slint";
 for window in Compositor.windows: Text { text: window.title; }
 ```
 
+### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
+
+`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
+
+```slint
+// fragment: before
+for head in Outputs.heads: Text { text: head.id; }
+```
+
+```slint
+// fragment: after
+for output in Outputs.outputs: Text { text: output.id; }
+```
+
+
 ### `AudioProfiles` became part of `Audio`
 
 `AudioProfiles` is gone, with its `audioprofiles.slint` file. The sound cards are `Audio.cards` and the switch is `Audio.set-profile(card-id, profile-id)`; the struct `AudioProfileCard` is `AudioCard`, and `AudioProfile` and its fields are unchanged. `AudioProfiles.available` and `availability` are `Audio`'s. The `Lists` callbacks of the card struct are `count-audio-card`, `filter-audio-card` and the like. Cards are still followed only while a window reads `Audio.cards`.

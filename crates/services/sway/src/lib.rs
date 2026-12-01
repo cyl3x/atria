@@ -1,8 +1,8 @@
-//! The sway service: outputs, workspaces, the windows in most-recently-used order, commands, and
+//! The sway service: workspaces, the windows in most-recently-used order, commands, and
 //! the keybindings meant for the shell, from sway's IPC socket.
 //!
 //! [`Sway`] publishes one [`SwayState`], which two globals of the `@atria` library show: `Sway`
-//! ([`SwayView`]: the outputs, the scratchpad and the binding mode; `ui/sway.slint` is generated
+//! ([`SwayView`]: the scratchpad and the binding mode; `ui/sway.slint` is generated
 //! from it) and `Compositor`, which holds the windows and workspaces (the shape of the
 //! `atria-compositor` crate), so a window's focus or title change wakes only that one. sway's reply
 //! types stay private: the state is plain data.
@@ -12,14 +12,14 @@
 //! - **IPC client:** the crate's own, on tokio: swayipc-async runs on async-io, which starts its
 //!   own reactor thread. The socket path is given in the config ([`SwayConfig::system`] reads
 //!   `$SWAYSOCK`), so tests can't reach the live sway.
-//! - **State** from `get_tree`, `get_workspaces`, `get_outputs`, `get_binding_state` and
+//! - **State** from `get_tree`, `get_workspaces`, `get_binding_state` and
 //!   `get_inputs`, published as one snapshot; the tree is followed only while a window reads
 //!   the windows or the scratchpad, and otherwise read once for a command that names a window
 //!   and once after a window closes. The service subscribes before the first read, so no change in
 //!   between is missed. A `window` or `binding` event makes the tree stale (a binding such as
 //!   `layout tabbed` or a resize changes it without a `window` event, and so does a raw command
 //!   run with `Sway.run`), except that a title change is applied without a read;
-//!   `workspace` and `output` events make the tree, workspaces and outputs stale; a `mode` event
+//!   `workspace` and `output` events make the tree and workspaces stale; a `mode` event
 //!   makes the binding state stale (its name is read again, not taken from the event); an `input`
 //!   event (a layout changed, a keyboard came or went) makes the inputs stale. Events that arrived
 //!   together are applied first and read once.
@@ -32,10 +32,8 @@
 //! - **Scratchpad:** the workspace `__i3_scratch` isn't a workspace; its windows are the hidden
 //!   part of the scratchpad list, followed by the windows a `scratchpad show` brought out (their
 //!   `scratchpad_state` isn't `none`). Shown ones stay in the window list too.
-//! - **Outputs:** non-desktop ones (VR headsets) are left out; sway's `transform` becomes a
-//!   rotation and a flip; `power` falls back to `dpms` before sway 1.9. Configuring outputs is
-//!   `Sway.run` with sway's `output` commands: sway's config holds the layout, nothing is
-//!   persisted.
+//! - **Outputs** are `Outputs`' (`atria-protocols`). Configuring them is `Sway.run` with sway's
+//!   `output` commands: sway's config holds the layout, nothing is persisted.
 //! - **Bindings:** `bindsym … nop atria <rest>` sends `<rest>` (`call switcher-next`) in order to
 //!   the runtime's requests, without spawning a process; sway does nothing for `nop`. Other
 //!   bindings are ignored. The service runs whenever the session is sway's, since the runtime
@@ -90,4 +88,4 @@ pub use error::Error;
 pub use ipc::is_live;
 pub use service::{Sway, SwayConfig};
 pub use state::Scratchpad;
-pub use view::{Refresh, Run, SwayMode, SwayOutput, SwayState, SwayView, SwayWindow, ZonesApplied};
+pub use view::{Refresh, Run, SwayState, SwayView, SwayWindow, ZonesApplied};

@@ -18,7 +18,7 @@ use atria_core::actor::PollNext;
 
 use crate::Error;
 use crate::reply::{
-    self, BindingState, CommandOutcome, InputReply, Node, OutputReply, Subscribed, WorkspaceReply,
+    self, BindingState, CommandOutcome, InputReply, Node, Subscribed, WorkspaceReply,
 };
 
 /// Whether a sway listens on `socket`: it is a socket, and a connection to it isn't refused.
@@ -63,7 +63,6 @@ enum Request {
     RunCommand = 0,
     GetWorkspaces = 1,
     Subscribe = 2,
-    GetOutputs = 3,
     GetTree = 4,
     GetBindingState = 12,
     GetInputs = 100,
@@ -161,10 +160,6 @@ impl Connection {
             "get_workspaces",
             &self.request(Request::GetWorkspaces, "").await?,
         )
-    }
-
-    pub(crate) async fn outputs(&mut self) -> Result<Vec<OutputReply>, Error> {
-        reply::parse("get_outputs", &self.request(Request::GetOutputs, "").await?)
     }
 
     pub(crate) async fn inputs(&mut self) -> Result<Vec<InputReply>, Error> {
@@ -565,7 +560,6 @@ mod properties {
         fn the_tree_and_the_lists_never_panic_on_arbitrary_text(payload in vec(any::<u8>(), 0..256)) {
             drop(reply::parse::<Node>("get_tree", &payload));
             drop(reply::parse::<Vec<WorkspaceReply>>("get_workspaces", &payload));
-            drop(reply::parse::<Vec<OutputReply>>("get_outputs", &payload));
             drop(reply::parse::<Vec<InputReply>>("get_inputs", &payload));
         }
 
