@@ -244,6 +244,9 @@ impl Project<TrayState> for TrayView {
 pub struct TrayWatcher;
 
 /// A primary click on an item, at a point of the calling window, as `absolute-position` gives it.
+/// The runtime knows neither where the compositor puts a normal window nor another window's
+/// exclusive zone: a point from a normal window is off by that placement, a layer window's by the
+/// zones that move it.
 /// An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`.
 #[derive(Debug, Action)]
 #[action(command, window_point)]
