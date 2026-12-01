@@ -21,7 +21,7 @@ use atria_compositor::{
     Activate, ActivateWorkspace, Close, Command, CompositorState, KeyboardLayout, MoveToWorkspace,
     SetFloating, SetFullscreen, SetKeyboardLayout, Window, WindowId, WorkspaceId,
 };
-use atria_core::actor::{Actor as _, Demand, DemandOf};
+use atria_core::actor::{Demand, DemandOf, Service};
 use atria_core::definition::{Service as _, Value};
 use atria_core::{Availability, UnavailableReason};
 use atria_niri::{Action, Niri, NiriConfig, NiriView, SetOverviewOpen};
@@ -1469,16 +1469,19 @@ async fn the_wait_for_niri_ends_when_the_socket_exists_and_never_when_its_direct
         let socket = dir.path().join("niri.sock");
         let config = NiriConfig::new(Some(socket.clone()));
         let cause = atria_niri::Error::Closed;
-        let mut waiting = Box::pin(Niri::wait_for_backend(&config, &cause));
+        let wait_for = |config: &NiriConfig| {
+            <Niri as Service>::retry_when(config, &cause)
+                .into_wait()
+                .unwrap()
+        };
+        let mut waiting = wait_for(&config);
         assert!(timeout(Duration::from_secs(1), &mut waiting).await.is_err());
         let _listener = UnixListener::bind(&socket).unwrap();
         timeout(PATIENCE, waiting).await.unwrap().unwrap();
 
         let gone = NiriConfig::new(Some(dir.path().join("gone/niri.sock")));
         assert!(
-            timeout(A_DAY, Niri::wait_for_backend(&gone, &cause))
-                .await
-                .is_err(),
+            timeout(A_DAY, wait_for(&gone)).await.is_err(),
             "a socket's directory that isn't there doesn't come back"
         );
     });

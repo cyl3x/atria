@@ -12,8 +12,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 use atria_core::{Detail, FileEvent, FileWatch, FileWatchError, error_chain, spawn_blocking};
 use tokio::task::JoinError;
 use tokio::time::Instant;
@@ -86,11 +85,11 @@ struct Watching {
     watched: BTreeSet<PathBuf>,
 }
 
-/// The applications service. Nothing is read while no counting window wants the applications. A
-/// run that is wanted reads every applications directory on the blocking pool, follows the
-/// directories with one inotify descriptor, and reads again once after a burst of changes. It
-/// fails only when inotify can't be set up or a job on the blocking pool panics:
-/// `Recovery::Retry`.
+/// The applications service. While a counting window reads the list, it reads every applications
+/// directory on the blocking pool, follows them with one inotify descriptor, and reads again once
+/// after a burst of changes; otherwise only what a lookup or a launch needs is read. A run fails,
+/// as [`Recovery::Retry`](atria_core::Recovery::Retry), when inotify can't be set up or read, or
+/// a job on the blocking pool doesn't finish.
 #[derive(Debug)]
 pub struct Applications {
     backends: Arc<Backends>,
@@ -116,21 +115,26 @@ pub struct Applications {
     passes: u8,
 }
 
-#[service(
-    state = ApplicationsState,
-    lane = Lane,
-    global(
-        view = ApplicationsView,
-        functions(Search),
-        queries(EntryFor)
-    ),
-    global(
-        view = LaunchSearchView,
-        functions(launch::Search, launch::SearchItems)
-    ),
-    queue = 32
-)]
-impl Applications {
+impl Service for Applications {
+    const NAME: &'static str = "applications";
+    const QUEUE: usize = 32;
+    type Config = ApplicationsConfig;
+    type State = ApplicationsState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ApplicationsView>()
+            .action(Self::launch)
+            .function::<Search, _>()
+            .query::<EntryFor>();
+        surface
+            .global::<LaunchSearchView>()
+            .action(Self::record_launch)
+            .function::<launch::Search, _>()
+            .function::<launch::SearchItems, _>();
+    }
+
     async fn start(config: &ApplicationsConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let backends = Arc::new(config.backends.clone());
         let history = load(backends.state_file.clone()).await?;
@@ -155,26 +159,29 @@ impl Applications {
         })
     }
 
-    /// The directories are followed while a window wants the applications, and a timer waits
-    /// out a burst of changes; each asked app id is looked up.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// The directories are read and followed while a window reads the applications.
+    ///
+    /// A timer waits out a burst of changes. Each asked app id that isn't empty is looked up once
+    /// it is asked.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.reads(ApplicationsView::APPLICATIONS) {
-            work.held("applications", Self::follow, Self::unfollow);
+        if needs.reads(ApplicationsView::APPLICATIONS) {
+            work.hold("applications", Self::follow, Self::unfollow);
         }
         if self.watching.is_some() {
-            work.source("changes", Self::poll_changes, Self::changed);
+            work.poll("changes", Self::poll_changes, Self::changed);
             work.at("quiet-period", self.settle_at, Self::settled);
         }
-        for ask in demand.queries::<EntryFor>() {
+        for ask in needs.queries::<EntryFor>() {
             if !ask.app_id.is_empty() {
                 work.hold_for("entry", ask.clone(), Self::look_up, Self::forget);
             }
         }
         work
     }
+}
 
-    #[action]
+impl Applications {
     fn launch(
         &mut self,
         Launch {
@@ -205,7 +212,6 @@ impl Applications {
         ctx.spawn(job.run(listed, known), Self::launched);
     }
 
-    #[action(global = LaunchSearchView)]
     fn record_launch(
         &mut self,
         RecordLaunch {
@@ -227,9 +233,7 @@ impl Applications {
         let items = self.items.clone();
         Self::save(Lane::Items, self.backends.launches_file.clone(), items, ctx);
     }
-}
 
-impl Applications {
     /// Reads the directories and follows them.
     fn follow(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.watching = Some(Watching {
@@ -357,7 +361,7 @@ impl Applications {
         if changed {
             // the answers given from the old directories are asked again
             let others: Vec<EntryFor> = ctx
-                .demand()
+                .needs()
                 .queries::<EntryFor>()
                 .filter(|other| **other != ask)
                 .cloned()
@@ -495,7 +499,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Demand;
     use atria_core::definition::{Demanded, Service as _, Value, check_generated};
 
     use super::*;
@@ -518,16 +522,16 @@ mod tests {
         (ApplicationsConfig::new(backends, starter), recorded)
     }
 
-    fn asking(app_ids: &[&str]) -> DemandOf<Applications> {
-        app_ids.iter().fold(Demand::default(), |demand, app_id| {
-            demand.query(EntryFor {
+    fn asking(app_ids: &[&str]) -> Needs<Applications> {
+        app_ids.iter().fold(Needs::default(), |needs, app_id| {
+            needs.query(EntryFor {
                 app_id: (*app_id).to_owned(),
             })
         })
     }
 
-    fn reading() -> DemandOf<Applications> {
-        Demand::default().read(ApplicationsView::APPLICATIONS)
+    fn reading() -> Needs<Applications> {
+        Needs::default().read(ApplicationsView::APPLICATIONS)
     }
 
     #[test]
@@ -590,11 +594,14 @@ mod tests {
     }
 
     #[test]
-    fn work_for_is_a_table_of_demand() {
-        let mut watching = reading();
-        watching.queries = asking(&["a", "", "b"]).queries;
-        let rows: [(DemandOf<Applications>, Vec<&str>); 3] = [
-            (Demand::default(), vec![]),
+    fn work_is_a_table_of_needs() {
+        let watching = ["a", "", "b"].iter().fold(reading(), |needs, app_id| {
+            needs.query(EntryFor {
+                app_id: (*app_id).to_owned(),
+            })
+        });
+        let rows: [(Needs<Applications>, Vec<&str>); 3] = [
+            (Needs::default(), vec![]),
             (reading(), vec!["applications[()](held, ())"]),
             (
                 watching,
@@ -605,7 +612,7 @@ mod tests {
                 ],
             ),
         ];
-        for (demand, expected) in rows {
+        for (needs, expected) in rows {
             let (config, _recorded) = config(Path::new("/nonexistent"));
             let actor = Applications {
                 backends: Arc::new(config.backends),
@@ -620,7 +627,7 @@ mod tests {
                 read_id: 0,
                 passes: 0,
             };
-            assert_eq!(actor.work_for(&demand).described(), expected);
+            assert_eq!(actor.work(&needs).described(), expected);
         }
     }
 
@@ -675,7 +682,7 @@ mod tests {
         );
         let (config, _recorded) = config(directory.path());
         let mut ctx = Ctx::detached();
-        ctx.set_demand(asking(&["code", "code-oss", "none"]));
+        ctx.set_needs(&asking(&["code", "code-oss", "none"]));
         let mut applications = Applications::start(&config, &mut ctx).await.unwrap();
         for app_id in ["code", "code-oss", "none"] {
             applications.look_up(
