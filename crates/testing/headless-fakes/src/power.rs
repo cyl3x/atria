@@ -349,8 +349,9 @@ impl UPowerModel {
         ))
     }
 
-    /// Gives the display device's batteries, or the device `name`, a charge and a state, and
-    /// the computer line power unless the display device discharges; `Err` says what is wrong.
+    /// Gives the display device's batteries, or the device `name`, a charge and a state; for the
+    /// display device it also sets the computer's line power, off only if the state is
+    /// discharging. `Err` says what is wrong.
     fn set(&mut self, name: &str, percentage: f64, state: u32) -> Result<(), String> {
         if name == DISPLAY {
             if !self.devices.iter().any(|device| device.power_supply) {
@@ -577,8 +578,8 @@ fn three() -> Vec<String> {
 /// A profile set through one of the daemon's names, as it received the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Set {
-    /// The interface the call went to: `org.freedesktop.UPower.PowerProfiles` or
-    /// `net.hadess.PowerProfiles`.
+    /// The interface the call set `ActiveProfile` on: `org.freedesktop.UPower.PowerProfiles`, or
+    /// `net.hadess.PowerProfiles` for any other name.
     pub name: &'static str,
     pub profile: String,
 }
