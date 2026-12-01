@@ -3,7 +3,7 @@
 //! was, and hears the reads and rate asks of every window joined.
 
 use std::fs;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use atria_e2e::{Shell, eventually, expect, repo};
 
@@ -238,4 +238,26 @@ fn calls_in_a_burst_all_reach_a_program_started_for_them() {
         assert_eq!(picks(&shell, file), all, "{file}: {}", log(&shell));
     }
     assert_eq!(started(&shell, "Follow"), 1);
+}
+
+/// A followed program started by one call stops by itself: the call's hold ends 30 s after it.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_followed_program_started_for_a_call_stops_without_another_call() {
+    let shell = calls_shell();
+    shell.window("test-script-calls").id("follow").click();
+    eventually("the call to start the program", || {
+        started(&shell, "Follow") == 1
+    });
+    wait(Duration::from_secs(2));
+    assert_eq!(stopped(&shell, "Follow"), 0, "{}", log(&shell));
+    let called = Instant::now();
+    while stopped(&shell, "Follow") == 0 {
+        assert!(
+            called.elapsed() < Duration::from_secs(35),
+            "still running 35 s after the call: {}",
+            log(&shell)
+        );
+        wait(Duration::from_millis(500));
+    }
 }
