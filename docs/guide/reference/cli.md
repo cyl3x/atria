@@ -7,7 +7,7 @@ Generated from the command's definition: the `--help` of `atria` and of each sub
 From 1.0 on, a change to what is stable is a major version.
 
 - **Stable:** `--config` and `--hot`, and `atria msg` with `reload`, `quit`, `version`, `show`, `hide`, `toggle`, `list` (with `--json` and `--names`), `status` (with `--json`) and `call` (with `--timeout`), with the exit codes 0 to 3 listed under `atria msg`. Their output on stdout is for scripts; what goes to stderr is for people.
-- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg elements` (test mode), `atria docs`, `atria report`, and the output of `check`.
+- **Not promised:** `atria msg stats` and `atria msg why` and their JSON, `atria msg tree`, `atria msg elements` (test mode), `atria docs`, `atria report`, and the output of `check`.
 - **The protocol** behind `msg`, with its error codes, is on [the IPC page](ipc.md).
 
 ## Key bindings: `nop atria …`
@@ -76,6 +76,7 @@ Commands:
   why          Print why the service behind a global runs or doesn't: which of the config's windows reference the global, what each shown window and `Logic` reads, asks and places of it, and which work items of the service run
   action       Send an internal action of the service behind a global, one no window's callback sends
   elements     List the accessible elements of a window's Slint tree: for end-to-end tests and for debugging a selector. Needs a shell started with `ATRIA_TEST_MODE=1`
+  tree         Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode; text and accessible values are not part of it
   test-events  Print the events the shell recorded after number SEQ: for end-to-end tests. Needs a shell started with `ATRIA_TEST_MODE=1`
   call         Call a handler: a public callback of the config's windows (see `list`)
   help         Print this message or the help of the given subcommand(s)
@@ -319,6 +320,30 @@ Options:
 
   -h, --help
           Print help
+```
+
+#### `atria msg tree`
+
+```text
+Print the element tree of the windows: every element's type, `id`, layout kind, geometry in logical units relative to the window's surface, and opacity, as the shell lays it out now. Works outside test mode; text and accessible values are not part of it.
+
+A layout's `alignment`, `padding` and `spacing` are compiled into the children's geometry: read them from the children's positions and the parent's layout kind.
+
+Usage: atria msg tree [OPTIONS] [NAMESPACE]
+
+Arguments:
+  [NAMESPACE]
+          The windows' layer-shell namespace; every window when left out. A hidden window is listed without its elements
+
+Options:
+      --output <OUTPUT>
+          Only the window on this output
+
+      --json
+          Print the tree as JSON
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 #### `atria msg test-events`

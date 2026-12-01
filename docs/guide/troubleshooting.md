@@ -7,10 +7,12 @@ journalctl --user -u atria -f     # the running service
 atria check                       # the config, without running it
 atria msg stats                   # what the running shell is doing
 atria msg why Audio               # why a service runs, and what asks it for work
+atria msg tree                    # what every window lays out
 ```
 
 - [A config that will not load](#a-config-that-will-not-load)
 - [A window that does not appear](#a-window-that-does-not-appear)
+- [An element in the wrong place](#an-element-in-the-wrong-place)
 - [A value that stays empty](#a-value-that-stays-empty)
 - [A service shown as unavailable](#a-service-shown-as-unavailable)
 - [A high idle cost](#a-high-idle-cost)
@@ -57,6 +59,21 @@ Check, in this order:
 5. **Is it behind something?** The `layer` decides: `top` is above windows but below fullscreen ones (`overlay` is above those).
 6. **Does `msg stats` list it at all?** If not, the config did not load the version you think it did: check the log.
 7. **Is its output powered off?** The runtime hides a window on an output that is off, and `wlopm` can't switch outputs while the shell runs. Use the compositor's own command, such as `swaymsg output '*' power off` or Hyprland's `dpms` dispatcher.
+
+## An element in the wrong place
+
+`atria msg tree [WINDOW]` prints the elements of a shown window, each with its type, `#id`, layout kind, `x,y` and `width×height` in logical pixels from the window's top left corner (`--json` for a tool). A hidden window is listed without elements.
+
+```
+$ atria msg tree bar
+bar
+  LayerWindow #root  0,0 300×40
+    HorizontalLayout #row  0,0 300×40
+      Rectangle #clock  6,6 40×28
+      Rectangle  56,6 50×28
+```
+
+A layout's `padding`, `spacing` and `alignment` are not in the tree; read them from the children. Here the first child is 6 from the row's edge (the padding), the second starts 10 after the first ends (the spacing, from `56 - (6 + 40)`), and the children stop well short of the right edge, which is `alignment: start`. An element with opacity under 1 or one that is clipped away says so on its line (`opacity 0.5`, `hidden`). It works without test mode and shows no text.
 
 ## A value that stays empty
 
