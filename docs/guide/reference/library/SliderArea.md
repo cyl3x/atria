@@ -3,8 +3,8 @@
 A component of the `@atria` library, declared in `input.slint`.
 
 Turns presses, drags, the wheel and accessible increments into a value from 0 to `maximum`
-(1 by default), without drawing anything and without assigning its own `value`, so `value` can stay bound to a service.
-What it contains is drawn beneath its input. Set `accessible-label` on it. It takes no keyboard
+(1 by default), without drawing anything and without assigning its own `value`, so `value` can
+stay bound to a service. What it contains is drawn beneath its input. Set `accessible-label` on it. It takes no keyboard
 focus: keys stay the config's.
 
 It is a Rectangle around a TouchArea and not a TouchArea itself, because a TouchArea's own

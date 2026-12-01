@@ -49,8 +49,8 @@ pub enum WindowRole {
         decorations: Decorations,
     },
     /// Logic that belongs to no window (`Logic`): an instance of the config that follows service
-    /// updates and holds handlers and timers, and never maps. It counts, so what it reads, asks and places keeps
-    /// services working, and `show`, `hide` and `toggle` don't reach it.
+    /// updates and holds handlers and timers, and never maps. It counts, so what it reads, asks
+    /// and places keeps services working, and `show`, `hide` and `toggle` don't reach it.
     Logic,
 }
 
@@ -147,9 +147,10 @@ pub trait ShellWindow {
     /// Tells a per-output window the output it's on, for the config's `Output`; called again when
     /// the output's scale or geometry changes.
     fn set_output(&self, output: &Output);
-    /// Tells the window whether it's shown, for the config's `Surface.shown` and for demand. The
-    /// platform calls it with `true` before the window's first frame; a window that
-    /// starts hidden takes the latest state then.
+    /// Tells the window whether it counts as shown, for the config's `Surface.shown` and for
+    /// demand. Called before the window's first frame (with `false` while its output is off or
+    /// the session is locked), and again when either changes; a window that starts hidden takes
+    /// the latest state then.
     fn set_shown(&self, shown: bool);
     /// Whether the last [`set_shown`](Self::set_shown) said it is shown: whether the window counts
     /// what its bindings read.
@@ -1382,7 +1383,8 @@ impl Surfaces {
     }
 
     /// What the config offers to `call`, `show`, `hide`, and `toggle`: the handlers of every
-    /// kind of window (a per-output kind through its first window), and the windows that start hidden.
+    /// kind of window (a per-output kind through its first window), and the windows that start
+    /// hidden or are normal windows.
     #[must_use]
     pub fn listing(&self) -> Listing {
         let mut listing = Listing::default();

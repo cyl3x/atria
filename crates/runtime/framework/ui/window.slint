@@ -299,9 +299,8 @@ export global FrameClock {
 ///
 /// The cursor rests on an element with an `accessible-id`, an accessible role and a default action
 /// (`accessible-action-default`, which Return and Space run) or increment and decrement actions
-/// (which Left and Right run, as a `SliderArea` has), not `accessible-enabled: false`. It starts
-/// from the first element in reading order, and an arrow moves to the nearest element beyond the
-/// current one's edge in its direction. While a popup is open, only its elements count.
+/// (which Left and Right run, as a `SliderArea` has), not `accessible-enabled: false`. While a
+/// popup is open, only its elements count.
 ///
 /// The first arrow only places the cursor, on the element that comes first in reading order (top,
 /// then left). After that an arrow moves it to an element beyond the current one's edge in its
@@ -575,8 +574,7 @@ export component LayerWindow inherits Window {
     /// created.
     in property <bool> escape-hides;
     /// The output the window is on, by name (`DP-1`, as `Screen.name` and `atria msg stats` name
-    /// it); empty (the default) lets the compositor choose. A named output that
-    /// doesn't exist keeps the window hidden, with a line in the log, and it shows when the output
+    /// it); empty (the default) lets the compositor choose. A named output that doesn't exist keeps the window hidden, with a line in the log, and it shows when the output
     /// appears (and hides again when it goes). With `per-output`, the one window is on that output
     /// only, a bar on `DP-1`; read when the window is created. Without it, a change moves a shown
     /// window at once: its surface is made again on the new output, because layer shell can't
@@ -601,8 +599,8 @@ export component LayerWindow inherits Window {
     /// plays), so that an OSD needs no timer: `hide-after: 1500ms;`. `0ms` (the default) never
     /// hides it. Every show starts the countdown again: `Shell.show`, `Shell.toggle` that shows,
     /// the IPC `show`, `shown-while` turning true, and a show while the window lingers. Any other
-    /// hide ends it. It counts for a window that `starts-hidden`, and
-    /// is read when the window is created.
+    /// hide ends it. It counts for a window that `starts-hidden`, and is read when the window is
+    /// created.
     in property <duration> hide-after;
     /// While the window is hidden, the thickness of a strip along its edge that shows the window
     /// when the pointer reaches it (or a finger touches it), as `Shell.show` does: a dock that
@@ -615,11 +613,12 @@ export component LayerWindow inherits Window {
     /// alone or with `left` and `right` is the bottom edge. The strip is as long as the window
     /// is along the edge (the output's whole side where the anchors stretch it) and sits on the
     /// output's edge, whatever margin the window keeps there: a pointer pushed against the edge
-    /// reaches it. The margins along the edge apply to it. A window anchored to none, to two opposite sides only, or to a corner has
-    /// no edge: the property does nothing there, and `atria check` warns. A `per-output` window
-    /// has a strip on every output where it is hidden, and the pointer reaching the strip of one
-    /// output shows the window on that output only. Hiding stays the config's (`shown-while`, `Shell.hide`,
-    /// `escape-hides`): the runtime only reveals. Only a window that `starts-hidden` has it. The
+    /// reaches it. The margins along the edge apply to it. A window anchored to none, to two
+    /// opposite sides only, or to a corner has no edge: the property does nothing there, and
+    /// `atria check` warns. A `per-output` window has a strip on every output where it is hidden,
+    /// and the pointer reaching the strip of one output shows the window on that output only.
+    /// Hiding stays the config's (`shown-while`, `Shell.hide`, `escape-hides`): the runtime only
+    /// reveals. Only a window that `starts-hidden` has it. The
     /// compositor sends the window no enter while the pointer stays where the strip was, so
     /// `Surface.pointer-over` and hover turn true at the pointer's next move over the window.
     in property <length> reveal-edge;
@@ -749,14 +748,16 @@ export component LockWindow inherits Window {
 /// like any program's window; a bar, an overlay or anything that must sit above fullscreen windows
 /// stays a `LayerWindow`.
 ///
-/// Its `title`, `icon`, and minimum and maximum size (from the root layout) are Slint's own. The preferred size is the initial one; the compositor's size wins where it names one
-/// (tiled, maximised, resized by the user). Without `floating` the window tiles on tiling
+/// Its `title`, `icon`, and minimum and maximum size (from the root layout) are Slint's own. The
+/// preferred size is the initial one; the compositor's size wins where it names one (tiled,
+/// maximised, resized by the user). Without `floating` the window tiles on tiling
 /// compositors and can be resized; `floating: true` sends the preferred size as both minimum and
 /// maximum, which sway and Hyprland float and centre, and the window can't be resized. Put the content
 /// in a layout, as for a `LayerWindow`.
 ///
 /// It takes `namespace` (as the app id), `starts-hidden`, `shown-while`, `linger`, `hide-after`,
-/// `inhibit-idle`, `key-navigation` and `escape-hides` as `LayerWindow` does, and none of its placement:
+/// `group`, `inhibit-idle`, `key-navigation` and `escape-hides` as `LayerWindow` does, and none of
+/// its placement:
 /// `layer`, `anchors`, `margins`, `exclusive-zone`, `keyboard-focus`, `per-output` and the pointer
 /// regions belong to layer shell. The compositor gives it the keyboard when it maps (a window that
 /// needs keys the user didn't mean for it keeps `Armed`), nothing shows it while the session is
