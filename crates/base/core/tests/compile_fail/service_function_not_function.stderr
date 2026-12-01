@@ -1,8 +1,10 @@
 error[E0277]: `Shout` isn't a function
-  --> tests/compile_fail/service_function_not_function.rs:32:51
+  --> tests/compile_fail/service_function_not_function.rs:39:50
    |
-32 | #[service(state = (), view = ProbeView, functions(Shout))]
-   |                                                   ^^^^^ unsatisfied trait bound
+39 |         surface.global::<ProbeView>().function::<Shout, _>();
+   |                                       --------   ^^^^^ unsatisfied trait bound
+   |                                       |
+   |                                       required by a bound introduced by this call
    |
 help: the trait `atria_core::definition::Function<_>` is not implemented for `Shout`
   --> tests/compile_fail/service_function_not_function.rs:25:1

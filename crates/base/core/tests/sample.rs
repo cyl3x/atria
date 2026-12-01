@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use atria_core::actor::{ActionType, Actor, Ctx, Demand, Failure, Snapshot};
+use atria_core::actor::{ActionType, Ctx, Demand, Failure, Needs, Service as _, Snapshot};
 use atria_core::definition::{
     Activity, Answer, AnyQuery, ArgumentError, AttemptKey, Callable, Callback, Contexts,
     Definition, Demanded, GeneratedError, GlobalDef, ListDef, Query, Service, Shape, Shown,
@@ -457,20 +457,20 @@ fn a_has_read_keeps_a_slower_rate_and_a_rate_ask_has_a_floor() {
 }
 
 #[test]
-fn work_for_is_a_table_of_demand_and_state() {
+fn work_is_a_table_of_needs_and_state() {
     let service = Sample {
         backend: Arc::default(),
     };
     assert_eq!(
-        service.work_for(&Demand::default()).described(),
+        service.work(&Needs::default()).described(),
         Vec::<String>::new()
     );
-    let demand = Demand::default()
+    let needs = Needs::default()
         .read_every(SampleView::LOAD, Duration::from_secs(1))
         .place(SampleServer)
         .query(Lookup { text: "lp".into() });
     assert_eq!(
-        service.work_for(&demand).described(),
+        service.work(&needs).described(),
         [
             "load[()](1s, ())",
             "server[()](held, ())",
@@ -1119,7 +1119,6 @@ fn an_attempt_value_reads_its_failure_as_the_reason_says() {
 
 #[test]
 fn a_wait_is_written_with_its_unit() {
-    use atria_core::actor::Actor;
     assert_eq!(Sample::WAIT, Duration::from_millis(1500));
 }
 
@@ -1255,7 +1254,7 @@ fn a_query_failure_keeps_the_last_answer_and_goes_with_a_new_one() {
     use atria_core::definition::Shared;
     let lookup = Lookup { text: "a".into() };
     let mut ctx = Ctx::<Sample>::detached();
-    ctx.set_demand(Demand::default().query(lookup.clone()));
+    ctx.set_needs(&Needs::default().query(lookup.clone()));
     ctx.answer(&lookup, vec![item("a", "Alpha")]);
     ctx.fail(
         &lookup,
@@ -1292,7 +1291,7 @@ fn the_same_answer_after_a_failure_ends_the_failure() {
     use atria_core::definition::Shared;
     let lookup = Lookup { text: "a".into() };
     let mut ctx = Ctx::<Sample>::detached();
-    ctx.set_demand(Demand::default().query(lookup.clone()));
+    ctx.set_needs(&Needs::default().query(lookup.clone()));
     ctx.answer(&lookup, vec![item("a", "Alpha")]);
     ctx.fail(
         &lookup,

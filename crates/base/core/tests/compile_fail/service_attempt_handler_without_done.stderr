@@ -1,19 +1,16 @@
 error[E0277]: the handler of an action with an attempt has to report it
-  --> tests/compile_fail/service_attempt_handler_without_done.rs:79:31
+  --> tests/compile_fail/service_attempt_handler_without_done.rs:60:14
    |
-79 |     fn start_it(&mut self, _: Start) {}
-   |                               ^^^^^ this handler reports no attempt
+60 |             .action(Self::start_it);
+   |              ^^^^^^ this handler reports no attempt
    |
    = help: the trait `Reporting` is not implemented for `Unreported`
    = note: an attempt ends with its handler's `Done<…>`, with the global's `.failure::<…>()` reason, or later through `ctx.attempt()` or a task that returns `Done<…>`
-help: the following other types implement trait `Reporting`
-  --> tests/compile_fail/service_attempt_handler_without_done.rs:23:57
+help: the trait `Reporting` is implemented for `ProbeFailureReason`
+  --> tests/compile_fail/service_attempt_handler_without_done.rs:31:57
    |
-23 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
-   |                                                         ^^^^^^^^^^^^^ `ProbeFailureReason`
-...
-41 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
-   |                                                         ^^^^^^^^^^^^^ `OtherFailureReason`
+31 | #[derive(Debug, Clone, Copy, Default, PartialEq, Shape, FailureReason)]
+   |                                                         ^^^^^^^^^^^^^
    = note: required for `HasAttempt` to implement `Reported<Unreported>`
 note: required by a bound in `atria_core::actor::Global::<'a, S, V, R>::action`
   --> src/actor/service.rs

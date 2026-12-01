@@ -1,8 +1,10 @@
 error[E0277]: the view `ProbeView` doesn't show `()`
-  --> tests/compile_fail/service_view_without_project.rs:24:30
+  --> tests/compile_fail/service_view_without_project.rs:25:26
    |
-24 | #[service(state = (), view = ProbeView)]
-   |                              ^^^^^^^^^ a global's view is projected from the service's state
+25 |         surface.global::<ProbeView>();
+   |                 ------   ^^^^^^^^^ a global's view is projected from the service's state
+   |                 |
+   |                 required by a bound introduced by this call
    |
 help: the trait `Project<()>` is not implemented for `ProbeView`
   --> tests/compile_fail/service_view_without_project.rs:11:1
