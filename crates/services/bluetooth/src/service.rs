@@ -22,7 +22,6 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, RetryWhen, Service, Surface, Work};
@@ -357,12 +356,9 @@ impl Service for Bluetooth {
             work.hold("objects", Self::follow_objects, Self::unfollow_objects);
         }
         if needs.reads(BluetoothView::RFKILL) && self.rfkill.is_some() {
-            work.poll(
+            work.events(
                 "rfkill",
-                |bluetooth: &mut Self, cx: &mut Context<'_>| match bluetooth.rfkill.as_mut() {
-                    Some(rfkill) => rfkill.poll_changed(cx),
-                    None => Poll::Pending,
-                },
+                |bluetooth| &mut bluetooth.rfkill,
                 Self::rfkill_changed,
             );
         }
