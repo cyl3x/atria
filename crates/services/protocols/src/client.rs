@@ -1,33 +1,19 @@
 //! The Wayland side: the objects bound for what is demanded, and the events that fill the books.
 //!
-//! Nothing here awaits except reading the socket ([`Wayland::readable`]); the service drives it.
+//! Nothing here awaits except reading the socket ([`Link::poll_read`]); the service drives it.
 //! A protocol is bound when something demands it and torn down when nothing does, and the whole
 //! connection goes with the last demand.
-//!
-//! # Notes
-//!
-//! - **The connection loop** reads on an `AsyncFd`, and two things in it are easy to get wrong:
-//!   libwayland's `read_events` reports a socket with nothing in it as success, so the closure asks
-//!   the socket (`poll`, zero timeout) and returns `WouldBlock` when it is empty, or the descriptor
-//!   stays ready and the loop spins at 100 % of a core; and the loop dispatches before it flushes,
-//!   because dispatching queues requests (the next step of a transaction, a frame to capture) and
-//!   nothing wakes the loop to send them later.
 
+use atria_core::actor::PollNext;
 use atria_core::{EventCounter, event_counter};
-use std::collections::{BTreeSet, HashMap};
-use std::io;
-use std::os::fd::OwnedFd;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
-use wayland_client::backend::WaylandError;
-use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
+use wayland_client::globals::{GlobalList, GlobalListContents};
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
@@ -39,7 +25,6 @@ mod clipboard;
 mod data_control_dispatch;
 mod foreign_toplevels;
 mod gamma;
-mod idle;
 mod input_method;
 mod output;
 mod output_management;
@@ -49,20 +34,20 @@ mod workspace_manager;
 pub(crate) use capture::Finished;
 use clipboard::LiveClipboard;
 use foreign_toplevels::LiveToplevels;
-use idle::LiveIdle;
 use output::Output;
 use output_management::LiveOutputs;
 use workspace_manager::LiveWorkspaces;
 
 use crate::data_control::{Read, Reading};
 use crate::gamma::GammaDemand;
+use crate::link::{Link, connection_error};
 use crate::state::{
-    CaptureState, CaptureTarget, ClipboardState, GammaState, IdleState, InputMethodState,
-    OutputsState, ProtocolsState, ToplevelsState, WorkspacesState,
+    CaptureState, CaptureTarget, ClipboardState, GammaState, InputMethodState, OutputsState,
+    ProtocolsState, ToplevelsState, WorkspacesState,
 };
 use crate::{Command, Error, InputMethodPolicy};
 
-/// What the windows, workspaces and idle timeouts of the shell want read now.
+/// What the windows of the shell want read now.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -71,7 +56,6 @@ use crate::{Command, Error, InputMethodPolicy};
 pub(crate) struct Demand {
     pub(crate) toplevels: bool,
     pub(crate) workspaces: bool,
-    pub(crate) idle: BTreeSet<Duration>,
     pub(crate) outputs: bool,
     pub(crate) clipboard: bool,
     /// The quota of the history's unpinned text while it is kept.
@@ -106,7 +90,6 @@ impl Demand {
     pub(crate) fn is_empty(&self) -> bool {
         !self.toplevels
             && !self.workspaces
-            && self.idle.is_empty()
             && !self.outputs
             && !self.clipboard
             && self.clipboard_history.is_none()
@@ -140,7 +123,6 @@ impl Demand {
 pub(crate) struct Updates {
     pub(crate) toplevels: Option<ToplevelsState>,
     pub(crate) workspaces: Option<WorkspacesState>,
-    pub(crate) idle: Option<IdleState>,
     pub(crate) outputs: Option<OutputsState>,
     pub(crate) clipboard: Option<ClipboardState>,
     pub(crate) capture: Option<CaptureState>,
@@ -154,7 +136,6 @@ impl Updates {
         Self {
             toplevels: Some(ToplevelsState::default()),
             workspaces: Some(WorkspacesState::default()),
-            idle: Some(IdleState::default()),
             outputs: Some(OutputsState::default()),
             clipboard: Some(ClipboardState::default()),
             capture: Some(CaptureState::default()),
@@ -167,7 +148,6 @@ impl Updates {
     pub(crate) fn is_empty(&self) -> bool {
         self.toplevels.is_none()
             && self.workspaces.is_none()
-            && self.idle.is_none()
             && self.outputs.is_none()
             && self.clipboard.is_none()
             && self.capture.is_none()
@@ -182,9 +162,6 @@ impl Updates {
         }
         if let Some(part) = self.workspaces {
             state.workspaces = Arc::new(part);
-        }
-        if let Some(part) = self.idle {
-            state.idle = Arc::new(part);
         }
         if let Some(part) = self.outputs {
             state.outputs = Arc::new(part);
@@ -215,7 +192,6 @@ impl Updates {
 pub(crate) struct Support {
     toplevels: bool,
     workspaces: bool,
-    idle: bool,
     outputs: bool,
     clipboard: bool,
     capture: bool,
@@ -237,7 +213,6 @@ impl Support {
                 toplevels: has("ext_foreign_toplevel_list_v1", 1)
                     || has("zwlr_foreign_toplevel_manager_v1", 1),
                 workspaces: has("ext_workspace_manager_v1", 1),
-                idle: seat && has("ext_idle_notifier_v1", 1),
                 outputs: has("zwlr_output_manager_v1", 1),
                 clipboard: seat
                     && (has("ext_data_control_manager_v1", 1)
@@ -261,7 +236,6 @@ impl Support {
         }
         set!(toplevels, self.toplevels);
         set!(workspaces, self.workspaces);
-        set!(idle, self.idle);
         set!(outputs, self.outputs);
         set!(clipboard, self.clipboard);
         set!(capture, self.capture);
@@ -281,9 +255,6 @@ impl Support {
         }
         if let Some(state) = &mut updates.workspaces {
             answer(&mut state.supported, self.workspaces);
-        }
-        if let Some(state) = &mut updates.idle {
-            answer(&mut state.supported, self.idle);
         }
         if let Some(state) = &mut updates.outputs {
             answer(&mut state.supported, self.outputs);
@@ -306,10 +277,9 @@ impl Support {
 /// A connection to the compositor with what is bound on it.
 #[derive(Debug)]
 pub(crate) struct Wayland {
-    conn: Connection,
+    link: Link,
     queue: EventQueue<Client>,
     client: Client,
-    socket: AsyncFd<OwnedFd>,
     /// Reads of the selection that ended, from the tasks that made them.
     pub(crate) reads: mpsc::UnboundedReceiver<ReadDone>,
     /// Capture tasks that ended.
@@ -329,36 +299,14 @@ impl Wayland {
     ///
     /// The globals' round trip runs on the blocking pool: it waits for the compositor.
     pub(crate) async fn connect(socket: &Path) -> Result<Self, Error> {
-        let stream = UnixStream::connect(socket).await.map_err(connect_error)?;
-        let stream = stream.into_std().map_err(connect_error)?;
-        let conn = Connection::from_socket(stream).map_err(connect_error)?;
-        let (globals, queue) = atria_core::spawn_blocking({
-            let conn = conn.clone();
-            move || registry_queue_init::<Client>(&conn)
-        })
-        .await
-        .map_err(connect_error)?
-        .map_err(connect_error)?;
-        // a descriptor of its own, so that the reactor owns what it polls
-        let poll = conn
-            .backend()
-            .poll_fd()
-            .try_clone_to_owned()
-            .map_err(connect_error)?;
-        #[expect(
-            deprecated,
-            reason = "its replacement is unsafe, which this crate denies; the condition it states \
-                      holds: the duplicate stays open and the same until the AsyncFd is dropped"
-        )]
-        let socket = AsyncFd::with_interest(poll, Interest::READABLE).map_err(connect_error)?;
+        let (link, globals, queue) = Link::connect::<Client>(socket).await?;
         let (finished, reads) = mpsc::unbounded_channel();
         let (finished_captures, captures) = mpsc::unbounded_channel();
         let client = Client::new(globals, queue.handle(), finished, finished_captures);
         Ok(Self {
-            conn,
+            link,
             queue,
             client,
-            socket,
             reads,
             captures,
         })
@@ -394,13 +342,7 @@ impl Wayland {
     /// When the connection is broken.
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         self.client.commit_workspaces();
-        match self.conn.flush() {
-            Ok(()) => Ok(()),
-            // the socket's buffer is full; the rest goes with the next flush, and our traffic is a
-            // few small requests, so it is not waited for
-            Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            Err(error) => Err(connection_error(error)),
-        }
+        self.link.flush()
     }
 
     /// Reads what the compositor has sent into the queue, for a source that polls: `Pending`
@@ -411,7 +353,7 @@ impl Wayland {
     ///
     /// When the connection is broken or the compositor broke the protocol.
     pub(crate) fn poll_events(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        poll_read(&self.conn, &self.socket, cx)
+        self.link.poll_read(cx)
     }
 
     /// Waits until the compositor has sent something, or a read or a capture task has ended, and
@@ -419,15 +361,14 @@ impl Wayland {
     #[cfg(test)]
     pub(crate) async fn wait(&mut self) -> Result<(), Error> {
         let Self {
-            conn,
-            socket,
+            link,
             client,
             reads,
             captures,
             ..
         } = self;
         tokio::select! {
-            read = std::future::poll_fn(|cx| poll_read(conn, socket, cx)) => read,
+            read = std::future::poll_fn(|cx| link.poll_read(cx)) => read,
             Some(done) = reads.recv() => {
                 client.read_done(done);
                 Ok(())
@@ -502,65 +443,6 @@ impl Wayland {
     }
 }
 
-/// Reads what the compositor has sent into the queue: `Pending` registers the waker with the
-/// socket.
-fn poll_read(
-    conn: &Connection,
-    socket: &AsyncFd<OwnedFd>,
-    cx: &mut Context<'_>,
-) -> Poll<Result<(), Error>> {
-    loop {
-        let mut ready = match socket.poll_read_ready(cx) {
-            Poll::Ready(Ok(ready)) => ready,
-            Poll::Ready(Err(error)) => return Poll::Ready(Err(connection_error(error))),
-            Poll::Pending => return Poll::Pending,
-        };
-        let read = ready.try_io(|fd| match conn.prepare_read() {
-            // events are queued already: nothing to read until they are handled
-            None => Ok(()),
-            // libwayland's read reports a socket with nothing in it as success, so tokio would
-            // keep the descriptor ready and this would return at once, forever: ask the
-            // socket, and say WouldBlock when it is empty
-            Some(guard) if !readable(fd.get_ref()) => {
-                drop(guard);
-                Err(io::ErrorKind::WouldBlock.into())
-            }
-            Some(guard) => match guard.read() {
-                Ok(_) => Ok(()),
-                Err(WaylandError::Io(error)) => Err(error),
-                Err(error) => Err(io::Error::other(error)),
-            },
-        });
-        match read {
-            Ok(read) => return Poll::Ready(read.map_err(connection_error)),
-            Err(_would_block) => {}
-        }
-    }
-}
-
-/// Whether the socket has something to read now.
-fn readable(fd: &OwnedFd) -> bool {
-    let mut polled = [rustix::event::PollFd::new(fd, rustix::event::PollFlags::IN)];
-    let now = rustix::event::Timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // an error leaves it to the read, which reports it
-    rustix::event::poll(&mut polled, Some(&now)).map_or(true, |ready| ready > 0)
-}
-
-fn connect_error(error: impl std::error::Error + Send + Sync + 'static) -> Error {
-    Error::Connect {
-        source: Box::new(error),
-    }
-}
-
-fn connection_error(error: impl std::error::Error + Send + Sync + 'static) -> Error {
-    Error::Connection {
-        source: Box::new(error),
-    }
-}
-
 /// How many events each protocol sent, by the names `atria msg stats` lists them under: a poll of
 /// the connection dispatches every bound protocol's events at once, so only these tell which one
 /// woke the service.
@@ -570,7 +452,6 @@ struct Events {
     outputs: EventCounter,
     toplevels: EventCounter,
     workspaces: EventCounter,
-    idle: EventCounter,
     clipboard: EventCounter,
     capture: EventCounter,
     gamma: EventCounter,
@@ -585,7 +466,6 @@ impl Events {
             outputs: event_counter("outputs"),
             toplevels: event_counter("toplevels"),
             workspaces: event_counter("workspaces"),
-            idle: event_counter("idle"),
             clipboard: event_counter("clipboard"),
             capture: event_counter("capture"),
             gamma: event_counter("gamma"),
@@ -604,7 +484,6 @@ pub(crate) struct Client {
     seat: Option<WlSeat>,
     toplevels: Option<LiveToplevels>,
     workspaces: Option<LiveWorkspaces>,
-    idle: Option<LiveIdle>,
     management: Option<LiveOutputs>,
     clipboard: Option<LiveClipboard>,
     capture: Option<capture::LiveCapture>,
@@ -634,7 +513,6 @@ impl std::fmt::Debug for Client {
             .field("outputs", &self.outputs.len())
             .field("toplevels", &self.toplevels.is_some())
             .field("workspaces", &self.workspaces.is_some())
-            .field("idle", &self.idle.is_some())
             .field("management", &self.management.is_some())
             .field("clipboard", &self.clipboard.is_some())
             .field("capture", &self.capture.is_some())
@@ -659,7 +537,6 @@ impl Client {
             seat: None,
             toplevels: None,
             workspaces: None,
-            idle: None,
             management: None,
             clipboard: None,
             capture: None,
@@ -689,7 +566,6 @@ impl Client {
             self.bind_outputs();
         }
         if demand.toplevels
-            || !demand.idle.is_empty()
             || demand.clipboard
             || demand.clipboard_history.is_some()
             || demand.wants_input_method()
@@ -720,7 +596,6 @@ impl Client {
             demand.clipboard || demand.clipboard_history.is_some(),
             demand.clipboard_history,
         );
-        self.watch_idle(&demand.idle);
         self.watch_capture(demand);
         self.watch_gamma(demand);
         self.watch_input_method(demand);
@@ -832,5 +707,13 @@ impl Dispatch<WlSeat, ()> for Client {
                 state.touch_changed();
             }
         }
+    }
+}
+
+impl PollNext for Wayland {
+    type Item = Result<(), Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_events(cx).map(Some)
     }
 }

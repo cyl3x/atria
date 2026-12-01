@@ -541,18 +541,32 @@ impl Window {
         )
     }
 
+    /// Sets `Screen.focused` for the output `focused`, which the compositor's backend says has
+    /// the focus; false while the window's output is unknown.
+    pub(crate) fn set_focused_output(&self, focused: Option<&str>) {
+        let Ok(Value::String(name)) = self.instance.get_global_property("Screen", "name") else {
+            return;
+        };
+        let here = !name.is_empty() && focused == Some(name.as_str());
+        set_global(&self.instance, "Screen", "focused", Value::Bool(here));
+    }
+
     /// Keeps `Screen` as the output the platform says the window's surface is on, for a window
     /// that isn't per output.
     pub(crate) fn connect_output(&self, platform: &atria_wayland::Handle) {
         let weak = self.instance.as_weak();
         let per_output = Rc::clone(&self.per_output);
+        let context = Rc::clone(&self.context);
         let hooked = platform.on_output(self.instance.window(), move |output| {
             if per_output.get() {
                 return;
             }
             if let Some(instance) = weak.upgrade() {
                 match output {
-                    Some(output) => fill_screen(&instance, &output),
+                    Some(output) => {
+                        let focused = is_focused(&context, &output.name);
+                        fill_screen(&instance, &output, focused);
+                    }
                     None => clear_screen(&instance),
                 }
             }
@@ -762,7 +776,7 @@ pub(crate) fn global_bool(instance: &ComponentInstance, global: &str, property: 
 }
 
 /// Fills `Screen` with `output`.
-fn fill_screen(instance: &ComponentInstance, output: &Output) {
+fn fill_screen(instance: &ComponentInstance, output: &Output, focused: bool) {
     let set = |property, value| set_global(instance, "Screen", property, value);
     set("name", Value::String(output.name.as_str().into()));
     set("scale", Value::Number(output.scale));
@@ -771,6 +785,12 @@ fn fill_screen(instance: &ComponentInstance, output: &Output) {
     set("width", Value::Number(f64::from(output.width)));
     set("height", Value::Number(f64::from(output.height)));
     set("output-known", Value::Bool(true));
+    set("focused", Value::Bool(focused));
+}
+
+/// Whether the output called `name` is the one the compositor's backend says has the focus.
+fn is_focused(context: &Context, name: &str) -> bool {
+    context.services.focused_output().as_deref() == Some(name)
 }
 
 /// Empties `Screen`, as before the compositor said where the window is.
@@ -781,6 +801,7 @@ fn clear_screen(instance: &ComponentInstance) {
         set(property, Value::Number(0.0));
     }
     set("output-known", Value::Bool(false));
+    set("focused", Value::Bool(false));
 }
 
 /// Whether two values show the same: lists by their rows, where `Value`'s own equality asks

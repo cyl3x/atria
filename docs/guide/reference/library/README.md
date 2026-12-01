@@ -133,13 +133,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## idle.slint
 
-- [`Idle`](Idle.md): Whether the user has been idle, on any compositor with `ext-idle-notify-v1`, from the protocols service.
-
-## idleinhibitors.slint
-
 - [`IdleInhibitorSource`](IdleInhibitorSource.md): Where an inhibitor comes from.
 - [`IdleInhibitor`](IdleInhibitor.md): Something that keeps the session from idling.
-- [`IdleInhibitors`](IdleInhibitors.md): The programs that keep the session from going idle, and whether the shell serves `org.freedesktop.ScreenSaver` for them.
+- [`Idle`](Idle.md): Whether the user has been idle, and what keeps the session from going idle: the compositor's idle notifications and the programs that inhibit through `org.freedesktop.ScreenSaver` or a logind lock.
+- [`IdleInhibitorServer`](IdleInhibitorServer.md): Serves `org.freedesktop.ScreenSaver` while it exists, so that browsers and players that call `Inhibit` keep the session from idling.
 
 ## images.slint
 
@@ -215,6 +212,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`NetworkAttempt`](NetworkAttempt.md): How the latest call of an action on a target went.
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
 - [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
+
+## niri.slint
+
+- [`Niri`](Niri.md): What only niri has: the overview and raw actions.
 
 ## notifications.slint
 
@@ -303,7 +304,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## sources.slint
 
-- [`SourceUserDirs`](SourceUserDirs.md): The user's well-known directories, as absolute paths.
 - [`Source`](Source.md): Something to read a value from.
 - [`SourceOutput`](SourceOutput.md): What a source printed: the answer to `Sources.output`.
 - [`Sources`](Sources.md): Values from commands and files, for what no service covers (a custom bar module).
@@ -353,6 +353,11 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Tray`](Tray.md): The system tray, from the tray service: the session's status notifier items (KDE's specification, and libappindicator's items such as nm-applet's) and their menus.
 - [`TrayWatcher`](TrayWatcher.md): Makes the shell the session's tray host while it exists: it owns `org.kde.StatusNotifierWatcher` (or registers with the watcher that does) and follows the items, also while every bar is hidden.
 
+## user.slint
+
+- [`UserDirs`](UserDirs.md): The user's well-known directories, as absolute paths.
+- [`User`](User.md): Who runs the shell: the login and the name to show, the picture, and the well-known folders.
+
 ## window.slint
 
 - [`Layer`](Layer.md): The layer-shell layer a window lives on.
@@ -367,7 +372,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Ipc`](Ipc.md): Answers an IPC call later.
 - [`Screen`](Screen.md): The output the window is on, set by the runtime: for a `per-output` window, its own output; for any other, the output its surface was last entered on (`wl_surface.enter`), which it keeps until it enters another or the window is hidden.
 - [`Surface`](Surface.md): The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is on screen, and whether it is asked to be, for enter and exit animations.
-- [`Cursor`](Cursor.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
+- [`KeyNavigation`](KeyNavigation.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
 - [`Appear`](Appear.md): Turns `appeared` true after the first frame that drew it, so a new element fades in without a `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to `appear := Appear { }`.
 - [`Armed`](Armed.md): Says when a consent window may act: `armed` is false while the window is hidden and for `delay` after its first frame is on screen, then true.
 - [`InputRegion`](InputRegion.md): A rectangle of the window that takes pointer input when the window has `pointer-input: PointerInput.regions`; it draws nothing and does nothing otherwise.
@@ -390,6 +395,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 These elements must work while no layer window is shown, so a config places them in a `Logic` window.
 
 - [`BluetoothPairingAgent`](BluetoothPairingAgent.md)
+- [`IdleInhibitorServer`](IdleInhibitorServer.md)
 - [`NetworkSecretAgent`](NetworkSecretAgent.md)
 - [`NotificationServer`](NotificationServer.md)
 - [`PadPointer`](PadPointer.md)

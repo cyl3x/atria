@@ -1,5 +1,12 @@
-error: `start` takes its config by reference: `config: &<Config>`
-  --> tests/compile_fail/start_config_by_value.rs:31:29
+error[E0053]: method `start` has an incompatible type for trait
+  --> tests/compile_fail/start_config_by_value.rs:34:29
    |
-31 |     async fn start(_config: (), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
-   |                             ^^
+34 |     async fn start(_config: (), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+   |                             ^^ expected `&()`, found `()`
+   |
+   = note: expected signature `fn(&(), &mut Ctx<Probe>) -> impl Future<Output = Result<Probe, Infallible>>`
+              found signature `fn((), &mut Ctx<Probe>) -> impl Future<Output = Result<Probe, Infallible>>`
+help: change the parameter type to match the trait
+   |
+34 |     async fn start(_config: &(), _ctx: &mut Ctx<Self>) -> Result<Self, Infallible> {
+   |                             +

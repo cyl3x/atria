@@ -1,6 +1,5 @@
-//! The [`Greetd`] service, an actor: a run connects to greetd, reads the users, sessions and
-//! remembered choice, and then turns the global's actions into greetd's requests and its answers
-//! into the published [`Stage`].
+//! The [`Greetd`] service: logs a user in through greetd's socket and publishes the login's
+//! [`Stage`].
 //!
 //! **What holds the actor up:** a request is a few bytes written to greetd's local socket, which
 //! greetd reads at once; the remembered file is written on the blocking pool and awaited before
@@ -9,10 +8,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::Context;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Failure, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::spawn_blocking;
 use atria_core::ui::Ui;
 use tracing::{debug, info, warn};
@@ -181,11 +178,14 @@ impl Choices {
     }
 }
 
-/// The greetd service. A run connects to greetd's socket, reads the users, sessions, and
-/// remembered choice, publishes them, then follows the actions and greetd's answers. Once greetd
-/// accepts a session, the run remembers the user and session, and only then publishes
-/// [`Stage::Started`] and asks the runtime to quit: the greeter may exit as soon as it sees it.
-/// A login under way when a run ends is lost: greetd cancels it when the connection closes.
+/// The greetd service.
+///
+/// A run connects to greetd's socket, reads the users, sessions and remembered choice, publishes
+/// them, then follows the actions and greetd's answers. Once greetd accepts a session, the run
+/// remembers the user and session, and only then publishes [`Stage::Started`] and asks the runtime
+/// to quit: the greeter may exit as soon as it sees it. A login under way when a run ends is lost,
+/// as greetd cancels it when the connection closes.
+///
 /// Fails with:
 ///
 /// - [`Error::NotUnderGreetd`], and [`Error::Connect`] when the socket doesn't exist:
@@ -216,8 +216,22 @@ impl std::fmt::Debug for Greetd {
     }
 }
 
-#[service(state = GreetdState, view = GreetdView, failure = GreetdFailureReason)]
-impl Greetd {
+impl Service for Greetd {
+    const NAME: &'static str = "greetd";
+    type Config = GreetdConfig;
+    type State = GreetdState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<GreetdView>()
+            .failure::<GreetdFailureReason>()
+            .action(Self::log_in)
+            .action(Self::answer_prompt)
+            .action(Self::start_session)
+            .action(Self::cancel_login);
+    }
+
     async fn start(config: &GreetdConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let socket = config
             .backends
@@ -248,24 +262,21 @@ impl Greetd {
     }
 
     /// greetd's answer, while a request waits for one: nothing follows the socket at rest.
-    fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, _needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
         if self.conversation.waiting() {
-            work.source(
-                "greetd",
-                |greetd: &mut Self, cx: &mut Context<'_>| greetd.connection.poll_response(cx),
-                Self::answered,
-            );
+            work.events("greetd", |greetd| &mut greetd.connection, Self::answered);
         }
         work
     }
 
     /// The socket is never expected to appear: greetd creates it before it starts the greeter.
-    async fn wait_for_backend(_config: &GreetdConfig, _cause: &Error) -> Result<(), Error> {
-        std::future::pending().await
+    fn retry_when(_config: &GreetdConfig, _cause: &Error) -> RetryWhen {
+        RetryWhen::never()
     }
+}
 
-    #[action]
+impl Greetd {
     async fn log_in(
         &mut self,
         Login { user_id, password }: Login,
@@ -284,7 +295,6 @@ impl Greetd {
         Ok(())
     }
 
-    #[action]
     async fn answer_prompt(
         &mut self,
         Answer { text }: Answer,
@@ -302,7 +312,6 @@ impl Greetd {
         Ok(())
     }
 
-    #[action]
     async fn start_session(
         &mut self,
         Start {
@@ -338,14 +347,11 @@ impl Greetd {
         Ok(())
     }
 
-    #[action]
     async fn cancel_login(&mut self, _: Cancel, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         let request = self.conversation.cancel();
         self.proceed(request, None, ctx).await
     }
-}
 
-impl Greetd {
     /// greetd's answer to the request in flight.
     async fn answered(
         &mut self,
@@ -444,7 +450,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use atria_core::Secret;
-    use atria_core::actor::{Actor as _, Demand};
+    use atria_core::actor::Needs;
     use atria_headless_fakes::greetd::{Accounts, Greetd as FakeGreetd, Step};
     use serde_json::json;
     use tempfile::TempDir;
@@ -535,13 +541,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_follows_the_socket_only_while_greetd_owes_an_answer() {
+    async fn work_follows_the_socket_only_while_greetd_owes_an_answer() {
         let dir = TempDir::new().unwrap();
         let (_greetd, config, _quits) = fake(&dir);
         let mut ctx = Ctx::detached();
         let mut greetd = Greetd::start(&config, &mut ctx).await.unwrap();
         assert_eq!(
-            greetd.work_for(&Demand::default()).described(),
+            greetd.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
 
@@ -555,12 +561,12 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(greetd.work_for(&Demand::default()).described(), ["greetd"]);
+        assert_eq!(greetd.work(&Needs::default()).described(), ["greetd"]);
 
         let response = poll_fn(|cx| greetd.connection.poll_response(cx)).await;
         greetd.answered(response, &mut ctx).await.unwrap();
         assert_eq!(
-            greetd.work_for(&Demand::default()).described(),
+            greetd.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }

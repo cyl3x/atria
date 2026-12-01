@@ -25,14 +25,23 @@ Each step links the part of [writing a service](../../development/services.md) t
    pub struct Bump;
    ```
 
-4. **Write the actor.** `start`, `work_for` and a handler for each action ([the actor](../../development/services.md#the-actor)):
+4. **Write the actor.** `start`, `surface` and a handler for each action ([the actor](../../development/services.md#the-actor)):
 
    ```rust
-   #[service(state = CounterState, view = CounterView)]
+   impl Service for Counter {
+       const NAME: &'static str = "counter";
+       type Config = ();
+       type State = CounterState;
+       type Error = Infallible;
+
+       fn surface(surface: &mut Surface<Self>) {
+           surface.global::<CounterView>().action(Self::bump);
+       }
+
+       fn start((): &(), ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> { /* … */ }
+   }
+
    impl Counter {
-       fn start((): &(), ctx: &mut Ctx<Self>) -> Result<Self, Infallible> { /* … */ }
-       fn work_for(&self, _demand: &DemandOf<Self>) -> Work<Self> { Work::new() }
-       #[action]
        fn bump(&mut self, _: Bump, ctx: &mut Ctx<Self>) { /* … */ }
    }
    ```

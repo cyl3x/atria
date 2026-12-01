@@ -4,7 +4,7 @@
 //! Nothing but the listed environment variables is read, and `$HOME` is written as `~`.
 
 use std::fmt::Write as _;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -149,6 +149,10 @@ fn compositor() -> Option<(String, Option<String>)> {
             .and_then(|reply| hyprland_version(&String::from_utf8_lossy(&reply)));
         return Some(("Hyprland".to_owned(), version));
     }
+    if let Some(socket) = atria_niri::socket_from_environment() {
+        let version = ask_line(&socket, b"\"Version\"\n").and_then(|reply| niri_version(&reply));
+        return Some(("niri".to_owned(), version));
+    }
     let socket = std::env::var_os("SWAYSOCK").filter(|socket| !socket.is_empty())?;
     let version = sway_version_reply(Path::new(&socket)).and_then(|reply| sway_version(&reply));
     Some(("sway".to_owned(), version))
@@ -157,9 +161,7 @@ fn compositor() -> Option<(String, Option<String>)> {
 /// Writes `request` to the socket and reads the reply to its end, or `None` when the compositor
 /// doesn't answer within [`COMPOSITOR_WITHIN`].
 fn ask(socket: &Path, request: &[u8]) -> Option<Vec<u8>> {
-    let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(Some(COMPOSITOR_WITHIN)).ok()?;
-    stream.set_write_timeout(Some(COMPOSITOR_WITHIN)).ok()?;
+    let mut stream = connect(socket)?;
     stream.write_all(request).ok()?;
     let mut reply = Vec::new();
     stream
@@ -169,11 +171,28 @@ fn ask(socket: &Path, request: &[u8]) -> Option<Vec<u8>> {
     Some(reply)
 }
 
-/// The payload of sway's answer to `GET_VERSION`.
-fn sway_version_reply(socket: &Path) -> Option<Vec<u8>> {
-    let mut stream = UnixStream::connect(socket).ok()?;
+/// Writes `request` and reads one line of reply: niri keeps the connection open for the next
+/// request, so its reply has no end to read to.
+fn ask_line(socket: &Path, request: &[u8]) -> Option<Vec<u8>> {
+    let mut stream = connect(socket)?;
+    stream.write_all(request).ok()?;
+    let mut reply = Vec::new();
+    BufReader::new(stream.take(COMPOSITOR_REPLY_MAX as u64))
+        .read_until(b'\n', &mut reply)
+        .ok()?;
+    Some(reply)
+}
+
+fn connect(socket: &Path) -> Option<UnixStream> {
+    let stream = UnixStream::connect(socket).ok()?;
     stream.set_read_timeout(Some(COMPOSITOR_WITHIN)).ok()?;
     stream.set_write_timeout(Some(COMPOSITOR_WITHIN)).ok()?;
+    Some(stream)
+}
+
+/// The payload of sway's answer to `GET_VERSION`.
+fn sway_version_reply(socket: &Path) -> Option<Vec<u8>> {
+    let mut stream = connect(socket)?;
     let mut request = SWAY_MAGIC.to_vec();
     request.extend(0_u32.to_ne_bytes());
     request.extend(SWAY_GET_VERSION.to_ne_bytes());
@@ -193,6 +212,12 @@ fn sway_version_reply(socket: &Path) -> Option<Vec<u8>> {
 fn sway_version(payload: &[u8]) -> Option<String> {
     let reply: serde_json::Value = serde_json::from_slice(payload).ok()?;
     reply.get("human_readable")?.as_str().map(str::to_owned)
+}
+
+/// The version in niri's `{"Ok":{"Version":…}}`.
+fn niri_version(reply: &[u8]) -> Option<String> {
+    let reply: serde_json::Value = serde_json::from_slice(reply).ok()?;
+    reply.get("Ok")?.get("Version")?.as_str().map(str::to_owned)
 }
 
 /// `version` of Hyprland's `j/version` reply.
@@ -448,6 +473,36 @@ mod tests {
             Some("0.45.2")
         );
         assert_eq!(hyprland_version(""), None);
+        assert_eq!(
+            niri_version(br#"{"Ok":{"Version":"26.04 (Nixpkgs)"}}"#).as_deref(),
+            Some("26.04 (Nixpkgs)")
+        );
+        assert_eq!(niri_version(br#"{"Err":"no"}"#), None);
+    }
+
+    /// niri answers a line and keeps the connection open for the next request.
+    #[test]
+    fn niri_is_asked_for_its_version_on_a_connection_it_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("niri.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            (&stream)
+                .write_all(b"{\"Ok\":{\"Version\":\"26.04\"}}\n")
+                .unwrap();
+            let mut rest = Vec::new();
+            reader.read_to_end(&mut rest).unwrap();
+            request
+        });
+        let started = std::time::Instant::now();
+        let reply = ask_line(&path, b"\"Version\"\n").unwrap();
+        assert!(started.elapsed() < COMPOSITOR_WITHIN);
+        assert_eq!(niri_version(&reply).as_deref(), Some("26.04"));
+        assert_eq!(server.join().unwrap(), "\"Version\"\n");
     }
 
     /// A socket that answers like sway: the request's header, then a framed reply.

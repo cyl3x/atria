@@ -341,16 +341,6 @@ impl State {
         latest(&self.inner.workspace_managers).done();
     }
 
-    fn notification(&self, milliseconds: u32) -> ExtIdleNotificationV1 {
-        self.inner
-            .notifications
-            .iter()
-            .find(|(timeout, _)| *timeout == milliseconds)
-            .expect("a notification for the timeout")
-            .1
-            .clone()
-    }
-
     fn configured(&mut self, config: &ZwlrOutputConfigurationV1, data: &ConfigData, apply: bool) {
         let (serial, enabled, disabled) = *data.lock().unwrap();
         self.inner.seen.push(Seen::Configuration {
@@ -1470,10 +1460,8 @@ async fn a_window_whose_parent_closes_stays_and_windows_announced_after_the_want
     LocalSet::new()
         .run_until(async {
             let (_dir, fake, mut running) = rig(&everything()).await;
-            // the idle want keeps the connection while the windows go
-            running
-                .commands
-                .send(Command::WantIdle(vec![Duration::from_secs(5)]));
+            // the outputs' want keeps the connection while the windows go
+            running.commands.send(Command::WantOutputs(true));
             running.commands.send(Command::WantToplevels(true));
             fake.bound(Proto::ExtToplevels).await;
             fake.bound(Proto::WlrToplevels).await;
@@ -1784,82 +1772,6 @@ async fn activating_a_workspace_sends_the_request_and_a_commit() {
         .await;
 }
 
-// idle
-
-#[tokio::test]
-async fn an_idle_notification_reports_idled_and_resumed_for_its_own_timeout() {
-    LocalSet::new()
-        .run_until(async {
-            let (_dir, fake, mut running) = rig(&everything()).await;
-            let (short, long) = (Duration::from_secs(5), Duration::from_secs(10));
-            running.commands.send(Command::WantIdle(vec![long, short]));
-            fake.until(|state| state.inner.notifications.len(), |count| *count == 2)
-                .await;
-            let state = until(&mut running.states.idle, |state| state.timeouts.len() == 2).await;
-            assert_eq!(state.supported, Some(true));
-            // shortest first, none idle
-            assert_eq!(
-                (state.timeouts[0].timeout, state.timeouts[1].timeout),
-                (short, long)
-            );
-            assert!(state.timeouts.iter().all(|row| !row.idle));
-
-            fake.call(|state, _| state.notification(5000).idled());
-            let state = until(&mut running.states.idle, |state| state.timeouts[0].idle).await;
-            assert!(!state.timeouts[1].idle);
-
-            fake.call(|state, _| {
-                state.notification(10_000).idled();
-                state.notification(5000).resumed();
-            });
-            let state = until(&mut running.states.idle, |state| {
-                !state.timeouts[0].idle && state.timeouts[1].idle
-            })
-            .await;
-            assert_eq!(state.timeouts.len(), 2);
-            running.shutdown().await;
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn a_notification_destroyed_while_idle_does_not_leave_its_timeout_idle() {
-    LocalSet::new()
-        .run_until(async {
-            let (_dir, fake, mut running) = rig(&everything()).await;
-            let (short, long) = (Duration::from_secs(5), Duration::from_secs(10));
-            running.commands.send(Command::WantIdle(vec![short, long]));
-            fake.until(|state| state.inner.notifications.len(), |count| *count == 2)
-                .await;
-            fake.call(|state, _| state.notification(5000).idled());
-            until(&mut running.states.idle, |state| {
-                state.timeouts.first().is_some_and(|row| row.idle)
-            })
-            .await;
-
-            running.commands.send(Command::WantIdle(vec![long]));
-            let state = until(&mut running.states.idle, |state| state.timeouts.len() == 1).await;
-            assert_eq!(state.timeouts[0].timeout, long);
-            fake.seen_until(|seen| seen.contains(&Seen::IdleDestroyed(5000)))
-                .await;
-
-            // wanted again, it starts as active: the earlier idle state is gone with its notification
-            running.commands.send(Command::WantIdle(vec![short, long]));
-            let state = until(&mut running.states.idle, |state| state.timeouts.len() == 2).await;
-            assert!(state.timeouts.iter().all(|row| !row.idle));
-            // the row is published when the request is queued: the compositor sees it a moment later
-            fake.seen_until(|seen| {
-                seen.iter()
-                    .filter(|seen| **seen == Seen::IdleCreated(5000))
-                    .count()
-                    == 2
-            })
-            .await;
-            running.shutdown().await;
-        })
-        .await;
-}
-
 // availability
 
 #[tokio::test]
@@ -1870,7 +1782,6 @@ async fn a_protocol_advertised_later_is_supported_and_one_withdrawn_is_not() {
             let state = running.states.workspaces.get();
             assert_eq!(state.supported, Some(false));
             assert_eq!(running.states.toplevels.get().supported, Some(false));
-            assert_eq!(running.states.idle.get().supported, Some(false));
 
             // the registry is followed while the service runs, with nothing bound for it
             fake.call(|state, handle| {
@@ -1878,10 +1789,6 @@ async fn a_protocol_advertised_later_is_supported_and_one_withdrawn_is_not() {
                 state.advertise(handle, Proto::Idle);
             });
             until(&mut running.states.workspaces, |state| {
-                state.supported == Some(true)
-            })
-            .await;
-            until(&mut running.states.idle, |state| {
                 state.supported == Some(true)
             })
             .await;

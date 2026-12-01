@@ -4,14 +4,6 @@ import { Keyboard, Lists } from "@atria/lib.slint";
 import { Strings } from "@atria/strings.slint";
 import { Compositor } from "@atria/compositor.slint";
 
-/// Which output has the focus.
-export global OutputFocus {
-    /// Whether the output `name` has the keyboard's focus: its workspace is the focused one.
-    public pure function focused(name: string) -> bool {
-        return Lists.find-compositor-workspace(Compositor.workspaces, [Lists.equals("output", name), Lists.equals("focused", "true")]) >= 0;
-    }
-}
-
 export global State {
     // the open dropdown: its name, output, its module's x, and what it's about (a tray item);
     // output and x stay while it fades out

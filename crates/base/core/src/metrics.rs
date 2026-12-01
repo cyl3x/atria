@@ -79,6 +79,8 @@ pub(crate) struct Counters {
     parts: Mutex<Vec<Part>>,
     /// The work items that run now, set when they change.
     work: Mutex<Vec<WorkState>>,
+    /// The tasks that run or wait now, set when they change.
+    tasks: Mutex<Vec<WorkState>>,
     /// The kinds of events the service counts itself, by name.
     events: Mutex<Vec<(&'static str, Arc<AtomicU64>)>>,
 }
@@ -176,6 +178,11 @@ impl Counters {
     /// Records the work items that run now.
     pub(crate) fn set_work(&self, work: Vec<WorkState>) {
         *self.work.lock().unwrap_or_else(PoisonError::into_inner) = work;
+    }
+
+    /// Records the tasks that run or wait now.
+    pub(crate) fn set_tasks(&self, tasks: Vec<WorkState>) {
+        *self.tasks.lock().unwrap_or_else(PoisonError::into_inner) = tasks;
     }
 
     /// Whether a poll that took `took`, ending at `now`, is logged: it's long, and none was
@@ -294,7 +301,7 @@ pub struct ServiceMetrics {
     pub job_cpu_max_us: u64,
     /// Its handlers and work items, in the order they first ran.
     pub parts: Vec<PartMetrics>,
-    /// Its work items that run now, in the order the work declares them.
+    /// Its work items that run now, in the order the work declares them, then its tasks.
     pub work: Vec<WorkState>,
 }
 
@@ -379,6 +386,14 @@ fn add(row: &mut ServiceMetrics, counters: &Counters) {
     row.work.extend(
         counters
             .work
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned(),
+    );
+    row.work.extend(
+        counters
+            .tasks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()

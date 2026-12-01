@@ -20,7 +20,7 @@
 //! - **No scheme:** a portal that answers `NotFound` (none of its backends has the key), or has no
 //!   Settings interface, has no preference: the global is available with `no-preference`.
 //! - **Recovery:** no portal (not installed, or not activatable) is `Unavailable`, and
-//!   `wait_for_backend` resolves when it appears; the global keeps its defaults meanwhile. A bus
+//!   `retry_when` waits until it appears; the global keeps its defaults meanwhile. A bus
 //!   that can't be reached, an answer that isn't a number, or a closed connection is `Retry`.
 //!   The signal stream outlives a portal restart, so the portal's name has an `Owners` follow: a
 //!   new owner is asked again, since the old one's signals are lost and the new one sends none for

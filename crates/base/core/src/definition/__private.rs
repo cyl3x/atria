@@ -11,14 +11,6 @@ use super::{ArgumentError, Shape, Value};
 /// Checks that `T` can name an attempt's target, at the field's own span.
 pub const fn target<T: AttemptTarget>() {}
 
-/// Whether `handler` reports its action's attempt ([`Outcome::REPORTS`](crate::actor::Outcome)),
-/// for a `const` that refuses a handler that doesn't.
-pub const fn reports<S: crate::actor::Actor, A, M, H: crate::actor::Handler<S, A, M>>(
-    _handler: &H,
-) -> bool {
-    H::REPORTS
-}
-
 /// Whether `a` and `b` are the same text, which `==` isn't in a `const fn`.
 const fn same(a: &str, b: &str) -> bool {
     let (mut a, mut b) = (a.as_bytes(), b.as_bytes());

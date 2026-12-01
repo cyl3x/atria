@@ -1,26 +1,23 @@
-//! The [`Protocols`] service, an actor: one Wayland connection of its own for the run, a
-//! protocol bound only while a counting window reads, asks or places something it feeds, and the
-//! compositor's events published as the state of each global.
+//! The [`Protocols`] service: one Wayland connection of its own for the run, a protocol bound
+//! only while a counting window reads, asks or places something it feeds, and the compositor's
+//! events published as the state of each global.
 //!
-//! **What keeps a protocol bound** is the module doc of the crate's table; each handler below
-//! turns the joined demand into [`Demand`], which the connection applies by binding what it
-//! lacks and releasing what the demand dropped.
+//! **What keeps a protocol bound** is the crate's table: `wanted` turns the needs into [`Demand`],
+//! and the `bind` hook applies it, binding what the connection lacks and releasing what the needs
+//! dropped.
 //!
 //! **What holds the actor up:** nothing waits for the compositor after the start, whose first
 //! round trip reads the registry on the blocking pool. Actions queue requests, and every handler
 //! ends by dispatching what was read, flushing and publishing, so a request sent by dispatching
 //! (the next step of an output transaction or a capture) leaves with it. Encoding a captured
 //! frame and reading a clipboard pipe run on the blocking pool and as tasks, and come back
-//! through the `captures` and `reads` streams.
+//! through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
-use std::task::Context;
-use std::time::Duration;
 
 use atria_core::ImageAnswer;
 
-use atria_core::actor::{Attempt, Ctx, DemandOf, Done, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Attempt, Ctx, Done, Needs, RetryWhen, Service, Surface, Work};
 use tracing::debug;
 
 use crate::Error;
@@ -33,7 +30,6 @@ use crate::state::{
 use crate::view::capture::{self, CaptureView, Preview, PreviewEvery};
 use crate::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use crate::view::gamma::{self, GammaLease, GammaView};
-use crate::view::idle::{IdleFor, IdleView};
 use crate::view::input_method::{self, InputMethodKeyboard, InputMethodView};
 use crate::view::outputs::{self, OutputsView};
 use crate::view::toplevels::{self, ToplevelsView};
@@ -113,7 +109,7 @@ impl ProtocolsConfig {
 
 /// The protocols service. A run connects to the compositor, reads which protocols it advertises
 /// and publishes the [`ProtocolsState`] with each global's `supported`; then it binds and
-/// releases protocols as the windows' demand changes. A compositor without a protocol isn't an
+/// releases protocols as the windows' needs change. A compositor without a protocol isn't an
 /// error: that global's lists stay empty. Fails with:
 ///
 /// - [`Error::NotConfigured`], when there is no display to connect to, and [`Error::Connect`],
@@ -125,7 +121,7 @@ pub struct Protocols {
     wayland: Wayland,
     support: Support,
     policy: InputMethodPolicy,
-    /// What the joined demand asked the connection for the last time it was applied.
+    /// What the needs asked the connection for the last time they were applied.
     demand: Demand,
     /// The tints `set` and `set-all` gave, which `reset` and `reset-all` take off.
     tints: GammaDemand,
@@ -205,22 +201,70 @@ impl std::fmt::Debug for Protocols {
     }
 }
 
-#[service(
-    state = ProtocolsState,
-    global(view = ToplevelsView),
-    global(view = WorkspacesView),
-    global(view = IdleView, queries(IdleFor)),
-    global(view = OutputsView, failure = OutputFailureReason),
-    global(view = ClipboardView, activities(ClipboardHistory)),
-    global(
-        view = CaptureView,
-        failure = CaptureFailureReason,
-        queries(Preview, PreviewEvery)
-    ),
-    global(view = GammaView, activities(GammaLease)),
-    global(view = InputMethodView, activities(InputMethodKeyboard))
-)]
-impl Protocols {
+impl Service for Protocols {
+    const NAME: &'static str = "protocols";
+    type Config = ProtocolsConfig;
+    type State = ProtocolsState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<ToplevelsView>()
+            .action(Self::activate_toplevel)
+            .action(Self::close)
+            .action(Self::set_minimized);
+        surface
+            .global::<WorkspacesView>()
+            .action(Self::activate_workspace);
+        surface
+            .global::<OutputsView>()
+            .failure::<OutputFailureReason>()
+            .action(Self::set_enabled)
+            .action(Self::set_mode)
+            .action(Self::set_scale)
+            .action(Self::set_transform)
+            .action(Self::set_position)
+            .action(Self::set_adaptive_sync)
+            .action(Self::test)
+            .action(Self::apply)
+            .action(Self::confirm)
+            .action(Self::revert)
+            .action(Self::discard_outputs);
+        surface
+            .global::<ClipboardView>()
+            .activity::<ClipboardHistory>()
+            .action(Self::set_text)
+            .action(Self::copy_entry)
+            .action(Self::set_pinned)
+            .action(Self::remove)
+            .action(Self::clear_history);
+        surface
+            .global::<CaptureView>()
+            .failure::<CaptureFailureReason>()
+            .query::<Preview>()
+            .query::<PreviewEvery>()
+            .action(Self::capture)
+            .action(Self::save)
+            .action(Self::save_region)
+            .action(Self::copy_still)
+            .action(Self::copy_region)
+            .action(Self::discard);
+        surface
+            .global::<GammaView>()
+            .activity::<GammaLease>()
+            .action(Self::set_gamma)
+            .action(Self::set_all)
+            .action(Self::reset)
+            .action(Self::reset_all);
+        surface
+            .global::<InputMethodView>()
+            .activity::<InputMethodKeyboard>()
+            .action(Self::commit)
+            .action(Self::delete)
+            .action(Self::press)
+            .action(Self::release_key);
+    }
+
     async fn start(config: &ProtocolsConfig, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         let socket = config.socket.as_ref().ok_or(Error::NotConfigured)?;
         let wayland = Wayland::connect(socket).await?;
@@ -250,20 +294,16 @@ impl Protocols {
     }
 
     /// The connection's events, always: they are what the binds below ask for, and a compositor
-    /// that goes away ends the run. The protocols are bound as the demand says.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    /// that goes away ends the run. The protocols are bound as the needs say.
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        work.source(
-            "events",
-            |protocols: &mut Self, cx: &mut Context<'_>| protocols.wayland.poll_events(cx),
-            Self::events,
-        );
-        work.stream(
+        work.events("events", |protocols| &mut protocols.wayland, Self::events);
+        work.events(
             "reads",
             |protocols| &mut protocols.wayland.reads,
             Self::read_done,
         );
-        work.stream(
+        work.events(
             "captures",
             |protocols| &mut protocols.wayland.captures,
             Self::capture_done,
@@ -273,25 +313,27 @@ impl Protocols {
             self.wayland.deadline().map(Into::into),
             Self::due,
         );
-        let wanted = self.wanted(demand);
+        let wanted = self.wanted(needs);
         if !wanted.is_empty() {
-            work.held_with("protocols", (), wanted, Self::bind, Self::release)
-                .on_update(Self::bind);
+            work.hold_with("protocols", wanted, Self::bind, Self::release);
         }
         work
     }
 
-    async fn wait_for_backend(config: &ProtocolsConfig, _cause: &Error) -> Result<(), Error> {
-        let Some(socket) = &config.socket else {
-            // the environment doesn't change under a running shell
-            return std::future::pending().await;
-        };
-        atria_core::wait_for_socket(socket)
-            .await
-            .map_err(Error::Watch)
+    /// A compositor whose socket's directory is gone ends the wait with an error, so the service
+    /// tries again after a backoff: the directory may be made again.
+    fn retry_when(config: &ProtocolsConfig, _cause: &Error) -> RetryWhen {
+        match &config.socket {
+            Some(socket) => {
+                let socket = socket.clone();
+                RetryWhen::from_future(async move { atria_core::wait_for_socket(&socket).await })
+            }
+            None => RetryWhen::never(),
+        }
     }
+}
 
-    #[action]
+impl Protocols {
     fn activate_toplevel(
         &mut self,
         action: toplevels::Activate,
@@ -300,12 +342,10 @@ impl Protocols {
         self.send(&Command::Activate(action.toplevel_id), ctx)
     }
 
-    #[action]
     fn close(&mut self, action: toplevels::Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::Close(action.toplevel_id), ctx)
     }
 
-    #[action]
     fn set_minimized(
         &mut self,
         action: toplevels::SetMinimized,
@@ -320,7 +360,6 @@ impl Protocols {
         )
     }
 
-    #[action(global = WorkspacesView)]
     fn activate_workspace(
         &mut self,
         action: workspaces::Activate,
@@ -329,7 +368,6 @@ impl Protocols {
         self.send(&Command::ActivateWorkspace(action.workspace_id), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_enabled(
         &mut self,
         action: outputs::SetEnabled,
@@ -338,17 +376,14 @@ impl Protocols {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_mode(&mut self, action: outputs::SetMode, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_scale(&mut self, action: outputs::SetScale, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_transform(
         &mut self,
         action: outputs::SetTransform,
@@ -357,7 +392,6 @@ impl Protocols {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_position(
         &mut self,
         action: outputs::SetPosition,
@@ -366,7 +400,6 @@ impl Protocols {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn set_adaptive_sync(
         &mut self,
         action: outputs::SetAdaptiveSync,
@@ -375,7 +408,6 @@ impl Protocols {
         self.stage(action.staged(), ctx)
     }
 
-    #[action(global = OutputsView)]
     fn test(&mut self, _: outputs::Test, ctx: &mut Ctx<Self>) -> Done<OutputFailureReason, Error> {
         self.hold_outputs(ctx);
         self.testing = Some(ctx.attempt());
@@ -383,7 +415,6 @@ impl Protocols {
         Ok(())
     }
 
-    #[action(global = OutputsView)]
     fn apply(
         &mut self,
         outputs::Apply { confirm_within }: outputs::Apply,
@@ -395,27 +426,22 @@ impl Protocols {
         Ok(())
     }
 
-    #[action(global = OutputsView)]
     fn confirm(&mut self, _: outputs::Confirm, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::ConfirmOutputs, ctx)
     }
 
-    #[action(global = OutputsView)]
     fn revert(&mut self, _: outputs::Revert, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::RevertOutputs, ctx)
     }
 
-    #[action(global = OutputsView)]
     fn discard_outputs(&mut self, _: outputs::Discard, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::DiscardOutputs, ctx)
     }
 
-    #[action(global = ClipboardView)]
     fn set_text(&mut self, action: clipboard::SetText, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::SetClipboardText(action.text), ctx)
     }
 
-    #[action(global = ClipboardView)]
     fn copy_entry(
         &mut self,
         clipboard::Copy { entry_id }: clipboard::Copy,
@@ -424,7 +450,6 @@ impl Protocols {
         self.send(&Command::CopyEntry(entry_id), ctx)
     }
 
-    #[action(global = ClipboardView)]
     fn set_pinned(
         &mut self,
         clipboard::SetPinned { entry_id, pinned }: clipboard::SetPinned,
@@ -439,7 +464,6 @@ impl Protocols {
         )
     }
 
-    #[action(global = ClipboardView)]
     fn remove(
         &mut self,
         clipboard::Remove { entry_id }: clipboard::Remove,
@@ -448,7 +472,6 @@ impl Protocols {
         self.send(&Command::RemoveEntry(entry_id), ctx)
     }
 
-    #[action(global = ClipboardView)]
     fn clear_history(
         &mut self,
         _: clipboard::ClearHistory,
@@ -457,7 +480,6 @@ impl Protocols {
         self.send(&Command::ClearHistory, ctx)
     }
 
-    #[action(global = CaptureView)]
     fn capture(
         &mut self,
         action: capture::Capture,
@@ -470,7 +492,6 @@ impl Protocols {
         Ok(())
     }
 
-    #[action(global = CaptureView)]
     fn save(
         &mut self,
         capture::Save { path }: capture::Save,
@@ -482,7 +503,6 @@ impl Protocols {
     }
 
     /// A save of a region reports on `save`'s attempt, which the person sees as one.
-    #[action(global = CaptureView)]
     fn save_region(
         &mut self,
         capture::SaveRegion { path, region }: capture::SaveRegion,
@@ -493,7 +513,6 @@ impl Protocols {
         Ok(())
     }
 
-    #[action(global = CaptureView)]
     fn copy_still(
         &mut self,
         _: capture::Copy,
@@ -505,7 +524,6 @@ impl Protocols {
     }
 
     /// A copy of a region reports on `copy`'s attempt, which the person sees as one.
-    #[action(global = CaptureView)]
     fn copy_region(
         &mut self,
         capture::CopyRegion { region }: capture::CopyRegion,
@@ -516,20 +534,17 @@ impl Protocols {
         Ok(())
     }
 
-    #[action(global = CaptureView)]
     fn discard(&mut self, _: capture::Discard, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.still.release();
         self.send(&Command::DiscardStill, ctx)
     }
 
-    #[action(global = GammaView)]
     fn set_gamma(&mut self, action: gamma::Set) {
         let tint = gamma::tint(action.temperature, action.brightness);
         self.tints
             .set(GammaTarget::Output(action.output_id), Some(tint));
     }
 
-    #[action(global = GammaView)]
     fn set_all(
         &mut self,
         gamma::SetAll {
@@ -541,22 +556,18 @@ impl Protocols {
         self.tints.set(GammaTarget::All, Some(tint));
     }
 
-    #[action(global = GammaView)]
     fn reset(&mut self, action: gamma::Reset) {
         self.tints.set(GammaTarget::Output(action.output_id), None);
     }
 
-    #[action(global = GammaView)]
     fn reset_all(&mut self, _: gamma::ResetAll) {
         self.tints.clear();
     }
 
-    #[action(global = InputMethodView)]
     fn commit(&mut self, action: input_method::Commit, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::CommitText(action.text), ctx)
     }
 
-    #[action(global = InputMethodView)]
     fn delete(
         &mut self,
         input_method::Delete { before, after }: input_method::Delete,
@@ -569,12 +580,10 @@ impl Protocols {
         self.send(&Command::DeleteSurrounding { before, after }, ctx)
     }
 
-    #[action(global = InputMethodView)]
     fn press(&mut self, action: input_method::Press, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.send(&Command::PressKey(action.key), ctx)
     }
 
-    #[action(global = InputMethodView)]
     fn release_key(
         &mut self,
         action: input_method::Release,
@@ -585,19 +594,12 @@ impl Protocols {
 }
 
 impl Protocols {
-    /// What the demand asks of the connection now. A pure function of the demand and the fields.
-    fn wanted(&self, demand: &DemandOf<Self>) -> Demand {
-        let mut idle: Vec<Duration> = demand
-            .queries::<IdleFor>()
-            .map(|ask| ask.timeout)
-            .filter(|timeout| !timeout.is_zero())
-            .collect();
-        idle.sort();
-        idle.dedup();
-        let shots: Vec<capture::Wanted> = demand
+    /// What the needs ask of the connection now. A pure function of the needs and the fields.
+    fn wanted(&self, needs: &Needs<Self>) -> Demand {
+        let shots: Vec<capture::Wanted> = needs
             .queries::<Preview>()
             .map(Preview::wanted)
-            .chain(demand.queries::<PreviewEvery>().map(PreviewEvery::wanted))
+            .chain(needs.queries::<PreviewEvery>().map(PreviewEvery::wanted))
             .collect();
         let mut previews: Vec<CaptureTarget> = Vec::with_capacity(shots.len());
         let mut live_previews: Vec<CaptureTarget> = Vec::new();
@@ -609,18 +611,17 @@ impl Protocols {
                 live_previews.push(shot.target.clone());
             }
         }
-        let lease = demand.placed::<GammaLease>().map(GammaLease::tint);
+        let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
-            toplevels: demand.reads(ToplevelsView::TOPLEVELS)
+            toplevels: needs.reads(ToplevelsView::TOPLEVELS)
                 || previews
                     .iter()
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
-            workspaces: demand.reads(WorkspacesView::WORKSPACES),
-            idle: idle.into_iter().collect(),
-            outputs: demand.reads(OutputsView::HEADS) || self.outputs_held,
-            clipboard: demand.reads(ClipboardView::SELECTION),
-            clipboard_history: demand
+            workspaces: needs.reads(WorkspacesView::WORKSPACES),
+            outputs: needs.reads(OutputsView::HEADS) || self.outputs_held,
+            clipboard: needs.reads(ClipboardView::SELECTION),
+            clipboard_history: needs
                 .placed::<ClipboardHistory>()
                 .map(ClipboardHistory::quota_bytes),
             preview_interval: shots.iter().filter_map(|shot| shot.every).min(),
@@ -630,18 +631,18 @@ impl Protocols {
                 .reduce(|most, next| (most.0.max(next.0), most.1.max(next.1))),
             previews,
             live_previews,
-            still: demand.reads(CaptureView::STILL),
+            still: needs.reads(CaptureView::STILL),
             still_target: self.still.target.clone(),
             still_requests: self.still.requests,
             still_taken: self.still.taken,
             still_held: self.still.held,
-            gamma_display: demand.reads(GammaView::OUTPUTS),
+            gamma_display: needs.reads(GammaView::OUTPUTS),
             gamma: GammaDemand {
                 all: lease.or(self.tints.all),
                 outputs: self.tints.outputs.clone(),
             },
             gamma_leased: lease.is_some(),
-            input_method: demand.placed::<InputMethodKeyboard>().is_some(),
+            input_method: needs.placed::<InputMethodKeyboard>().is_some(),
             input_method_policy: self.policy,
         }
     }
@@ -668,7 +669,7 @@ impl Protocols {
             return;
         }
         self.outputs_held = true;
-        let wanted = self.wanted(ctx.demand());
+        let wanted = self.wanted(ctx.needs());
         self.apply_demand(&wanted);
     }
 
@@ -709,34 +710,14 @@ impl Protocols {
     /// that changes nothing else wakes no global.
     fn publish(&mut self, mut updates: Updates, ctx: &mut Ctx<Self>) {
         self.support.rest(&mut updates);
-        let idle = updates.idle.is_some();
         let frames = updates.capture.as_mut().map(|capture| {
             self.shots = std::mem::take(&mut capture.previews);
         });
         if !updates.is_empty() {
             ctx.update(|state| updates.into_state(state));
         }
-        if idle {
-            Self::answer_idle(ctx);
-        }
         if frames.is_some() {
             self.answer_previews(ctx);
-        }
-    }
-
-    /// Answers each timeout asked about from the idle state.
-    fn answer_idle(ctx: &mut Ctx<Self>) {
-        let queries: Vec<IdleFor> = ctx.demand().queries::<IdleFor>().cloned().collect();
-        for ask in queries {
-            let idle = {
-                let state = &ctx.published().idle;
-                state.supported == Some(true)
-                    && state
-                        .timeouts
-                        .iter()
-                        .any(|row| row.timeout == ask.timeout && row.idle)
-            };
-            ctx.answer(&ask, idle);
         }
     }
 
@@ -748,13 +729,13 @@ impl Protocols {
                 .find(|shot| shot.target == *target)
                 .and_then(|shot| shot.pixels.clone())
         };
-        let once: Vec<Preview> = ctx.demand().queries::<Preview>().cloned().collect();
+        let once: Vec<Preview> = ctx.needs().queries::<Preview>().cloned().collect();
         for ask in once {
             if let Some(pixels) = pictures(&ask.wanted().target) {
                 ctx.answer(&ask, ImageAnswer(Some(pixels)));
             }
         }
-        let live: Vec<PreviewEvery> = ctx.demand().queries::<PreviewEvery>().cloned().collect();
+        let live: Vec<PreviewEvery> = ctx.needs().queries::<PreviewEvery>().cloned().collect();
         for ask in live {
             if let Some(pixels) = pictures(&ask.wanted().target) {
                 ctx.answer(&ask, ImageAnswer(Some(pixels)));
@@ -828,11 +809,10 @@ impl Protocols {
         self.still.taken = self.demand.still_taken;
     }
 
-    /// The demand changed: binds what it adds and releases what it drops.
+    /// The needs changed: binds what they add and releases what they drop.
     fn bind(&mut self, wanted: &Demand, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.apply_demand(wanted);
         self.settle(ctx)?;
-        Self::answer_idle(ctx);
         self.answer_previews(ctx);
         Ok(())
     }
@@ -853,11 +833,12 @@ mod tests {
     use std::path::Path;
 
     use atria_core::Pixels;
-    use atria_core::actor::{Actor as _, Demand as Joined};
-    use atria_core::definition::{AnyQuery, Demanded, Service as _, Wants, check_generated};
+    use atria_core::definition::{Demanded, Service as _, check_generated};
 
     use super::*;
-    use crate::state::{IdleState, IdleTimeout, OutputId};
+    use std::time::Duration;
+
+    use crate::state::OutputId;
     use crate::testing::EmptyCompositor;
     use crate::view::capture::{CaptureKind, CaptureTargetRef};
     use atria_core::definition::Length;
@@ -869,10 +850,6 @@ mod tests {
         let config = ProtocolsConfig::new(&compositor.socket, InputMethodPolicy::Always);
         let protocols = Protocols::start(&config, &mut ctx).await.expect("a start");
         (protocols, ctx, compositor)
-    }
-
-    fn demand(wants: Wants, queries: Vec<AnyQuery>) -> DemandOf<Protocols> {
-        Joined { wants, queries }
     }
 
     fn target(name: &str) -> CaptureTargetRef {
@@ -900,8 +877,8 @@ mod tests {
     #[tokio::test]
     async fn work_follows_the_connection_always_and_binds_what_the_windows_use() {
         let (protocols, _ctx, _compositor) = started().await;
-        let described = |wants: Wants, queries: Vec<AnyQuery>| {
-            let work = protocols.work_for(&demand(wants, queries)).described();
+        let described = |needs: Needs<Protocols>| {
+            let work = protocols.work(&needs).described();
             work.iter()
                 .map(|item| item.split('[').next().unwrap_or("").to_owned())
                 .collect::<Vec<_>>()
@@ -909,7 +886,7 @@ mod tests {
         let sources = ["events", "reads", "captures"];
 
         assert_eq!(
-            described(Wants::default(), vec![]),
+            described(Needs::default()),
             sources,
             "nothing is bound at rest"
         );
@@ -921,63 +898,41 @@ mod tests {
             CaptureView::STILL,
             GammaView::OUTPUTS,
         ] {
-            let items = described(Wants::default().read(read, None), vec![]);
+            let items = described(Needs::default().read(read));
             assert_eq!(items.len(), sources.len() + 1, "{read:?}: {items:?}");
             assert_eq!(items.last().map(String::as_str), Some("protocols"));
         }
-        for wants in [
-            Wants::default().place(ClipboardHistory::default()),
-            Wants::default().place(GammaLease::default()),
-            Wants::default().place(InputMethodKeyboard),
+        for needs in [
+            Needs::default().place(ClipboardHistory::default()),
+            Needs::default().place(GammaLease::default()),
+            Needs::default().place(InputMethodKeyboard),
         ] {
             // a lease with no tint wants nothing; the others do
-            let items = described(wants, vec![]);
+            let items = described(needs);
             assert!(items.len() >= sources.len(), "{items:?}");
         }
-        let idle = vec![AnyQuery::new(IdleFor {
-            timeout: Duration::from_secs(5),
-        })];
-        assert_eq!(described(Wants::default(), idle).len(), sources.len() + 1);
-        let none = vec![AnyQuery::new(IdleFor {
-            timeout: Duration::ZERO,
-        })];
-        assert_eq!(
-            described(Wants::default(), none),
-            sources,
-            "a timeout of 0 is none"
-        );
     }
 
     #[tokio::test]
     async fn the_windows_demand_is_what_the_connection_is_asked_for() {
         let (mut protocols, mut ctx, _compositor) = started().await;
-        let queries = vec![
-            AnyQuery::new(IdleFor {
-                timeout: Duration::from_secs(120),
-            }),
-            AnyQuery::new(IdleFor {
-                timeout: Duration::from_secs(60),
-            }),
-            AnyQuery::new(preview("A", 160.0)),
-            AnyQuery::new(preview("A", 320.0)),
-            AnyQuery::new(PreviewEvery {
+        let needs = Needs::default()
+            .query(preview("A", 160.0))
+            .query(preview("A", 320.0))
+            .query(PreviewEvery {
                 target: target("B"),
                 width: Length(100.0),
                 height: Length(50.0),
                 interval: Duration::from_millis(500),
                 window_scale: 2.0,
-            }),
-        ];
-        let wants = Wants::default()
-            .read(ToplevelsView::TOPLEVELS, None)
+            })
+            .read(ToplevelsView::TOPLEVELS)
             .place(ClipboardHistory { quota: 4096.0 })
             .place(InputMethodKeyboard);
 
-        let wanted = protocols.wanted(&demand(wants, queries));
+        let wanted = protocols.wanted(&needs);
 
         assert!(wanted.toplevels && !wanted.workspaces && !wanted.outputs && !wanted.clipboard);
-        let idle: Vec<_> = wanted.idle.iter().copied().collect();
-        assert_eq!(idle, [Duration::from_secs(60), Duration::from_secs(120)]);
         assert_eq!(wanted.clipboard_history, Some(4096));
         assert_eq!(
             wanted.previews,
@@ -1003,7 +958,7 @@ mod tests {
                 &mut ctx,
             )
             .expect("a request");
-        let wanted = protocols.wanted(&demand(Wants::default(), vec![]));
+        let wanted = protocols.wanted(&Needs::default());
         assert!(wanted.wants_still(), "a request is a demand of its own");
         assert_eq!(wanted.still_requests, 1);
     }
@@ -1018,24 +973,16 @@ mod tests {
         protocols
             .capture(capture::Capture { target: window }, &mut ctx)
             .expect("a request");
-        assert!(
-            protocols
-                .wanted(&demand(Wants::default(), vec![]))
-                .toplevels
-        );
+        assert!(protocols.wanted(&Needs::default()).toplevels);
 
         protocols.still.release();
-        assert!(
-            !protocols
-                .wanted(&demand(Wants::default(), vec![]))
-                .toplevels
-        );
+        assert!(!protocols.wanted(&Needs::default()).toplevels);
     }
 
     #[tokio::test]
     async fn a_still_request_ends_with_the_window_that_read_the_still() {
         let (mut protocols, mut ctx, _compositor) = started().await;
-        let read = Wants::default().read(CaptureView::STILL, None);
+        let read = Needs::default().read(CaptureView::STILL);
         protocols
             .capture(
                 capture::Capture {
@@ -1045,11 +992,11 @@ mod tests {
             )
             .expect("a request");
 
-        let wanted = protocols.wanted(&demand(read, vec![]));
+        let wanted = protocols.wanted(&read);
         protocols.bind(&wanted, &mut ctx).expect("a bind");
         assert!(wanted.still && protocols.still.held);
 
-        let wanted = protocols.wanted(&demand(Wants::default(), vec![]));
+        let wanted = protocols.wanted(&Needs::default());
         protocols.bind(&wanted, &mut ctx).expect("a bind");
         assert!(
             !protocols.still.held,
@@ -1070,57 +1017,20 @@ mod tests {
             brightness: 0.5,
         };
 
-        let leased = protocols.wanted(&demand(Wants::default().place(lease), vec![]));
+        let leased = protocols.wanted(&Needs::default().place(lease));
         assert_eq!(leased.gamma.all, Some(crate::Tint::new(3500, 0.5)));
         assert!(leased.gamma_leased);
 
-        let ended = protocols.wanted(&demand(Wants::default(), vec![]));
+        let ended = protocols.wanted(&Needs::default());
         assert_eq!(ended.gamma.all, Some(crate::Tint::new(4500, 1.0)));
         assert!(!ended.gamma_leased);
-    }
-
-    #[tokio::test]
-    async fn an_idle_ask_is_answered_from_the_state_the_compositor_gave() {
-        let (_protocols, mut ctx, _compositor) = started().await;
-        let ask = |seconds| IdleFor {
-            timeout: Duration::from_secs(seconds),
-        };
-        ctx.set_demand(demand(
-            Wants::default(),
-            vec![AnyQuery::new(ask(120)), AnyQuery::new(ask(600))],
-        ));
-        let state = ProtocolsState {
-            idle: std::sync::Arc::new(IdleState {
-                supported: Some(true),
-                timeouts: vec![
-                    IdleTimeout {
-                        timeout: Duration::from_secs(120),
-                        idle: true,
-                    },
-                    IdleTimeout {
-                        timeout: Duration::from_secs(600),
-                        idle: false,
-                    },
-                ],
-            }),
-            ..ProtocolsState::default()
-        };
-        ctx.publish(state);
-
-        Protocols::answer_idle(&mut ctx);
-
-        assert_eq!(ctx.answer_of(&ask(120)), Some(&true));
-        assert_eq!(ctx.answer_of(&ask(600)), Some(&false));
     }
 
     #[tokio::test]
     async fn a_preview_is_answered_with_the_latest_frame_of_its_target() {
         let (mut protocols, mut ctx, _compositor) = started().await;
         let (small, large) = (preview("A", 160.0), preview("B", 160.0));
-        ctx.set_demand(demand(
-            Wants::default(),
-            vec![AnyQuery::new(small.clone()), AnyQuery::new(large.clone())],
-        ));
+        ctx.set_needs(&Needs::default().query(small.clone()).query(large.clone()));
         let pixels = Pixels::new(2, 1, &[7; 8]).expect("pixels");
         protocols.shots = vec![Shot {
             target: CaptureTarget::Output(OutputId("A".into())),
@@ -1133,6 +1043,56 @@ mod tests {
 
         assert_eq!(ctx.answer_of(&small), Some(&ImageAnswer(Some(pixels))));
         assert_eq!(ctx.answer_of(&large), None, "no frame yet: pending");
+    }
+
+    #[tokio::test]
+    async fn the_wait_for_the_compositor_ends_with_its_socket_and_in_an_error_without_its_directory()
+     {
+        use std::os::unix::net::UnixListener;
+        use tokio::time::timeout;
+
+        let cause = Error::Connection {
+            source: "closed".into(),
+        };
+        let wait_for = |config: &ProtocolsConfig| {
+            <Protocols as Service>::retry_when(config, &cause)
+                .into_wait()
+                .expect("a wait")
+        };
+        let dir = tempfile::tempdir().expect("a directory");
+        let socket = dir.path().join("wayland-test");
+        let config = ProtocolsConfig::new(&socket, InputMethodPolicy::Off);
+        let mut waiting = wait_for(&config);
+        assert!(
+            timeout(Duration::from_millis(300), &mut waiting)
+                .await
+                .is_err(),
+            "no socket yet"
+        );
+        let _listener = UnixListener::bind(&socket).expect("a socket");
+        timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("resolved")
+            .expect("the socket exists");
+
+        // the directory may be made again: an error, so a backoff, not a wait for ever
+        let gone =
+            ProtocolsConfig::new(dir.path().join("gone/wayland-test"), InputMethodPolicy::Off);
+        let result = timeout(Duration::from_secs(5), wait_for(&gone))
+            .await
+            .expect("ended");
+        assert!(result.is_err());
+
+        // the environment doesn't change under a running shell
+        let unset = ProtocolsConfig {
+            socket: None,
+            input_method: InputMethodPolicy::Off,
+        };
+        assert!(
+            timeout(Duration::from_millis(300), wait_for(&unset))
+                .await
+                .is_err()
+        );
     }
 
     #[test]

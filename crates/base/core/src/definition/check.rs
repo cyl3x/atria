@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Definition, GlobalDef};
 
-/// Why a committed file isn't what the definition generates.
+/// Why a service's definition or its committed files fail the check.
 #[derive(Debug)]
 pub enum GeneratedError {
     /// The file differs from the generated text, or is missing.
@@ -46,6 +46,13 @@ pub enum GeneratedError {
         /// The actions.
         names: Vec<&'static str>,
     },
+    /// The surface gave an action a second handler, which replaced the first.
+    TwoHandlers {
+        /// The service.
+        service: &'static str,
+        /// The actions.
+        actions: Vec<&'static str>,
+    },
     /// A doc a config author reads says how the global is filled or cites a decision.
     Boilerplate {
         /// The global.
@@ -65,6 +72,10 @@ impl fmt::Display for GeneratedError {
                 path.display()
             ),
             Self::Write { path, error } => write!(f, "writing {}: {error}", path.display()),
+            Self::TwoHandlers { service, actions } => write!(
+                f,
+                "{service} registers {actions:?} twice: the later handler replaced the earlier"
+            ),
             Self::Misnamed { global, names } => write!(
                 f,
                 "{names:?} aren't named after `{global}`: a type or element a service exports is \
@@ -103,8 +114,15 @@ impl std::error::Error for GeneratedError {}
 ///
 /// # Errors
 ///
-/// The first check that fails.
+/// An action the surface gave two handlers, refused before anything is blessed; then the first
+/// check of a global that fails.
 pub fn check_generated(definition: &Definition, dir: &Path) -> Result<(), GeneratedError> {
+    if !definition.twice.is_empty() {
+        return Err(GeneratedError::TwoHandlers {
+            service: definition.service,
+            actions: definition.twice.clone(),
+        });
+    }
     for global in &definition.globals {
         check_global(global, dir)?;
     }

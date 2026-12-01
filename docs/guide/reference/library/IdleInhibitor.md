@@ -1,11 +1,11 @@
 # IdleInhibitor
 
-A struct of the `@atria` library, declared in `idleinhibitors.slint`.
+A struct of the `@atria` library, declared in `idle.slint`.
 
 Something that keeps the session from idling.
 
 ```slint
-import { IdleInhibitor } from "@atria/idleinhibitors.slint";
+import { IdleInhibitor } from "@atria/idle.slint";
 ```
 
 ## Fields

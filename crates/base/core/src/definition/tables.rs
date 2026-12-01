@@ -78,9 +78,9 @@ impl Tables {
     /// # Errors
     ///
     /// When two globals have the same name or file, two exports (types, elements) or two event
-    /// handlers share a name, a global declares one member name twice, or a service declares two
-    /// internal actions of one name. Each global declares its own types, so two globals can't
-    /// share one.
+    /// handlers share a name, a global declares one member name twice, or a service two
+    /// internal actions of one name or an action two handlers. Each global declares its own
+    /// types, so two globals can't share one.
     pub fn new<'a>(
         definitions: impl IntoIterator<Item = &'a Definition>,
     ) -> Result<Self, Duplicate> {
@@ -88,6 +88,13 @@ impl Tables {
         let mut exports: Vec<(Cow<'static, str>, &'static str)> = Vec::new();
         let mut files: Vec<(String, &'static str)> = Vec::new();
         for definition in definitions {
+            if let Some(name) = definition.twice.first() {
+                return Err(Duplicate {
+                    name: (*name).to_owned(),
+                    first: definition.service,
+                    second: definition.service,
+                });
+            }
             let mut internal: Vec<&str> = Vec::new();
             for action in &definition.internal {
                 if internal.contains(&action.name) {

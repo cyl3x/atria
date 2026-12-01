@@ -226,7 +226,7 @@ fn property_doc(index: usize, property: &PropertyDef) -> String {
         return doc;
     };
     // the `has-…` property shares its field's read, and its field's doc says how it is read
-    if read.property.index == index {
+    if read.property.index == index || read.copy {
         match read.rate {
             Some(rate) => {
                 let _infallible = write!(

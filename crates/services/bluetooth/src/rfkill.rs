@@ -14,6 +14,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::task::{Context, Poll, Waker, ready};
 
+use atria_core::actor::PollNext;
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 use tokio::io::Interest;
@@ -258,6 +259,14 @@ pub(crate) fn unblock(fd: &OwnedFd) -> io::Result<()> {
             io::ErrorKind::WriteZero,
             "the rfkill device took part of the event",
         ))
+    }
+}
+
+impl PollNext for RfkillDevice {
+    type Item = io::Result<()>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_changed(cx).map(Some)
     }
 }
 

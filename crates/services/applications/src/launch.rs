@@ -51,7 +51,8 @@ pub struct LaunchSearchItem {
 /// `search` is for a binding over a text field, `LaunchSearch.search(field.text, projects, 8)`: it
 /// is answered at once, from the applications as last read, and ranks them together with `items`
 /// by the title first (an exact match, then a prefix, then the start of a word) and then by the
-/// fuzzy match over the title, the detail and the keywords.
+/// fuzzy match over the title, the detail and the keywords. `Applications.search` ranks the
+/// applications the same way.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(global = "LaunchSearch")]
 pub struct LaunchSearchView {}
@@ -147,13 +148,14 @@ impl FunctionOver<ApplicationsState, LaunchContext> for SearchItems {
 }
 
 /// Something to rank, by reference to where it lives.
-enum Candidate<'a> {
+pub(crate) enum Candidate<'a> {
     Application(&'a Application),
     Item(&'a LaunchSearchItem),
 }
 
+/// The one ranking of `Applications.search` and `LaunchSearch.search`.
 #[derive(Debug, Default)]
-struct Ranker {
+pub(crate) struct Ranker {
     searcher: Searcher,
     buffer: Vec<char>,
 }
@@ -167,7 +169,11 @@ impl Ranker {
         limit: usize,
         now: i64,
     ) -> Vec<LaunchSearchItem> {
-        self.rank_over(state, &state.applications, items, text, limit, now)
+        let found = self
+            .ranked(state, &state.applications, items, text, now)
+            .into_iter()
+            .map(|candidate| candidate.item(&state.items));
+        first(found, limit)
     }
 
     /// `items` alone, ranked as [`Self::rank`] ranks them with the applications.
@@ -179,23 +185,45 @@ impl Ranker {
         limit: usize,
         now: i64,
     ) -> Vec<LaunchSearchItem> {
-        self.rank_over(state, &[], items, text, limit, now)
+        let found = self
+            .ranked(state, &[], items, text, now)
+            .into_iter()
+            .map(|candidate| candidate.item(&state.items));
+        first(found, limit)
     }
 
-    fn rank_over(
+    /// The applications that match `text`, best first, at most `limit` of them (0: all).
+    pub(crate) fn applications<'a>(
         &mut self,
-        state: &ApplicationsState,
-        applications: &[Application],
-        items: &[LaunchSearchItem],
+        state: &'a ApplicationsState,
         text: &str,
         limit: usize,
         now: i64,
-    ) -> Vec<LaunchSearchItem> {
+    ) -> Vec<&'a Application> {
+        let found = self
+            .ranked(state, &state.applications, &[], text, now)
+            .into_iter()
+            .filter_map(|candidate| match candidate {
+                Candidate::Application(application) => Some(application),
+                Candidate::Item(_) => None,
+            });
+        first(found, limit)
+    }
+
+    /// Every match among `applications` and `items`, best first.
+    fn ranked<'a>(
+        &mut self,
+        state: &ApplicationsState,
+        applications: &'a [Application],
+        items: &'a [LaunchSearchItem],
+        text: &str,
+        now: i64,
+    ) -> Vec<Candidate<'a>> {
         let text = text.trim();
         let pattern = fuzzy::pattern(text);
         let applications = applications.iter().map(Candidate::Application);
         let own = items.iter().map(Candidate::Item);
-        let mut ranked: Vec<(Tier, f64, Candidate<'_>)> = applications
+        let mut ranked: Vec<(Tier, f64, Candidate<'a>)> = applications
             .chain(own)
             .filter_map(|candidate| {
                 let fuzzy = if pattern.atoms.is_empty() {
@@ -224,14 +252,10 @@ impl Ranker {
                 .then_with(|| right.1.total_cmp(&left.1))
                 .then_with(|| compare_titles(left.2.title(), right.2.title()))
         });
-        let found = ranked
+        ranked
             .into_iter()
-            .map(|(_tier, _score, candidate)| candidate.item(&state.items));
-        if limit == 0 {
-            found.collect()
-        } else {
-            found.take(limit).collect()
-        }
+            .map(|(_tier, _score, candidate)| candidate)
+            .collect()
     }
 
     fn fuzzy(&mut self, pattern: &Pattern, candidate: &Candidate<'_>) -> Option<f64> {
@@ -250,6 +274,15 @@ impl Ranker {
 
 fn compare_titles(left: &str, right: &str) -> Ordering {
     lowered(left).cmp(lowered(right))
+}
+
+/// The first `limit` of `found`; 0 is all.
+fn first<T>(found: impl Iterator<Item = T>, limit: usize) -> Vec<T> {
+    if limit == 0 {
+        found.collect()
+    } else {
+        found.take(limit).collect()
+    }
 }
 
 impl Candidate<'_> {
@@ -462,6 +495,34 @@ mod tests {
         assert_eq!(ranked(&state, &items, "work plat", 0), ["code:/p"]);
         assert_eq!(ranked(&state, &items, "vis code", 0), ["applications:code"]);
         assert_eq!(ranked(&state, &items, "zzzz", 0), Vec::<String>::new());
+    }
+
+    #[test]
+    fn applications_search_ranks_a_text_as_launch_search_does() {
+        let mut launched = application("photo", "Photo Edit");
+        launched.launches = 5;
+        launched.last_launch = history::now();
+        let state = state(vec![launched, application("notes", "Edit Notes")]);
+        let by_launch_search = Search {
+            text: "edit".to_owned(),
+            items: Vec::new(),
+            limit: 0,
+        }
+        .answer_over(&state, &LaunchContext::default())
+        .into_iter()
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+        let by_applications = crate::view::Search {
+            text: "edit".to_owned(),
+            limit: 0,
+        }
+        .answer_over(&state, &crate::SearchContext::default())
+        .into_iter()
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+        // the prefix tier before the launched word start
+        assert_eq!(by_launch_search, ["notes", "photo"]);
+        assert_eq!(by_applications, by_launch_search);
     }
 
     #[test]

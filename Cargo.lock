@@ -277,12 +277,13 @@ dependencies = [
  "atria-headless-fakes",
  "atria-hyprland",
  "atria-icons",
- "atria-inhibit",
+ "atria-idle",
  "atria-ipc",
  "atria-lock",
  "atria-lock-pam",
  "atria-media",
  "atria-network",
+ "atria-niri",
  "atria-notifications",
  "atria-pad",
  "atria-pinentry",
@@ -451,6 +452,7 @@ name = "atria-core"
 version = "0.1.0"
 dependencies = [
  "atria-macros",
+ "futures-core",
  "inotify",
  "nucleo-matcher",
  "proptest",
@@ -633,18 +635,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "atria-inhibit"
+name = "atria-idle"
 version = "0.1.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
  "atria-headless-fakes",
+ "atria-protocols",
  "atria-test-support",
  "futures-core",
  "rustix 1.1.6",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
  "zbus 6.2.1",
  "zbus_systemd",
 ]
@@ -757,6 +762,22 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus 6.2.1",
+]
+
+[[package]]
+name = "atria-niri"
+version = "0.1.0"
+dependencies = [
+ "atria-compositor",
+ "atria-core",
+ "atria-test-support",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -926,6 +947,7 @@ dependencies = [
  "atria-core",
  "atria-dbus",
  "atria-test-support",
+ "nix 0.29.0",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",

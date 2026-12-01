@@ -1,18 +1,18 @@
-error[E0277]: `for<'a, 'b, 'c, 'd> fn(&'a mut Probe, &'b &'c str, u32, &'d mut Ctx<Probe>) {Probe::lease}` isn't a handler of `&&str` and `&u32`
-  --> tests/compile_fail/work_held_signature.rs:32:51
+error[E0277]: `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::lease}` isn't a handler of `&u32`
+  --> tests/compile_fail/work_held_signature.rs:40:43
    |
-32 |         work.held_with("lease", "DP-1", 6500_u32, Self::lease, Self::release);
-   |              ---------                            ^^^^^^^^^^^ a handler here is `fn(&mut self, &&str, &u32, &mut Ctx<Self>)`, or an `async fn`
+40 |         work.hold_with("lease", 6500_u32, Self::lease, Self::release);
+   |              ---------                    ^^^^^^^^^^^ a handler here is `fn(&mut self, &u32, &mut Ctx<Self>)`, or an `async fn`
    |              |
    |              required by a bound introduced by this call
    |
-   = help: the trait `KeyedHook<_, &str, u32, _>` is not implemented for fn item `for<'a, 'b, 'c, 'd> fn(&'a mut Probe, &'b &'c str, u32, &'d mut Ctx<Probe>) {Probe::lease}`
+   = help: the trait `HookWith<_, u32, _>` is not implemented for fn item `for<'a, 'b> fn(&'a mut Probe, u32, &'b mut Ctx<Probe>) {Probe::lease}`
    = note: it returns nothing or `Result<(), <Error>>`
-note: required by a bound in `Work::<S>::held_with`
+note: required by a bound in `Work::<S>::hold_with`
   --> src/actor/work.rs
    |
-   |     pub fn held_with<K, P, St, Sp, M1, M2>(
+   |     pub fn hold_with<P, St, Sp, M1, M2>(
    |            --------- required by a bound in this associated function
 ...
-   |         St: KeyedHook<S, K, P, M1>,
-   |             ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Work::<S>::held_with`
+   |         St: HookWith<S, P, M1>,
+   |             ^^^^^^^^^^^^^^^^^^ required by this bound in `Work::<S>::hold_with`

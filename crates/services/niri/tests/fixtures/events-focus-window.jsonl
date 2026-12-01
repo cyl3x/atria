@@ -1,0 +1,4 @@
+{"WorkspaceActiveWindowChanged":{"workspace_id":1,"active_window_id":3}}
+{"WorkspaceActivated":{"id":1,"focused":true}}
+{"WindowFocusChanged":{"id":3}}
+{"WindowFocusTimestampChanged":{"id":3,"focus_timestamp":{"secs":117167,"nanos":331263100}}}

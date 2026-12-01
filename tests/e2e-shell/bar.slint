@@ -11,7 +11,7 @@ import { Clipboard } from "@atria/clipboard.slint";
 import { Clock } from "@atria/clock.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Icons } from "@atria/icons.slint";
-import { IdleInhibitors } from "@atria/idleinhibitors.slint";
+import { Idle } from "@atria/idle.slint";
 import { Media, MediaPlaybackStatus } from "@atria/media.slint";
 import { Network, NetworkConnectionKind, NetworkGlobalState } from "@atria/network.slint";
 import { Notifications } from "@atria/notifications.slint";
@@ -143,7 +143,7 @@ export component Bar inherits ShellWindow {
     background: Theme.background;
 
     // a browser that reaches org.freedesktop.ScreenSaver skips the Wayland inhibitor: hand it on, so swayidle waits too
-    inhibit-idle: IdleInhibitors.inhibited;
+    inhibit-idle: Idle.inhibited;
 
     pure function volume-text() -> string {
         if !Audio.has-sink { return "no sound"; }

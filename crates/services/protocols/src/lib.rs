@@ -1,9 +1,9 @@
-//! The Wayland protocols service: windows, workspaces, idle timeouts, outputs, the clipboard,
-//! captures, gamma and text input on any compositor that has the protocols, next to the
+//! The Wayland protocols service: windows, workspaces, outputs, the clipboard, captures, gamma
+//! and text input on any compositor that has the protocols, next to the
 //! compositor's own service.
 //!
-//! [`Protocols`] is one actor behind eight globals of the `@atria` library (`Outputs`,
-//! `Toplevels`, `Workspaces`, `Gamma`, `Clipboard`, `Capture`, `Idle` and `InputMethod`), with a
+//! [`Protocols`] is one actor behind seven globals of the `@atria` library (`Outputs`,
+//! `Toplevels`, `Workspaces`, `Gamma`, `Clipboard`, `Capture` and `InputMethod`), with a
 //! Wayland connection of its own, never the UI thread's: its event queue is read on the services
 //! runtime through an async descriptor, with no thread of its own. Wayland types stay private:
 //! the states are plain data.
@@ -12,7 +12,6 @@
 //!   `zwlr-foreign-toplevel-management-v1` for state and commands, most recently activated first.
 //!   Where only the list exists, it is read-only.
 //! - **Workspaces:** `ext-workspace-v1`, applied at each `done`, and activated by id.
-//! - **Idle:** `ext-idle-notify-v1`, one notification per timeout asked about.
 //! - **Capture:** `ext-image-copy-capture-v1` (`zwlr_screencopy_manager_v1` for outputs where it
 //!   is missing): scaled previews of outputs and windows as the answers of asks, and a
 //!   full-resolution still, saved as a PNG or put on the clipboard. Pixels stay in memory and go
@@ -39,7 +38,6 @@
 //! |---|---|
 //! | windows | `Toplevels.toplevels` is read, or a window is the target of a preview or still |
 //! | workspaces | `Workspaces.workspaces` is read |
-//! | idle | `Idle.idle-for` is called, one notification per timeout |
 //! | outputs | `Outputs.heads` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
 //! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |
@@ -48,7 +46,7 @@
 //!
 //! A compositor without a protocol isn't an error: that global's `available` is false, its
 //! `availability` is `not-supported` and its lists are empty. The outputs are bound, for their names, only while windows, workspaces,
-//! outputs, captures or gamma are bound, and the seat only for windows, idle, the clipboard and
+//! outputs, captures or gamma are bound, and the seat only for windows, the clipboard and
 //! the input method.
 //!
 //! # Notes
@@ -61,7 +59,6 @@
 //!   | `ext_foreign_toplevel_list_v1` | 1 | `Toplevels`: the list and the identifiers |
 //!   | `zwlr_foreign_toplevel_manager_v1` | 3 | `Toplevels`: state, `activate`, `close`, `set-minimized` |
 //!   | `ext_workspace_manager_v1` | 1 | `Workspaces` |
-//!   | `ext_idle_notifier_v1` | 2 | `Idle` (version 1's request is used) |
 //!   | `zwlr_output_manager_v1` | 4 | `Outputs`: heads, modes, the configuration transaction |
 //!   | `zxdg_output_manager_v1` | 3 | `Outputs`: logical sizes |
 //!   | `ext_data_control_manager_v1` | 1 | `Clipboard` (`zwlr_data_control_manager_v1`, bound at version 1 to 2, only where the ext one is missing) |
@@ -71,7 +68,7 @@
 //!   | `zwlr_gamma_control_manager_v1` | 1 | `Gamma`: a gamma table per output |
 //!   | `wl_shm` | bound at 1 | `Capture`: the pool frames are written into |
 //!   | `wl_output` | 4 | output names (`name` is version 4), which join `xdg-output` to the heads |
-//!   | `wl_seat` | 9 | the seat `activate` and the idle notifications name |
+//!   | `wl_seat` | 9 | the seat `activate` names |
 //!
 //! - **A connection of its own,** from `$WAYLAND_DISPLAY` (a path given in the config, so a test
 //!   can't reach the live compositor). wayland-client's `system` backend; the event queue is read
@@ -102,9 +99,6 @@
 //!   announced (sway: creation order, so not sorted). `activate` sends the request and one
 //!   `commit` for every request since the last (actions that arrive together share it). sway
 //!   drops an empty workspace once it isn't shown, so a list changes without a request from us.
-//! - **Idle.** One `ext_idle_notification_v1` per timeout asked about, made with
-//!   `get_idle_notification`: it respects idle inhibitors (a video playing), which is what locking
-//!   a screen wants. A timeout of 0 is ignored. The compositor counts from the seat's last input.
 //! - **Outputs.** `zwlr_output_manager_v1` announces heads (every output, on or off) with their
 //!   modes, and a batch is complete at `done`, whose serial a configuration is made with; the
 //!   published list is built then. Logical size comes from `zxdg_output_v1`, matched to the head by
@@ -130,6 +124,7 @@ mod data_control;
 mod error;
 mod frames;
 mod gamma;
+mod link;
 mod outputs;
 mod service;
 mod state;
@@ -142,19 +137,19 @@ mod workspaces;
 pub(crate) use command::Command;
 pub use error::Error;
 pub use gamma::{NEUTRAL_TEMPERATURE, Tint};
+pub use link::Link;
 pub use outputs::OutputChange;
 pub use service::{InputMethodPolicy, Protocols, ProtocolsConfig, compositor_socket};
 pub use state::{
     CaptureFailureReason, CaptureState, CaptureTarget, ClipboardEntry, ClipboardKind,
-    ClipboardState, EntryId, GammaOutput, GammaState, Head, IdleState, IdleTimeout,
-    InputMethodState, InputMethodStatus, InputPurpose, Mode, ModeId, OutputFailureReason, OutputId,
-    OutputStatus, OutputsState, ProtocolsState, Region, Selection, Shot, StillStatus, Text,
-    Toplevel, ToplevelId, ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
+    ClipboardState, EntryId, GammaOutput, GammaState, Head, InputMethodState, InputMethodStatus,
+    InputPurpose, Mode, ModeId, OutputFailureReason, OutputId, OutputStatus, OutputsState,
+    ProtocolsState, Region, Selection, Shot, StillStatus, Text, Toplevel, ToplevelId,
+    ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
 };
 pub use view::capture::{CaptureImages, CaptureView};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
 pub use view::gamma::{GammaLease, GammaView};
-pub use view::idle::{IdleFor, IdleView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};
 pub use view::outputs::{OutputHead, OutputMode, OutputsView};
 pub use view::toplevels::ToplevelsView;

@@ -151,6 +151,9 @@ export struct SystemAttempt {
 /// disk sizes are read for the `System.disk(path)` calls the same way, which costs one `statvfs`
 /// per asked path every 30 seconds while shown.
 export global System {
+    /// The machine's name, as `hostname` prints it. Read when the service starts: a change while
+    /// the shell runs shows after a restart.
+    in property <string> host-name;
     /// Whether `cpu` is known: it is meaningful only while this is true.
     in property <bool> has-cpu;
     /// CPU usage; meaningful while `has-cpu`, one interval after it is first read.
