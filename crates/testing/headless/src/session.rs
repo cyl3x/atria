@@ -104,7 +104,7 @@ impl Session {
             .map(|(_, value)| value)
     }
 
-    /// The short runtime directory of a Hyprland session.
+    /// The short runtime directory of a nested session (Hyprland or niri).
     pub(crate) fn short_runtime(&self) -> Option<PathBuf> {
         let text = fs::read_to_string(self.dir.join("short-runtime")).ok()?;
         let text = text.trim_end_matches('\n');
@@ -115,6 +115,8 @@ impl Session {
     pub fn compositor(&self) -> Option<Compositor> {
         if self.recorded_value("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
             Some(Compositor::Hyprland)
+        } else if self.recorded_value("NIRI_SOCKET").is_some() {
+            Some(Compositor::Niri)
         } else {
             self.recorded_value("SWAYSOCK").map(|_| Compositor::Sway)
         }
@@ -245,5 +247,11 @@ mod tests {
         )
         .expect("env");
         assert_eq!(session.compositor(), Some(Compositor::Hyprland));
+        fs::write(
+            session.dir().join("env"),
+            "WAYLAND_DISPLAY=wayland-1\nNIRI_SOCKET=/s/niri.sock\n",
+        )
+        .expect("env");
+        assert_eq!(session.compositor(), Some(Compositor::Niri));
     }
 }

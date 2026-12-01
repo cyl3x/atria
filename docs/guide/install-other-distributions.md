@@ -4,7 +4,7 @@ atria is a Nix flake first ([install and start atria](how-to/install.md)). This 
 
 ## What you need
 
-- **sway 1.11 or later.** The platform needs the keyboard focus rules of sway 1.10 and the `ext-*` protocols of 1.11. **Ubuntu 24.04 is not supported:** its sway 1.9 takes the keyboard from a window that holds it on demand, so a typing field loses it as soon as it is clicked. Hyprland 0.54 or later works as an alpha and is not covered here ([compositors](compositors.md)).
+- **sway 1.11 or later.** The platform needs the keyboard focus rules of sway 1.10 and the `ext-*` protocols of 1.11. **Ubuntu 24.04 is not supported:** its sway 1.9 takes the keyboard from a window that holds it on demand, so a typing field loses it as soon as it is clicked. Hyprland 0.54 or later and niri 25.08 or later work as an alpha and are not covered here ([compositors](compositors.md)).
 - **Rust 1.99 or later** (`rust-version` in the root `Cargo.toml`). Arch's `rust` package has it. Ubuntu 26.04's `rustc` is older, so use `rustup` there; the checkout's `rust-toolchain.toml` pins 1.99.1, which rustup downloads on the first build.
 - **A font and a time zone database.** Without a font, text draws nothing. Without `tzdata`, the calculator's prelude fails (`Calculator` has no units) and `Clock`'s zones are all UTC.
 

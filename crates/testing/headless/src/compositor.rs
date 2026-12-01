@@ -13,7 +13,7 @@ use crate::session::Session;
 /// How long a compositor's IPC may take: a hung compositor must not hang the caller.
 const IPC: Duration = Duration::from_secs(5);
 
-/// A compositor kind. A third one is one more variant: its start (`start.rs`), its readiness and
+/// A compositor kind. Another one is one more variant: its start (`start.rs`), its readiness and
 /// IPC (here) and its environment (`desktop`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Compositor {
@@ -22,6 +22,8 @@ pub enum Compositor {
     Sway,
     /// Hyprland, nested in a headless labwc inside a sandbox with no seat.
     Hyprland,
+    /// niri, nested in a headless labwc inside the same sandbox.
+    Niri,
 }
 
 impl Compositor {
@@ -30,7 +32,13 @@ impl Compositor {
         match self {
             Self::Sway => "sway",
             Self::Hyprland => "Hyprland",
+            Self::Niri => "niri",
         }
+    }
+
+    /// Whether the compositor runs nested in labwc inside the sandbox, in a short runtime directory.
+    pub(crate) fn nested(self) -> bool {
+        matches!(self, Self::Hyprland | Self::Niri)
     }
 
     /// Whether the compositor of `session` answers its IPC.
@@ -38,6 +46,7 @@ impl Compositor {
         let args: &[&str] = match self {
             Self::Sway => &["-t", "get_version"],
             Self::Hyprland => &["version"],
+            Self::Niri => &["msg", "--json", "version"],
         };
         session
             .ipc(self, args)
@@ -49,6 +58,7 @@ impl Compositor {
         let args: &[&str] = match self {
             Self::Sway => &["-t", "get_inputs"],
             Self::Hyprland => &["devices", "-j"],
+            Self::Niri => &["msg", "--json", "keyboard-layouts"],
         };
         let Some(output) = session.ipc(self, args).filter(|o| o.status.success()) else {
             return false;
@@ -73,6 +83,10 @@ impl Compositor {
                             .is_some_and(|name| name.to_lowercase().contains("virtual"))
                     })
                 }),
+            Self::Niri => json
+                .get("names")
+                .and_then(|names| names.as_array())
+                .is_some_and(|names| !names.is_empty()),
         }
     }
 
@@ -81,6 +95,7 @@ impl Compositor {
         let args: &[&str] = match self {
             Self::Sway => &["-t", "get_outputs", "-r"],
             Self::Hyprland => &["monitors", "-j"],
+            Self::Niri => &["msg", "--json", "outputs"],
         };
         let Some(output) = session.ipc(self, args).filter(|o| o.status.success()) else {
             return Vec::new();
@@ -88,10 +103,13 @@ impl Compositor {
         let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
             return Vec::new();
         };
-        let Some(list) = json.as_array() else {
-            return Vec::new();
+        let list: Vec<&serde_json::Value> = match &json {
+            serde_json::Value::Array(list) => list.iter().collect(),
+            // niri: an object by output name
+            serde_json::Value::Object(map) if self == Self::Niri => map.values().collect(),
+            _ => return Vec::new(),
         };
-        list.iter()
+        list.into_iter()
             .map(|output| match self {
                 Self::Sway => {
                     let rect = output.get("rect");
@@ -103,6 +121,19 @@ impl Compositor {
                         text(rect.and_then(|rect| rect.get("x"))),
                         text(rect.and_then(|rect| rect.get("y"))),
                         text(output.get("scale")),
+                    )
+                }
+                Self::Niri => {
+                    let logical = output.get("logical");
+                    let field = |name| text(logical.and_then(|logical| logical.get(name)));
+                    format!(
+                        "output {}: {}x{} logical at {},{}, scale {}",
+                        text(output.get("name")),
+                        field("width"),
+                        field("height"),
+                        field("x"),
+                        field("y"),
+                        field("scale"),
                     )
                 }
                 Self::Hyprland => format!(
@@ -155,6 +186,13 @@ impl Session {
                     .env("HYPRLAND_INSTANCE_SIGNATURE", signature);
                 command
             }
+            Compositor::Niri => {
+                let socket = self.recorded_value("NIRI_SOCKET")?;
+                let program = self.recorded_value("ATRIA_TEST_NIRI")?;
+                let mut command = Command::new(program);
+                command.env("NIRI_SOCKET", socket);
+                command
+            }
         };
         command.args(args);
         if let Some(path) = self.path() {
@@ -203,6 +241,40 @@ mod tests {
         assert_eq!(text(json.get("c")), "3");
         assert_eq!(text(json.get("d")), "x");
         assert_eq!(text(json.get("e")), "null");
+    }
+
+    #[test]
+    fn a_niri_session_reports_what_niri_msg_prints() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().expect("tempdir");
+        let session = Session::new(root.path(), "t").expect("session");
+        fs::create_dir_all(session.dir()).expect("mkdir");
+        let reply: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/niri/reply-outputs.json"))
+                .expect("fixture");
+        let outputs = reply.pointer("/Ok/Outputs").expect("outputs");
+        fs::write(root.path().join("outputs.json"), outputs.to_string()).expect("outputs");
+        let fake = root.path().join("niri");
+        // `niri msg --json COMMAND`: a window of one output and two layouts
+        let body = format!(
+            "#!/bin/sh\ncase \"$3\" in\noutputs) cat {} ;;\nkeyboard-layouts) echo '{{\"names\":[\"US\",\"DE\"],\"current_idx\":0}}' ;;\n*) echo '{{}}' ;;\nesac\n",
+            root.path().join("outputs.json").display()
+        );
+        fs::write(&fake, body).expect("script");
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+        fs::write(
+            session.dir().join("env"),
+            format!("NIRI_SOCKET=/s\nATRIA_TEST_NIRI={}\n", fake.display()),
+        )
+        .expect("env");
+        assert_eq!(session.compositor(), Some(Compositor::Niri));
+        assert!(session.running());
+        assert!(Compositor::Niri.seat_has_keyboard(&session));
+        assert_eq!(
+            Compositor::Niri.outputs(&session),
+            ["output winit: 1276x693 logical at 0,0, scale 1.0"]
+        );
     }
 
     #[test]
