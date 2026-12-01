@@ -1,6 +1,6 @@
-//! The derives and `#[failure_reason]` of a service's definition. Their traits live in `atria-core`'s
-//! `definition` module, which re-exports them: a service crate depends on core only. Generated
-//! code names `::atria_core`.
+//! The derives and `#[failure_reason]` of a service's definition. `atria-core`'s `definition`
+//! module re-exports them, so a service crate depends on core only. Generated code names
+//! `::atria_core`.
 //!
 //! - `Shape`: a struct, unit enum or newtype that crosses to a config.
 //! - `View`: a global's properties.
@@ -10,7 +10,8 @@
 //! - `Event`: a handler a window declares.
 //! - `FailureReason`, `#[failure_reason]`: a global's reasons, after the shared ones.
 //!
-//! Everything a config author reads needs a `///` doc comment: the generated file carries it.
+//! A view, action, query, activity or event needs a `///` doc comment, and so does each field of a
+//! shape, view or activity: the generated file carries them.
 
 mod action;
 mod activity;
@@ -29,10 +30,9 @@ use syn::{DeriveInput, parse_macro_input};
 /// one field marked `#[shape(transparent)]`.
 ///
 /// The Slint type is named after the Rust one; `#[shape(name = "SlintName")]` names it otherwise.
-/// Every field needs a
-/// `///` doc comment. A field takes `rename = "…"`, `note = "…"` (a `//` line above it) and, on an
-/// `Option<T>`, `has_doc = "…"` for its `has-<field>` field. A variant takes
-/// `rename = "…"`.
+/// Every field needs a `///` doc comment. A field takes `rename = "…"`, `note = "…"` (a `//` line
+/// above it in the generated file) and, on an `Option<T>`, `has_doc = "…"` for its `has-<field>`
+/// field. A variant takes `rename = "…"`. An enum is also an `AttemptTarget`.
 #[proc_macro_derive(Shape, attributes(shape))]
 pub fn derive_shape(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -43,9 +43,9 @@ pub fn derive_shape(input: TokenStream) -> TokenStream {
 
 /// Derives `FailureReason` for an enum of unit variants that starts with the six shared reasons
 /// (`Failed`, `Unavailable`, `NotFound`, `NotAllowed`, `TimedOut`, `Invalid`, in this order) and
-/// is named `<Global>FailureReason`: the reason type of a service's attempts. It takes no
-/// attributes and derives nothing else; `#[failure_reason]` writes the shared variants and the
-/// derives.
+/// whose Slint name, the Rust one unless `#[shape(name)]` says otherwise, ends in
+/// `FailureReason` (`<Global>FailureReason`): the reason type of a service's attempts. It adds no
+/// derives; `#[failure_reason]` writes the shared variants and the derives.
 #[proc_macro_derive(FailureReason)]
 pub fn derive_failure_reason(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -73,20 +73,22 @@ pub fn failure_reason(arguments: TokenStream, item: TokenStream) -> TokenStream 
 /// The view takes `#[view(global = "Name")]` (required), `availability` (`available` and
 /// `availability` first; `availability = "Backend"` also writes the doc "Whether the service
 /// reaches Backend; the rest is empty while it doesn't."), `available_doc = "…"` for another doc,
-/// `needed` or `needed_with = "Kind"` for a global the runtime runs whatever the config
-/// references, and `context = <Type>` for what its projection gets besides the state (`()` by
-/// default). A field takes:
+/// `needed` (the runtime always runs the global) or `needed_with = "Kind"` (while the config has a
+/// window of that kind), where it otherwise runs only while a window references it, and
+/// `context = <Type>` for what its projection gets besides the state (`()` by default). A field
+/// takes:
 /// - `rename = "…"`, and `has_doc = "…"` on an `Option`;
 /// - on a `Vec` of structs, `key = <row field>` (rows matched by that field) or `by_position`;
 /// - `long`: a list that can grow long;
 /// - `rate = "2s"`: read every 2 s while a counting window reads it, with the rate ask
 ///   `<field>-every(interval)` for any other interval;
 /// - `watched`: read only while a counting window reads it;
+/// - `from = <field>`: a copy of that `watched` field, which a read of this one counts for;
 /// - `activity = <Type>`: filled only while a counting window places that `Activity`'s element,
 ///   which `atria check` tells a config that reads the field without one.
 ///
 /// A rate-driven or watched field has an associated constant, the field's name in upper case,
-/// for `Demand::reads` and `Demand::rate`.
+/// for `Needs::reads` and `Needs::rate`.
 #[proc_macro_derive(View, attributes(view))]
 pub fn derive_view(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -103,8 +105,8 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
 /// - `setter` (it wants a value: a newer call for the same target replaces one that waits) or
 ///   `command` (it does something once), one of the two;
 /// - `repeat` (a `command` only): every call is sent, though one is in flight;
-/// - `no_wait`: refused at once while the service is unavailable, never queued; required for a
-///   `Secret` field;
+/// - `no_wait` (a `command` only): refused at once while the service is unavailable, never queued;
+///   required for a `Secret` field;
 /// - `activates`: the window asks for an xdg-activation token first, which the field marked
 ///   `#[action(token)]`, an `Option<String>`, holds;
 /// - `attempt`: the global gets `<name>-attempt(target)`; with `target = <field>`,
