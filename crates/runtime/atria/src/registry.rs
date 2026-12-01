@@ -126,10 +126,8 @@ impl Registry {
             .find(|service| service.definition.service == definition.service)
         {
             Some(slot) => {
-                // the globals the slot left out (`Compositor` of a service beside the serving
-                // one) stay out
                 *slot = Registered {
-                    definition: Rc::clone(&slot.definition),
+                    definition,
                     start: Box::new(move |services, tell, attempts| {
                         live::start::<S>(services, config.clone(), tell, attempts)
                     }),

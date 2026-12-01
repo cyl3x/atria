@@ -87,6 +87,7 @@ mod tree;
 mod view;
 
 pub use error::Error;
+pub use ipc::is_live;
 pub use service::{Sway, SwayConfig};
 pub use state::Scratchpad;
 pub use view::{Refresh, Run, SwayMode, SwayOutput, SwayState, SwayView, SwayWindow, ZonesApplied};

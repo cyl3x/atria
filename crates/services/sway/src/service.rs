@@ -58,8 +58,10 @@ impl std::fmt::Debug for SwayConfig {
 }
 
 impl SwayConfig {
-    /// The machine's own: the socket `$SWAYSOCK` names, none where it isn't set or is empty (the
-    /// service is then unavailable, not configured). `bindsym Mod4+Tab nop atria call
+    /// The machine's own: the socket `$SWAYSOCK` names when sway answers on it, none where it
+    /// isn't set or is empty, or nothing listens (a user manager that outlives a sway session
+    /// keeps the variable); the service is then unavailable, not configured, and the protocols
+    /// serve `Compositor`. `bindsym Mod4+Tab nop atria call
     /// switcher-next` sends `call switcher-next` to the runtime's requests through `ui`, in the
     /// order the bindings were pressed, without starting a process; sway does nothing for `nop`.
     /// Other bindings aren't sent.
@@ -67,7 +69,8 @@ impl SwayConfig {
     pub fn system(ui: Ui) -> Self {
         let socket = std::env::var_os(SOCKET)
             .filter(|socket| !socket.is_empty())
-            .map(PathBuf::from);
+            .map(PathBuf::from)
+            .filter(|socket| crate::ipc::is_live(socket));
         Self::new(socket, move |line| ui.request(line))
     }
 

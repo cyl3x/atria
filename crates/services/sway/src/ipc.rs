@@ -6,8 +6,10 @@
 //! sends them only on a connection that subscribed.
 
 use std::io;
+use std::os::unix::fs::FileTypeExt as _;
 use std::path::Path;
 use std::task::{Context, Poll, ready};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -18,6 +20,28 @@ use crate::Error;
 use crate::reply::{
     self, BindingState, CommandOutcome, InputReply, Node, OutputReply, Subscribed, WorkspaceReply,
 };
+
+/// Whether a sway listens on `socket`: it is a socket, and a connection to it isn't refused.
+/// Blocks on a file system read and a connection, which it gives up waiting for after 200 ms.
+#[must_use]
+pub fn is_live(socket: &Path) -> bool {
+    std::fs::metadata(socket).is_ok_and(|metadata| metadata.file_type().is_socket())
+        && accepts_connections(socket)
+}
+
+/// Whether something listens. A connect that waits (a full backlog of a busy owner) counts as
+/// listening, and ends on its own thread.
+fn accepts_connections(socket: &Path) -> bool {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = socket.to_owned();
+    std::thread::spawn(move || {
+        // the receiver is gone when the wait ran out
+        let _gone = sender.send(std::os::unix::net::UnixStream::connect(path).is_ok());
+    });
+    receiver
+        .recv_timeout(Duration::from_millis(200))
+        .unwrap_or(true)
+}
 
 const MAGIC: [u8; 6] = *b"i3-ipc";
 const HEADER_LEN: usize = 14;
@@ -269,6 +293,22 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
+
+    #[test]
+    fn a_socket_is_live_only_while_something_listens() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join("sway.sock");
+        assert!(!is_live(&path), "no file");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert!(is_live(&path));
+        drop(listener);
+        assert!(
+            path.exists() && !is_live(&path),
+            "a socket nobody listens on"
+        );
+        std::fs::write(directory.path().join("plain"), "").unwrap();
+        assert!(!is_live(&directory.path().join("plain")), "not a socket");
+    }
 
     const A_WHILE: Duration = Duration::from_secs(5);
 
