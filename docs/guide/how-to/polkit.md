@@ -69,7 +69,7 @@ export component PolkitDialog inherits LayerWindow {
 - To show the request, read `Polkit.request` while `Polkit.has-request`: `message`, `details` (the program and command line of a `pkexec`: the user decides on them), `icon-name`, and `Polkit.queued`.
 - To choose who authenticates, list `identities` and call `Polkit.select-identity`.
 - To ask PAM's question, show `prompt` while `phase == prompt` and call `Polkit.answer(request.id, text)`; to give up, call `cancel(request.id)`.
-- To show a wrong password, show your own notice while `failures` is above 0, PAM's last notice is not an error and `phase` is not `checking`; for a spinner and a reason, read `Polkit.answer-attempt(request.id)`.
+- To show a wrong password, show your own notice while `failures` is above 0, PAM's newest notice is not an error and `phase` is not `checking`; for a spinner and a reason, read `Polkit.answer-attempt(request.id)`.
 - To end a `failed` request, call `cancel` or pick another identity.
 
 **Traps**

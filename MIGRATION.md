@@ -6,7 +6,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ### PAM's `notices` are newest first
 
-`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
+`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`, newest on top), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
 
 ```slint
 // fragment: before
