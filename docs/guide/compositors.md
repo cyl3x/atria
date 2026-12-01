@@ -4,7 +4,7 @@ What the shell needs from the compositor's own IPC (which window is on which wor
 
 | Compositor | `Compositor` | Window ids | Keys without a process | Its own global |
 |---|---|---|---|---|
-| sway | 1.11 and later; an earlier sway sends no identifier, so ids are `sway:<number>` and do not match `Toplevels` | the `ext-foreign-toplevel-list` identifier, equal to `Toplevel.id` | `bindsym … nop atria …` | `Sway` (outputs, scratchpad, binding mode, `run`) |
+| sway | 1.11 and later; an earlier sway sends no identifier, so ids are `sway:<number>` and do not match `Toplevels` | the `ext-foreign-toplevel-list` identifier, equal to `Toplevel.id` | `bindsym … nop atria …` | `Sway` (scratchpad, binding mode, `run`) |
 | Hyprland | **alpha:** 0.54 and later; an earlier version is `not-supported` | the same identifier (`stableId`) | the `event` dispatcher ([a key binding](how-to/key-binding.md)) | `Hyprland` (submap, special workspaces, `dispatch`) |
 | niri | **alpha:** 25.08 and later; an earlier version is `not-supported` | `niri:<number>`: niri's IPC has no identifier, so ids do not match `Toplevels` | `spawn "atria" "msg" …` ([a key binding](how-to/key-binding.md)) | `Niri` (overview, `action`) |
 | any other | no backend: `Compositor.availability` is `not-configured`; `Toplevels` and `Workspaces` are the portable fallback | | `atria msg call …` from the compositor's own binding | |
