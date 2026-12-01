@@ -5,8 +5,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::path::PathBuf;
 
-use atria_core::actor::{Ctx, DemandOf, Failure, ProcessEvent, Work};
-use atria_core::definition::service;
+use atria_core::actor::{Ctx, Failure, Needs, ProcessEvent, Service, Surface, Work};
 use atria_core::{Process, ProcessError, error_chain, spawn_blocking_as};
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::ChildStdin;
@@ -101,15 +100,20 @@ fn failed(reason: CalculatorFailureReason, detail: &str) -> Reply {
     }
 }
 
-#[service(
-    state = CalculatorState,
-    view = CalculatorView,
-    name = "calculator",
-    failure = CalculatorFailureReason,
-    queue = 64,
-    queries(view::Result)
-)]
-impl Calculator {
+impl Service for Calculator {
+    const NAME: &'static str = "calculator";
+    const QUEUE: usize = 64;
+    type Config = Backends;
+    type State = CalculatorState;
+    type Error = Error;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface
+            .global::<CalculatorView>()
+            .failure::<CalculatorFailureReason>()
+            .query::<view::Result>();
+    }
+
     async fn start(backends: &Backends, ctx: &mut Ctx<Self>) -> Result<Self, Error> {
         // a bare name is looked up in PATH when the helper starts
         if backends.program.components().count() > 1
@@ -133,17 +137,16 @@ impl Calculator {
 
     /// While an expression is live, the helper process and the live set; the deadline while an
     /// expression is running. Nothing at rest.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        let live: Vec<String> = demand
+        let live: Vec<String> = needs
             .queries::<view::Result>()
             .map(|asked| asked.expression.clone())
             .collect();
         if live.is_empty() {
             return work;
         }
-        work.held_with("live", (), Live(live), Self::live_changed, Self::unlive)
-            .on_update(Self::live_changed);
+        work.hold_with("live", Live(live), Self::live_changed, Self::unlive);
         work.process(
             "helper",
             self.generation,
@@ -364,16 +367,15 @@ mod tests {
     use std::process::Stdio;
     use std::time::Duration;
 
-    use atria_core::actor::{Actor as _, Demand};
     use atria_core::definition::{AnyQuery, Demanded, Service as _, Value, check_generated};
 
     use super::*;
 
-    fn demand(expressions: &[&str]) -> DemandOf<Calculator> {
+    fn needs(expressions: &[&str]) -> Needs<Calculator> {
         expressions
             .iter()
-            .fold(Demand::default(), |demand, expression| {
-                demand.query(view::Result {
+            .fold(Needs::default(), |needs, expression| {
+                needs.query(view::Result {
                     expression: (*expression).to_owned(),
                 })
             })
@@ -439,15 +441,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_for_is_a_table_of_demand_and_state() {
+    async fn work_is_a_table_of_needs_and_state() {
         let (mut calculator, _ctx) = started().await;
         assert_eq!(
-            calculator.work_for(&Demand::default()).described(),
+            calculator.work(&Needs::default()).described(),
             Vec::<String>::new(),
             "nothing runs at rest"
         );
         assert_eq!(
-            calculator.work_for(&demand(&["1 + 1"])).described(),
+            calculator.work(&needs(&["1 + 1"])).described(),
             ["live[()](held, 1 expressions)", "helper[0](process)"]
         );
         calculator.job = Some(Job {
@@ -456,7 +458,7 @@ mod tests {
             deadline: None,
         });
         assert_eq!(
-            calculator.work_for(&demand(&["1 + 1"])).described().len(),
+            calculator.work(&needs(&["1 + 1"])).described().len(),
             2,
             "no deadline until the helper is ready"
         );
@@ -465,13 +467,10 @@ mod tests {
             expression: "1 + 1".to_owned(),
             deadline: Some(Instant::now() + Duration::from_secs(1)),
         });
-        assert_eq!(
-            calculator.work_for(&demand(&["1 + 1"])).described().len(),
-            3
-        );
+        assert_eq!(calculator.work(&needs(&["1 + 1"])).described().len(), 3);
         calculator.restart();
         assert_eq!(
-            calculator.work_for(&demand(&["1 + 1"])).described().get(1),
+            calculator.work(&needs(&["1 + 1"])).described().get(1),
             Some(&"helper[1](process)".to_owned()),
             "a new helper is a new key"
         );
@@ -480,7 +479,7 @@ mod tests {
     #[tokio::test]
     async fn handlers_are_methods_that_answer_through_the_ctx() {
         let (mut calculator, mut ctx) = started().await;
-        ctx.set_demand(demand(&["", "2 + 2"]));
+        ctx.set_needs(&needs(&["", "2 + 2"]));
         let live = Live(vec![String::new(), "2 + 2".to_owned()]);
         calculator.live_changed(&live, &mut ctx).await.unwrap();
         let blank = view::Result {
@@ -558,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn a_deadline_answers_timed_out_and_a_lost_helper_answers_stopped() {
         let (mut calculator, mut ctx) = started().await;
-        ctx.set_demand(demand(&["slow", "lost"]));
+        ctx.set_needs(&needs(&["slow", "lost"]));
         let live = Live(vec!["slow".to_owned(), "lost".to_owned()]);
         calculator.live_changed(&live, &mut ctx).await.unwrap();
         let (_cat2, stdin2) = reader();
@@ -596,7 +595,7 @@ mod tests {
     #[tokio::test]
     async fn nothing_asked_means_no_helper_and_no_queue() {
         let (mut calculator, mut ctx) = started().await;
-        ctx.set_demand(demand(&["x"]));
+        ctx.set_needs(&needs(&["x"]));
         calculator
             .live_changed(&Live(vec!["x".to_owned()]), &mut ctx)
             .await

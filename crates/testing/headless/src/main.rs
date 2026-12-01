@@ -222,6 +222,7 @@ fn parse_start(args: &[OsString]) -> Result<StartOptions, Failure> {
                 });
             }
             "--hyprland" => options.compositor = Compositor::Hyprland,
+            "--niri" => options.compositor = Compositor::Niri,
             other => return Err(fail(format!("start: unknown option {other}"))),
         }
     }

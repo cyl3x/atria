@@ -121,7 +121,7 @@ mod library {
         // the placement globals every window type fills, and the elements around them
         instance(
             r#"
-    import { LayerWindow, LockWindow, Logic, NormalWindow, Shell, Surface, Appear, Armed, Keyboard, Cursor, Ipc, Screen } from "@atria/window.slint";
+    import { LayerWindow, LockWindow, Logic, NormalWindow, Shell, Surface, Appear, Armed, Keyboard, KeyNavigation, Ipc, Screen } from "@atria/window.slint";
     import { SliderArea, SecretField } from "@atria/input.slint";
 
     export component Bar inherits LayerWindow {

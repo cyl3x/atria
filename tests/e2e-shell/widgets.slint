@@ -1,7 +1,7 @@
 // What the example shell's windows build their controls from: its windows, text, frames, and
 // controls. Every colour and size comes from `Theme` (theme.slint).
 
-import { Cursor, LayerWindow, LockWindow, SliderArea } from "@atria/lib.slint";
+import { KeyNavigation, LayerWindow, LockWindow, SliderArea } from "@atria/lib.slint";
 import { Icons } from "@atria/icons.slint";
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -78,7 +78,7 @@ export component TextButton inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
 
-    property <bool> under-cursor: root.id != "" && Cursor.visible && Cursor.at == root.id;
+    property <bool> under-cursor: root.id != "" && KeyNavigation.visible && KeyNavigation.at == root.id;
 
     min-height: Theme.control-height;
     border-radius: Theme.radius / 2;
@@ -137,7 +137,7 @@ export component Switch inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
 
-    property <bool> under-cursor: root.id != "" && Cursor.visible && Cursor.at == root.id;
+    property <bool> under-cursor: root.id != "" && KeyNavigation.visible && KeyNavigation.at == root.id;
 
     horizontal-stretch: 0;
     min-height: Theme.control-height;
@@ -249,7 +249,7 @@ export component Slider inherits SliderArea {
     }
     Rectangle {
         border-radius: Theme.radius / 2;
-        border-width: root.id != "" && Cursor.visible && Cursor.at == root.id ? 2 * Theme.border-width : 0;
+        border-width: root.id != "" && KeyNavigation.visible && KeyNavigation.at == root.id ? 2 * Theme.border-width : 0;
         border-color: Theme.accent;
     }
 }

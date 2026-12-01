@@ -4,11 +4,14 @@ use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
+use atria_core::actor::PollNext;
 use atria_core::definition::{Shape, Value};
 use atria_core::{
-    Detail, FileWatch, FileWatchError, ProcessError, Recover, Recovery, WatchId, error_chain,
+    Detail, FileEvent, FileWatch, FileWatchError, ProcessError, Recover, Recovery, WatchId,
+    error_chain,
 };
 use rustix::fs::{CWD, Mode, OFlags};
 
@@ -158,6 +161,21 @@ impl Failure {
     /// Whether the file isn't there, so a watch waits for it.
     pub(crate) fn is_missing(&self) -> bool {
         self.reason == SourceFailureReason::NotFound && !self.retry
+    }
+}
+
+/// A file's watch, which a source places before its first read.
+#[derive(Debug)]
+pub(crate) struct Watched {
+    pub(crate) watch: FileWatch,
+    pub(crate) id: WatchId,
+}
+
+impl PollNext for Watched {
+    type Item = Result<FileEvent, FileWatchError>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.watch.poll_next(cx)
     }
 }
 

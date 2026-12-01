@@ -68,7 +68,7 @@ pub struct CompositorWindow {
 pub struct CompositorWorkspace {
     /// What `Compositor.activate-workspace` takes and `CompositorWindow.workspace-id` holds: its name
     /// on sway; on Hyprland its number as text, or `name:NAME` for a workspace that has only a
-    /// name.
+    /// name; on niri its own id as text, which stays when workspaces are reordered.
     pub id: String,
     /// Its name, such as `1` or `2: web`; the same as `id` on sway.
     pub name: String,

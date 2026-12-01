@@ -48,7 +48,7 @@
 //!   window that shows what the pad drives: the shell's `pad-key-pressed` while one is, the focused
 //!   application's arrow keys, Return, and Escape otherwise.
 //! - **Recovery:** a missing device directory, at the start or removed, is `Unavailable`;
-//!   `wait_for_backend` watches its parent and resolves once it exists. An inotify watch that
+//!   the service restarts once it exists, watched through its parent. An inotify watch that
 //!   fails, and a directory that can't be listed, are `Retry`. A controller that can't be opened,
 //!   read, or grabbed is logged and skipped. A node whose open fails because udev hasn't granted
 //!   access yet is tried again at its next attribute change, also when that change arrives while

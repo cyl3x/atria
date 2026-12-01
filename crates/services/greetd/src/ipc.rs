@@ -15,6 +15,7 @@ use std::path::Path;
 use std::task::{Context, Poll, ready};
 
 use atria_core::Secret;
+use atria_core::actor::PollNext;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
@@ -156,6 +157,14 @@ impl Connection {
                 Err(error) => return Poll::Ready(Err(Error::Receive(error))),
             }
         }
+    }
+}
+
+impl PollNext for Connection {
+    type Item = Result<Response, Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_response(cx).map(Some)
     }
 }
 

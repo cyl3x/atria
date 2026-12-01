@@ -55,15 +55,6 @@ pub enum Error {
     /// sway announced that it's exiting or restarting.
     #[error("sway is shutting down")]
     Shutdown,
-    /// The directory of sway's socket can't be watched for the socket to return.
-    #[error("watching for sway's socket at {path}")]
-    Watch {
-        /// The socket path the service was created with.
-        path: PathBuf,
-        /// Why watching failed.
-        #[source]
-        source: atria_core::FileWatchError,
-    },
 }
 
 impl Recover for Error {
@@ -81,8 +72,7 @@ impl Recover for Error {
             | Self::Magic
             | Self::Reply { .. }
             | Self::Parse { .. }
-            | Self::Subscribe
-            | Self::Watch { .. } => Recovery::Retry,
+            | Self::Subscribe => Recovery::Retry,
         }
     }
 

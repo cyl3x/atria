@@ -11,6 +11,7 @@ use std::path::Path;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use atria_core::actor::PollNext;
 use atria_protocols::Link;
 use tracing::warn;
 use wayland_client::globals::{GlobalList, GlobalListContents};
@@ -53,6 +54,14 @@ impl std::fmt::Debug for Notifier {
         f.debug_struct("Notifier")
             .field("bound", &self.bound.is_some())
             .finish_non_exhaustive()
+    }
+}
+
+impl PollNext for Notifier {
+    type Item = Result<(), Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll(cx).map(Some)
     }
 }
 

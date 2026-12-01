@@ -280,7 +280,7 @@ export component BluetoothPanel inherits VerticalLayout {
                 clicked => {
                     Panels.close();
                     Menus.close();
-                    Exec.spawn(["sh", "-c", Settings.commands.blueman]);
+                    Exec.shell(Settings.commands.blueman);
                 }
             }
         }

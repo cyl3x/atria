@@ -3,6 +3,7 @@
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use atria_core::actor::PollNext;
 use atria_core::bounded_line;
 use atria_dbus::{Bus, own_session};
 use futures_core::Stream;
@@ -22,6 +23,14 @@ const FIRST_LOGIN_UID: u32 = 1000;
 pub(crate) struct Logind {
     proxy: ManagerProxy<'static>,
     changes: PropertyStream<'static, String>,
+}
+
+impl PollNext for Logind {
+    type Item = Result<(), Source>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_changed(cx).map(Some)
+    }
 }
 
 impl Logind {
