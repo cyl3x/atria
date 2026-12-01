@@ -108,7 +108,8 @@ impl Library {
         out
     }
 
-    /// The source of the file at `path` in the library, `lists.slint` as `lists` gives it.
+    /// The source of the file at `path` in the library, `lists.slint` as `lists` gives it; `None`
+    /// when the library has no such file.
     pub(crate) fn source<'a>(&'a self, path: &str, lists: &'a str) -> Option<&'a str> {
         if path == lists::FILE {
             return Some(lists);
@@ -127,12 +128,12 @@ impl Library {
     }
 
     /// The global that the service file's name `name` (a type, the global, an element) belongs
-    /// to.
+    /// to; `None` for a name no service file exports.
     pub(crate) fn global_of(&self, name: &str) -> Option<&'static str> {
         self.globals.get(name).copied()
     }
 
-    /// The file that declares the service global `global`.
+    /// The file that declares the service global `global`; `None` for an unknown global.
     pub(crate) fn file_of(&self, global: &str) -> Option<&str> {
         self.file_of.get(global).map(String::as_str)
     }
@@ -146,7 +147,8 @@ impl Library {
     }
 }
 
-/// The names `source` declares with `export struct`, `enum`, `global` or `component`, in order.
+/// The names `source` declares with `export struct`, `enum`, `global` or `component` at the
+/// start of a line, in order.
 pub(crate) fn exported_names(source: &str) -> Vec<&str> {
     source
         .lines()
