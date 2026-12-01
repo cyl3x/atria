@@ -288,8 +288,9 @@ where
 }
 
 handler! {
-    /// A [`Handler`] that takes nothing but the actor: a timer's tick, a held item's start or
-    /// stop. `fn(&mut self, &mut Ctx<Self>)`.
+    /// A handler that takes nothing but the actor: a timer's tick, a held item's start or stop.
+    /// `fn(&mut self, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
+    /// `Result<(), Self::Error>`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler here",
         label = "a handler here is `fn(&mut self, &mut Ctx<Self>)`, or an `async fn`",
@@ -299,9 +300,10 @@ handler! {
 }
 
 handler! {
-    /// A [`Handler`] that takes a reference: a timer's tick with its params or its key, a held
+    /// A handler that takes a reference: a timer's tick with its params or its key, a held
     /// item's start with its params or its key, or its stop with its key.
-    /// `fn(&mut self, &X, &mut Ctx<Self>)`.
+    /// `fn(&mut self, &X, &mut Ctx<Self>)` or an `async fn`, that returns nothing or
+    /// `Result<(), Self::Error>`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a handler of `&{X}`",
         label = "a handler here is `fn(&mut self, &{X}, &mut Ctx<Self>)`, or an `async fn`",
@@ -311,7 +313,8 @@ handler! {
 }
 
 handler! {
-    /// A [`Handler`] of a followed process: `fn(&mut self, &K, ProcessEvent, &mut Ctx<Self>)`.
+    /// A handler of a followed process: `fn(&mut self, &K, ProcessEvent, &mut Ctx<Self>)` or an
+    /// `async fn`, that returns nothing or `Result<(), Self::Error>`.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` isn't a process handler of `&{K}`",
         label = "a process handler is `fn(&mut self, &{K}, ProcessEvent, &mut Ctx<Self>)`, or an \
@@ -321,9 +324,10 @@ handler! {
     ProcessHandler<K>['a](key: &'a K => &K, event: ProcessEvent => ProcessEvent)
 }
 
-/// A [`Handler`] that runs once, with the result of a call ([`Ctx::spawn`]): a method or closure
-/// `FnOnce(&mut Self, T, &mut Ctx<Self>)` or an `AsyncFnOnce`. Being `FnOnce`, a closure may move
-/// what it holds into the handler, such as an [`Attempt`](super::Attempt).
+/// A handler that runs once, with the result of a call ([`Ctx::spawn`]): a method or closure
+/// `FnOnce(&mut Self, T, &mut Ctx<Self>)` or an `AsyncFnOnce`, that returns nothing or
+/// `Result<(), Self::Error>`. Being `FnOnce`, a closure may move what it holds into the handler,
+/// such as an [`Attempt`](super::Attempt).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't a one-shot handler of `{T}`",
     label = "a handler here is `FnOnce(&mut Self, {T}, &mut Ctx<Self>)`, or an `AsyncFnOnce`",

@@ -168,8 +168,9 @@ impl<S: Actor> Ctx<S> {
     ///
     /// Without a take, the attempt ends `done` when the handler returns, or as the handler's
     /// [`Done`](super::Done) says. It is inert for an action without an attempt. A handler takes
-    /// it once: a second take is inert, so a debug build panics at it. `R` is the reason it fails
-    /// with, inferred from where it is kept.
+    /// it once: a second take is inert, so ending the attempt through it leaves the first take to
+    /// fail it when dropped, and a debug build panics at it. `R` is the reason it fails with,
+    /// inferred from where it is kept.
     pub fn attempt<R>(&mut self) -> Attempt<R> {
         debug_assert!(
             !(self.pending_taken && self.call.is_none()),
