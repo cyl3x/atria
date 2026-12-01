@@ -461,7 +461,7 @@ fn a_plain_action_sent_after_an_action_that_activates_arrives_after_it() {
     });
     assert_eq!(
         fs::read_to_string(&written).unwrap(),
-        "spawned\nshell\n",
+        "spawned\nplain\n",
         "the actions arrived in the order they were sent"
     );
 }
