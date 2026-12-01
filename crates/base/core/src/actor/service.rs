@@ -1,6 +1,7 @@
-//! What a service author writes: the [`Service`] trait, and the [`Surface`] it declares its
-//! globals and action handlers on, which makes the [`Definition`] the Slint bridge reads and the
-//! handler table the actor runs.
+//! What a service author writes: the [`Service`] trait and the [`Surface`] it declares itself on.
+//!
+//! The surface makes the [`Definition`] the Slint bridge reads and the handler table the actor
+//! runs.
 
 use std::any::TypeId;
 use std::collections::HashSet;
@@ -82,8 +83,8 @@ pub trait Service: Sized + 'static {
     /// When a run that ended as [`Recovery::Unavailable`](crate::Recovery::Unavailable) starts
     /// again: once the backend whose absence ended it is back, such as
     /// `RetryWhen::socket(&config.socket)`. `cause` is the error that ended the run, so a service
-    /// with several backends waits for the one that was missing. The default is a
-    /// [`backoff`](RetryWhen::backoff): at once, then after 500 ms, doubling up to 30 s.
+    /// with several backends waits for the one that was missing. The default is
+    /// [`RetryWhen::backoff`].
     ///
     /// The runtime restarts the service when it resolves, so it holds at once when the backend is
     /// already back. A wait that fails is logged, and the service tries again after a backoff.
