@@ -25,6 +25,8 @@ use crate::volume::{self, Channels};
 /// PipeWire's core object: sync replies and fatal errors come from it, and the defaults are
 /// metadata about it.
 pub(crate) const CORE: u32 = 0;
+/// The service's own client object, which PipeWire creates with the connection.
+const CLIENT: u32 = 1;
 const DEFAULT_SINK: &str = "default.audio.sink";
 const DEFAULT_SOURCE: &str = "default.audio.source";
 /// What the user chose; WirePlumber follows it with the default when the device is there.
@@ -845,13 +847,19 @@ impl Model {
         self.loadings().for_each(|loading| loading.done(seq));
     }
 
-    /// Records a fatal error from PipeWire, except `ENOENT`: PipeWire sends it for objects that
-    /// are gone, such as a removed node a write was on its way to.
+    /// Records an error PipeWire reported for `object`. Only an error on the connection (the core
+    /// or the client) is fatal. One on any other object, such as a node whose transport failed, is
+    /// logged and the run goes on, and so is `ENOENT` on any object: PipeWire sends it for objects
+    /// that are gone, such as a removed node a write was on its way to.
     pub(crate) fn core_error(&mut self, object: u32, code: i32, message: &str) {
         let source = io::Error::from_raw_os_error(code.saturating_neg());
         let error = match source.kind() {
             io::ErrorKind::NotFound => {
                 debug!(object, message, "PipeWire: no such object, ignored");
+                return;
+            }
+            _ if object != CORE && object != CLIENT => {
+                warn!(object, message, %source, "PipeWire: error on an object, ignored");
                 return;
             }
             io::ErrorKind::BrokenPipe if object == CORE => Error::Disconnected,
@@ -2778,16 +2786,37 @@ mod tests {
     }
 
     #[test]
-    fn errors_other_than_enoent_are_fatal() {
-        let mut model = Model::default();
+    fn an_error_on_a_node_leaves_the_run_going() {
+        let mut model = ready_model();
+        model.core_error(SINK, -14, "Bad address");
         model.core_error(SINK, -2, "no such node");
         assert!(model.take_fatal().is_none());
+        assert!(
+            model
+                .snapshot()
+                .devices
+                .iter()
+                .any(|device| device.id == DeviceId::Node(NodeId(SINK)))
+        );
+    }
+
+    #[test]
+    fn an_error_on_the_connection_ends_the_run() {
+        let mut model = Model::default();
         model.core_error(CORE, -32, "connection error");
         assert_matches!(model.take_fatal(), Some(Error::Disconnected));
-        model.core_error(SINK, -22, "invalid argument");
+        model.core_error(CORE, -22, "invalid argument");
         assert_matches!(
             model.take_fatal(),
-            Some(Error::Pipewire { object: SINK, .. })
+            Some(Error::Pipewire { object: CORE, .. })
+        );
+        model.core_error(super::CLIENT, -14, "Bad address");
+        assert_matches!(
+            model.take_fatal(),
+            Some(Error::Pipewire {
+                object: super::CLIENT,
+                ..
+            })
         );
     }
 
