@@ -118,7 +118,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`GreetdFailureReason`](GreetdFailureReason.md): Why the conversation failed: what `Greetd.login-attempt` says when it has failed.
 - [`GreetdFailure`](GreetdFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`GreetdAttempt`](GreetdAttempt.md): How the latest call of an action on a target went.
-- [`Greetd`](Greetd.md): Logging in through greetd, for a greeter config: the users and sessions to choose from, the login as PAM asks its questions.
+- [`Greetd`](Greetd.md): Logging in through greetd, for a greeter config: the users and sessions to choose from, and the login as PAM asks its questions.
 
 ## hyprland.slint
 
@@ -247,7 +247,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PadFailure`](PadFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`PadKey`](PadKey.md): A key for the shell, from the D-pad (repeated while held: after 350 ms, then every 80 ms), cross, circle, L1, and R1.
 - [`PadButton`](PadButton.md): A button named by its position on a `PlayStation` controller; the guide, start, select, and stick buttons have the same name on every controller.
-- [`Pad`](Pad.md): Game controllers, from the pad service on evdev: which are connected, the shell's wheel, and desktop mode's virtual pointer and keyboard.
+- [`Pad`](Pad.md): Game controllers: which are connected, the shell's wheel, and desktop mode's virtual pointer and keyboard.
 - [`PadPointer`](PadPointer.md): Desktop mode while it exists: a virtual pointer and keyboard the controllers drive.
 - [`PadKeysToShell`](PadKeysToShell.md): Sends the D-pad, cross, and circle to the shell as `pad-key-pressed` while it exists, instead of to the focused application as arrow keys, Enter, and Escape.
 

@@ -27,14 +27,13 @@
 //!   `BTN_SOUTH`, `BTN_MODE` (the PS or guide button), `ABS_X`, and `ABS_Y`; a DualSense's motion
 //!   sensors and touchpad are devices of their own and aren't.
 //! - **The evdev crate, not ioctls of our own:** the probe (`EVIOCGBIT`, `EVIOCGABS`, name, `phys`,
-//!   `uniq`), and `EVIOCGRAB` are ioctls, which only `unsafe` code can call. Through the evdev
-//!   crate (Rust over nix and libc; no thread or runtime, its `tokio` feature off) the pad crate
-//!   has no `unsafe`, and atria-wayland stays the only crate with any. It costs nix 0.29 beside
-//!   the 0.31 others bring, and bitvec. The crate parses events itself, so a test's socket goes
-//!   through the same parser as a node.
+//!   `uniq`) and `EVIOCGRAB` are ioctls, which only `unsafe` code can call. Through the evdev
+//!   crate (no thread or runtime, its `tokio` feature off) the pad crate has no `unsafe`. It costs
+//!   nix 0.29 beside the 0.31 others bring, and bitvec. A test's socket goes through the same
+//!   event parser as a node.
 //! - **Events and state:** presses can't be snapshots, so the service tells them to the windows'
-//!   handlers, as sway's bindings are. The controllers, the layout, the wheel with its stick, and
-//!   desktop mode are the snapshot. The controllers are followed whenever the service runs, which
+//!   handlers. The controllers, the layout, the wheel with its stick, and desktop mode are the
+//!   snapshot. The controllers are followed whenever the service runs, which
 //!   is while a loaded window references `Pad` or declares one of its handlers: a hidden window's
 //!   handler hears them, and no read of the view says so.
 //! - **Grab:** `SetGrabbed { grabbed: true }` takes every controller with `EVIOCGRAB`, and those
@@ -70,36 +69,21 @@
 //!   privilege: its devices are Wayland's, and reach the compositor's seat only.
 //! - **Desktop mode through Wayland:** `zwlr_virtual_pointer_v1` and `zwp_virtual_keyboard_v1` on
 //!   a connection of the service's own, made while `PadPointer` is placed and closed when it goes
-//!   (`wayland.rs`); its queue is read on the services runtime through an `AsyncFd`, with no
-//!   thread. The connection is the service's, not the UI thread's: the platform has no virtual
-//!   devices, and the seat's keymap read and the close that waits for the compositor would block
-//!   that thread. The first round trips (the globals, the seat's keymap) run on the blocking pool.
-//!   The state machine's output stays evdev-coded events; each frame of them becomes the requests,
-//!   a wheel step as `axis_source` wheel with `axis_discrete` for whole notches (15 units a notch,
-//!   as libinput reports). A compositor without one of the two protocols, or without a seat,
-//!   leaves desktop mode `Failed` with the reason `Unsupported` and the rest of the pad on; a
-//!   connection that fails or doesn't answer within 5 s is `Other`. Ending the devices releases
-//!   what is held, then waits for a `sync` before it destroys them (at most 250 ms): sway drops
-//!   the `wl_pointer.frame` that ends a button release when the device is destroyed in the same
-//!   batch, and a client acts on the button at the frame, so the button stayed down in the
-//!   window.
-//! - **The keymap:** the virtual keyboard uploads the keymap of the seat's own keyboard, read once
-//!   from a `wl_keyboard` of the connection (`wl_keyboard.keymap`, which every client gets),
-//!   through a sealed memfd, as the protocol requires before the first key; a seat without a
+//!   (`wayland.rs`). Its queue is read on the services runtime through an `AsyncFd`, with no
+//!   thread; the first round trips run on the blocking pool. A compositor without one of the two
+//!   protocols, or without a seat, leaves desktop mode `Failed` with the reason `Unsupported` and
+//!   the rest of the pad on; a connection that fails or doesn't answer within 5 s is `Other`.
+//! - **The keymap:** the virtual keyboard uploads the keymap of the seat's own keyboard, so a
+//!   client is sent the user's own keymap when the pad types, never another. A seat without a
 //!   keyboard gets a keymap of the six keys desktop mode sends (Up, Down, Left, Right, Return,
-//!   Escape), the same keys in every layout. sway keeps one active keyboard per seat, so when the
-//!   pad types after the real keyboard (or the other way round), every client with a keyboard is
-//!   sent the keymap again and the new keyboard's modifiers: a client loses a modifier held on the
-//!   real keyboard, and the layout group, until the real keyboard's next key, which brings its
-//!   own state back. The seat's keymap doesn't avoid that, but a client never sees a keymap change
-//!   meanwhile: the layout and the keysyms of the user's keys stay what they are, which a keymap
-//!   of six keys would break for a key repeating on the real keyboard.
-//! - **The feel:** a virtual pointer's motion skips libinput's default adaptive acceleration.
-//!   `acceleration` in `machine.rs` applies that profile (flat from 70 to 400 px/s, rising by 1.1
-//!   per 1000 px/s to a cap of 2 at about 1310 px/s, down to 0.3 for slower motion), so a full
-//!   deflection moves 2800 px/s, not 1400. The profile is libinput's,
-//!   from its source, not measured on a real controller, and a compositor configured with a flat
-//!   profile for that device would give 1400.
+//!   Escape). sway keeps one active keyboard per seat, so when the pad types after the real
+//!   keyboard (or the other way round), every client with a keyboard is sent the keymap again and
+//!   the new keyboard's modifiers: a client loses a modifier held on the real keyboard, and the
+//!   layout group, until the real keyboard's next key brings its own state back.
+//! - **The feel:** a virtual pointer's motion skips libinput's adaptive acceleration, so the stick
+//!   applies its profile itself (`acceleration` in `machine.rs`): a full deflection moves 2800
+//!   px/s, not 1400. The profile is libinput's, not measured on a real controller; a compositor
+//!   configured with a flat profile for that device would give 1400.
 //! - **Backends are explicit:** `Backends::system()` is `/dev/input` and the compositor of
 //!   `$WAYLAND_DISPLAY`. The runtime's [`PadConfig::system`] reads `ATRIA_TEST_PAD_CONTROLLERS` (a
 //!   directory of fake controllers' sockets, `Controllers::Sockets`) and the compositor from
@@ -107,14 +91,9 @@
 //!   Where `ATRIA_TEST_HEADLESS` is set and the first is missing, or the display lies outside the
 //!   session's directory, the service is unavailable, not configured: a test session must never
 //!   open `/dev/input` or make a pointer on the user's desktop.
-//! - **Handlers:** the events reach a config as handlers its windows declare, since a config can't
-//!   implement a global's callbacks: `pad-key-pressed(PadKey)`, `pad-button-changed(PadButton, bool)`
-//!   (every button the service reads: the twelve of a PlayStation layout plus `guide`, `start`,
-//!   `select`, `l3`, `r3`; `guide` is reported and also opens the wheel when held), and
-//!   `pad-wheel-changed(bool)`, which the runtime calls like IPC handlers: once in every kind of
-//!   window that declares one, on the output with the focus for a per-output kind, and ignored when
-//!   no window does; `pad-key-pressed` is also pressed as a key in the window that has the keyboard
-//!   unless that window declares the handler or a handler returning `EventResult` accepted it.
+//! - **Handlers:** the events reach a config as the handlers its windows declare, since a config
+//!   can't implement a global's callbacks (`pad-key-pressed`, `pad-button-changed`,
+//!   `pad-wheel-changed`: see [`PadView`]); they are ignored when no window declares one.
 //!   `pad-wheel-changed` is told when the wheel opens and when it closes, whatever closes it: the
 //!   shell, its controller going away, a lock, or the service ending. A handler for the closing can
 //!   land in another window than the opening when the focus moved, so a window that draws the wheel
