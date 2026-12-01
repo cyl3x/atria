@@ -380,7 +380,7 @@ impl Wanting {
         for (wanted, property) in [
             (self.toplevels, ToplevelsView::TOPLEVELS),
             (self.workspaces, WorkspacesView::WORKSPACES),
-            (self.outputs, OutputsView::HEADS),
+            (self.outputs, OutputsView::OUTPUTS),
             (self.clipboard, ClipboardView::SELECTION),
             (self.still, CaptureView::STILL),
             (self.gamma, GammaView::OUTPUTS),

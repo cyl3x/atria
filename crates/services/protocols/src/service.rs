@@ -622,7 +622,7 @@ impl Protocols {
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
             workspaces: needs.reads(WorkspacesView::WORKSPACES),
-            outputs: needs.reads(OutputsView::HEADS) || self.outputs_held,
+            outputs: needs.reads(OutputsView::OUTPUTS) || self.outputs_held,
             clipboard: needs.reads(ClipboardView::SELECTION),
             clipboard_history: needs
                 .placed::<ClipboardHistory>()
@@ -896,7 +896,7 @@ mod tests {
         for read in [
             ToplevelsView::TOPLEVELS,
             WorkspacesView::WORKSPACES,
-            OutputsView::HEADS,
+            OutputsView::OUTPUTS,
             ClipboardView::SELECTION,
             CaptureView::STILL,
             GammaView::OUTPUTS,
