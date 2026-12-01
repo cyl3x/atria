@@ -13,6 +13,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::time::timeout;
 
+use atria_core::actor::PollNext;
+
 use crate::Error;
 
 /// niri answers at once; a reply this late means it is stuck, and a run that waited longer would
@@ -221,6 +223,14 @@ impl Lines {
             .filter(|line| !line.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+}
+
+impl PollNext for Events {
+    type Item = Result<Vec<String>, Error>;
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.poll_batch(cx).map(Some)
     }
 }
 
