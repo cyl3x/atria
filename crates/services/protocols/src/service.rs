@@ -14,6 +14,7 @@
 //! through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use atria_core::ImageAnswer;
 
@@ -66,7 +67,8 @@ pub enum InputMethodPolicy {
 #[derive(Debug, Clone)]
 pub struct ProtocolsConfig {
     socket: Option<PathBuf>,
-    input_method: InputMethodPolicy,
+    /// Shared by the copies, so a shell sets it after it registered the config.
+    input_method: Arc<Mutex<InputMethodPolicy>>,
 }
 
 impl ProtocolsConfig {
@@ -76,15 +78,25 @@ impl ProtocolsConfig {
     pub fn system() -> Self {
         Self {
             socket: compositor_socket(),
-            input_method: InputMethodPolicy::Off,
+            input_method: Arc::default(),
         }
     }
 
-    /// The same, with `policy` for the input method.
+    /// Sets the input method policy of every copy of this config.
+    pub fn set_input_method(&self, policy: InputMethodPolicy) {
+        *self
+            .input_method
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = policy;
+    }
+
+    /// The input method policy.
     #[must_use]
-    pub fn input_method(mut self, policy: InputMethodPolicy) -> Self {
-        self.input_method = policy;
-        self
+    pub fn input_method(&self) -> InputMethodPolicy {
+        *self
+            .input_method
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// For the compositor listening on `socket`: for a shell that starts its own compositor and
@@ -93,7 +105,7 @@ impl ProtocolsConfig {
     pub fn new(socket: impl Into<PathBuf>, input_method: InputMethodPolicy) -> Self {
         Self {
             socket: Some(socket.into()),
-            input_method,
+            input_method: Arc::new(Mutex::new(input_method)),
         }
     }
 }
@@ -260,7 +272,7 @@ impl Service for Protocols {
         let socket = config.socket.as_ref().ok_or(Error::NotConfigured)?;
         let wayland = Wayland::connect(socket).await?;
         let support = wayland.support();
-        let mut updates = Updates::resting(config.input_method);
+        let mut updates = Updates::resting(config.input_method());
         support.rest(&mut updates);
         let mut state = ProtocolsState::default();
         updates.into_state(&mut state);
@@ -269,7 +281,7 @@ impl Service for Protocols {
         Ok(Self {
             wayland,
             support,
-            policy: config.input_method,
+            policy: config.input_method(),
             demand: Demand::default(),
             tints: GammaDemand::default(),
             still: StillRequest::default(),
@@ -1077,7 +1089,7 @@ mod tests {
         // the environment doesn't change under a running shell
         let unset = ProtocolsConfig {
             socket: None,
-            input_method: InputMethodPolicy::Off,
+            input_method: Arc::default(),
         };
         assert!(
             timeout(Duration::from_millis(300), wait_for(&unset))
