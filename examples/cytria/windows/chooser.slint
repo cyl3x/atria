@@ -48,7 +48,7 @@ export component Chooser inherits ThemedWindow {
     property <int> hovered-tiles;
     property <bool> pointer-in-frame: root.hovered-tiles > 0 || hover.has-hover;
     // the enabled outputs, then the windows
-    property <[int]> outputs: Lists.filter-output-head(Outputs.heads, [Lists.equals("enabled", "true")]);
+    property <[int]> outputs: Lists.filter-output(Outputs.outputs, [Lists.equals("enabled", "true")]);
     property <int> count: root.outputs.length + Toplevels.toplevels.length;
     property <int> columns: 4;
     property <length> tile-width: 210px;
@@ -84,7 +84,7 @@ export component Chooser inherits ThemedWindow {
 
     function pick(index: int) {
         if !armed.armed || index < 0 || index >= root.count { return; }
-        root.answer(index < root.outputs.length ? "Monitor: " + Outputs.heads[root.outputs[index]].id
+        root.answer(index < root.outputs.length ? "Monitor: " + Outputs.outputs[root.outputs[index]].id
             : "Window: " + Toplevels.toplevels[index - root.outputs.length].id);
     }
 
@@ -141,9 +141,9 @@ export component Chooser inherits ThemedWindow {
                             y: floor(index / root.columns) * root.tile-height;
                             width: root.tile-width;
                             height: root.tile-height;
-                            target: { kind: CaptureKind.output, id: Outputs.heads[head].id };
+                            target: { kind: CaptureKind.output, id: Outputs.outputs[head].id };
                             live: index == root.selected && root.watching;
-                            title: Outputs.heads[head].id;
+                            title: Outputs.outputs[head].id;
                             caption: @tr("screen");
                             selected: index == root.selected;
                             mark: Theme.palette.green;
