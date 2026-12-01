@@ -130,7 +130,8 @@ struct Inner {
 /// One registered service on the UI thread.
 struct Entry {
     life: Lifecycle,
-    /// The current run's number: what a run that ended still tells is dropped.
+    /// The current run's number: what an earlier run tells once a newer one has started is
+    /// dropped.
     run: u64,
     live: Option<Box<dyn Live>>,
     /// The windows' uses of the service's globals.
@@ -481,9 +482,9 @@ impl Services {
         }
     }
 
-    /// Handles what the services thread told of run `run` of the service at `service`; what a run
-    /// that ended tells is dropped. An event comes back as a delivery for the windows, after the
-    /// latest state is shown.
+    /// Handles what the services thread told of run `run` of the service at `service`; what an
+    /// earlier run tells once a newer one has started is dropped. An event comes back as a
+    /// delivery for the windows, after the latest state is shown.
     pub(crate) fn update(&self, service: usize, run: u64, update: Update) -> Option<Delivery> {
         if self.script(service).is_some() {
             self.0.scripts.update(run, &update);

@@ -3,9 +3,10 @@
 //! created. A publish converts and sets a value once, whatever the number of windows, and a
 //! window that is hidden, or created later, reads the current value like any other.
 //!
-//! The globals no service fills (`Settings`, `Keyboard`, `Surface`, `Screen`, `Placement`) aren't
-//! linked here. `State` and `Saved` are linked by `shared`, and the properties a script program
-//! fills by [`Linked::attach_where`].
+//! The globals no service fills (`Settings`, `Keyboard`, `Surface`, `Screen`, `Placement`) and the
+//! config's other globals aren't linked here, so each window keeps its own copy of those. `State`
+//! and `Saved` are linked by `shared`, and the properties a script program fills by
+//! [`Linked::attach_where`].
 
 use std::cell::RefCell;
 use std::collections::HashMap;
