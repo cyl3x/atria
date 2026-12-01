@@ -910,7 +910,8 @@ impl Mirror {
     /// Reads the properties `names` of the object with `Properties.Get`, and nothing else of it:
     /// for a daemon that says what changed with a signal of its own. An object that isn't read yet
     /// is read in full instead. Nothing happens to an object that isn't followed. A name read
-    /// while a read of the object is in flight waits for it.
+    /// while a read of the object is in flight waits for it. A property the object answers with an
+    /// error is removed.
     pub fn refresh_some(
         &mut self,
         owner: &UniqueName<'_>,

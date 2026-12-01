@@ -11,7 +11,8 @@
 //! - `FailureReason`, `#[failure_reason]`: a global's reasons, after the shared ones.
 //!
 //! A view, action, query, activity or event needs a `///` doc comment, and so does each field of a
-//! shape, view or activity: the generated file carries them.
+//! shape, view or activity: the generated file carries them. A shape's own doc and its variants'
+//! docs reach the generated file too, though nothing checks them.
 
 mod action;
 mod activity;

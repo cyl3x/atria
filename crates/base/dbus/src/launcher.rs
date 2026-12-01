@@ -118,7 +118,9 @@ pub struct Launched {
 }
 
 impl Launched {
-    /// The process id the application started with; `None` once tokio has reaped it.
+    /// The process id the application started with. Always `Some` on a `Launched`: only
+    /// [`wait`](Self::wait), which consumes it, reaps the process, so after the application ends
+    /// the id may be reused.
     #[must_use]
     pub fn id(&self) -> Option<u32> {
         self.child.id()

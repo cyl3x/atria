@@ -170,8 +170,8 @@ impl Owners {
 
     /// The names whose owner differs, once some does. Changes that are queued together come at
     /// once, applied in the bus's order. `Pending` keeps the waker of `context` with every
-    /// subscription, so a change wakes the task with no other event. Each change read is applied
-    /// to the snapshot at once, so a dropped poll loses none.
+    /// subscription, so a change wakes the task with no other event. Every change it reads is
+    /// applied before it returns, except by a poll that returns an error.
     ///
     /// # Errors
     ///
