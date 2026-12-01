@@ -2,16 +2,16 @@
 //! only while a counting window reads, asks or places something it feeds, and the compositor's
 //! events published as the state of each global.
 //!
-//! **What keeps a protocol bound** is the crate's table: `wanted` turns the needs into [`Demand`],
-//! and the `bind` hook applies it, binding what the connection lacks and releasing what the needs
-//! dropped.
+//! **What keeps a protocol bound:** `wanted` turns the needs into a [`Demand`], and the `bind`
+//! hook applies it, binding what the connection lacks and releasing what the needs dropped.
 //!
 //! **What holds the actor up:** nothing waits for the compositor after the start, whose first
-//! round trip reads the registry on the blocking pool. Actions queue requests, and every handler
-//! ends by dispatching what was read, flushing and publishing, so a request sent by dispatching
-//! (the next step of an output transaction or a capture) leaves with it. Encoding a captured
-//! frame and reading a clipboard pipe run on the blocking pool and as tasks, and come back
-//! through the `captures` and `reads` work items.
+//! round trip reads the registry on the blocking pool. Actions queue requests, and a handler that
+//! sends one, like `bind`, ends by dispatching what was read, flushing and publishing, so a request
+//! sent by dispatching (the next step of an output transaction or a capture) leaves with it. The
+//! handlers that only change the demand (`capture`, the gamma actions) leave that to `bind`.
+//! Encoding a captured frame and reading a clipboard pipe run on the blocking pool and as tasks,
+//! and come back through the `captures` and `reads` work items.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -117,7 +117,7 @@ impl ProtocolsConfig {
 ///
 /// - [`Error::NotConfigured`], when there is no display to connect to, and [`Error::Connect`],
 ///   when the compositor's socket can't be connected to:
-///   [`Recovery::Unavailable`](atria_core::Recovery), until the socket takes connections;
+///   [`Recovery::Unavailable`](atria_core::Recovery), until a socket exists at its path;
 /// - [`Error::Connection`], when the connection breaks or the compositor kills it for a protocol
 ///   error: [`Recovery::Retry`](atria_core::Recovery).
 pub struct Protocols {
@@ -677,7 +677,8 @@ impl Protocols {
     }
 
     /// Dispatching can queue requests (the next step of a transaction or a capture), and nothing
-    /// wakes the actor to send them later: so every handler ends here.
+    /// wakes the actor to send them later: so every handler that sends a request, and `bind`, ends
+    /// here.
     fn settle(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.wayland.dispatch()?;
         self.wayland.flush()?;
