@@ -39,7 +39,7 @@ component Custom inherits HorizontalLayout {
     // the call runs the source while the bar is shown
     property <string> value: Sources.output(root.module.source).text;
     // plug and unplug: rows update in place, so only the count tells
-    property <int> outputs: Outputs.heads.length;
+    property <int> outputs: Outputs.outputs.length;
     changed outputs => {
         if root.module.outputs { Sources.refresh(root.module.source); }
     }

@@ -20,7 +20,7 @@ export component DisplayPanel inherits Card {
     property <string> selected: Screen.name;
     property <int> chosen: root.index-of(root.selected);
     property <int> sel: root.chosen >= 0 ? root.chosen : 0;
-    property <bool> has-output: Outputs.heads.length > 0;
+    property <bool> has-output: Outputs.outputs.length > 0;
     property <int> active-count: (root.on(0) ? 1 : 0) + (root.on(1) ? 1 : 0) + (root.on(2) ? 1 : 0) + (root.on(3) ? 1 : 0);
 
     // the arrangement: the rectangle round the active outputs, drawn into the map
@@ -48,12 +48,12 @@ export component DisplayPanel inherits Card {
     changed layout => { root.settle(); }
 
     // the chosen output's mode, for the scales that fit it
-    property <int> mode: Lists.find-output-mode(Outputs.heads[root.sel].modes, [Lists.equals("id", Outputs.heads[root.sel].current-mode-id)]);
-    property <float> mode-width: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].width : 0;
-    property <float> mode-height: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].height : 0;
-    property <float> mode-refresh: root.mode >= 0 ? Outputs.heads[root.sel].modes[root.mode].refresh : 0;
-    property <float> scale: Outputs.heads[root.sel].scale;
-    property <int> rotation: root.degrees(Outputs.heads[root.sel].transform);
+    property <int> mode: Lists.find-output-mode(Outputs.outputs[root.sel].modes, [Lists.equals("id", Outputs.outputs[root.sel].current-mode-id)]);
+    property <float> mode-width: root.mode >= 0 ? Outputs.outputs[root.sel].modes[root.mode].width : 0;
+    property <float> mode-height: root.mode >= 0 ? Outputs.outputs[root.sel].modes[root.mode].height : 0;
+    property <float> mode-refresh: root.mode >= 0 ? Outputs.outputs[root.sel].modes[root.mode].refresh : 0;
+    property <float> scale: Outputs.outputs[root.sel].scale;
+    property <int> rotation: root.degrees(Outputs.outputs[root.sel].transform);
     property <[float]> scales: [root.clean(1), root.clean(1.25), root.clean(1.5), root.clean(1.75), root.clean(2), root.clean(2.5), root.clean(3)];
 
     pure function degrees(transform: OutputTransform) -> int {
@@ -67,16 +67,16 @@ export component DisplayPanel inherits Card {
     }
 
     pure function on(i: int) -> bool {
-        return i < Outputs.heads.length && Outputs.heads[i].enabled;
+        return i < Outputs.outputs.length && Outputs.outputs[i].enabled;
     }
-    pure function name(i: int) -> string { return Outputs.heads[i].id; }
-    pure function ox(i: int) -> float { return Outputs.heads[i].x; }
-    pure function oy(i: int) -> float { return Outputs.heads[i].y; }
-    pure function ow(i: int) -> float { return Outputs.heads[i].width; }
-    pure function oh(i: int) -> float { return Outputs.heads[i].height; }
+    pure function name(i: int) -> string { return Outputs.outputs[i].id; }
+    pure function ox(i: int) -> float { return Outputs.outputs[i].x; }
+    pure function oy(i: int) -> float { return Outputs.outputs[i].y; }
+    pure function ow(i: int) -> float { return Outputs.outputs[i].width; }
+    pure function oh(i: int) -> float { return Outputs.outputs[i].height; }
 
     pure function layout-of(i: int) -> string {
-        return root.on(i) ? root.name(i) + root.ox(i) + "," + root.oy(i) + "," + root.ow(i) + "," + root.oh(i) + "," + Outputs.heads[i].scale + ";" : "";
+        return root.on(i) ? root.name(i) + root.ox(i) + "," + root.oy(i) + "," + root.ow(i) + "," + root.oh(i) + "," + Outputs.outputs[i].scale + ";" : "";
     }
 
     pure function index-of(name: string) -> int {
@@ -228,7 +228,7 @@ export component DisplayPanel inherits Card {
         background: Theme.raised;
         border-radius: Theme.radius;
 
-        for output[index] in Outputs.heads: tile := Rectangle {
+        for output[index] in Outputs.outputs: tile := Rectangle {
             property <bool> chosen: index == root.sel;
             property <bool> hovered: touch.has-hover && root.tile-at(touch.mouse-x, touch.mouse-y) == index;
             visible: output.enabled && index < 4;
@@ -299,10 +299,10 @@ export component DisplayPanel inherits Card {
     }
 
     // a choice only while there is one
-    if Outputs.heads.length > 1: SegmentTrack {
+    if Outputs.outputs.length > 1: SegmentTrack {
         slot: 0;
         slide: Motion.morph;
-        for output[index] in Outputs.heads: Segment {
+        for output[index] in Outputs.outputs: Segment {
             slot: 0;
             id: "output/" + output.id;
             glyph: Strings.matches("^(eDP|LVDS|DSI)-", output.id) ? "\u{f109}" : "\u{f108}";
@@ -321,11 +321,11 @@ export component DisplayPanel inherits Card {
             horizontal-stretch: 1;
             spacing: 1px;
             Label {
-                text: root.model-text(Outputs.heads[root.sel].make, Outputs.heads[root.sel].model, Outputs.heads[root.sel].id);
+                text: root.model-text(Outputs.outputs[root.sel].make, Outputs.outputs[root.sel].model, Outputs.outputs[root.sel].id);
                 font-size: Theme.font-size;
                 overflow: elide;
             }
-            if Outputs.heads[root.sel].enabled: Caption {
+            if Outputs.outputs[root.sel].enabled: Caption {
                 text: root.mode-width + "×" + root.mode-height
                     + (root.mode-refresh > 0 ? " @ " + round(root.mode-refresh) + "Hz" : "");
                 overflow: elide;
@@ -333,12 +333,12 @@ export component DisplayPanel inherits Card {
         }
         Button {
             id: "output-power";
-            text: Outputs.heads[root.sel].enabled ? "Turn off" : "Turn on";
-            enabled: !(Outputs.heads[root.sel].enabled && root.active-count == 1);
-            danger: Outputs.heads[root.sel].enabled;
+            text: Outputs.outputs[root.sel].enabled ? "Turn off" : "Turn on";
+            enabled: !(Outputs.outputs[root.sel].enabled && root.active-count == 1);
+            danger: Outputs.outputs[root.sel].enabled;
             small: true;
             clicked => {
-                if Outputs.heads[root.sel].enabled {
+                if Outputs.outputs[root.sel].enabled {
                     Outputs.set-enabled(root.name(root.sel), false);
                 } else {
                     Outputs.set-enabled(root.name(root.sel), true);
@@ -349,7 +349,7 @@ export component DisplayPanel inherits Card {
         }
     }
 
-    if root.has-output && Outputs.heads[root.sel].enabled: HorizontalLayout {
+    if root.has-output && Outputs.outputs[root.sel].enabled: HorizontalLayout {
         spacing: 4px;
         Caption {
             width: 64px;
@@ -376,7 +376,7 @@ export component DisplayPanel inherits Card {
         }
     }
 
-    if root.has-output && Outputs.heads[root.sel].enabled: HorizontalLayout {
+    if root.has-output && Outputs.outputs[root.sel].enabled: HorizontalLayout {
         spacing: 4px;
         Caption {
             width: 64px;

@@ -183,7 +183,7 @@ pub(super) fn singular(global: &str) -> &str {
 }
 
 /// The exported names that are neither the global nor its singular followed by a capital
-/// (`OutputHead`, not `OutputsHead`).
+/// (`OutputMode`, not `OutputsHead`).
 fn misnamed<S: AsRef<str>>(global: &str, names: &[S]) -> Vec<String> {
     let singular = singular(global);
     names
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn exports_follow_the_singular_of_the_global() {
-        let names = ["Output", "OutputHead", "Outputs"];
+        let names = ["Output", "OutputMode", "Outputs"];
         assert_eq!(misnamed("Outputs", &names), Vec::<&str>::new());
         assert_eq!(
             misnamed("Notifications", &["NotificationServer", "Notifications"]),

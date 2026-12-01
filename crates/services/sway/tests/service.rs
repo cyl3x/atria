@@ -29,7 +29,6 @@ use tokio::time::{Instant, timeout};
 
 const TREE: &[u8] = include_bytes!("fixtures/tree.json");
 const WORKSPACES: &[u8] = include_bytes!("fixtures/workspaces.json");
-const OUTPUTS: &[u8] = include_bytes!("fixtures/outputs.json");
 const INPUTS: &[u8] = include_bytes!("fixtures/inputs.json");
 const FOCUS_LEFT: &[u8] = include_bytes!("fixtures/window-focus-event.json");
 const CLOSE_BEHIND: &[u8] = include_bytes!("fixtures/window-close-event.json");
@@ -51,7 +50,6 @@ const SHUTDOWN: u32 = 6;
 struct Replies {
     tree: Vec<u8>,
     workspaces: Vec<u8>,
-    outputs: Vec<u8>,
     binding_state: Vec<u8>,
     inputs: Vec<u8>,
     run_command: Vec<u8>,
@@ -90,7 +88,6 @@ impl FakeSway {
             replies: Arc::new(Mutex::new(Replies {
                 tree: TREE.to_vec(),
                 workspaces: WORKSPACES.to_vec(),
-                outputs: OUTPUTS.to_vec(),
                 binding_state: br#"{"name": "default"}"#.to_vec(),
                 inputs: INPUTS.to_vec(),
                 run_command: br#"[{"success": true}]"#.to_vec(),
@@ -186,7 +183,6 @@ async fn serve(
                 }
                 1 => replies.workspaces.clone(),
                 2 => br#"{"success": true}"#.to_vec(),
-                3 => replies.outputs.clone(),
                 4 => {
                     tree_reads.fetch_add(1, Ordering::SeqCst);
                     replies.tree.clone()
@@ -408,7 +404,6 @@ async fn the_whole_state_is_published_before_the_service_is_available() {
         let mut running = start(&fake);
         running.until_available().await;
         let state = running.state();
-        assert_eq!(state.sway.outputs.len(), 2);
         assert_eq!(state.compositor.workspaces.len(), 5);
         assert_eq!(
             app_ids(&state),

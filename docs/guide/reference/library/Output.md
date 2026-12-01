@@ -1,11 +1,11 @@
-# OutputHead
+# Output
 
 A struct of the `@atria` library, declared in `outputs.slint`.
 
 One output, switched on or not.
 
 ```slint
-import { OutputHead } from "@atria/outputs.slint";
+import { Output } from "@atria/outputs.slint";
 ```
 
 ## Fields
