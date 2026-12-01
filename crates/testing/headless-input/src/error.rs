@@ -26,7 +26,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    /// The display socket does not lie inside the session's directory.
+    /// The display socket lies neither inside the session's directory nor inside what its
+    /// `runtime` link leads to.
     #[error("the display {socket} is outside the session in {session}")]
     OutsideSession {
         /// The resolved display socket.
@@ -40,14 +41,14 @@ pub enum Error {
         /// The name as given.
         name: String,
     },
-    /// The keysym exists, but no key of the us layout produces it without modifiers.
-    #[error("no key of the us layout produces {name} without modifiers")]
+    /// The keysym exists, but no key of the keymap's first layout produces it without modifiers.
+    #[error("no key of the keymap's first layout produces {name} without modifiers")]
     NoKey {
         /// The name as given.
         name: String,
     },
-    /// Neither a key nor Shift and a key of the us layout produces the character.
-    #[error("no key of the us layout types {character:?}")]
+    /// Neither a key nor Shift and a key of the keymap's first layout produces the character.
+    #[error("no key of the keymap's first layout types {character:?}")]
     NoKeyForCharacter {
         /// The character.
         character: char,

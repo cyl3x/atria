@@ -1,12 +1,13 @@
-//! The runtime side of `Keyboard.send`, `press` and `release`: they ask the Wayland platform to press and release a key
-//! in the shell's own windows, and the controller's keys that no config handler claims take the
-//! same way ([`pad_key`]).
+//! The runtime side of `Keyboard.send`, `press` and `release`, which have the Wayland platform
+//! press and release a key in the shell's own windows. A controller's key that no config handler
+//! claims takes the same way ([`pad_key`]).
 
 use atria_wayland::{Handle, KeyAction, KeyModifiers};
 use slint::{ComponentHandle, SharedString, platform::Key};
 use slint_interpreter::{ComponentInstance, Value};
 
-/// Implements `Keyboard.send`, `press` and `release` in `instance`.
+/// Implements `Keyboard.send`, `press` and `release` in `instance`. The key goes to the shell
+/// window that has the keyboard, else to `instance`'s window.
 pub(crate) fn connect(instance: &ComponentInstance, platform: &Handle) {
     for (callback, action) in [
         ("send", KeyAction::Tap),

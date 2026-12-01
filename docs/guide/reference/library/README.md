@@ -25,13 +25,9 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`AudioPort`](AudioPort.md): One of a sink's or source's ports, such as headphones or speakers: a route of its sound card that can serve it.
 - [`AudioDevice`](AudioDevice.md): A sink or source.
 - [`AudioStream`](AudioStream.md): An application playing or recording.
-- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
-
-## audioprofiles.slint
-
 - [`AudioProfile`](AudioProfile.md): A profile of a card, as PipeWire lists it.
-- [`AudioProfileCard`](AudioProfileCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
-- [`AudioProfiles`](AudioProfiles.md): The profiles of the sound cards, such as a Bluetooth headset's A2DP and headset (HFP) profiles, from the audio service on PipeWire.
+- [`AudioCard`](AudioCard.md): A sound card (a PipeWire device of media class `Audio/Device`) and its profiles.
+- [`Audio`](Audio.md): The devices to choose from, the applications playing and recording, and the defaults, from the audio service on PipeWire.
 
 ## availability.slint
 
@@ -101,7 +97,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`ExecFailureReason`](ExecFailureReason.md): Why a command didn't run: what `Exec.run-attempt` says when it has failed.
 - [`ExecFailure`](ExecFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`ExecAttempt`](ExecAttempt.md): How the latest call of an action on a target went.
-- [`Exec`](Exec.md): Runs commands.
+- [`Exec`](Exec.md): Runs commands and programs in the background.
 
 ## gamma.slint
 
@@ -112,7 +108,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## greetd.slint
 
 - [`GreetdPhase`](GreetdPhase.md): Where the login stands.
-- [`GreetdNotice`](GreetdNotice.md): Something PAM said during the login that needs no answer.
 - [`GreetdUser`](GreetdUser.md): A user to log in as.
 - [`GreetdSession`](GreetdSession.md): A Wayland session to start.
 - [`GreetdFailureReason`](GreetdFailureReason.md): Why the conversation failed: what `Greetd.login-attempt` says when it has failed.
@@ -169,7 +164,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## lock.slint
 
 - [`LockPhase`](LockPhase.md): Where the lock stands.
-- [`LockNotice`](LockNotice.md): Something a PAM module said during an attempt that needs no answer.
 - [`LockMethodState`](LockMethodState.md): Where one passive authentication method stands.
 - [`LockMethod`](LockMethod.md): One passive authentication method, such as a fingerprint reader.
 - [`LockFailureReason`](LockFailureReason.md): Why a lock or an answer failed: what `Lock.lock-attempt` and `Lock.answer-attempt` say when they have failed.
@@ -211,7 +205,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`NetworkFailure`](NetworkFailure.md): Why a call failed: the reason to decide on, and a line for a person.
 - [`NetworkAttempt`](NetworkAttempt.md): How the latest call of an action on a target went.
 - [`Network`](Network.md): The network, from the network service on NetworkManager: devices, connections, Wi-Fi networks, and traffic rates (`traffic(device-id)`).
-- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-requests`.
+- [`NetworkSecretAgent`](NetworkSecretAgent.md): Makes the shell NetworkManager's secret agent while it exists: a connection that needs a secret NetworkManager doesn't hold shows in `Network.secret-request`.
 
 ## niri.slint
 
@@ -251,6 +245,10 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PadPointer`](PadPointer.md): Desktop mode while it exists: a virtual pointer and keyboard the controllers drive.
 - [`PadKeysToShell`](PadKeysToShell.md): Sends the D-pad, cross, and circle to the shell as `pad-key-pressed` while it exists, instead of to the focused application as arrow keys, Enter, and Escape.
 
+## pam.slint
+
+- [`PamNotice`](PamNotice.md): Something a PAM module said that needs no answer.
+
 ## pinentry.slint
 
 - [`PinentryMode`](PinentryMode.md): What the request asks of the user.
@@ -266,7 +264,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`PolkitPhase`](PolkitPhase.md): Where the request being answered stands.
 - [`PolkitDetail`](PolkitDetail.md): A fact about the request that polkit or the requesting program gave.
 - [`PolkitIdentity`](PolkitIdentity.md): A user who may authenticate the request.
-- [`PolkitNotice`](PolkitNotice.md): Something PAM said during the request that needs no answer.
 - [`PolkitRequest`](PolkitRequest.md): A request polkit asks the user to authorize.
 - [`PolkitFailureReason`](PolkitFailureReason.md): Why an answer failed: what `Polkit.answer-attempt` says when it has failed.
 - [`PolkitFailure`](PolkitFailure.md): Why a call failed: the reason to decide on, and a line for a person.

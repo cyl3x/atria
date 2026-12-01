@@ -66,15 +66,13 @@ fn first(rects: &[Rect]) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
-/// The element a key toward `direction` moves to from `from`, which is `skip` among `rects` unless
-/// the element is gone: a port of Android's `FocusFinder.isBetterCandidate`. A candidate lies in
-/// the direction (`isCandidate`: its far edge is beyond `from`'s far edge, and its near edge
-/// beyond `from`'s near edge or its far one beyond it). One in the beam (overlapping `from` across
-/// the arrow's axis) beats one outside it when that one is not wholly in the direction, always
-/// sideways, and vertically only when its near edge is nearer than the other's far edge; any
-/// other pair goes to the lowest `13 * major² + minor²`, with `major` the gap along the arrow
-/// between the near edges (0 when they touch) and `minor` the offset between the centres across
-/// it. `None` when nothing lies that way: the cursor stays.
+/// The element a key toward `direction` moves to from `from`, a port of Android's
+/// `FocusFinder.isBetterCandidate`; `None` when nothing lies that way, and the cursor stays.
+/// `skip` is the current element's index in `rects`, or `None` when it is gone.
+///
+/// Only a candidate ([`is_candidate`]) can win. One in the beam (overlapping `from` across the
+/// arrow's axis) can beat one outside it ([`beam_beats`]); any other pair goes to the lowest
+/// [`weighted_distance`].
 fn nearest(rects: &[Rect], from: Rect, skip: Option<usize>, direction: Direction) -> Option<usize> {
     rects
         .iter()
@@ -117,7 +115,9 @@ fn is_better(from: Rect, a: Rect, b: Rect, direction: Direction) -> bool {
     weighted_distance(from, a, direction) < weighted_distance(from, b, direction)
 }
 
-/// `FocusFinder.beamBeats`: whether `a`, in the beam while `b` is not, wins without the distance.
+/// `FocusFinder.beamBeats`: whether `a`, in the beam while `b` is not, wins without the distance:
+/// when `b` isn't wholly beyond `from`, always sideways, and vertically only when `a`'s near edge
+/// is nearer than `b`'s far edge.
 fn beam_beats(from: Rect, a: Rect, b: Rect, direction: Direction) -> bool {
     if in_beam(from, b, direction) || !in_beam(from, a, direction) {
         return false;
@@ -165,7 +165,9 @@ fn major_distance_to_far_edge(from: Rect, rect: Rect, direction: Direction) -> f
     .max(1.0)
 }
 
-/// `FocusFinder.getWeightedDistanceFor` with `minorAxisDistance`: lower is nearer.
+/// `FocusFinder.getWeightedDistanceFor` with `minorAxisDistance`: lower is nearer. It is
+/// `13 * major² + minor²`, with `major` the gap along the arrow between the near edges (0 when they
+/// touch) and `minor` the offset between the centres across it.
 fn weighted_distance(from: Rect, rect: Rect, direction: Direction) -> f32 {
     let major = major_distance(from, rect, direction);
     let (from_x, from_y) = from.centre();

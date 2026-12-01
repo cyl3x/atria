@@ -46,7 +46,8 @@ const RUNNING_ONLY: [&str; 14] = [
     "home",
     "keep",
 ];
-/// How long a socket path may be: Hyprland's add 90 bytes to its runtime directory.
+/// How long a nested compositor's runtime directory may be: its socket paths add 90 bytes to it,
+/// and a socket path is at most 107.
 const SHORT_RUNTIME_MAX: usize = 17;
 
 /// The render node a session uses.
@@ -65,7 +66,7 @@ pub struct StartOptions {
     pub scale: f64,
     /// How many outputs of 1920x1080; at least one.
     pub outputs: u32,
-    /// Render sway on a GPU render node (Hyprland always does, on the first one by default).
+    /// Render sway on a GPU render node (Hyprland and niri always do, on the first one by default).
     pub gpu: Option<Gpu>,
     /// Set by the caller to end a start in progress: it stops what it started and returns
     /// [`Error::Interrupted`].

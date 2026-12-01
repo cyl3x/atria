@@ -58,7 +58,7 @@ export component Bar inherits LayerWindow {
                     }
                 }
                 scroll-event(event) => {
-                    Tray.scroll(item.id, event.delta-y > 0 ? -1 : 1, Orientation.vertical);
+                    Tray.scroll(item.id, event.delta-y > 0 ? 1 : -1, Orientation.vertical);
                     accept
                 }
             }

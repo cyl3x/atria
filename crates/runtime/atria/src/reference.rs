@@ -89,7 +89,8 @@ pub(crate) fn examples_of(root: &Path, library: &Library) -> Examples {
     examples
 }
 
-/// The global names the `Reference:` line of a how-to page links, as `](../reference/library/Name.md)`.
+/// The global names that the `Reference:` line of a how-to page links, as
+/// `](../reference/library/Name.md)`.
 fn referenced_globals(page: &str) -> Vec<&str> {
     const LINK: &str = "](../reference/library/";
     let mut names = Vec::new();
@@ -712,8 +713,8 @@ fn import_block(item: &Item) -> String {
     )
 }
 
-/// The last paragraph of a doc that names the kind of an action, `A setter on `x`.` or `A command.`,
-/// as (the doc without it, the kind).
+/// The last paragraph of a doc when it names the kind of an action (`A setter on `x`.` or
+/// `A command.`), as (the doc without it, the kind).
 fn action_kind(doc: &str) -> (&str, String) {
     let (rest, last) = doc.rsplit_once("\n\n").unwrap_or(("", doc));
     for kind in ["setter", "command"] {
@@ -729,8 +730,8 @@ fn action_kind(doc: &str) -> (&str, String) {
 }
 
 /// A global's callbacks and functions by what a config does with them: the queries it reads (the
-/// pure ones, `-attempt` included), the actions it calls, and the events it handles. The `activity-`
-/// callbacks are an element's, not for configs.
+/// pure ones, `-attempt` included), the actions it calls, and the events it handles. The
+/// `activity-` callbacks are an element's, not for configs.
 fn by_verb(item: &Item, handlers: &[(String, String)], page: &mut String) {
     let members = item.callbacks.iter().chain(&item.functions);
     let public = || {
@@ -1002,7 +1003,8 @@ fn events(items: &[Item]) -> String {
     page
 }
 
-/// What an element's doc says when it belongs in a `Logic` window (`atria-core`'s `definition::slint`).
+/// What an element's doc says when it belongs in a `Logic` window (`atria-core`'s
+/// `definition::slint`).
 const LOGIC_ONLY: &str = "Place it in a `Logic` window:";
 
 fn index(items: &[Item]) -> String {
@@ -1192,8 +1194,9 @@ mod tests {
 
     #[test]
     fn the_entry_file_exports_every_framework_name_but_the_internal_ones() {
-        // `Placement` is how `LayerWindow` hands its properties to the runtime, and `FrameClock`
-        // is `Appear`'s machinery, `BlurAreas` and `InputRegions` the elements': configs never name them
+        // `Placement` is how `LayerWindow` hands its properties to the runtime, `FrameClock` is
+        // `Appear`'s machinery, `BlurAreas` and `InputRegions` the elements': configs never name
+        // them
         const INTERNAL: &[&str] = &["Placement", "FrameClock", "BlurAreas", "InputRegions"];
         let files = files(&library());
         let files = borrowed(&files);

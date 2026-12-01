@@ -173,8 +173,8 @@ impl<Q, A, E> Requests<Q, A, E> {
             .map(|pending| (pending.id, &pending.question))
     }
 
-    /// Answers question `id` with what `answer` makes of it. `None` leaves it asked. Whether it
-    /// was answered: it isn't when there is no such question.
+    /// Answers question `id` with what `answer` makes of it; `None` leaves it asked. Whether it
+    /// was answered: `false` when there is no such question, or `answer` returned `None`.
     pub fn answer_with(&mut self, id: u64, answer: impl FnOnce(&Q) -> Option<A>) -> bool {
         let Some(position) = self.pending.iter().position(|pending| pending.id == id) else {
             return false;

@@ -11,10 +11,11 @@
 //!   or with the run, whichever comes first; a file is read on the blocking pool after a check
 //!   that it is a regular file. A tick that finds the previous read running is skipped;
 //!   `Sources.refresh` and a change of a watched file read once more when it ends.
-//! - **Failures** are logged at `warn`, once for each reason a source fails with; its value
+//! - **Failures** are logged at `warn` when the reason differs from the last one's; the value
 //!   stays. A command that isn't there waits for a refresh, a file that isn't there for its name
-//!   to appear, a followed command that ends starts again after a backoff, and a read that failed
-//!   another way is tried again after one (500 ms, doubling up to 30 s).
+//!   to appear, and a file that isn't a regular file for a refresh. A followed command that ends
+//!   starts again after a backoff, and a read that failed another way is tried again after one
+//!   (500 ms, doubling up to 30 s).
 
 use std::collections::HashMap;
 use std::future::{Future, ready};
@@ -377,8 +378,8 @@ fn backoff(failures: u32) -> Duration {
         .min(Duration::from_secs(30))
 }
 
-/// The watch for a file source, placed again from `earlier`'s; `None` for a source with no file
-/// or when watching fails, which is logged: the source then reads at its interval and on refresh.
+/// The watch for a file source, placed again from `earlier`'s; `None` when watching fails, which
+/// is logged: the source then reads at its interval and on refresh.
 fn watch_of(spec: &Spec, home: &str, earlier: Option<Watched>) -> Option<Watched> {
     let file = file_path(&spec.file, home);
     let (mut watch, earlier) = match earlier {

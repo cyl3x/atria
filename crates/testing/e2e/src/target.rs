@@ -41,7 +41,8 @@ const READ_TIMEOUT: Duration = Duration::from_secs(3);
 /// What a drop target does with a drag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropMode {
-    /// Takes the drag, reads it on the drop and says it is finished.
+    /// Takes the drag, reads it on the drop and says it is finished, when the action is copy or
+    /// move.
     Finish,
     /// Takes the drag, reads it on the drop and never says it is finished.
     Never,
@@ -50,7 +51,7 @@ pub enum DropMode {
     /// Takes nothing: every hover is answered with no type and no action.
     RejectAll,
     /// Takes the drag and asks for what it carries a hundred times, without reading any of it for
-    /// a while, as a target that floods does; then finishes.
+    /// a while, as a target that floods does; then reads and finishes as [`Finish`](Self::Finish).
     Greedy,
 }
 
@@ -139,7 +140,8 @@ impl DropTarget {
     /// What the target saw so far, one entry per event in the order they came: `entered`,
     /// `motion`, `left`, `target:TYPE` (the type it accepted; `target:` for none),
     /// `action:copy|move|ask|none` (what the compositor chose), `dropped`, `read:TYPE:TEXT` (what
-    /// it read, as a quoted string), `finished`, and `died` or `holding` where its mode says.
+    /// it read, as a quoted string), `finished`, and where its mode says `died`, `holding` or
+    /// `asked:100`.
     #[must_use]
     pub fn events(&self) -> Vec<String> {
         self.events

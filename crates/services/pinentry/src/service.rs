@@ -439,8 +439,9 @@ impl Queue {
         }
     }
 
-    /// Ends the request being asked with `answer`; the connection that took it, `None` when the
-    /// program left before.
+    /// Answers the request being asked, and returns the connection that took the answer, `None`
+    /// when the program left before. A passphrase leaves the request shown until gpg-agent asks
+    /// again or ends; any other answer ends it.
     fn answer(&mut self, answer: Reply) -> Option<u64> {
         self.quality = None;
         // a passphrase is checked by gpg-agent, which then asks again or ends: the request stays
@@ -463,8 +464,8 @@ impl Queue {
         Some(front.connection)
     }
 
-    /// The request being asked, if it is request `id`: what is typed for another request is
-    /// dropped.
+    /// The request being asked, if it is request `id` and no answer went yet: what is typed for
+    /// another request is dropped.
     fn asked(&mut self, id: u64) -> Option<&mut Queued> {
         let front = self
             .requests

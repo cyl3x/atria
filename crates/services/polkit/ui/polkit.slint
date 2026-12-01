@@ -8,6 +8,8 @@
 
 import { ServiceAvailability } from "availability.slint";
 
+import { PamNotice } from "pam.slint";
+
 import { AttemptStatus } from "attempt.slint";
 
 /// Where the request being answered stands.
@@ -39,14 +41,6 @@ export struct PolkitIdentity {
     name: string,
 }
 
-/// Something PAM said during the request that needs no answer.
-export struct PolkitNotice {
-    /// Whether it reports a problem rather than what to do next.
-    error: bool,
-    /// The message, such as `Place your finger on the reader`.
-    text: string,
-}
-
 /// A request polkit asks the user to authorize.
 export struct PolkitRequest {
     /// Counts up with every request, as text. `answer`, `select-identity` and `cancel` take it, and
@@ -76,7 +70,7 @@ export struct PolkitRequest {
     /// What PAM said during the request, oldest first: what a fingerprint reader or a security key
     /// asks for, or what went wrong. Empty again once an answer was sent, and after another
     /// identity is picked.
-    notices: [PolkitNotice],
+    notices: [PamNotice],
     /// How many answers PAM refused since this identity was chosen; 0 again after another identity
     /// is picked or the session was locked. The helper asks again after each refusal.
     ///

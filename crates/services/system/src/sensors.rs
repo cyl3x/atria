@@ -10,7 +10,7 @@
 //!   sensors) and `*` (every sensor). One that matches nothing is skipped and logged at debug once
 //!   per discovery. A [`SensorReading`] is one matched sensor and selector, in the selectors'
 //!   (sorted) order and then by device and sensor number; `critical` is the sensor's `tempN_crit`,
-//!   read once at selection, none when absent or 0.
+//!   read once at selection, none when absent or not above 0.
 //! - **Discovery:** the devices, names and labels are found once ([`Hwmon::discover`], which
 //!   also selects) when the set of selectors changes, and again when a selected file has gone
 //!   (the hwmon numbers may have changed). A device that appears later shows from the next change
@@ -56,7 +56,7 @@ const CPU_SENSORS: [(&str, Option<&str>); 6] = [
 
 /// A pass over a device's files that takes longer than this marks the device slow. Plain hwmon
 /// files answer in tens of microseconds; drivers that ask the hardware (`dell_ddv` through WMI:
-/// 50 ms, `dell_smm` through an SMI: 2 ms a file, eight files) take ten times this and more,
+/// 50 ms, `dell_smm` through an SMI: 2 ms a file, eight files) take several times this and more,
 /// kernel time included. The device is judged as a whole: its files may share a cache, so only
 /// the first read of a pass pays.
 const SLOW_READ: Duration = Duration::from_millis(5);

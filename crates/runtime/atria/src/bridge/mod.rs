@@ -1,7 +1,7 @@
 //! The windows of a config compiled by slint-interpreter: the framework's [`WindowKind`] and
 //! [`ShellWindow`] over component definitions and instances. A window connects the services'
-//! globals its definition references ([`Services::connect`]), and settles what it does with them
-//! after each frame it draws.
+//! globals its definition references ([`Services::connect`]) and settles its use of them after
+//! each frame it draws.
 
 mod drag_data;
 #[cfg(test)]
@@ -123,7 +123,7 @@ impl Kind {
                 .map(|(before, after)| difference(before.in_use, after.in_use)),
             rss: Some(difference(before.1, stats::procfs::rss_anon())),
         };
-        // the library's windows fill Placement in their init; anything else leaves its namespace empty
+        // the library's windows fill Placement in their init; others leave its namespace empty
         let placement = read_placement(&instance).ok_or_else(|| {
             PlatformError::Other(format!(
                 "{} doesn't inherit LayerWindow, NormalWindow, LockWindow or Logic from @atria",
@@ -154,7 +154,7 @@ impl WindowKind for Kind {
 }
 
 /// The public callbacks of a definition's root, sorted: the IPC handlers and the handlers of the
-/// services' events.
+/// services' events. The window's own events (`close-requested`, `shown`, `hidden`) are left out.
 fn callbacks(definition: &ComponentDefinition) -> Vec<Handler> {
     let mut handlers: Vec<Handler> = definition
         .properties_and_callbacks()
@@ -392,7 +392,7 @@ impl WindowUses {
         self.uses.iter().any(|usage| usage.handing_over())
     }
 
-    /// Whether the window counts: shown, or a `Logic`.
+    /// Sets whether the window counts: it does while shown, or as a `Logic`.
     fn set_counting(&self, counting: bool) {
         let changed: Vec<usize> = self
             .uses
@@ -413,11 +413,11 @@ impl Drop for WindowUses {
 }
 
 impl Window {
-    /// Implements `FrameClock.await-frame` for this window and counts the window's creation as a
-    /// first call, since an `init` that ran during creation called it before it was implemented,
-    /// and settles the window's uses after every frame it draws. `after_next_frame` runs a hook
-    /// after the next frame the window commits, and `redraw` asks for a frame. Calls between two
-    /// frames share one hook, which adds one to `FrameClock.frames`.
+    /// Implements `FrameClock.await-frame` for this window and settles its uses after every frame
+    /// it draws. `after_next_frame` runs a hook after the window's next committed frame; `redraw`
+    /// asks for a frame. Calls between two frames share one hook, which adds one to
+    /// `FrameClock.frames`. Creation counts as a first call: an `init` that called it ran before
+    /// it was implemented.
     pub(crate) fn connect_frames(
         &self,
         after_next_frame: impl Fn(&slint::Window, Box<dyn FnOnce()>) + 'static,
@@ -484,9 +484,9 @@ impl Window {
         self.uses.settle();
     }
 
-    /// Builds the rows of the repeaters of a window without a surface, which Slint does before it
-    /// draws or dispatches an event, which such a window never does: an `if` a command toggled
-    /// takes effect at once, and a layout in it that counts rows sees them.
+    /// Builds the rows of the repeaters of a window without a surface. Slint does that before it
+    /// draws or dispatches an event, which such a window never does; so an `if` that a command
+    /// toggled takes effect at once, and a layout in it that counts rows sees them.
     pub(crate) fn instantiate(&self) {
         if let Some(component) =
             i_slint_core::window::WindowInner::from_pub(self.instance.window()).try_component()
@@ -495,8 +495,8 @@ impl Window {
         }
     }
 
-    /// Whether the window is shown on a surface and its definition references `global`: a
-    /// `Logic` counts as shown, and never presents a frame.
+    /// Whether the window is shown on a surface (a `Logic` window never is) and its definition
+    /// references `global`.
     pub(crate) fn shows(&self, global: &str) -> bool {
         self.shown.get()
             && !matches!(self.placement.role, WindowRole::Logic)
@@ -605,8 +605,8 @@ impl Window {
         crate::keys::connect(&self.instance, platform);
     }
 
-    /// Gives the window a keyboard cursor when it sets `key-navigation`, which is read now: the
-    /// platform shows the cursor every key before Slint does.
+    /// Gives the window a keyboard cursor if it sets `key-navigation`, which is read now. The
+    /// platform hands the cursor every key before Slint gets it.
     pub(crate) fn connect_key_navigation(&self, platform: &atria_wayland::Handle) {
         // a `key-navigation` bound to a setting reaches Placement through its `changed` handler
         ChangeTracker::run_change_handlers();
@@ -973,7 +973,7 @@ impl Window {
 
     /// Fills `global`'s `in` and `in-out` properties from the fields of the table `key` of
     /// `settings.toml`, and notes in `filled` which it set. Returns what is wrong, one message
-    /// each; a global the runtime fills itself is skipped.
+    /// each; a global the runtime or a script fills is refused whole, with one message.
     fn fill_global(
         &self,
         global: &str,
@@ -1047,11 +1047,11 @@ impl Window {
         problems
     }
 
-    /// Gives the keyboard focus to the window's `forward-focus` target, unless an element has it
-    /// already (a config that focused something before the show keeps it), or takes it from
-    /// whichever element has it; nothing for a window without a target. The first show of a window
-    /// created hidden gives it to the element a config's `init` focused then, if there was one.
-    /// A config's own `changed` handlers run after this.
+    /// With `focused`, gives the keyboard focus to the window's `forward-focus` target, unless an
+    /// element has it already (a config that focused something before the show keeps it); the
+    /// first show of a window created hidden gives it to the element a config's `init` focused
+    /// then, if there was one. Without, takes it from whichever element has it. Nothing for a
+    /// window without a target. A config's own `changed` handlers run after this.
     fn focus(&self, focused: bool) {
         if !self.forward_focus {
             return;

@@ -319,7 +319,8 @@ impl Runner {
         }
     }
 
-    /// Keeps a failed attempt's evidence under the artefacts and clears the session's `e2e` dirs.
+    /// Keeps a failed attempt's evidence under the artefacts and clears the session's `e2e`
+    /// directory.
     fn tidy(
         &self,
         session: &str,

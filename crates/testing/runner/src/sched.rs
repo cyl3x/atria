@@ -91,7 +91,8 @@ pub fn run_verdict(attempts: &[Attempt], retry: bool) -> Verdict {
     }
 }
 
-/// The verdict of a test over its runs: a failed run fails it, a flaky run makes it flaky.
+/// The verdict of a test over its runs: the worst of theirs, in the order not run, failed, flaky,
+/// passed.
 pub fn test_verdict(runs: &[Vec<Attempt>], retry: bool) -> Verdict {
     let verdicts: Vec<Verdict> = runs
         .iter()

@@ -13,14 +13,15 @@ pub(crate) struct Glide {
     bulge: f64,
 }
 
-/// The longest a glide is slower than the shortest: the time across about a 1080p screen.
+/// The time of the shortest and of the longest glide, in milliseconds; the longest is across
+/// [`ACROSS`] pixels, about a 1080p screen.
 const NEAR: u64 = 250;
 const FAR: u64 = 650;
 const ACROSS: f64 = 2000.0;
 /// The bulge as a fraction of the distance.
 const CURVE: f64 = 0.06;
 
-/// `duration` at `pace` times the speed: a pace of 1.2 takes a fifth less time.
+/// `duration` at `pace` times the speed: a pace of 1.2 takes a sixth less time.
 pub(crate) fn faster(duration: Duration, pace: f64) -> Duration {
     duration.div_f64(pace)
 }
@@ -96,8 +97,8 @@ fn distance(from: (i32, i32), to: (i32, i32)) -> f64 {
     f64::from(to.0 - from.0).hypot(f64::from(to.1 - from.1))
 }
 
-/// The pause after each of `count` characters typed around `millis` apart: between 60 % and 140 %
-/// of it, from a seed that `text` fixes.
+/// The pause after each character of `text`, around `millis` apart: between 60 % and 140 % of it,
+/// from a seed that `text` fixes.
 pub(crate) fn typing_pauses(millis: u64, text: &str) -> Vec<u64> {
     let mut state = text.bytes().fold(0x9E37_79B9_7F4A_7C15_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)

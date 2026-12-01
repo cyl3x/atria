@@ -13,8 +13,8 @@ use crate::session::Session;
 /// How long a compositor's IPC may take: a hung compositor must not hang the caller.
 const IPC: Duration = Duration::from_secs(5);
 
-/// A compositor kind. Another one is one more variant: its start (`start.rs`), its readiness and
-/// IPC (here) and its environment (`desktop`).
+/// A compositor kind. Another one is one more variant: its start (`lifecycle.rs`), its readiness
+/// and IPC (here) and its environment (`desktop`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Compositor {
     /// sway with the headless backend, started directly.
@@ -208,7 +208,7 @@ pub(crate) fn bounded(command: &mut Command, limit: Duration) -> io::Result<Opti
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = command.spawn()?;
+    let child = spawn_when_not_busy(command)?;
     let pid = child.id();
     let (sender, receiver) = mpsc::channel();
     let waiter = thread::spawn(move || sender.send(child.wait_with_output()));
@@ -220,6 +220,23 @@ pub(crate) fn bounded(command: &mut Command, limit: Duration) -> io::Result<Opti
     };
     drop(waiter.join());
     Ok(result)
+}
+
+/// `command.spawn()`, tried again while its program is busy: a script written just before is
+/// refused (`ETXTBSY`) while a child that another thread forked meanwhile still holds the
+/// script's write descriptor, until that child execs.
+fn spawn_when_not_busy(command: &mut Command) -> io::Result<std::process::Child> {
+    const TRIES: u32 = 50;
+    let mut tries = 1;
+    loop {
+        match command.spawn() {
+            Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy && tries < TRIES => {
+                tries += 1;
+                crate::procs::nap(Duration::from_millis(20));
+            }
+            spawned => return spawned,
+        }
+    }
 }
 
 /// Whether `path` is a socket.
@@ -285,6 +302,31 @@ mod tests {
         let output = bounded(&mut command, Duration::from_millis(200)).expect("spawn");
         assert!(output.is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_script_still_open_for_writing_runs_once_it_is_closed() {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("script");
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&path)
+            .expect("script");
+        file.write_all(b"#!/bin/sh\necho up\n").expect("write");
+        // as a child forked meanwhile would hold it until it execs
+        let holder = thread::spawn(move || {
+            crate::procs::nap(Duration::from_millis(100));
+            drop(file);
+        });
+        let output = bounded(&mut Command::new(&path), Duration::from_secs(5))
+            .expect("spawn")
+            .expect("answered");
+        holder.join().expect("holder");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "up\n");
     }
 
     #[test]

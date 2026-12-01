@@ -81,7 +81,7 @@ A service works for what a counting window reads, queries and places ([counting 
 
 - **The global is not referenced:** a service nothing references never starts, and `msg stats` does not list it ([concepts](concepts.md#lifetime-by-reference-work-by-use)).
 - **Only a hidden window reads it:** a hidden window does not count. Read it in a shown window, or in a `Logic` window.
-- **A list needs an element placed:** `Network.secret-requests` is filled only while `NetworkSecretAgent {}` exists in a `Logic` window ([`activity-missing`](lints.md#activity-missing)). A server or an agent placed in a layer window stops when that window hides ([`activity-outside-logic`](lints.md#activity-outside-logic)).
+- **A property needs an element placed:** `Network.secret-request` is filled only while `NetworkSecretAgent {}` exists in a `Logic` window ([`activity-missing`](lints.md#activity-missing)). A server or an agent placed in a layer window stops when that window hides ([`activity-outside-logic`](lints.md#activity-outside-logic)).
 - **A query is pending,** or made in a handler ([`query-in-handler`](lints.md#query-in-handler)).
 - **A flag was not read:** `Audio.sink` means something only while `Audio.has-sink`, `Power.summary` only while `Power.has-summary`.
 

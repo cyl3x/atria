@@ -6,7 +6,7 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
-`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). `SwayOutput.power` has no replacement yet; `Sway.run("output * power off")` still turns screens off.
+`Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
 
 ```slint
 // fragment: before
@@ -16,6 +16,55 @@ for head in Outputs.heads: Text { text: head.id; }
 ```slint
 // fragment: after
 for output in Outputs.outputs: Text { text: output.id; }
+```
+
+### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
+
+The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.
+
+```slint
+// fragment: before
+import { Lock, LockNotice } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+```slint
+// fragment: after
+import { PamNotice } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
+
+The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.
+
+```slint
+// fragment: before
+shown-while: Network.secret-requests.length > 0;
+text: Network.secret-requests[0].connection.name;
+```
+
+```slint
+// fragment: after
+shown-while: Network.has-secret-request;
+text: Network.secret-request.connection.name;
+```
+
+### `AudioProfiles` became part of `Audio`
+
+`AudioProfiles` is gone, with its `audioprofiles.slint` file. The sound cards are `Audio.cards` and the switch is `Audio.set-profile(card-id, profile-id)`; the struct `AudioProfileCard` is `AudioCard`, and `AudioProfile` and its fields are unchanged. `AudioProfiles.available` and `availability` are `Audio`'s. The `Lists` callbacks of the card struct are `count-audio-card`, `filter-audio-card` and the like. Cards are still followed only while a window reads `Audio.cards`.
+
+```slint
+// fragment: before
+import { AudioProfiles } from "@atria/audioprofiles.slint";
+for card in AudioProfiles.cards: Text { text: card.description; }
+```
+
+```slint
+// fragment: after
+import { Audio } from "@atria/audio.slint";
+for card in Audio.cards: Text { text: card.description; }
 ```
 
 ### `ATRIA_RENDERER` and `ATRIA_INPUT_METHOD` refuse unknown values

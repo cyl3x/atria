@@ -20,7 +20,8 @@ pub enum SourceFailureReason {
     TimedOut,
     /// The source has neither a command nor a file to read.
     NotConfigured,
-    /// The file isn't a regular file (a pipe, a device, a directory): follow `cat` for a pipe.
+    /// The file isn't a regular file (a pipe, a device, a directory): it waits for a refresh;
+    /// follow `cat` for a pipe.
     NotSupported,
 }
 
@@ -48,8 +49,9 @@ pub struct SourceOutput {
     pub text: String,
 }
 
-/// Values from commands and files, for what no service covers (a custom bar module). A source runs while a
-/// counting window's binding calls `Sources.output` with it: the call is the request, so a hidden window reads nothing.
+/// Values from commands and files, for what no service covers (a custom bar module). A source runs
+/// only while a counting window's binding calls `Sources.output` with it, so a hidden window reads
+/// nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Sources")]
 pub struct SourcesView {}
@@ -64,8 +66,8 @@ impl Project<SourcesState> for SourcesView {
     }
 }
 
-/// Reads the source again now, as when what it shows may have changed. Does nothing for a
-/// source that no counting window asks about.
+/// Reads the source again now, as when what it shows may have changed. Does nothing for a source
+/// that no counting window asks about, or for a followed command that runs.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Refresh {
@@ -74,11 +76,8 @@ pub struct Refresh {
 }
 
 /// What the source prints; its `text` is empty until the source has a value. A source that fails
-/// keeps its last value, and the log says why. The call is the request: the source runs
-/// while a counting window's binding depends on the call, the same source in several
-/// windows runs once, and the binding runs again when the answer changes. Call it with the
-/// same `source` each time: two equal ones are one source, and one that differs in any
-/// field is another.
+/// keeps its last value, and the log says why. The same source in several windows runs once: two
+/// equal ones are one source, and one that differs in any field is another.
 #[derive(Debug, Clone, PartialEq, Eq, Query)]
 #[query(answer = SourceOutput)]
 pub struct Output {

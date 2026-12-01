@@ -1,6 +1,6 @@
 //! The `DragData` global: what a `data-transfer` carries, read and built in native code, since
-//! Slint code has no way to look inside one. Every function is pure and answers on the UI thread;
-//! it holds nothing and allocates only its answer.
+//! Slint code has no way to look inside one. Its functions are pure and answer on the UI thread;
+//! they hold nothing and allocate only their answer.
 
 use std::path::Path;
 use std::rc::Rc;

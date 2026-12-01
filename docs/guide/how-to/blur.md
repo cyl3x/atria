@@ -40,7 +40,7 @@ export component Panel inherits LayerWindow {
 | sway | none |
 
 - **niri** blurs the wallpaper only by default ("xray"): windows behind the panel stay sharp. A layer rule `blur false` for the panel's namespace turns the blur off.
-- **SwayFX** has no protocol; ask for the blur by namespace when the window is created, with `Sway` imported from `@atria/lib.slint`. `active` stays false there, so the panel is opaque unless the config decides otherwise:
+- **SwayFX** has no protocol; ask for the blur by namespace when the window is created, with `Sway` imported from `@atria/sway.slint`. `active` stays false there, so the panel is opaque unless the config decides otherwise:
 
 ```slint
 // fragment: in the panel above

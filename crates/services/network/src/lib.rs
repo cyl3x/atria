@@ -1,16 +1,14 @@
-//! The network service: NetworkManager's devices, connections, and Wi-Fi networks, and traffic
-//! rates per device.
+//! The `Network` global of the `@atria` library: NetworkManager's devices, connections and Wi-Fi
+//! networks, and traffic rates per device.
 //!
-//! [`Network`] is an actor on atria-core's runtime and publishes one [`NetworkState`].
-//! NetworkManager is read over D-Bus with zbus on the services thread through atria-dbus's
-//! property mirror: the values a signal carries are applied as they come, and the state is a
-//! function of the mirror, so it holds NetworkManager's own values rather than ones patched from
-//! events. What costs work, the access points and their scans and the traffic counters, runs only
-//! while a counting window reads `Network.access-points` or asks `Network.traffic(device-id)`.
-//! Actions are absolute and go to NetworkManager, never to `nmcli`. Its backends (the system bus,
-//! the counters' file) are given at construction. D-Bus types stay private: the state is plain
-//! data. The crate also owns the `Network` global of the `@atria` library: [`NetworkView`] is what
-//! it shows, and `ui/network.slint` is generated from it.
+//! [`Network`] reads NetworkManager over D-Bus with zbus on the services thread through
+//! atria-dbus's property mirror: the values a signal carries are applied as they come, and the
+//! state is a function of the mirror, so it holds NetworkManager's own values rather than ones
+//! patched from events. What costs work, the access points and their scans and the traffic
+//! counters, runs only while a counting window reads `Network.access-points` or asks
+//! `Network.traffic(device-id)`. Actions are absolute and go to NetworkManager, never to `nmcli`.
+//! The system bus and the counters' file are given at construction ([`Backends`]); D-Bus types
+//! stay private.
 //!
 //! # Notes
 //!
@@ -39,18 +37,16 @@
 //!   its device and access point: the connection a bar shows, not the first Ethernet device; with
 //!   a VPN up, it's the connection the VPN runs over. Active connections NetworkManager only
 //!   reports (a container runtime's bridge) are flagged `external`. A device in the `Failed` state
-//!   has the reason in the attempt of the call that started it: `set-active-attempt` fails with the
-//!   second number of the device's `StateReason` (`NMDeviceStateReason`) grouped into what a person
-//!   can act on (`NoSecrets`, which a rejected Wi-Fi password also ends in, `AuthFailed`,
-//!   `TimedOut`, `ConfigFailed`, `IpConfig`, `SsidNotFound`, `FirmwareMissing`, `Carrier`, else
-//!   `Failed`), also for a connection NetworkManager starts on its own while a window watches it.
-//!   A wired device's `link_speed` is `Wired.Speed` in Mb/s,
-//!   `None` at NetworkManager's 0. A device's gateways are the `Gateway` of its `IP4Config` and
-//!   `IP6Config` (`None` for an empty one) and its DNS servers their `NameserverData` and
-//!   `Nameservers`, IPv4 first, followed while the addresses are. `SetAutoconnect` reads the profile with `GetSettings`,
-//!   does nothing when `connection.autoconnect` is as asked, and else sends the same settings with
-//!   that key changed to `Update2`, flags 0: the profile stays in memory or on disk, and
-//!   NetworkManager keeps the secrets the settings leave out.
+//!   has the reason in the attempt of the call that started it (`set-active-attempt`,
+//!   `connect-access-point-attempt`), which fails with the second number of the device's
+//!   `StateReason` (`NMDeviceStateReason`) grouped into what a person can act on (`NoSecrets`,
+//!   which a rejected Wi-Fi password also ends in, `AuthFailed`, `TimedOut`, `ConfigFailed`,
+//!   `IpConfig`, `SsidNotFound`, `FirmwareMissing`, `Carrier`, else `Failed`), also for a
+//!   connection NetworkManager starts on its own while a window watches it. A wired device's
+//!   `link_speed` is `Wired.Speed` in Mb/s, `None` at NetworkManager's 0. A device's gateways are
+//!   the `Gateway` of its `IP4Config` and `IP6Config` (`None` for an empty one) and its DNS
+//!   servers their `NameserverData` and `Nameservers`, IPv4 first, followed while the addresses
+//!   are.
 //! - **Work:** while a counting window reads the access points, every Wi-Fi device's list is read
 //!   and followed, one entry per name (the associated access point, else the strongest; hidden
 //!   networks left out), and `RequestScan` goes out at once, every 30 s, and on `Rescan`, never
@@ -61,11 +57,15 @@
 //!   modem's `wwan0`, a phone's `bnep0`), else its own interface's. Without readers neither has a
 //!   timer, and the access points other than the current ones aren't followed in the mirror.
 //! - **Actions** go to NetworkManager, every call with `NO_AUTO_START`: the shell never starts a
-//!   NetworkManager the user stopped. A refusal (polkit, a device that's gone) is logged and the
-//!   run goes on. Joining a network activates the saved connection for its name and security if
-//!   there is one; otherwise `AddAndActivateConnection2` with `persist: memory` sends the SSID
-//!   and the key management of the strongest access point of that name (`wpa-psk`, `sae` for
-//!   WPA3 alone, `owe`) with the password as `psk`, and NetworkManager completes the rest. WEP
+//!   NetworkManager the user stopped. A refusal (polkit, a device that's gone) is logged, fails
+//!   the attempt of an action that has one, and the run goes on. `SetAutoconnect` reads the
+//!   profile with `GetSettings`, does nothing when `connection.autoconnect` is as asked, and else
+//!   sends the same settings with that key changed to `Update2`, flags 0: the profile stays in
+//!   memory or on disk, and NetworkManager keeps the secrets the settings leave out. Joining a
+//!   network activates the saved connection for its name and security if there is one; otherwise
+//!   `AddAndActivateConnection2` with `persist: memory` sends the SSID and the key management of
+//!   the strongest access point of that name (`wpa-psk`, `sae` for WPA3 alone, `owe`) with the
+//!   password as `psk`, and NetworkManager completes the rest. WEP
 //!   and enterprise networks need settings the shell doesn't make (a connection that already
 //!   exists is served by the secret agent, below). The new profile lives in NetworkManager's
 //!   memory until its active connection reaches `Activated`, when the service calls `Save`; one

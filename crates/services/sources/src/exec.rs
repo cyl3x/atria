@@ -25,8 +25,8 @@ const OUTPUT_KEPT: usize = 16 * 1024;
 /// them open.
 const PIPE_GRACE: Duration = Duration::from_millis(100);
 
-/// Runs commands. Stopping the service leaves what `shell` and `spawn` started running; under
-/// systemd it outlives the shell in its scope.
+/// Runs commands and programs in the background. Stopping the service leaves what `shell` and
+/// `spawn` started running; under systemd it outlives the shell in its scope.
 #[derive(Debug, Clone, Default, PartialEq, Eq, View)]
 #[view(global = "Exec")]
 pub(crate) struct ExecView {}
@@ -41,11 +41,13 @@ impl Project<ExecState> for ExecView {
     }
 }
 
-/// Runs a shell command (`sh -c`) in the background as `spawn(["sh", "-c", command])` does: in
-/// a scope of its own under systemd, so an application started from a command string outlives a
-/// restart of the shell, and with an xdg-activation token for the window that called, so it gets
-/// focus. What it prints is dropped. Pass text from outside (a window title, a notification) as
-/// an argument of `spawn`, never inside `command`: the shell would run what it contains.
+/// Runs a shell command (`sh -c`) in the background, as `spawn(["sh", "-c", command])` does.
+///
+/// An application started from a command string gets a scope of its own under systemd, so it
+/// outlives a restart of the shell, and the xdg-activation token of the window that called, so it
+/// gets focus. An empty `command` does nothing, and what it prints is dropped. Pass text from
+/// outside (a window title, a notification) as an argument of `spawn`, never inside `command`: the
+/// shell would run what it contains.
 #[derive(Debug, Action)]
 #[action(command, activates)]
 pub(crate) struct Shell {

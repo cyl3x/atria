@@ -32,16 +32,16 @@ pub struct Spec {
     pub command: String,
     /// A regular file whose contents, trimmed, are the value; read instead of running `command`.
     /// A leading `~/` is the home directory (`$HOME`); no other expansion. A named pipe, a device
-    /// and a directory are refused.
+    /// and a directory are refused. A file that isn't there is read once it appears, even under
+    /// a directory that isn't there yet; `watch` isn't needed for that.
     pub file: String,
     /// How often it's read again, at the multiples of the interval on the wall clock (so reads
     /// share wakeups with other timers, and a refresh doesn't move them); zero reads it once, and
     /// again on `Sources.refresh`.
     pub interval: Interval,
     /// Reads `file` again when it changes (inotify on its directory, so a file replaced by a
-    /// rename counts, and a file that doesn't exist yet, even in a directory that doesn't, is read
-    /// once it appears), without polling; `interval` still applies beside it, if set. Only
-    /// regular files announce changes: the kernel doesn't for `/proc` and `/sys`, which need an
+    /// rename counts), without polling; `interval` still applies beside it, if set. Only regular
+    /// files announce changes: the kernel doesn't for `/proc` and `/sys`, which need an
     /// `interval`.
     pub watch: bool,
     /// Keeps `command` running and takes every line it prints as the new value.
@@ -213,7 +213,8 @@ pub(crate) fn read_file(file: &Path) -> io::Result<String> {
 
 /// Watches `file`'s name in its directory, or in the nearest ancestor that exists when its own
 /// directory doesn't, so that a file in a directory that appears later is seen appearing. A watch
-/// on the file itself would end when an editor or `mv` replaces it. Replaces `placed`.
+/// on the file itself would end when an editor or `mv` replaces it. Replaces `placed`. With
+/// `contents`, writes to the file are reported too, not only names appearing and going.
 ///
 /// # Errors
 ///
