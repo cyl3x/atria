@@ -2,8 +2,9 @@
 //! focus order, and focusing a window or switching a workspace by an id the shell knows, from
 //! niri's IPC socket.
 //!
-//! [`Niri`] publishes one [`NiriState`], which two globals of the `@atria` library show: `Niri` ([`NiriView`]: the overview; `ui/niri.slint` is generated
-//! from it) and `Compositor`, which holds the `atria-compositor` crate's plain data
+//! [`Niri`] publishes one [`NiriState`], which two globals of the `@atria` library show: `Niri`
+//! ([`NiriView`]: the overview; `ui/niri.slint` is generated from it) and `Compositor`, which holds
+//! the `atria-compositor` crate's plain data
 //! ([`CompositorState`](atria_compositor::CompositorState)); niri's JSON types stay private. The
 //! runtime registers it as the service of `Compositor` where the session is niri's, and with the
 //! `Niri` global alone otherwise (Hyprland's and sway's services do the same).
@@ -44,10 +45,11 @@
 //!   output, and `width` and `height` its tile's size. niri 26.04 gives a position only for
 //!   floating windows. A tiled one has its size, `x` and `y` 0 and `visible: false`, so that
 //!   geometry-based UI leaves it out instead of drawing it wrong; the position is read whenever
-//!   niri gives it (`tile_pos_in_workspace_view`). The workspace's area is `0`, `0` and its output's logical size: niri doesn't expose the
-//!   working area. `visible` is false too for a window on a workspace its output doesn't show.
-//!   `z` puts floating windows above tiled ones, each by focus with the latest on top. A
-//!   workspace's `windows` lists tiled windows by column and row, then floating ones by focus.
+//!   niri gives it (`tile_pos_in_workspace_view`). The workspace's area is `0`, `0` and its
+//!   output's logical size: niri doesn't expose the working area. `visible` is false too for a
+//!   window on a workspace its output doesn't show. `z` puts floating windows above tiled ones,
+//!   each by focus with the latest on top. A workspace's `windows` lists tiled windows by column
+//!   and row, then floating ones by focus.
 //! - **Fullscreen:** the IPC doesn't tell it, so `fullscreen` is false, and `SetFullscreen` is
 //!   dropped with a debug line: niri has only a toggle. `group` is the window's own id.
 //! - **Keyboard layouts:** `KeyboardLayoutsChanged` names the layouts as xkb describes them

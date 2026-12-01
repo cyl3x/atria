@@ -59,10 +59,10 @@ impl std::fmt::Debug for SwayConfig {
 
 impl SwayConfig {
     /// The machine's own: the socket `$SWAYSOCK` names, none where it isn't set or is empty (the
-    /// service is then unavailable, not configured). `bindsym Mod4+Tab nop atria call switcher-next` sends
-    /// `call switcher-next` to the runtime's requests through `ui`, in the order the bindings were
-    /// pressed, without starting a process; sway does nothing for `nop`. Other bindings aren't
-    /// sent.
+    /// service is then unavailable, not configured). `bindsym Mod4+Tab nop atria call
+    /// switcher-next` sends `call switcher-next` to the runtime's requests through `ui`, in the
+    /// order the bindings were pressed, without starting a process; sway does nothing for `nop`.
+    /// Other bindings aren't sent.
     #[must_use]
     pub fn system(ui: Ui) -> Self {
         let socket = std::env::var_os(SOCKET)

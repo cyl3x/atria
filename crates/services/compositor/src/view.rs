@@ -101,8 +101,8 @@ pub struct CompositorWorkspace {
 ///
 /// A window's place in its workspace is its `x`, `y`, `width` and `height` in logical pixels
 /// relative to the workspace's origin (the workspace's `x` and `y` on its output), `visible` and
-/// `z`. niri 26.04 gives a tiled window no position: its `x` and `y` are 0 and `visible` is false. A
-/// miniature of a workspace is
+/// `z`. niri 26.04 gives a tiled window no position: its `x` and `y` are 0 and `visible` is
+/// false. A miniature of a workspace is
 /// `for window in Compositor.windows-of(ws.id): Rectangle { visible: window.visible; … }` with
 /// `x: window.x / ws.width * parent.width` and `z: window.z`.
 #[derive(Debug, Clone, Default, PartialEq, View)]

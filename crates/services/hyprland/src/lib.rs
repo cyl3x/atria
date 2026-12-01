@@ -61,8 +61,9 @@
 //!   for `Hyprland.dispatch` and a special workspace's name, which the config gives. A workspace
 //!   name is written into a Lua string with its quotes and backslashes escaped; a name with a
 //!   control character (or, for a dispatcher, spaces at its end) is refused, and so is a comma in
-//!   the target of `MoveToWorkspace` for a dispatcher: it separates the window. hyprlang's `fullscreen 0 set|unset` acts on the focused window only,
-//!   so `SetFullscreen` focuses the window first (two requests). The Lua forms are checked against
+//!   the target of `MoveToWorkspace` for a dispatcher: it separates the window. hyprlang's
+//!   `fullscreen 0 set|unset` acts on the focused window only, so `SetFullscreen` focuses the
+//!   window first (two requests). The Lua forms are checked against
 //!   a real Hyprland 0.57.1 (the runtime's `tests/e2e/hyprland.rs`); the hyprlang ones are the
 //!   long-standing dispatchers.
 //! - **Keyboard layouts:** `j/devices` is read at the start and again on `activelayout` and
