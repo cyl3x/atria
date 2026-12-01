@@ -1,0 +1,9 @@
+// The controllers' grab for tests/e2e.rs: a `Logic` window places `PadGrab`, and the fake
+// controller reports whether it is grabbed. The test removes the element and reloads.
+
+import { Logic } from "@atria/lib.slint";
+import { PadGrab } from "@atria/pad.slint";
+
+export component Grab inherits Logic {
+    PadGrab { }
+}

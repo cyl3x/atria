@@ -31,7 +31,7 @@ use atria_core::definition::{Shape as _, Value};
 use atria_core::ui::{LockScreen, LockState, Platform, Presented, Ui};
 use atria_pad::{
     Axis, Backends, Button, CloseWheel, Controllers, Description, Desktop, DesktopFailure, Key,
-    Layout, Pad, PadConfig, PadKeysToShell, PadPointer, PadState, SetGrabbed, events,
+    Layout, Pad, PadConfig, PadGrab, PadKeysToShell, PadPointer, PadState, events,
 };
 use atria_test_support::until;
 use compositor::{Fake, Offers, Seen};
@@ -351,7 +351,15 @@ async fn local(test: impl Future<Output = ()>) {
 
 /// What the windows place: the virtual devices, and the keys going to the shell.
 fn wanting(pointer: bool, keys_to_shell: bool) -> DemandOf<Pad> {
+    grabbing(false, pointer, keys_to_shell)
+}
+
+/// What the windows place, the grab of the controllers too.
+fn grabbing(grab: bool, pointer: bool, keys_to_shell: bool) -> DemandOf<Pad> {
     let mut demand = Demand::default();
+    if grab {
+        demand = demand.place(PadGrab);
+    }
     if pointer {
         demand = demand.place(PadPointer);
     }
@@ -681,17 +689,25 @@ async fn controllers_are_grabbed_while_asked_including_those_that_come_later() {
         until(&mut pad.snapshot, |state| state.controllers.len() == 1).await;
         first.assert_no_grab_change().await;
 
-        pad.mailbox.act(SetGrabbed { grabbed: true });
+        pad.mailbox.demand(grabbing(true, false, false));
         assert_eq!(first.grab().await, b'1');
         assert!(pad.snapshot.borrow().grabbed);
         let listener = fakes.plug("event4", &xbox());
         let mut second = Controller::accept(&listener).await;
         assert_eq!(second.grab().await, b'1');
 
-        pad.mailbox.act(SetGrabbed { grabbed: false });
+        pad.mailbox.demand(grabbing(false, false, false));
         assert_eq!(first.grab().await, b'0');
         assert_eq!(second.grab().await, b'0');
         assert!(!pad.snapshot.borrow().grabbed);
+
+        // the run's end gives them back while the element is still placed
+        pad.mailbox.demand(grabbing(true, false, false));
+        assert_eq!(first.grab().await, b'1');
+        assert_eq!(second.grab().await, b'1');
+        pad.running.shutdown().await;
+        assert_eq!(first.grab().await, b'0');
+        assert_eq!(second.grab().await, b'0');
     })
     .await;
 }
@@ -705,13 +721,13 @@ async fn a_controller_that_cant_be_changed_is_logged_and_the_run_goes_on() {
         let mut controller = Controller::accept(&listener).await;
         until(&mut pad.snapshot, |state| state.controllers.len() == 1).await;
 
-        pad.mailbox.act(SetGrabbed { grabbed: true });
+        pad.mailbox.demand(grabbing(true, false, false));
         assert_eq!(controller.grab().await, b'1');
         until(&mut pad.snapshot, |state| state.grabbed).await;
 
         // a node that refuses the change: the service can't write to it any more
         rustix::net::shutdown(&controller.0, rustix::net::Shutdown::Read).unwrap();
-        pad.mailbox.act(SetGrabbed { grabbed: false });
+        pad.mailbox.demand(grabbing(false, false, false));
         until(&mut pad.snapshot, |state| !state.grabbed).await;
         pad.until_available().await;
     })
@@ -927,9 +943,8 @@ async fn a_lock_gives_the_controllers_back_and_ends_desktop_mode_until_the_unloc
         let mut pad = start(fakes.backends());
         let mut controller = Controller::accept(&listener).await;
         until(&mut pad.snapshot, |state| state.controllers.len() == 1).await;
-        pad.mailbox.act(SetGrabbed { grabbed: true });
+        pad.mailbox.demand(grabbing(true, true, false));
         assert_eq!(controller.grab().await, b'1');
-        pad.mailbox.demand(wanting(true, false));
         until(&mut pad.snapshot, |state| state.desktop == Desktop::On).await;
         compositor.seen_until(has_keymap).await;
         compositor.clear();
@@ -942,8 +957,7 @@ async fn a_lock_gives_the_controllers_back_and_ends_desktop_mode_until_the_unloc
 
         // the wishes stay while locked: asking again changes nothing until the unlock
         compositor.clear();
-        pad.mailbox.act(SetGrabbed { grabbed: true });
-        pad.mailbox.demand(wanting(true, true));
+        pad.mailbox.demand(grabbing(true, true, true));
         controller.assert_no_grab_change().await;
         assert_eq!(pad.snapshot.borrow().desktop, Desktop::Off);
         assert_eq!(compositor.seen(), []);
@@ -1151,9 +1165,8 @@ async fn the_shells_wishes_outlive_the_device_directory_going_away() {
         let compositor = fakes.compositor(Offers::ALL);
         let mut pad = start(fakes.backends());
         pad.until_available().await;
-        pad.mailbox.act(SetGrabbed { grabbed: true });
+        pad.mailbox.demand(grabbing(true, true, true));
         until(&mut pad.snapshot, |state| state.grabbed).await;
-        pad.mailbox.demand(wanting(true, true));
         until(&mut pad.snapshot, |state| state.desktop == Desktop::On).await;
         compositor.seen_until(has_keymap).await;
         compositor.clear();
@@ -1168,7 +1181,7 @@ async fn the_shells_wishes_outlive_the_device_directory_going_away() {
         until(&mut pad.snapshot, |state| state.desktop == Desktop::On).await;
         assert!(
             pad.snapshot.borrow().grabbed,
-            "the grab outlives the restart"
+            "the placed element grabs again in the new run"
         );
         compositor.seen_until(has_keymap).await;
         let listener = fakes.plug("event3", &dualsense());

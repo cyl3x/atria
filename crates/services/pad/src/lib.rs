@@ -36,11 +36,11 @@
 //!   snapshot. The controllers are followed whenever the service runs, which
 //!   is while a loaded window references `Pad` or declares one of its handlers: a hidden window's
 //!   handler hears them, and no read of the view says so.
-//! - **Grab:** `SetGrabbed { grabbed: true }` takes every controller with `EVIOCGRAB`, and those
+//! - **Grab:** a counting window that places [`PadGrab`] takes every controller with `EVIOCGRAB`, and those
 //!   connected later, while the shell shows something they drive, so a game reading the node
 //!   doesn't get the same presses; readers of the raw HID reports (Steam Input, SDL's HIDAPI
-//!   drivers) still do. One another program has grabbed stays with it, logged. The grab outlives a
-//!   restart of the service. Not handled: the grab stays while another session is in the
+//!   drivers) still do. One another program has grabbed stays with it, logged. The grab ends with the
+//!   window, the lock, and the run. Not handled: the grab stays while another session is in the
 //!   foreground; following logind's `Active` would release it.
 //! - **Work by use:** the virtual pointer and keyboard exist while a counting window places
 //!   [`PadPointer`], and not while the session is locked (the lock states come through the UI
@@ -123,6 +123,6 @@ pub use state::{
     PadState, Stick,
 };
 pub use view::{
-    CloseWheel, PadController, PadDesktop, PadFailureReason, PadKeysToShell, PadPointer, PadView,
-    SetGrabbed,
+    CloseWheel, PadController, PadDesktop, PadFailureReason, PadGrab, PadKeysToShell, PadPointer,
+    PadView,
 };

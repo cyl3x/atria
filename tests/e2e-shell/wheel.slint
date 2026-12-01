@@ -11,7 +11,7 @@
 import { Layer, Lists, PointerInput, Shell, Surface } from "@atria/lib.slint";
 import { Exec } from "@atria/exec.slint";
 import { Compositor } from "@atria/compositor.slint";
-import { Pad, PadDesktop, PadKey, PadLayout, PadKeysToShell } from "@atria/pad.slint";
+import { Pad, PadDesktop, PadGrab, PadKey, PadLayout, PadKeysToShell } from "@atria/pad.slint";
 import { Sway } from "@atria/sway.slint";
 import { Caption, Label, PanelFrame, ShellWindow } from "widgets.slint";
 import { Theme } from "theme.slint";
@@ -65,6 +65,8 @@ export component Wheel inherits ShellWindow {
 
     // while the wheel is shown, desktop mode sends the D-pad to it, not to the applications
     PadKeysToShell { }
+    // the controllers are the wheel's while it is shown
+    if root.shown: PadGrab { }
 
     // IPC-style handlers the runtime calls for the controllers
     callback pad-key-pressed(/* key */ PadKey);
@@ -73,7 +75,6 @@ export component Wheel inherits ShellWindow {
         if open {
             root.armed = -1;
             root.shown = true;
-            Pad.set-grabbed(true);
             Shell.show(root.namespace);
         }
     }
@@ -91,7 +92,6 @@ export component Wheel inherits ShellWindow {
     changed wheel-open => {
         if !root.wheel-open {
             root.shown = false;
-            Pad.set-grabbed(false);
             Surface.hide();
         }
     }
