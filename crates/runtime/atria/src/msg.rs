@@ -64,6 +64,7 @@ struct Answer {
     protocol: Option<u32>,
     why: Option<Box<ipc::Why>>,
     elements: Vec<ipc::Element>,
+    tree: Option<Box<ipc::Tree>>,
 }
 
 /// The answer in `sent`, or the exit code once its failure is printed. The client waits past a
@@ -78,6 +79,7 @@ fn answered(sent: Result<Response, Error>) -> Result<Answer, ExitCode> {
             protocol,
             why,
             elements,
+            tree,
         }) => Ok(Answer {
             value,
             listing,
@@ -86,6 +88,7 @@ fn answered(sent: Result<Response, Error>) -> Result<Answer, ExitCode> {
             protocol,
             why,
             elements,
+            tree,
         }),
         Ok(Response::Pending) => Ok(Answer::default()),
         Ok(Response::Error {
@@ -139,6 +142,11 @@ pub(crate) fn run(command: &MsgCommand) -> ExitCode {
         } else {
             elements_table(&answer.elements)
         }),
+        MsgCommand::Tree { json, .. } => match answer.tree {
+            Some(tree) if *json => Some(serde_json::to_string(&tree).unwrap_or_default()),
+            Some(tree) => Some(tree_text(&tree)),
+            None => return report(&Failure::new(REFUSED, "the shell answered without a tree")),
+        },
         MsgCommand::TestEvents { json, .. } => answer.value.map(|value| {
             if *json {
                 value
@@ -222,6 +230,74 @@ fn elements_table(elements: &[ipc::Element]) -> String {
             text,
             "{role:roles$}  {label:labels$}  {value:values$}  {geometry}"
         );
+    }
+    text.trim_end().to_owned()
+}
+
+/// A number with at most two decimals: `12`, `4.5`.
+fn number(value: f64) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Each window as a heading, then its elements one per line, two spaces of indent for each level:
+/// type, `#id`, role and label, then `x,y W×H`.
+fn tree_text(tree: &ipc::Tree) -> String {
+    fn element(text: &mut String, node: &ipc::TreeNode, depth: usize) {
+        let _infallible = write!(text, "{:depth$}{}", "", node.type_name, depth = depth * 2);
+        if !node.id.is_empty() {
+            let _infallible = write!(text, " #{}", node.id);
+        }
+        if let Some(layout) = &node.layout
+            && !node.type_name.to_lowercase().starts_with(layout.as_str())
+        {
+            let _infallible = write!(text, " [{layout}]");
+        }
+        if !node.role.is_empty() {
+            let _infallible = write!(text, " {}", node.role);
+            if !node.label.is_empty() {
+                let _infallible = write!(text, " {:?}", node.label);
+            }
+        }
+        let _infallible = write!(
+            text,
+            "  {},{} {}\u{d7}{}",
+            number(node.x),
+            number(node.y),
+            number(node.width),
+            number(node.height)
+        );
+        if !node.visible {
+            text.push_str(" hidden");
+        }
+        if (node.opacity - 1.0).abs() > f64::EPSILON {
+            let _infallible = write!(text, " opacity {}", number(node.opacity));
+        }
+        if node.truncated {
+            text.push_str(" \u{2026}");
+        }
+        text.push('\n');
+        for child in &node.children {
+            element(text, child, depth + 1);
+        }
+    }
+    let mut text = String::new();
+    for window in &tree.windows {
+        text.push_str(&window.namespace);
+        if let Some(output) = &window.output {
+            let _infallible = write!(text, " @{output}");
+        }
+        match &window.root {
+            Some(root) => {
+                text.push('\n');
+                element(&mut text, root, 1);
+            }
+            None => text.push_str(if window.shown {
+                " (no elements)\n"
+            } else {
+                " (hidden)\n"
+            }),
+        }
     }
     text.trim_end().to_owned()
 }
@@ -616,6 +692,84 @@ mod tests {
         assert_eq!(
             text,
             "button      OK                        4,8 100x20\ntext-input  answer #field @eDP-1  42  4,8 100x20"
+        );
+    }
+
+    #[test]
+    fn tree_takes_a_window_an_output_and_json() {
+        assert_eq!(
+            request(&["msg", "tree"]),
+            Request::Tree {
+                namespace: None,
+                output: None
+            }
+        );
+        assert_eq!(
+            request(&["msg", "tree", "bar", "--output", "eDP-1", "--json"]),
+            Request::Tree {
+                namespace: Some("bar".into()),
+                output: Some("eDP-1".into())
+            }
+        );
+    }
+
+    #[test]
+    fn the_tree_text_indents_children_and_shows_geometry() {
+        let node =
+            |type_name: &str, id: &str, layout: Option<&str>, x: f64, children| ipc::TreeNode {
+                type_name: type_name.into(),
+                id: id.into(),
+                layout: layout.map(String::from),
+                x,
+                y: 4.5,
+                width: 120.0,
+                height: 32.0,
+                opacity: 1.0,
+                visible: true,
+                children,
+                ..ipc::TreeNode::default()
+            };
+        let button = ipc::TreeNode {
+            role: "button".into(),
+            label: "OK".into(),
+            opacity: 0.5,
+            visible: false,
+            ..node("Rectangle", "", None, 12.0, Vec::new())
+        };
+        let tree = ipc::Tree {
+            windows: vec![
+                ipc::TreeWindow {
+                    namespace: "bar".into(),
+                    output: Some("eDP-1".into()),
+                    shown: true,
+                    root: Some(node(
+                        "Bar",
+                        "",
+                        None,
+                        0.0,
+                        vec![node(
+                            "HorizontalLayout",
+                            "row",
+                            Some("horizontal"),
+                            12.0,
+                            vec![
+                                button,
+                                node("Group", "", Some("vertical"), 40.0, Vec::new()),
+                            ],
+                        )],
+                    )),
+                },
+                ipc::TreeWindow {
+                    namespace: "menu".into(),
+                    ..ipc::TreeWindow::default()
+                },
+            ],
+        };
+        assert_eq!(
+            tree_text(&tree),
+            "bar @eDP-1\n  Bar  0,4.5 120\u{d7}32\n    HorizontalLayout #row  12,4.5 120\u{d7}32\n      \
+             Rectangle button \"OK\"  12,4.5 120\u{d7}32 hidden opacity 0.5\n      \
+             Group [vertical]  40,4.5 120\u{d7}32\nmenu (hidden)"
         );
     }
 

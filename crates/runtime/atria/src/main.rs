@@ -231,6 +231,23 @@ enum MsgCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print the element tree of the windows: every element's type, `id`, layout kind, geometry in
+    /// logical units relative to the window's surface, and opacity, as the shell lays it out now.
+    /// Works outside test mode; text and accessible values are not part of it.
+    ///
+    /// A layout's `alignment`, `padding` and `spacing` are compiled into the children's geometry:
+    /// read them from the children's positions and the parent's layout kind.
+    Tree {
+        /// The windows' layer-shell namespace; every window when left out. A hidden window is
+        /// listed without its elements.
+        namespace: Option<String>,
+        /// Only the window on this output.
+        #[arg(long)]
+        output: Option<String>,
+        /// Print the tree as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the events the shell recorded after number SEQ: for end-to-end tests. Needs a shell
     /// started with `ATRIA_TEST_MODE=1`.
     TestEvents {
@@ -299,6 +316,9 @@ impl MsgCommand {
                 selector: ipc::Selector { id, label, role },
                 output,
             },
+            Self::Tree {
+                namespace, output, ..
+            } => ipc::Request::Tree { namespace, output },
             Self::TestEvents { after, .. } => ipc::Request::TestEvents { after },
             Self::Action {
                 global,
