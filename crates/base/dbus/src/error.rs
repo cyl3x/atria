@@ -80,9 +80,10 @@ pub fn absent(error: &zbus::Error) -> bool {
 }
 
 /// The failure of a call that `error` ended, with a shared reason: what a daemon refused is
-/// `not-allowed`, what it doesn't know `not-found`, a slow peer `timed-out`, a broken connection
-/// or a name nobody owns `unavailable`, bad arguments `invalid`, and anything else `failed`. The
-/// detail is the error's own line. A service refines it with its daemon's own error names.
+/// [`Shared::NotAllowed`], what it doesn't know [`Shared::NotFound`], a slow peer
+/// [`Shared::TimedOut`], a broken connection or a name nobody owns [`Shared::Unavailable`], bad
+/// arguments [`Shared::Invalid`], and anything else [`Shared::Failed`]. The detail is the error's
+/// own line. A service refines it with its daemon's own error names ([`error_name`]).
 pub fn failure<R: FailureReason>(error: &zbus::Error) -> Failure<R> {
     let name = error_name(error).unwrap_or_default();
     let shared = if timed_out(error) {
