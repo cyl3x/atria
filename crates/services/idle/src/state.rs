@@ -75,7 +75,8 @@ pub struct IdleView {
     pub inhibited: bool,
     /// Every inhibitor: the programs that called `org.freedesktop.ScreenSaver.Inhibit`, newest
     /// first, then logind's locks that block `idle` and belong to this user's account, to root or
-    /// to a system service; another account's lock keeps nothing from idling. A program that
+    /// to a system service; another account's lock keeps nothing from idling. When logind blocks
+    /// `idle` without naming a holder, one row stands for it, named `logind`. A program that
     /// leaves the bus or calls `UnInhibit` leaves the list.
     #[view(by_position, watched)]
     pub inhibitors: Vec<Inhibitor>,
@@ -96,14 +97,15 @@ impl Project<IdleState> for IdleView {
     }
 }
 
-/// Whether the user has had no keyboard or pointer input, and nothing inhibiting idle (a window's
-/// `inhibit-idle`, a program's `org.freedesktop.ScreenSaver` or logind lock), for `timeout`: true
-/// from that long after the last input until the next input, false before the compositor reports
-/// it, while the compositor lacks the protocol, while `inhibited`, and for a timeout of 0.
+/// Whether the user has had no keyboard or pointer input for `timeout`, and nothing inhibits idle.
+///
+/// True from `timeout` after the last input until the next input. False before the compositor
+/// reports it, while the compositor lacks the protocol, while `inhibited`, and for a timeout of 0.
+/// A window's `inhibit-idle` keeps the compositor from reporting.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = bool)]
 pub struct IdleFor {
-    /// How long without input.
+    /// How long without input; 0 is never idle.
     pub timeout: Duration,
 }
 

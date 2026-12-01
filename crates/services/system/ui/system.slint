@@ -12,7 +12,7 @@ import { AttemptStatus } from "attempt.slint";
 export struct SystemCpu {
     /// All CPUs together.
     total: float,
-    /// Each CPU by its number.
+    /// Each CPU that was online through the interval, in the order of its number.
     cores: [float],
     /// `total` of the last 60 samples at most, the oldest first and the current one last. It builds
     /// up while `cpu` is read and is empty again once it isn't, so a graph is only full if
@@ -57,7 +57,7 @@ export struct SystemProcess {
     id: string,
     /// Its process id.
     pid: int,
-    /// The executable's name, at most 15 characters.
+    /// The executable's name, at most 15 bytes.
     name: string,
     /// Its command line; empty for kernel threads.
     command: string,
@@ -95,12 +95,12 @@ export struct SystemSensor {
 }
 
 /// A filesystem's size in bytes, as `System.disk` answers it. `df`'s percentage is
-/// `used / (used + available)`, which a config can match: `used` counts the blocks only root may
-/// use, `available` does not.
+/// `used / (used + available)`, which a config can match: `available` leaves out the free blocks
+/// only root may use, and `used` doesn't count them.
 export struct SystemDisk {
     /// The filesystem's size.
     total: float,
-    /// `total` minus the free blocks, those only root may use included.
+    /// `total` minus all free blocks, those only root may use too.
     used: float,
     /// What an unprivileged user can still write.
     available: float,
@@ -197,7 +197,7 @@ export global System {
     /// Sends a signal to a process the user owns. Its attempt (`signal-attempt`) is `busy` while
     /// the signal is sent, then `done`, or `failed`: `not-found` for a process that ended,
     /// `not-allowed` for another user's, `invalid` for an id that isn't one, `failed` with the
-    /// kernel's message.
+    /// kernel's message. Refused at once while the service isn't running.
     ///
     /// A command.
     callback signal(process-id: string, signal: SystemSignal);
@@ -225,18 +225,21 @@ export global System {
     /// value as the property: every reader sees it at the shortest interval asked. An interval of 0
     /// asks nothing; one under 100 ms reads every 100 ms.
     pure callback processes-by-memory-every(interval: duration) -> [SystemProcess];
-    /// The sensors one selector matches that could be read without waking a device that's off, one
-    /// row per matched sensor, by device and then sensor number; empty until the first read. The
-    /// sensors are read while a counting window's binding calls this, once for the selectors of all
-    /// windows together, at once and then at the shortest rate any of `cpu`, `memory`, `load` and
-    /// `uptime` is read at, or every 3 seconds without one. A binding that skips the call reads
+    /// The sensors one selector matches, one row each, by device and then sensor number; empty
+    /// until the first read. A sensor that can't be read is left out, and so is a device that is
+    /// off, so reading doesn't wake it.
+    ///
+    /// The selector is `cpu`, the CPU's sensor, found automatically (`coretemp`'s package,
+    /// `k10temp`'s or `zenpower`'s `Tdie`, then `Tctl`, `cpu_thermal`); `device/label`, one sensor
+    /// of a hwmon device, such as `dell_ddv/CPU`; `device`, all of that device's sensors, such as
+    /// `nvme`; or `*`, every sensor. One that matches nothing answers an empty list. Ask for `*`
+    /// only where all are listed, since every sensor read costs.
+    ///
+    /// The sensors are read while a counting window's binding calls this, once for the selectors of
+    /// all windows together, at once and then at the shortest rate any of `cpu`, `memory`, `load`
+    /// and `uptime` is read at, or every 3 seconds without one. A binding that skips the call reads
     /// nothing, and an element that is only invisible still evaluates a `for` over it: put the call
-    /// under an `if` that follows what is shown. The selectors are `cpu`, which is the CPU's
-    /// sensor, found automatically (`coretemp`'s package, `k10temp`'s or `zenpower`'s `Tdie`, then
-    /// `Tctl`, `cpu_thermal`); `device/label` is one sensor of a hwmon device, such as
-    /// `dell_ddv/CPU`; `device` is all of that device's sensors, such as `nvme`; `*` is every
-    /// sensor. A selector that matches nothing answers an empty list. Ask for `*` only where all
-    /// are listed, since every sensor read costs.
+    /// under an `if` that follows what is shown.
     ///
     /// The answer arrives later: until it does, this returns an empty list. A binding that calls
     /// this asks while its window counts, and runs again when the answer changes. A call that an
@@ -244,11 +247,13 @@ export global System {
     /// `Global.query(…) && !other` does.
     pure callback sensors(selector: string) -> [SystemSensor];
     /// The size of the filesystem `path` is on, in bytes; all 0 (`total` is 0) before the first
-    /// read and for a path that can't be read, which keeps its last answer and is logged at `warn`.
+    /// read.
+    ///
     /// The disks are read at once for every path a counting window's binding calls this with, then
     /// every 30 seconds while any is shown: one `statvfs` per asked path, all in one pass on the
-    /// blocking pool. A hung network mount holds that one pass, so the passes never pile up, and
-    /// the others answer late.
+    /// blocking pool. A path that can't be read keeps its last answer and is logged at `warn`. A
+    /// hung network mount holds that pass, so the passes never pile up, and the other paths answer
+    /// late.
     ///
     /// The answer arrives later: until it does, this returns one whose fields are all zero, empty
     /// or false. A binding that calls this asks while its window counts, and runs again when the

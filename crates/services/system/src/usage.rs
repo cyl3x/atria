@@ -8,10 +8,11 @@
 //!   between two samples, in total and for each CPU online in both, so it appears one interval
 //!   after it is first read. Memory from `/proc/meminfo`: `MemTotal`, `MemAvailable` (used is
 //!   total minus available), `SwapTotal`, `SwapFree`, and `Cached` (the page cache, part of what's
-//!   available), in bytes. The load from `/proc/loadavg`, the uptime from `/proc/uptime`. `CpuUsage::history`
-//!   keeps the total of the last 60 samples (`HISTORY`) and `Memory::history` the used share, oldest
-//!   first: they build while usage is read and end with the reading, so a graph is only full once
-//!   usage has been read for a while. A file that can't be read leaves its value out.
+//!   available), in bytes. The load from `/proc/loadavg`, the uptime from `/proc/uptime`.
+//!   `CpuUsage::history` keeps the total of the last 60 samples (`HISTORY`) and `Memory::history`
+//!   the used share, oldest first: they build while usage is read and end with the reading, so a
+//!   graph is only full once usage has been read for a while. A file that can't be read leaves its
+//!   value out.
 
 use std::fs;
 use std::path::Path;

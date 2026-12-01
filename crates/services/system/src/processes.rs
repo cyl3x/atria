@@ -104,8 +104,8 @@ pub(crate) struct Sampler {
 }
 
 impl Sampler {
-    /// A sampler of the processes in `proc`, keeping the `top` busiest, telling processes of
-    /// `uid` as the user's own.
+    /// A sampler of the processes in `proc`, keeping the `top` busiest and the `top` biggest,
+    /// telling processes of `uid` as the user's own.
     pub(crate) fn new(proc: PathBuf, top: usize, uid: u32) -> Self {
         Self {
             proc,

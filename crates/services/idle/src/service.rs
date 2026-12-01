@@ -779,8 +779,7 @@ async fn follow_hint(bus: &Bus) -> Option<LockedHint> {
     }
 }
 
-/// Who owns the name now, for the log and the error: the unique name and, when the bus says, the
-/// process.
+/// Who owns the name now, for the log: the unique name and, when the bus says, the process.
 async fn describe_owner(connection: &zbus::Connection) -> String {
     let Ok(bus) = fdo::DBusProxy::new(connection).await else {
         return "another program".to_owned();
