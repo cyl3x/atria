@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::task::{Context, Poll};
 
-use atria_core::actor::{Ctx, DemandOf, Work};
-use atria_core::definition::{Project, View, service};
+use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
+use atria_core::definition::{Project, View};
 use atria_core::{EntryChange, FileEvent, FileWatch, FileWatchError};
 use tracing::warn;
 
@@ -98,8 +98,16 @@ pub struct User {
     dirs_watch: Option<Watched>,
 }
 
-#[service(state = UserState, view = UserView)]
-impl User {
+impl Service for User {
+    const NAME: &'static str = "user";
+    type Config = UserConfig;
+    type State = UserState;
+    type Error = std::convert::Infallible;
+
+    fn surface(surface: &mut Surface<Self>) {
+        surface.global::<UserView>();
+    }
+
     async fn start(
         config: &UserConfig,
         ctx: &mut Ctx<Self>,
@@ -122,13 +130,13 @@ impl User {
     }
 
     /// The folders are followed while a window reads them.
-    fn work_for(&self, demand: &DemandOf<Self>) -> Work<Self> {
+    fn work(&self, needs: &Needs<Self>) -> Work<Self> {
         let mut work = Work::new();
-        if demand.reads(UserView::DIRS) {
-            work.held("dirs", Self::dirs_begin, Self::dirs_end);
+        if needs.reads(UserView::DIRS) {
+            work.hold("dirs", Self::dirs_begin, Self::dirs_end);
         }
         if self.dirs_watch.is_some() {
-            work.source("dirs-watch", Self::poll_dirs_watch, Self::dirs_changed);
+            work.poll("dirs-watch", Self::poll_dirs_watch, Self::dirs_changed);
         }
         work
     }
@@ -263,7 +271,6 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use atria_core::actor::{Actor as _, Demand};
     use atria_core::definition::{Service as _, check_generated};
 
     use super::*;
@@ -357,12 +364,12 @@ mod tests {
         config.home = "/home/ann".to_owned();
         let (mut user, mut ctx) = started(&config).await;
         user.dirs_file = file.clone();
-        let reading = Demand::default().read(UserView::DIRS);
+        let reading = Needs::default().read(UserView::DIRS);
         assert_eq!(
-            user.work_for(&Demand::default()).described(),
+            user.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
-        assert_eq!(user.work_for(&reading).described(), ["dirs[()](held, ())"]);
+        assert_eq!(user.work(&reading).described(), ["dirs[()](held, ())"]);
 
         user.dirs_begin(&mut ctx);
         Ctx::settle(&mut user, &mut ctx).await.unwrap();
@@ -370,7 +377,7 @@ mod tests {
         assert_eq!(dirs.pictures, "/home/ann/Bilder");
         assert_eq!(dirs.music, "/home/ann/Music");
         assert_eq!(
-            user.work_for(&reading).described(),
+            user.work(&reading).described(),
             ["dirs[()](held, ())", "dirs-watch"]
         );
 
@@ -382,7 +389,7 @@ mod tests {
 
         user.dirs_end(&mut ctx);
         assert_eq!(
-            user.work_for(&Demand::default()).described(),
+            user.work(&Needs::default()).described(),
             Vec::<String>::new()
         );
     }
