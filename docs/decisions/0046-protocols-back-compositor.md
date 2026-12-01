@@ -19,7 +19,7 @@ A bar written for `Compositor` ran on sway, Hyprland and niri only. On any other
 ## Consequences
 
 - A config written for `Compositor` runs on every compositor with layer shell, with less where the protocols say less.
-- Nothing is added at rest: no extra connection, and nothing is bound until a window reads.
+- Nothing is added at rest: no extra connection, and nothing is bound until a window reads or an action waits for its target.
 - Breaks: `Toplevels`, `Workspaces`, `Toplevel` and `Workspace` are removed; `Compositor` gains `minimized` and `set-minimized`, `Capture` gains `windows`.
 
 ## Alternatives considered
