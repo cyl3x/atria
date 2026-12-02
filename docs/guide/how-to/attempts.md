@@ -3,7 +3,7 @@
 To show that a call is under way and why it failed, read the global's `<action>-attempt(target)` beside the control that makes the call:
 
 ```slint
-import { AttemptStatus, LayerWindow, Lists } from "@atria/lib.slint";
+import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
 import { Network, NetworkAttempt, NetworkFailureReason } from "@atria/network.slint";
 
 export component Connections inherits LayerWindow {
