@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
+use atria_core::Diagnostic;
 use atria_core::definition::Service;
 use atria_core::error_chain;
 use atria_core::runtime::ServicesThread;
@@ -29,7 +30,7 @@ use crate::deferrals::Deferrals;
 use crate::elements;
 use crate::error_surface::{self, ErrorSurface};
 use crate::library::{Library, RUNTIME_GLOBALS};
-use crate::lints::{self, Lint};
+use crate::lints;
 use crate::reference::{self, Page};
 use crate::registry::Registry;
 use crate::services::{Activation, CALL_BOUND, Delivery, Held, Hold, Services, Use};
@@ -372,7 +373,7 @@ impl ShellBuilder {
         self
     }
 
-    /// How the windows draw; software by default. [`Shell::lint`] follows it.
+    /// How the windows draw; software by default. The lints follow it.
     #[must_use]
     pub fn renderer(mut self, renderer: Renderer) -> Self {
         self.renderer = renderer;
@@ -516,7 +517,7 @@ impl Shell {
     }
 
     /// Loads the config without a display, services, or IPC, and reports what the runtime would
-    /// have logged or shown as an error. Installs a Slint platform that renders nothing, so it
+    /// have logged or shown as an error, and its lints, each with its file, line and column. Installs a Slint platform that renders nothing, so it
     /// can't run in a process that [`run`](Self::run)s.
     ///
     /// # Errors
@@ -524,7 +525,7 @@ impl Shell {
     /// [`Error::NoConfigDir`], when there's no directory to look at. Problems with the config are
     /// the [`Checked`] report's.
     pub fn check(&self) -> Result<Checked, Error> {
-        Ok(check::run(&self.registry, &self.dir()?, Numbers::Skip))
+        self.checked(Numbers::Skip)
     }
 
     /// [`check`](Self::check), and when the config compiles, its numbers in
@@ -534,22 +535,22 @@ impl Shell {
     ///
     /// As [`check`](Self::check).
     pub fn check_with_stats(&self) -> Result<Checked, Error> {
-        Ok(check::run(&self.registry, &self.dir()?, Numbers::Measure))
+        self.checked(Numbers::Measure)
     }
 
-    /// The lints of the config: pitfalls that compile and run but cost wakeups or behave wrongly,
-    /// each with its file, line and column. A config that doesn't compile has none. It compiles
-    /// the config once more to read its object tree, so call it for `atria check` only.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NoConfigDir`], when there's no directory to look at.
-    pub fn lint(&self) -> Result<Vec<Lint>, Error> {
-        self.lint_for(self.renderer == Renderer::Gpu)
+    /// The problems, then the lints: pitfalls that compile and run but cost wakeups or behave
+    /// wrongly. A config that doesn't compile has none. They compile the config once more to
+    /// read its object tree.
+    fn checked(&self, numbers: Numbers) -> Result<Checked, Error> {
+        let mut checked = check::run(&self.registry, &self.dir()?, numbers);
+        checked
+            .diagnostics
+            .extend(self.lint_for(self.renderer == Renderer::Gpu)?);
+        Ok(checked)
     }
 
-    /// [`lint`](Self::lint) for the GPU renderer or the software one.
-    pub(crate) fn lint_for(&self, gpu: bool) -> Result<Vec<Lint>, Error> {
+    /// The lints of the config for the GPU renderer or the software one.
+    pub(crate) fn lint_for(&self, gpu: bool) -> Result<Vec<Diagnostic>, Error> {
         let library = Rc::new(self.registry.library());
         Ok(lints::run(
             &library,
@@ -1643,11 +1644,11 @@ impl Runtime {
         config_stats.add_compile_heap(&before_compile, &after_trim);
         self.config_stats = config_stats;
         for warning in &compiled.warnings {
-            warn!(%warning, "config warning");
+            warn!(warning = %check::located(warning), "config warning");
         }
         self.deferred = split.map(|split| Deferred {
             exports: split.deferred,
-            warned: compiled.warnings.iter().map(ToString::to_string).collect(),
+            warned: compiled.warnings.iter().map(check::located).collect(),
         });
         let reloading = self.loaded;
         self.services.load(&compiled.windows);
@@ -1692,7 +1693,8 @@ impl Runtime {
                 config_stats.add_compile_heap(&before_compile, &stats::mark());
                 config_stats.size = config::add_sizes(config_stats.size, compiled.size);
                 for warning in &compiled.warnings {
-                    if !deferred.warned.contains(&warning.to_string()) {
+                    let warning = check::located(warning);
+                    if !deferred.warned.contains(&warning) {
                         warn!(%warning, "config warning");
                     }
                 }
@@ -1712,9 +1714,9 @@ impl Runtime {
     }
 
     /// Logs a config's errors and, before any version has loaded, shows them. Returns the first.
-    fn report(&mut self, errors: &[config::Diagnostic]) -> String {
+    fn report(&mut self, errors: &[Diagnostic]) -> String {
         for diagnostic in errors {
-            error!(%diagnostic, "config error");
+            error!(diagnostic = %check::located(diagnostic), "config error");
         }
         if self.loaded {
             warn!("the config doesn't compile: the previous version keeps running");
@@ -1723,7 +1725,7 @@ impl Runtime {
         } else {
             self.error = ErrorSurface::show(&self.platform, errors, self.hot_reload);
         }
-        let first = errors.first().map(ToString::to_string).unwrap_or_default();
+        let first = errors.first().map(check::located).unwrap_or_default();
         format!("the config doesn't compile: {first}")
     }
 

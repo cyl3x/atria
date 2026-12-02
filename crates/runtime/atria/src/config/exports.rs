@@ -8,6 +8,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
+    ops::Range,
     path::{Component, Path, PathBuf},
 };
 
@@ -16,7 +17,9 @@ use i_slint_compiler::{
     parser::{self, SyntaxKind, syntax_nodes},
 };
 
-use super::{Diagnostic, ENTRY, parse_file};
+use atria_core::{Diagnostic, Place, Severity, Span};
+
+use super::{ENTRY, error, parse_file};
 
 /// What the root re-exports besides `shell.slint`'s exports.
 #[derive(Debug, Default)]
@@ -38,6 +41,8 @@ struct Declared {
     name: String,
     line: usize,
     column: usize,
+    /// The bytes of the declaration.
+    span: Range<usize>,
 }
 
 /// The re-exports of the globals the files of `dir` export that `shell.slint` doesn't.
@@ -136,6 +141,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
                 name: parser::identifier_text(&component.DeclaredIdentifier())?.to_string(),
                 line: 0,
                 column: 0,
+                span: 0..0,
             })
         })
         .collect();
@@ -152,6 +158,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
                 name: name.to_string(),
                 line: 0,
                 column: 0,
+                span: 0..0,
             });
         }
         for specifier in exports.ExportSpecifier() {
@@ -168,6 +175,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
                 name: alias.map_or_else(|| name.to_string(), |alias| alias.to_string()),
                 line: 0,
                 column: 0,
+                span: 0..0,
             });
         }
     }
@@ -179,17 +187,24 @@ fn conflict(name: &str, declarations: &[(&File, Declared)]) -> Diagnostic {
         |(file, declared): &(&File, Declared)| format!("{}:{}", file.path.display(), declared.line);
     let Some((first_file, first)) = declarations.first() else {
         return Diagnostic {
-            path: None,
-            line: 0,
-            column: 0,
-            message: format!("the global `{name}` is declared twice"),
+            severity: Severity::Warning,
+            ..error(format!("the global `{name}` is declared twice"))
         };
     };
     let others: Vec<_> = declarations.iter().skip(1).map(place).collect();
     Diagnostic {
-        path: Some(first_file.path.clone()),
-        line: first.line,
-        column: first.column,
+        severity: Severity::Warning,
+        code: None,
+        primary: Some(Span {
+            path: first_file.path.clone(),
+            place: Some(Place {
+                start: first.span.start,
+                end: first.span.end,
+                line: first.line,
+                column: first.column,
+            }),
+        }),
+        help: None,
         message: format!(
             "the global `{name}` is also declared at {}: neither is re-exported to the runtime \
              (a script can't fill it), so rename one or export one of them from shell.slint",
@@ -322,14 +337,15 @@ fn exported_globals(document: &syntax_nodes::Document) -> Vec<Declared> {
         })
         .filter_map(|component| {
             let name = parser::identifier_text(&component.DeclaredIdentifier())?;
-            let (line, column) = component.source_file.line_column(
-                usize::from(component.text_range().start()),
-                ByteFormat::Utf8,
-            );
+            let range = component.text_range();
+            let (line, column) = component
+                .source_file
+                .line_column(usize::from(range.start()), ByteFormat::Utf8);
             Some(Declared {
                 name: name.to_string(),
                 line,
                 column,
+                span: usize::from(range.start())..usize::from(range.end()),
             })
         })
         .collect();

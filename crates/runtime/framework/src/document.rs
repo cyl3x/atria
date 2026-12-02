@@ -57,7 +57,7 @@ fn parse<T>(
 fn problem(path: &Path, text: &str, error: &toml::de::Error) -> Problem {
     Problem {
         path: path.to_owned(),
-        position: error.span().map(|span| Position::at(text, span.start)),
+        position: error.span().map(|span| Position::at(text, span)),
         message: error.message().to_owned(),
     }
 }
@@ -68,7 +68,7 @@ fn entry(
     key: Spanned<Cow<'_, str>>,
     value: Spanned<DeValue<'_>>,
 ) -> Result<Entry, Problem> {
-    let value_position = Position::at(text, value.span().start);
+    let value_position = Position::at(text, value.span());
     // numbers are only range-checked here, so this is where `x = 99999999999999999999` fails
     let value = Value::deserialize(ValueDeserializer::from(value))
         .map_err(|error| problem(path, text, &error))?;

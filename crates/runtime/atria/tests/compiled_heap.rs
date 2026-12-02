@@ -17,7 +17,7 @@ fn a_binding_costs_no_more_than_its_ceiling() {
         .unwrap()
         .check_with_stats()
         .unwrap();
-    assert!(!checked.failed(), "{:?}", checked.lines);
+    assert!(!checked.failed(), "{:?}", checked.diagnostics);
     let config = checked.measured.unwrap().config;
     let kept = config
         .after_trim

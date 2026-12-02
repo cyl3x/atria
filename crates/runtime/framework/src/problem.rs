@@ -2,6 +2,7 @@
 //! loading; what to do with them (log, show) is the caller's.
 
 use std::fmt;
+use std::ops::Range;
 use std::path::PathBuf;
 
 /// Something wrong in a file the shell reads, such as a syntax error or a value of the wrong type.
@@ -21,7 +22,7 @@ pub struct Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.position {
-            Some(Position { line, column }) => write!(
+            Some(Position { line, column, .. }) => write!(
                 f,
                 "{}:{line}:{column}: {}",
                 self.path.display(),
@@ -39,17 +40,23 @@ pub struct Position {
     pub line: usize,
     /// The character in the line, from 1.
     pub column: usize,
+    /// The first byte of what the position points at.
+    pub start: usize,
+    /// One past its last byte.
+    pub end: usize,
 }
 
 impl Position {
-    /// The position of the byte `offset` in `text`; an offset past the end or inside a character
+    /// The position of the bytes `span` in `text`; a start past the end or inside a character
     /// counts as the end of the text.
-    pub(crate) fn at(text: &str, offset: usize) -> Self {
-        let before = text.get(..offset).unwrap_or(text);
+    pub(crate) fn at(text: &str, span: Range<usize>) -> Self {
+        let before = text.get(..span.start).unwrap_or(text);
         let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
         Self {
             line: before.matches('\n').count() + 1,
             column: before.get(line_start..).unwrap_or_default().chars().count() + 1,
+            start: span.start,
+            end: span.end,
         }
     }
 }
@@ -65,6 +72,8 @@ mod tests {
             position: Some(Position {
                 line: 3,
                 column: 14,
+                start: 20,
+                end: 27,
             }),
             message: "`accent` expects a colour".to_owned(),
         };
@@ -90,10 +99,42 @@ mod tests {
     #[test]
     fn positions_count_lines_and_characters_from_one() {
         let text = "a = 1\nbä = 2\n";
-        assert_eq!(Position::at(text, 0), Position { line: 1, column: 1 });
-        assert_eq!(Position::at(text, 4), Position { line: 1, column: 5 });
+        assert_eq!(
+            Position::at(text, 0..1),
+            Position {
+                line: 1,
+                column: 1,
+                start: 0,
+                end: 1
+            }
+        );
+        assert_eq!(
+            Position::at(text, 4..5),
+            Position {
+                line: 1,
+                column: 5,
+                start: 4,
+                end: 5
+            }
+        );
         // "ä" is two bytes but one column
-        assert_eq!(Position::at(text, 10), Position { line: 2, column: 4 });
-        assert_eq!(Position::at(text, 100), Position { line: 3, column: 1 });
+        assert_eq!(
+            Position::at(text, 10..11),
+            Position {
+                line: 2,
+                column: 4,
+                start: 10,
+                end: 11
+            }
+        );
+        assert_eq!(
+            Position::at(text, 100..101),
+            Position {
+                line: 3,
+                column: 1,
+                start: 100,
+                end: 101
+            }
+        );
     }
 }

@@ -11,8 +11,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
-    path::PathBuf,
+    path::Path,
     rc::Rc,
     time::Duration,
 };
@@ -33,45 +32,11 @@ use i_slint_compiler::{
 
 use atria_core::definition::{Callable as Declared, Definition, GlobalDef, PropertyId, RateAskDef};
 use atria_core::runtime::Tables;
+use atria_core::{Diagnostic, Place, Severity, Span};
 
 use crate::config::{self, Resolved};
 use crate::library::Library;
 use crate::services::nearest;
-
-/// A finding of `atria check`'s lints: a warning at a place in the config.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Lint {
-    /// The file.
-    pub path: PathBuf,
-    /// The line, from 1.
-    pub line: usize,
-    /// The column, from 1.
-    pub column: usize,
-    /// The rule's name, as `// atria: allow(<rule>)` takes it.
-    pub rule: &'static str,
-    /// What is wrong.
-    pub message: String,
-    /// The fix, when it is a line.
-    pub help: Option<String>,
-}
-
-impl fmt::Display for Lint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}: warning[{}]: {}",
-            self.path.display(),
-            self.line,
-            self.column,
-            self.rule,
-            self.message
-        )?;
-        if let Some(help) = &self.help {
-            write!(f, "\n  help: {help}")?;
-        }
-        Ok(())
-    }
-}
 
 const ACTIVITY_MISSING: &str = "activity-missing";
 const QUERY_IN_HANDLER: &str = "query-in-handler";
@@ -127,9 +92,9 @@ pub(crate) fn run<'a>(
     library: &Rc<Library>,
     definitions: impl IntoIterator<Item = &'a Definition>,
     tables: &Tables,
-    dir: &std::path::Path,
+    dir: &Path,
     gpu: bool,
-) -> Vec<Lint> {
+) -> Vec<Diagnostic> {
     let Some(resolved) = config::resolved(dir, library) else {
         return Vec::new();
     };
@@ -140,15 +105,40 @@ pub(crate) fn run<'a>(
             .collect(),
         tables,
         resolved: &resolved,
-        found: BTreeSet::new(),
+        found: Vec::new(),
         gpu,
     };
     lints.all();
-    lints
+    let mut found: Vec<Diagnostic> = lints
         .found
         .into_iter()
         .filter(|lint| !allowed(lint))
-        .collect()
+        .collect();
+    found.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
+    found.dedup_by(|a, b| sort_key(a) == sort_key(b));
+    found
+}
+
+type SortKey<'a> = (
+    Option<&'a Path>,
+    usize,
+    usize,
+    Option<&'a str>,
+    &'a str,
+    Option<&'a str>,
+);
+
+/// The order lints print in: file, line, column, rule, message, help.
+fn sort_key(lint: &Diagnostic) -> SortKey<'_> {
+    let place = lint.primary.as_ref().and_then(|span| span.place);
+    (
+        lint.primary.as_ref().map(|span| span.path.as_path()),
+        place.map_or(0, |place| place.line),
+        place.map_or(0, |place| place.column),
+        lint.code,
+        &lint.message,
+        lint.help.as_deref(),
+    )
 }
 
 struct Linter<'a> {
@@ -156,7 +146,7 @@ struct Linter<'a> {
     globals: Vec<&'a GlobalDef>,
     tables: &'a Tables,
     resolved: &'a Resolved,
-    found: BTreeSet<Lint>,
+    found: Vec<Diagnostic>,
     /// The GPU renderer draws what the software one leaves out.
     gpu: bool,
 }
@@ -398,12 +388,19 @@ impl<'a> Linter<'a> {
             return;
         };
         let (line, column) = file.line_column(at.span.offset, ByteFormat::Utf8);
-        self.found.insert(Lint {
-            path: path.to_owned(),
-            line,
-            column,
-            rule,
+        self.found.push(Diagnostic {
+            severity: Severity::Warning,
+            code: Some(rule),
             message,
+            primary: Some(Span {
+                path: path.to_owned(),
+                place: Some(Place {
+                    start: at.span.offset,
+                    end: at.span.offset.saturating_add(at.span.length),
+                    line,
+                    column,
+                }),
+            }),
             help,
         });
     }
@@ -2011,12 +2008,15 @@ fn component_allows(element: &ElementRc, rule: &str) -> bool {
 }
 
 /// Whether a comment on the finding's line or the line before allows its rule.
-fn allowed(lint: &Lint) -> bool {
-    allowed_at(&lint.path, lint.line, lint.rule)
+fn allowed(lint: &Diagnostic) -> bool {
+    let (Some(Span { path, place }), Some(code)) = (&lint.primary, lint.code) else {
+        return false;
+    };
+    allowed_at(path, place.map_or(0, |place| place.line), code)
 }
 
 /// Whether a comment on `line` of the file at `path` or the line before allows `rule`.
-fn allowed_at(path: &std::path::Path, line: usize, rule: &str) -> bool {
+fn allowed_at(path: &Path, line: usize, rule: &str) -> bool {
     let Ok(source) = std::fs::read_to_string(path) else {
         return false;
     };
@@ -2057,7 +2057,7 @@ mod tests {
         assert!(!allows("atria: allow(for-long)", "for-long"));
     }
 
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use crate::Shell;
@@ -2077,11 +2077,16 @@ mod tests {
     }
 
     /// The lints of the config in `dir`, which must check clean.
-    fn all_in(dir: &Path) -> Vec<Lint> {
+    fn all_in(dir: &Path) -> Vec<Diagnostic> {
         let shell = shell(dir);
         let checked = shell.check().unwrap();
-        assert!(!checked.failed(), "{}: {:?}", dir.display(), checked.lines);
-        shell.lint().unwrap()
+        assert!(
+            !checked.failed(),
+            "{}: {:?}",
+            dir.display(),
+            checked.diagnostics
+        );
+        shell.lint_for(false).unwrap()
     }
 
     /// The `rule` lints of the config in `dir`, as `rule line:column`: a rule added later may
@@ -2089,8 +2094,11 @@ mod tests {
     fn found_in(dir: &Path, rule: &str) -> Vec<String> {
         all_in(dir)
             .iter()
-            .filter(|lint| lint.rule == rule)
-            .map(|lint| format!("{} {}:{}", lint.rule, lint.line, lint.column))
+            .filter(|lint| lint.code == Some(rule))
+            .map(|lint| {
+                let place = lint.primary.as_ref().and_then(|span| span.place).unwrap();
+                format!("{rule} {}:{}", place.line, place.column)
+            })
             .collect()
     }
 
@@ -2103,8 +2111,8 @@ mod tests {
     fn printed(rule: &str) -> String {
         all_in(&fixtures().join(format!("lint-{rule}")))
             .iter()
-            .filter(|lint| lint.rule == rule)
-            .map(ToString::to_string)
+            .filter(|lint| lint.code == Some(rule))
+            .map(crate::check::line)
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -2113,7 +2121,10 @@ mod tests {
     fn every_fixture_shows_only_its_rule() {
         for rule in RULES {
             let lints = all_in(&fixtures().join(format!("lint-{rule}")));
-            let others: Vec<_> = lints.iter().filter(|lint| lint.rule != *rule).collect();
+            let others: Vec<_> = lints
+                .iter()
+                .filter(|lint| lint.code != Some(*rule))
+                .collect();
             assert!(others.is_empty(), "lint-{rule} also shows {others:?}");
         }
     }
@@ -2306,7 +2317,7 @@ mod tests {
                 .lint_for(gpu)
                 .unwrap()
                 .iter()
-                .filter(|lint| lint.rule == "backdrop-blur-not-drawn")
+                .filter(|lint| lint.code == Some("backdrop-blur-not-drawn"))
                 .count()
         };
         assert_eq!(lints(false), 1);
@@ -2321,7 +2332,7 @@ mod tests {
                 .lint_for(gpu)
                 .unwrap()
                 .iter()
-                .filter(|lint| lint.rule == "transform-not-drawn")
+                .filter(|lint| lint.code == Some("transform-not-drawn"))
                 .count()
         };
         assert_eq!(lints(false), 2);

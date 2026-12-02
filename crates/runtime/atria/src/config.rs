@@ -12,14 +12,15 @@
 mod exports;
 
 use std::collections::{BTreeSet, HashMap};
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use atria_core::{Diagnostic, Place, Severity, Span};
 use atria_framework::RUNTIME_KEY;
 use atria_ipc::CompiledSize;
-use i_slint_compiler::diagnostics::BuildDiagnostics;
+use i_slint_compiler::diagnostics::{BuildDiagnostics, Spanned};
 use i_slint_compiler::parser::{self, SyntaxKind, syntax_nodes};
 use i_slint_compiler::project_file::{Overrides, ProjectFileData, SlintEdition};
 use i_slint_compiler::source_path::SourcePath;
@@ -46,60 +47,53 @@ pub(crate) struct Compiled {
     pub(crate) size: CompiledSize,
 }
 
-/// A compiler message with its place in the config.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Diagnostic {
-    pub(crate) path: Option<PathBuf>,
-    pub(crate) line: usize,
-    pub(crate) column: usize,
-    pub(crate) message: String,
-}
-
-impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.path {
-            Some(path) => write!(
-                f,
-                "{}:{}:{}: {}",
-                path.display(),
-                self.line,
-                self.column,
-                self.message
-            ),
-            None => write!(f, "{}", self.message),
-        }
+/// An error without a place.
+pub(crate) fn error(message: String) -> Diagnostic {
+    Diagnostic {
+        severity: Severity::Error,
+        code: None,
+        message,
+        primary: None,
+        help: None,
     }
 }
 
-impl Diagnostic {
-    fn new(diagnostic: &slint_interpreter::Diagnostic) -> Self {
-        let (line, column) = diagnostic.line_column();
-        let message = diagnostic.message();
-        Self {
-            path: diagnostic.source_file().map(Path::to_owned),
-            line,
-            column,
-            // Slint says only that a name can't be overridden; a window's own properties
-            // (`icon`, `title`, `background`, ...) are the usual cause
-            message: if message.starts_with("Cannot override property ") {
-                format!(
-                    "{message}: the base already has a property of that name (a window's own property \
-                     such as `icon` or `title` is one); rename yours"
-                )
-            } else {
-                message.to_owned()
-            },
-        }
-    }
-
-    #[cfg(test)]
-    fn message(message: String) -> Self {
-        Self {
-            path: None,
-            line: 0,
-            column: 0,
-            message,
-        }
+fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
+    let (line, column) = diagnostic.line_column();
+    let message = diagnostic.message();
+    let span = Spanned::span(diagnostic);
+    let (start, end) = if span.is_valid() {
+        (span.offset, span.offset.saturating_add(span.length))
+    } else {
+        (0, 0)
+    };
+    Diagnostic {
+        severity: if diagnostic.level() == DiagnosticLevel::Error {
+            Severity::Error
+        } else {
+            Severity::Warning
+        },
+        code: None,
+        primary: diagnostic.source_file().map(|path| Span {
+            path: path.to_owned(),
+            place: Some(Place {
+                start,
+                end,
+                line,
+                column,
+            }),
+        }),
+        // Slint says only that a name can't be overridden; a window's own properties
+        // (`icon`, `title`, `background`, ...) are the usual cause
+        message: if message.starts_with("Cannot override property ") {
+            format!(
+                "{message}: the base already has a property of that name (a window's own property \
+                 such as `icon` or `title` is one); rename yours"
+            )
+        } else {
+            message.to_owned()
+        },
+        help: None,
     }
 }
 
@@ -141,10 +135,17 @@ pub(crate) fn compile_exports(
     let entry = dir.join(ENTRY);
     if !entry.is_file() {
         return Err(vec![Diagnostic {
-            path: Some(entry),
-            line: 0,
-            column: 0,
-            message: "no such file: a config's entry point is shell.slint".into(),
+            primary: Some(Span {
+                path: entry,
+                // TODO(check C4): a missing file has no place
+                place: Some(Place {
+                    start: 0,
+                    end: 0,
+                    line: 0,
+                    column: 0,
+                }),
+            }),
+            ..error("no such file: a config's entry point is shell.slint".into())
         }]);
     }
     let imports = library_imports(dir, library);
@@ -189,10 +190,9 @@ pub(crate) fn compile_source(
     source: &str,
     library: &Rc<Library>,
 ) -> Result<Compiled, Vec<Diagnostic>> {
-    let directory =
-        tempfile::tempdir().map_err(|error| vec![Diagnostic::message(error.to_string())])?;
+    let directory = tempfile::tempdir().map_err(|source| vec![error(source.to_string())])?;
     let entry = directory.path().join(ENTRY);
-    std::fs::write(&entry, source).map_err(|error| vec![Diagnostic::message(error.to_string())])?;
+    std::fs::write(&entry, source).map_err(|source| vec![error(source.to_string())])?;
     compile(directory.path(), library)
 }
 
@@ -395,7 +395,7 @@ fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
         .filter(|diagnostic| diagnostic.level() != DiagnosticLevel::Info)
         .partition(|diagnostic| diagnostic.level() == DiagnosticLevel::Error);
     if !errors.is_empty() {
-        return Err(errors.iter().map(Diagnostic::new).collect());
+        return Err(errors.iter().map(from_slint).collect());
     }
     let windows: Vec<ComponentDefinition> = result.components().collect();
     if let Some(window) = windows.first()
@@ -403,18 +403,13 @@ fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
             .global_properties_and_callbacks("Settings")
             .is_some_and(|mut properties| properties.any(|(name, _)| name == RUNTIME_KEY))
     {
-        return Err(vec![Diagnostic {
-            path: None,
-            line: 0,
-            column: 0,
-            message: format!(
-                "`Settings` has a property `{RUNTIME_KEY}`, which is reserved: settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
-            ),
-        }]);
+        return Err(vec![error(format!(
+            "`Settings` has a property `{RUNTIME_KEY}`, which is reserved: settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
+        ))]);
     }
     Ok(Compiled {
         windows,
-        warnings: warnings.iter().map(Diagnostic::new).collect(),
+        warnings: warnings.iter().map(from_slint).collect(),
         elapsed: Duration::ZERO,
         size: result
             .compilation_unit(i_slint_core::InternalToken)
@@ -714,6 +709,7 @@ fn slint_files(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check::located;
 
     #[test]
     fn a_library_import_is_read_with_slints_parser() {
@@ -751,7 +747,7 @@ mod tests {
         let errors = compile(directory.path(), &Rc::new(Library::new([])))
             .err()
             .unwrap();
-        assert!(errors[0].to_string().contains("shell.slint"), "{errors:?}");
+        assert!(located(&errors[0]).contains("shell.slint"), "{errors:?}");
     }
 
     fn library() -> Rc<Library> {
@@ -895,8 +891,7 @@ mod tests {
         .err()
         .unwrap();
         let error = &errors[0];
-        assert_eq!((error.line, error.column), (3, 5), "{error}");
-        assert!(error.to_string().contains(":3:5: "), "{error}");
+        assert!(located(error).contains(":3:5: "), "{error:?}");
     }
 
     #[test]
@@ -1075,8 +1070,9 @@ mod tests {
             panic!("the broken panel compiled");
         };
         let first = errors.first().unwrap();
-        assert!(first.path.as_ref().unwrap().ends_with("panel.slint"));
-        assert_eq!(first.line, 4);
+        let span = first.primary.as_ref().unwrap();
+        assert!(span.path.ends_with("panel.slint"));
+        assert_eq!(span.place.unwrap().line, 4);
     }
 
     #[test]
@@ -1162,12 +1158,13 @@ mod tests {
         let [conflict] = compiled.warnings.as_slice() else {
             panic!("{:?}", compiled.warnings);
         };
-        let text = conflict.to_string();
+        let text = located(conflict);
         assert!(
             text.contains("bar.slint:") && text.contains("other.slint:1"),
             "{text}"
         );
-        assert!(conflict.line > 0, "{text}");
+        let place = conflict.primary.as_ref().unwrap().place.unwrap();
+        assert!(place.line > 0 && place.end > place.start, "{text}");
     }
 
     #[test]

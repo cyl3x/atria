@@ -103,8 +103,8 @@ mod tests {
 
     use super::*;
 
-    fn at(line: usize, column: usize) -> Position {
-        Position { line, column }
+    fn at(position: Position) -> (usize, usize) {
+        (position.line, position.column)
     }
 
     #[test]
@@ -130,22 +130,22 @@ mod tests {
 
         let terminal = settings.get("terminal").unwrap();
         assert_eq!(terminal.value, Value::String("foot".to_owned()));
-        assert_eq!(terminal.position, at(1, 12));
+        assert_eq!(at(terminal.position), (1, 12));
 
         let icons = settings.get("icons").unwrap();
         assert_eq!(icons.value, Value::try_from(["a", "b"]).unwrap());
-        assert_eq!(icons.position, at(2, 9));
+        assert_eq!(at(icons.position), (2, 9));
 
         let bar = settings.get("bar").unwrap();
         assert_eq!(bar.value.get("height"), Some(&Value::Integer(24)));
-        assert_eq!(bar.position, at(3, 7));
+        assert_eq!(at(bar.position), (3, 7));
 
         let rules = settings.get("rules").unwrap();
         assert_eq!(
             rules.value.get("firefox"),
             Some(&Value::String("web".to_owned()))
         );
-        assert_eq!(rules.position, at(5, 1));
+        assert_eq!(at(rules.position), (5, 1));
 
         assert_eq!(settings.get("missing"), None);
     }

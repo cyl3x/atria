@@ -1,4 +1,4 @@
-//! `atria check`: [`atria::Shell::check`] and [`atria::Shell::lint`] on a config, printed. The
+//! `atria check`: [`atria::Shell::check`] on a config, printed. The
 //! problems and the lints go to stderr (the lints are not logged: a build that fails on logged
 //! warnings must not fail on them) and, with `--stats`, the config's numbers to stdout.
 //!
@@ -6,7 +6,7 @@
 
 use std::{io::Write, path::PathBuf, process::ExitCode};
 
-use atria::{Checked, Lint, Measured, ShellBuilder};
+use atria::{Checked, Measured, ShellBuilder};
 
 use crate::stats_text;
 
@@ -22,13 +22,13 @@ const PROBLEMS: u8 = 1;
 /// Exit code: no config directory to look at.
 const USAGE: u8 = 2;
 
-/// What [`atria::Shell::check`] and [`atria::Shell::lint`] find in the config in `dir`, or the
-/// reason there is nothing to check.
+/// What [`atria::Shell::check`] finds in the config in `dir`, or the reason there is nothing to
+/// check.
 pub(crate) fn check(
     shell: ShellBuilder,
     dir: Option<PathBuf>,
     with_stats: bool,
-) -> Result<(Checked, Vec<Lint>), String> {
+) -> Result<Checked, String> {
     let shell = match dir {
         Some(dir) => shell.config_dir(dir),
         None => shell,
@@ -36,13 +36,11 @@ pub(crate) fn check(
     shell
         .build()
         .and_then(|shell| {
-            let checked = if with_stats {
+            if with_stats {
                 shell.check_with_stats()
             } else {
                 shell.check()
-            }?;
-            let lints = shell.lint()?;
-            Ok((checked, lints))
+            }
         })
         .map_err(|error| format!("error: {error}"))
 }
@@ -55,21 +53,20 @@ pub(crate) fn run(
     with_stats: bool,
     deny_warnings: bool,
 ) -> ExitCode {
-    let (checked, lints) = match check(shell, dir, with_stats) {
+    let checked = match check(shell, dir, with_stats) {
         Ok(found) => found,
         Err(line) => return report(&[line], USAGE),
     };
-    let code = if checked.failed() || (deny_warnings && !lints.is_empty()) {
+    let lints = checked
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code.is_some());
+    let code = if checked.failed() || (deny_warnings && lints) {
         PROBLEMS
     } else {
         0
     };
-    let printed: Vec<String> = checked
-        .lines
-        .iter()
-        .cloned()
-        .chain(lints.iter().map(ToString::to_string))
-        .collect();
+    let printed: Vec<String> = checked.diagnostics.iter().map(atria::check::line).collect();
     let reported = report(&printed, code);
     if let Some(Measured { config, windows }) = checked.measured {
         let mut stdout = std::io::stdout().lock();

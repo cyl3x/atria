@@ -15,6 +15,7 @@
 pub mod actor;
 mod align;
 pub mod definition;
+mod diagnostic;
 mod error;
 mod file;
 mod file_watch;
@@ -44,6 +45,7 @@ pub mod ui;
 mod wall_sleep;
 
 pub use align::{Aligned, sleep_until_next, until_next, wait_for_due};
+pub use diagnostic::{Diagnostic, Place, Severity, Span};
 pub use error::{Availability, Error, Recover, Recovery, UnavailableReason, error_chain};
 pub use file::write_file_atomically;
 pub use file_watch::{

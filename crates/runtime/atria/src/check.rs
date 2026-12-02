@@ -5,11 +5,11 @@
 //! after the compile, what was compiled, and what creating each window kind once cost on the
 //! software renderer.
 
-use std::fmt::Display;
 use std::path::Path;
 use std::rc::Rc;
 
-use atria_framework::{Problem, Settings, ShellWindow as _};
+use atria_core::{Diagnostic, Place, Severity, Span};
+use atria_framework::{Position, Problem, Settings, ShellWindow as _};
 use atria_ipc::{Config, Instances, WindowStats};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -59,9 +59,8 @@ pub struct Measured {
 /// What [`Shell::check`](crate::Shell::check) found.
 #[derive(Debug)]
 pub struct Checked {
-    /// The problems, one per line, each starting with `error: ` or `warning: `. Only errors fail
-    /// the check.
-    pub lines: Vec<String>,
+    /// What is wrong, then the lints. Only errors fail the check.
+    pub diagnostics: Vec<Diagnostic>,
     /// The config's numbers, when asked for and once it compiled.
     pub measured: Option<Measured>,
 }
@@ -70,7 +69,9 @@ impl Checked {
     /// Whether the config has an error; warnings don't count.
     #[must_use]
     pub fn failed(&self) -> bool {
-        self.lines.iter().any(|line| line.starts_with("error: "))
+        self.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
     }
 }
 
@@ -84,8 +85,11 @@ pub(crate) enum Numbers {
 /// Checks the config in `dir` against `registry`'s services, with its numbers when `numbers`
 /// says so.
 pub(crate) fn run(registry: &Rc<Registry>, dir: &Path, numbers: Numbers) -> Checked {
-    let (lines, measured) = problems(registry, dir, numbers);
-    Checked { lines, measured }
+    let (diagnostics, measured) = problems(registry, dir, numbers);
+    Checked {
+        diagnostics,
+        measured,
+    }
 }
 
 /// What is wrong with the config in `dir`, one line each, and its warnings; only the errors fail
@@ -94,19 +98,19 @@ fn problems(
     registry: &Rc<Registry>,
     dir: &Path,
     numbers: Numbers,
-) -> (Vec<String>, Option<Measured>) {
+) -> (Vec<Diagnostic>, Option<Measured>) {
     let mut lines = Vec::new();
     let settings_path = dir.join("settings.toml");
     let settings = Settings::load(&settings_path);
     if let Err(problem) = &settings {
-        lines.push(error(problem));
+        lines.push(from_problem(problem));
     }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
     let compiled = match config::compile(dir, &library) {
         Ok(compiled) => compiled,
         Err(diagnostics) => {
-            lines.extend(diagnostics.iter().map(error));
+            lines.extend(diagnostics);
             return (lines, None);
         }
     };
@@ -125,7 +129,7 @@ fn problems(
     config.add_compile_heap(&before_compile, &after_trim);
     lines.extend(findings(registry, dir, &library, &compiled));
     if let Err(source) = install_headless() {
-        lines.push(error(&format!("setting up the check: {source}")));
+        lines.push(config::error(format!("setting up the check: {source}")));
         return (lines, None);
     }
     let services = Services::inert(Rc::clone(registry), Commands::new().0);
@@ -148,7 +152,7 @@ fn problems(
         let window = match kind.build() {
             Ok(window) => window,
             Err(source) => {
-                lines.push(error(&format!(
+                lines.push(config::error(format!(
                     "window {}: {source}",
                     atria_framework::WindowKind::name(&kind)
                 )));
@@ -180,7 +184,7 @@ fn problems(
                     .set_settings(&settings)
                     .into_iter()
                     .map(|(position, message)| {
-                        error(&Problem {
+                        from_problem(&Problem {
                             path: settings_path.clone(),
                             position,
                             message,
@@ -196,7 +200,7 @@ fn problems(
 }
 
 /// What is wrong with the script globals `first`, a window of the config, declares.
-fn script_problems(registry: &Registry, first: Option<&ComponentDefinition>) -> Vec<String> {
+fn script_problems(registry: &Registry, first: Option<&ComponentDefinition>) -> Vec<Diagnostic> {
     let Some(first) = first else {
         return Vec::new();
     };
@@ -207,8 +211,8 @@ fn script_problems(registry: &Registry, first: Option<&ComponentDefinition>) -> 
         .collect();
     crate::services::scripts::declare(first, &library)
         .problems
-        .iter()
-        .map(error)
+        .into_iter()
+        .map(config::error)
         .collect()
 }
 
@@ -218,15 +222,141 @@ fn findings(
     dir: &Path,
     library: &Rc<Library>,
     compiled: &config::Compiled,
-) -> Vec<String> {
-    let mut lines: Vec<String> = (compiled.warnings.iter())
-        .map(|warning| format!("warning: {warning}"))
-        .collect();
-    lines.extend(config::unreached(dir, library).iter().map(error));
+) -> Vec<Diagnostic> {
+    let mut lines = compiled.warnings.clone();
+    lines.extend(config::unreached(dir, library));
     lines.extend(script_problems(registry, compiled.windows.first()));
     lines
 }
 
-fn error(problem: &impl Display) -> String {
-    format!("error: {problem}")
+fn from_problem(problem: &Problem) -> Diagnostic {
+    Diagnostic {
+        primary: Some(Span {
+            path: problem.path.clone(),
+            place: problem.position.map(
+                |Position {
+                     line,
+                     column,
+                     start,
+                     end,
+                 }| Place {
+                    start,
+                    end,
+                    line,
+                    column,
+                },
+            ),
+        }),
+        ..config::error(problem.message.clone())
+    }
+}
+
+/// `path:line:column: message`, `path: message` or the message, by what the diagnostic knows of
+/// its place.
+pub(crate) fn located(diagnostic: &Diagnostic) -> String {
+    let message = &diagnostic.message;
+    match &diagnostic.primary {
+        Some(Span {
+            path,
+            place: Some(Place { line, column, .. }),
+        }) => format!("{}:{line}:{column}: {message}", path.display()),
+        Some(Span { path, place: None }) => format!("{}: {message}", path.display()),
+        None => message.clone(),
+    }
+}
+
+/// The text `atria check` prints for `diagnostic`: `error: ` or `warning: ` before its place and
+/// message, and a lint as `path:line:column: warning[rule]: message` with its help on a line of its
+/// own.
+#[must_use]
+pub fn line(diagnostic: &Diagnostic) -> String {
+    if let Some(code) = diagnostic.code {
+        let place = match &diagnostic.primary {
+            Some(Span {
+                path,
+                place: Some(Place { line, column, .. }),
+            }) => format!("{}:{line}:{column}: ", path.display()),
+            Some(Span { path, place: None }) => format!("{}: ", path.display()),
+            None => String::new(),
+        };
+        let mut text = format!("{place}warning[{code}]: {}", diagnostic.message);
+        if let Some(help) = &diagnostic.help {
+            text.push_str("\n  help: ");
+            text.push_str(help);
+        }
+        return text;
+    }
+    let severity = match diagnostic.severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+    format!("{severity}: {}", located(diagnostic))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(severity: Severity, primary: Option<Span>) -> Diagnostic {
+        Diagnostic {
+            severity,
+            code: None,
+            message: "msg".into(),
+            primary,
+            help: None,
+        }
+    }
+
+    fn at(place: Option<Place>) -> Span {
+        Span {
+            path: "/c/shell.slint".into(),
+            place,
+        }
+    }
+
+    const PLACE: Place = Place {
+        start: 4,
+        end: 9,
+        line: 2,
+        column: 5,
+    };
+
+    #[test]
+    fn an_error_with_a_place_prints_it() {
+        let diagnostic = found(Severity::Error, Some(at(Some(PLACE))));
+        assert_eq!(line(&diagnostic), "error: /c/shell.slint:2:5: msg");
+    }
+
+    #[test]
+    fn an_error_with_a_file_only_prints_the_file() {
+        assert_eq!(
+            line(&found(Severity::Error, Some(at(None)))),
+            "error: /c/shell.slint: msg"
+        );
+    }
+
+    #[test]
+    fn a_warning_without_a_file_prints_the_message() {
+        assert_eq!(line(&found(Severity::Warning, None)), "warning: msg");
+        assert_eq!(line(&found(Severity::Error, None)), "error: msg");
+    }
+
+    #[test]
+    fn a_warning_with_a_place_prints_it() {
+        let diagnostic = found(Severity::Warning, Some(at(Some(PLACE))));
+        assert_eq!(line(&diagnostic), "warning: /c/shell.slint:2:5: msg");
+    }
+
+    #[test]
+    fn a_lint_prints_its_rule_and_its_help() {
+        let lint = Diagnostic {
+            code: Some("size-animated"),
+            help: Some("animate `x`".into()),
+            ..found(Severity::Warning, Some(at(Some(PLACE))))
+        };
+        assert_eq!(
+            line(&lint),
+            "/c/shell.slint:2:5: warning[size-animated]: msg\n  help: animate `x`"
+        );
+    }
 }

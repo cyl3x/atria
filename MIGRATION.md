@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## 0.2.0
 
+### `Shell::check` returns diagnostics, and `Shell::lint` goes
+
+`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>` that ends with the lints, which `Shell::check` runs now; `Lint` and `Shell::lint` are gone. `atria::check::line` prints one the way `atria check` does.
+
 ### Logical pixels are `length`, and `Tray` takes the window's coordinates
 
 `Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
