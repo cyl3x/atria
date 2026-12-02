@@ -62,6 +62,17 @@ fn placed(hold: bool, linger: Option<Duration>) -> DemandOf<Notifications> {
     }
 }
 
+/// A server that shows every banner.
+fn unlimited() -> DemandOf<Notifications> {
+    Demand {
+        wants: Wants::default().place(NotificationServer {
+            max_banners: 0,
+            ..NotificationServer::default()
+        }),
+        queries: Vec::new(),
+    }
+}
+
 fn started(config: NotificationsConfig) -> Running {
     let running = Running::start(config);
     running.mailbox.demand(placed(false, None));
@@ -1411,6 +1422,7 @@ async fn notifications_that_never_expire_are_capped_and_the_oldest_close_as_expi
         let bus = PrivateBus::start();
         let dir = TempDir::new().unwrap();
         let mut running = start(&bus, &settings(&dir));
+        running.mailbox.demand(unlimited());
         serving(&mut running).await;
         let mut client = Client::connect(&bus).await;
 

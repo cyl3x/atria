@@ -2,6 +2,12 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
+## Unreleased
+
+### `NotificationServer.max-banners` defaults to 10
+
+It was 0, no limit. A config that wants every banner shown sets `max-banners: 0`; a 0 joined with a 10 from another window gives 10.
+
 ## 0.2.0
 
 ### Logical pixels are `length`, and `Tray` takes the window's coordinates

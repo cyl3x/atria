@@ -772,7 +772,7 @@ mod tests {
                 Needs::default().place(NotificationServer::default()),
                 vec![
                     "server[()](held, ())",
-                    "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })",
+                    "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 10 })",
                 ],
             ),
             (
@@ -861,7 +861,7 @@ mod tests {
             notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
-                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })"
+                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 10 })"
             ]
         );
         notifications.serve(&mut ctx).await.unwrap();
@@ -870,7 +870,7 @@ mod tests {
             notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
-                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })",
+                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 10 })",
                 "requests",
                 "name"
             ]
@@ -881,7 +881,7 @@ mod tests {
             notifications.work(&placed).described(),
             [
                 "server[()](held, ())",
-                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 0 })"
+                "banner-rules[()](held, NotificationServer { low_timeout: 5s, normal_timeout: 10s, max_banners: 10 })"
             ]
         );
     }
