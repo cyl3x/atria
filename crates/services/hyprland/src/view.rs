@@ -36,8 +36,10 @@ pub struct HyprlandWindow {
 pub struct HyprlandSpecialWorkspace {
     /// Its name without `special:`, such as `scratch`.
     pub id: String,
-    /// The monitor it is shown on; empty while it is hidden.
-    pub monitor: String,
+    /// The output it is shown on; empty while it is hidden.
+    pub output: String,
+    /// Whether an output shows it.
+    pub shown: bool,
     /// Its windows, the most recently focused first.
     pub windows: Vec<HyprlandWindow>,
 }

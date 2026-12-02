@@ -68,8 +68,8 @@ export component Panel inherits LayerWindow {
     namespace: "test-leases";
     anchors: { top: true, left: true };
 
-    pure function left(leased: bool, has-end: bool, ends-at: float, now: float) -> string {
-        leased ? (has-end ? "leased, " + floor(max(0, ends-at - now)) + " s left" : "leased until released") : "no lease"
+    pure function left(leased: bool, has-end: bool, ends-at: float) -> string {
+        leased ? (has-end ? "leased, " + Clock.remaining(ends-at) / 1s + " s left" : "leased until released") : "no lease"
     }
 
     VerticalLayout {
@@ -86,7 +86,7 @@ export component Panel inherits LayerWindow {
 
                 Heading { text: "Power profile"; }
                 Text {
-                    text: Power.profiles-available ? Power.profile + ", " + root.left(Power.profile-leased, Power.has-profile-lease-end, Power.profile-lease-end, Clock.now-every(1s)) : "no power profiles daemon";
+                    text: Power.profiles-available ? Power.profile + ", " + root.left(Power.profile-leased, Power.has-profile-lease-end, Power.profile-lease-end) : "no power profiles daemon";
                     accessible-role: text;
                     accessible-label: "profile";
                     color: Palette.foreground.transparentize(0.4);
@@ -104,7 +104,7 @@ export component Panel inherits LayerWindow {
 
                 Heading { text: "Do not disturb"; }
                 Text {
-                    text: (Notifications.do-not-disturb ? "on, " : "off, ") + root.left(Notifications.do-not-disturb-leased, Notifications.has-do-not-disturb-lease-end, Notifications.do-not-disturb-lease-end, Clock.now-every(1s));
+                    text: (Notifications.do-not-disturb ? "on, " : "off, ") + root.left(Notifications.do-not-disturb-leased, Notifications.has-do-not-disturb-lease-end, Notifications.do-not-disturb-lease-end);
                     accessible-role: text;
                     accessible-label: "do-not-disturb";
                     color: Palette.foreground.transparentize(0.4);

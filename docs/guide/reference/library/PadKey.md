@@ -18,4 +18,4 @@ import { PadKey } from "@atria/pad.slint";
 - `confirm`: Cross (Xbox's A).
 - `back`: Circle (Xbox's B).
 - `next`: R1.
-- `prev`: L1.
+- `previous`: L1.

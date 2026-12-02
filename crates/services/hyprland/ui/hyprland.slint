@@ -36,8 +36,10 @@ export struct HyprlandWindow {
 export struct HyprlandSpecialWorkspace {
     /// Its name without `special:`, such as `scratch`.
     id: string,
-    /// The monitor it is shown on; empty while it is hidden.
-    monitor: string,
+    /// The output it is shown on; empty while it is hidden.
+    output: string,
+    /// Whether an output shows it.
+    shown: bool,
     /// Its windows, the most recently focused first.
     windows: [HyprlandWindow],
 }

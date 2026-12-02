@@ -30,4 +30,4 @@ starts when a config imports `Strings`.
 import { Strings } from "@atria/strings.slint";
 ```
 
-Shown in `examples/cytria`, `examples/gnotria`, `examples/noctria`, `examples/features/applications` and 4 more.
+Shown in `examples/cytria`, `examples/gnotria`, `examples/noctria`, `examples/features/applications` and 6 more.

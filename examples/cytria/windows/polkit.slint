@@ -48,8 +48,7 @@ export component PolkitDialog inherits ThemedWindow {
     // PAM's latest line of each kind, as the lock shows them: a fingerprint reader adds a pair per
     // touch, and the list empties only once an answer is sent; the reader's cue apart
     lines := PamLines { notices: Polkit.request.notices; }
-    property <[int]> cues: Lists.filter-pam-notice(Polkit.request.notices, [Lists.equals("error", "false"), Lists.matches("text", FingerprintCue.pattern)]);
-    property <int> cue: root.cues.length > 0 ? root.cues[root.cues.length - 1] : -1;
+    property <int> cue: Lists.find-pam-notice(Polkit.request.notices, [Lists.equals("error", "false"), Lists.matches("text", FingerprintCue.pattern)]);
     // polkit's helper says nothing of a refusal: the words are ours
     pure function failure() -> string {
         if lines.error >= 0 { return FingerprintCue.short(Polkit.request.notices[lines.error].text); }

@@ -1,7 +1,6 @@
 //! The published states: windows, workspaces, outputs and the rest, as plain data.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use atria_core::definition::{Shape, Value, failure_reason};
 
@@ -216,8 +215,8 @@ pub struct Head {
 pub enum OutputStatus {
     /// No change waits for a confirmation.
     Idle,
-    /// The changes are in effect and revert unless `confirm` is called in time; `confirm-timeout`
-    /// is the time `apply` gave.
+    /// The changes are in effect and revert unless `confirm` is called in time; `confirm-end`
+    /// is when it runs out.
     Confirming,
     /// The changes were taken back, because they weren't confirmed in time or `revert` was called,
     /// and the outputs are as they were. It stays until the next `apply`.
@@ -250,8 +249,9 @@ pub struct OutputsState {
     pub staged: bool,
     /// Whether changes wait for their confirmation, or were taken back.
     pub status: OutputStatus,
-    /// While [`Confirming`](OutputStatus::Confirming): how long the confirmation was given.
-    pub confirm_timeout: Duration,
+    /// While [`Confirming`](OutputStatus::Confirming): when the confirmation runs out, in seconds
+    /// since the Unix epoch; 0 otherwise.
+    pub confirm_end: f64,
 }
 
 impl Default for OutputsState {
@@ -261,7 +261,7 @@ impl Default for OutputsState {
             heads: Vec::new(),
             staged: false,
             status: OutputStatus::Idle,
-            confirm_timeout: Duration::ZERO,
+            confirm_end: 0.0,
         }
     }
 }

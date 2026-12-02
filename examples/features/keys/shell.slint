@@ -142,7 +142,7 @@ export component Wheel inherits LayerWindow {
     callback pad-key-pressed(/* key */ PadKey);
     pad-key-pressed(key) => {
         root.last-pad = key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
-            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "previous";
     }
 
     HorizontalLayout {

@@ -127,7 +127,7 @@ impl Client {
             .values()
             .filter_map(|output| Some((output.name.clone()?, output.logical?)))
             .collect();
-        if let Some(live) = &self.management {
+        if let Some(live) = &mut self.management {
             // heads that have not been announced complete are not shown
             let mut state = OutputsState {
                 supported: Some(live.manager.is_some()),
@@ -139,7 +139,11 @@ impl Client {
                 staged: !live.staged.is_empty(),
                 ..OutputsState::default()
             };
-            live.transaction.fill(&mut state);
+            let wall = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64();
+            live.transaction.fill(&mut state, Instant::now(), wall);
             self.updates.outputs = Some(state);
         }
         if let Some(live) = &mut self.management {

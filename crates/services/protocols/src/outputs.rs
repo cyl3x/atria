@@ -3,7 +3,7 @@
 //! so it is tested without a compositor.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tracing::warn;
 
@@ -559,7 +559,8 @@ enum Phase<K> {
 pub(crate) struct Transaction<K> {
     phase: Phase<K>,
     status: OutputStatus,
-    confirm_timeout: Duration,
+    /// When the confirmation runs out, in seconds since the Unix epoch; fixed when it begins.
+    confirm_end: f64,
     /// The tests and applies that ended since the connection last took them.
     ended: Vec<Ended>,
 }
@@ -569,7 +570,7 @@ impl<K> Default for Transaction<K> {
         Self {
             phase: Phase::Idle,
             status: OutputStatus::Idle,
-            confirm_timeout: Duration::ZERO,
+            confirm_end: 0.0,
             ended: Vec::new(),
         }
     }
@@ -599,14 +600,20 @@ impl<K: Clone + PartialEq> Transaction<K> {
         }
     }
 
-    /// Writes status and timeout into `state`.
-    pub(crate) fn fill(&self, state: &mut OutputsState) {
+    /// Writes status and the confirmation's end into `state`. `wall` is the wall clock's seconds
+    /// since the epoch at `now`: the end moves with it when the clocks went apart by more than a
+    /// second since (a suspend stops the monotonic one).
+    pub(crate) fn fill(&mut self, state: &mut OutputsState, now: Instant, wall: f64) {
         state.status = self.status;
-        state.confirm_timeout = if matches!(self.phase, Phase::Confirming { .. }) {
-            self.confirm_timeout
+        if let Phase::Confirming { deadline, .. } = &self.phase {
+            let current = wall + deadline.saturating_duration_since(now).as_secs_f64();
+            if (self.confirm_end - current).abs() > 1.0 {
+                self.confirm_end = current;
+            }
+            state.confirm_end = self.confirm_end;
         } else {
-            Duration::ZERO
-        };
+            state.confirm_end = 0.0;
+        }
     }
 
     /// The test out ended.
@@ -707,7 +714,11 @@ impl<K: Clone + PartialEq> Transaction<K> {
                     None
                 }
                 Verdict::Succeeded => {
-                    self.confirm_timeout = confirm;
+                    self.confirm_end = (SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        + confirm)
+                        .as_secs_f64();
                     self.status = OutputStatus::Confirming;
                     self.phase = Phase::Confirming {
                         previous,
@@ -970,9 +981,29 @@ mod tests {
         assert_eq!(transaction.status, OutputStatus::Confirming);
         assert_eq!(transaction.deadline(), Some(now + Duration::from_secs(10)));
         assert!(transaction.expire(now + Duration::from_secs(9)).is_none());
+        let mut state = OutputsState::default();
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        transaction.fill(&mut state, now, wall);
+        assert!(
+            (state.confirm_end - (wall + 10.0)).abs() < 1.0,
+            "the end is a moment: {} at {wall}",
+            state.confirm_end
+        );
+        let first = state.confirm_end;
+        let later = now + Duration::from_secs(5);
+        transaction.fill(&mut state, later, wall + 5.0);
+        assert_eq!(state.confirm_end, first, "the clocks agree: it stays");
+        // a suspend of 100 s: the wall clock moved on, the monotonic one didn't
+        transaction.fill(&mut state, later, wall + 105.0);
+        assert!((state.confirm_end - (wall + 110.0)).abs() < 1e-6);
 
         transaction.confirm();
 
+        transaction.fill(&mut state, later, wall + 5.0);
+        assert_eq!(state.confirm_end, 0.0, "none once it is confirmed");
         assert_eq!(transaction.status, OutputStatus::Idle);
         assert!(transaction.deadline().is_none());
         assert_eq!(ends(&mut transaction), []);

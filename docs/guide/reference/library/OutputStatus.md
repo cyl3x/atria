@@ -11,5 +11,5 @@ import { OutputStatus } from "@atria/outputs.slint";
 ## Values
 
 - `idle`: No change waits for a confirmation.
-- `confirming`: The changes are in effect and revert unless `confirm` is called in time; `confirm-timeout` is the time `apply` gave.
+- `confirming`: The changes are in effect and revert unless `confirm` is called in time; `confirm-end` is when it runs out.
 - `reverted`: The changes were taken back, because they weren't confirmed in time or `revert` was called, and the outputs are as they were. It stays until the next `apply`.

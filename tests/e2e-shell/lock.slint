@@ -4,6 +4,7 @@
 
 import { AttemptStatus, Keyboard, Screen, SecretField } from "@atria/lib.slint";
 import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
 import { Lock, LockFailureReason, LockMethod, LockMethodState, LockPhase } from "@atria/lock.slint";
 import { Caption, Label, ShellLockWindow } from "widgets.slint";
 import { OnScreenKeyboard } from "keyboard.slint";
@@ -15,7 +16,7 @@ export component Locker inherits ShellLockWindow {
 
     pure function status() -> string {
         if Lock.keyboard-elsewhere { return @tr("another program has the keyboard: don't type here"); }
-        if Lock.retry-in > 0ms { return @tr("too many wrong passwords: try again in {} s", Math.round(Lock.retry-in / 1s)); }
+        if Lock.has-retry-end { return @tr("too many wrong passwords: try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))); }
         if Lock.checking { return @tr("checking…"); }
         if Lock.phase == LockPhase.unlocking { return @tr("unlocking…"); }
         if root.failed && Lock.answer-attempt().failure.reason == LockFailureReason.wrong-secret { return @tr("wrong password"); }

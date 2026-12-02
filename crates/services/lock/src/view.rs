@@ -1,8 +1,6 @@
 //! What the `Lock` global declares: the view types its `.slint` file is generated from, the
 //! projection from the published [`LockState`] onto them, and the actions a config calls.
 
-use std::time::Duration;
-
 use atria_core::Secret;
 use atria_core::actor::Failure;
 use atria_core::definition::{Action, PamNotice, Project, Shape, View, failure_reason};
@@ -143,12 +141,12 @@ pub struct LockView {
     /// runtime takes the keyboard back by making the lock surface again, up to three times per
     /// lock, and this turns false when a lock surface has it.
     pub keyboard_elsewhere: bool,
-    /// How long `answer` refuses text still: after five wrong answers in a lock the service
-    /// waits 30 s, which doubles with each wrong one after, up to ten minutes, and a new lock
-    /// starts over. Zero while answers are taken. It is the time left when the state was
-    /// published and isn't counted down: the state is published again when the wait is over, so a
-    /// lock window shows it as text and enables its field when it is zero.
-    pub retry_in: Duration,
+    /// When `answer` takes text again, in seconds since the Unix epoch (`Clock.now`'s unit), while
+    /// `has-retry-end`: after five wrong answers in a lock the service waits 30 s, which doubles
+    /// with each wrong one after, up to ten minutes, and a new lock starts over.
+    /// `Clock.remaining(retry-end)` counts it down.
+    #[view(has_doc = "Whether `answer` refuses text for a wait after wrong answers.")]
+    pub retry_end: Option<f64>,
     /// Whether text sent with `answer` would be taken now: `phase` is `locked`, nothing is
     /// `checking`, no wait after wrong answers is left, and no other client has the keyboard. A
     /// lock window enables its field while this is true.
@@ -157,7 +155,7 @@ pub struct LockView {
     pub prompt: String,
     /// Whether the answer to `prompt` is hidden, as a password's is.
     pub prompt_secret: bool,
-    /// What the typed method's modules said during the attempt, oldest first, such as that an
+    /// What the typed method's modules said during the attempt, newest first, such as that an
     /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
     /// failure and cleared when the next attempt begins.
     #[view(by_position)]
@@ -198,14 +196,14 @@ impl Project<LockState> for LockView {
             awaiting: state.awaiting,
             failures: state.failures,
             keyboard_elsewhere: state.keyboard_elsewhere,
-            retry_in: state.retry_in,
+            retry_end: state.retry_end,
             answerable: state.phase == LockPhase::Locked
                 && !state.checking
                 && !state.keyboard_elsewhere
-                && state.retry_in.is_zero(),
+                && state.retry_end.is_none(),
             prompt: state.prompt.label.clone(),
             prompt_secret: !state.prompt.echo,
-            notices: state.notices.iter().map(PamNotice::from).collect(),
+            notices: state.notices.iter().rev().map(PamNotice::from).collect(),
             methods: state.methods.iter().map(LockMethodView::from).collect(),
         }
     }
@@ -230,15 +228,21 @@ mod tests {
             failure: Some(LockFailure::Refused),
             failures: 3,
             keyboard_elsewhere: false,
-            retry_in: Duration::from_secs(30),
+            retry_end: Some(1_900_000_030.0),
             prompt: Prompt {
                 label: "Code: ".to_owned(),
                 echo: true,
             },
-            notices: vec![Notice {
-                kind: MessageKind::Error,
-                text: "The account is locked".to_owned(),
-            }],
+            notices: vec![
+                Notice {
+                    kind: MessageKind::Info,
+                    text: "Touch your key".to_owned(),
+                },
+                Notice {
+                    kind: MessageKind::Error,
+                    text: "The account is locked".to_owned(),
+                },
+            ],
             methods: vec![MethodStatus {
                 id: "fingerprint".to_owned(),
                 label: "Fingerprint".to_owned(),
@@ -276,15 +280,22 @@ mod tests {
                 matches!(phase, LockPhase::Locked | LockPhase::Unlocking)
             );
             assert_eq!(view.failures, 3);
-            assert_eq!(view.retry_in, Duration::from_secs(30));
+            assert_eq!(view.retry_end, Some(1_900_000_030.0));
             assert_eq!(view.prompt, "Code: ");
             assert!(!view.prompt_secret, "a visible question");
             assert_eq!(
                 view.notices,
-                [PamNotice {
-                    error: true,
-                    text: "The account is locked".to_owned()
-                }]
+                [
+                    PamNotice {
+                        error: true,
+                        text: "The account is locked".to_owned()
+                    },
+                    PamNotice {
+                        error: false,
+                        text: "Touch your key".to_owned()
+                    },
+                ],
+                "newest first"
             );
             assert_eq!(view.methods.len(), 1);
             assert_eq!(view.methods[0].state, MethodState::Paused);
@@ -323,7 +334,7 @@ mod tests {
             ..locked.clone()
         }));
         assert!(!accepts(LockState {
-            retry_in: Duration::from_secs(1),
+            retry_end: Some(1_900_000_001.0),
             ..locked.clone()
         }));
         assert!(

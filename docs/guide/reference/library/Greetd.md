@@ -20,7 +20,7 @@ which. A question PAM leaves blank is a `prompt` phase with an empty `prompt`.
 | `user-id` | `in` | `string` | The user a login is under way for, from `login` until it fails or is cancelled; empty otherwise. |
 | `prompt` | `in` | `string` | PAM's question while `prompt`, such as `Password:`. |
 | `prompt-secret` | `in` | `bool` | Whether the answer to `prompt` is hidden, as a password's is. |
-| `notices` | `in` | \[[`PamNotice`](PamNotice.md)\] | What PAM said during the login, oldest first: what a security key or a second factor asks for, or why an account is locked. Kept when the login fails. |
+| `notices` | `in` | \[[`PamNotice`](PamNotice.md)\] | What PAM said during the login, newest first: what a security key or a second factor asks for, or why an account is locked. Kept when the login fails. |
 | `users` | `in` | \[[`GreetdUser`](GreetdUser.md)\] | The users to choose from, by uid: accounts with a login shell and a uid from 1000 to 60000. |
 | `sessions` | `in` | \[[`GreetdSession`](GreetdSession.md)\] | The Wayland sessions to choose from, by name. |
 | `has-remembered-user-id` | `in` | `bool` | Whether a login that started a session is remembered, and its user is still in `users`. |

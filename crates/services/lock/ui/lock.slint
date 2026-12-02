@@ -155,12 +155,13 @@ export global Lock {
     /// takes the keyboard back by making the lock surface again, up to three times per lock, and
     /// this turns false when a lock surface has it.
     in property <bool> keyboard-elsewhere;
-    /// How long `answer` refuses text still: after five wrong answers in a lock the service waits
-    /// 30 s, which doubles with each wrong one after, up to ten minutes, and a new lock starts
-    /// over. Zero while answers are taken. It is the time left when the state was published and
-    /// isn't counted down: the state is published again when the wait is over, so a lock window
-    /// shows it as text and enables its field when it is zero.
-    in property <duration> retry-in;
+    /// Whether `answer` refuses text for a wait after wrong answers.
+    in property <bool> has-retry-end;
+    /// When `answer` takes text again, in seconds since the Unix epoch (`Clock.now`'s unit), while
+    /// `has-retry-end`: after five wrong answers in a lock the service waits 30 s, which doubles
+    /// with each wrong one after, up to ten minutes, and a new lock starts over.
+    /// `Clock.remaining(retry-end)` counts it down.
+    in property <float> retry-end;
     /// Whether text sent with `answer` would be taken now: `phase` is `locked`, nothing is
     /// `checking`, no wait after wrong answers is left, and no other client has the keyboard. A
     /// lock window enables its field while this is true.
@@ -169,7 +170,7 @@ export global Lock {
     in property <string> prompt;
     /// Whether the answer to `prompt` is hidden, as a password's is.
     in property <bool> prompt-secret;
-    /// What the typed method's modules said during the attempt, oldest first, such as that an
+    /// What the typed method's modules said during the attempt, newest first, such as that an
     /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
     /// failure and cleared when the next attempt begins.
     in property <[PamNotice]> notices;

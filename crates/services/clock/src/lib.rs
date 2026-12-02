@@ -1,7 +1,8 @@
 //! The time, as the `Clock` global of the `@atria` library.
 //!
 //! [`Clock`] publishes `now` as often as a counting window reads it: on the minute, or at the
-//! interval a binding asks with `now-every`; with no reader there is no timer. The state is the
+//! interval a binding asks with `now-every`; with no reader there is no timer. `remaining` ticks
+//! on the second boundary of each end it is asked about, and only until that end. The state is the
 //! current time before the first tick, and so is the view before the first state, so the first
 //! frame has one. The date functions answer on the UI thread from their arguments, in the local
 //! time zone.
@@ -29,4 +30,5 @@ mod view;
 pub use service::Clock;
 pub use view::{
     ClockContext, ClockParts, ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, Parts,
+    Remaining,
 };

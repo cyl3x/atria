@@ -89,7 +89,7 @@
 //!   `refresh` does the same.
 //! - **Special workspaces:** `special-workspaces` lists those that have windows (Hyprland drops an
 //!   empty one) and the one a monitor shows, even without windows, by name without `special:`,
-//!   `monitor` being the one that shows it. Their windows are read with `j/clients`, so a window
+//!   `output` being the one that shows it, `shown` whether one does. Their windows are read with `j/clients`, so a window
 //!   that reads the property follows the windows like one that reads `Compositor.windows`.
 //!   `set-special-shown` sends the toggle only when the workspace is not as wanted, and
 //!   `move-to-special` finds the window in the latest state by id (a hidden special workspace's

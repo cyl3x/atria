@@ -161,7 +161,7 @@ export component KeyGrid inherits Rectangle {
     in property <bool> can-hide: true;
     callback hide();
     /// A controller's key for the keyboard to act on (`up`, `down`, `left`, `right`,
-    /// `confirm`, `prev`, `next`): `pad-name` is its name and `pad-count` goes up with each one, so
+    /// `confirm`, `previous`, `next`): `pad-name` is its name and `pad-count` goes up with each one, so
     /// the same key twice is two events.
     in property <string> pad-name;
     in property <int> pad-count;
@@ -342,7 +342,7 @@ export component KeyGrid inherits Rectangle {
             root.press(root.key-rows[root.pad-row][root.pad-col], root.typed(root.key-rows[root.pad-row][root.pad-col]));
             // a page change leaves the place past the end of a shorter row
             root.pad-col = min(root.pad-col, root.key-rows[root.pad-row].length - 1);
-        } else if name == "prev" {
+        } else if name == "previous" {
             root.special(Key.Backspace);
         } else if name == "next" {
             root.type(" ");

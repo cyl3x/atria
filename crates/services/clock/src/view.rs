@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use atria_core::definition::{Context, Function, Project, Query, Shape, View};
 use chrono::Locale;
@@ -57,7 +58,7 @@ pub struct ClockParts {
 /// The time now, and functions to write and compute dates in the local time zone.
 ///
 /// It wakes the shell only as often as a window shows it: on the minute, or every second while a
-/// binding asks `now-every(1s)`.
+/// binding asks `now-every(1s)`, or each second until an end `remaining` is asked about.
 #[derive(Debug, PartialEq, View)]
 #[view(global = "Clock", context = ClockContext)]
 pub struct ClockView {
@@ -156,6 +157,19 @@ pub struct DaysInMonth {
     pub year: i32,
     /// The month, 1 to 12.
     pub month: i32,
+}
+
+/// The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up to
+/// whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))` counts
+/// down.
+///
+/// While a counting window asks, the service answers on each second boundary relative to `end`,
+/// once more with 0 at `end`, and then no more. Every ask shares one timer.
+#[derive(Debug, Clone, PartialEq, Query)]
+#[query(answer = Duration)]
+pub struct Remaining {
+    /// The moment the wait ends, such as `Lock.retry-end`.
+    pub end: f64,
 }
 
 /// What the clock's functions share on the UI thread: the locale of the day and month names,
