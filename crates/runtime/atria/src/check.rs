@@ -101,6 +101,9 @@ fn problems(
     if let Err(problem) = &settings {
         lines.push(error(problem));
     }
+    if let Ok(settings) = &settings {
+        lines.extend(lock_problem(settings, &settings_path));
+    }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
     let compiled = match config::compile(dir, &library) {
@@ -193,6 +196,19 @@ fn problems(
         lines,
         (numbers == Numbers::Measure).then_some(Measured { config, windows }),
     )
+}
+
+/// The `atria.lock` table's problem, which the running shell logs and the lock then has the
+/// password method only.
+fn lock_problem(settings: &Settings, path: &Path) -> Option<String> {
+    let reason = atria_lock::methods::from_settings(settings.runtime("lock")).err()?;
+    Some(error(&Problem {
+        path: path.to_path_buf(),
+        position: None,
+        message: format!(
+            "the `atria.lock` table isn't valid: {reason}; the lock has the password method only"
+        ),
+    }))
 }
 
 /// What is wrong with the script globals `first`, a window of the config, declares.
