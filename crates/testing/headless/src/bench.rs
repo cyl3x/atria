@@ -801,11 +801,46 @@ fn lines_text(lines: &[String]) -> String {
 /// for a stripped and an unstripped build. `None` for a missing file or one that is not an ELF64
 /// little-endian.
 fn loaded_size(path: &Path) -> Option<u64> {
-    fs::metadata(path).ok().map(|meta| meta.len())
+    loaded_bytes(&mut fs::File::open(path).ok()?)
 }
 
-fn loaded_bytes(_file: &mut (impl Read + Seek)) -> Option<u64> {
-    None
+const ELF_HEADER: usize = 64;
+const PROGRAM_HEADER_MIN: usize = 0x28;
+/// An ELF's program table is a few dozen entries; a larger one is not read.
+const PROGRAM_TABLE_MAX: usize = 64 * 1024;
+const PT_LOAD: u32 = 1;
+
+fn loaded_bytes(file: &mut (impl Read + Seek)) -> Option<u64> {
+    let mut header = [0; ELF_HEADER];
+    file.read_exact(&mut header).ok()?;
+    // magic, then ELFCLASS64 and ELFDATA2LSB
+    if header.get(..6)? != b"\x7fELF\x02\x01" {
+        return None;
+    }
+    let table_at = u64::from_le_bytes(header.get(0x20..0x28)?.try_into().ok()?);
+    let entry = usize::from(u16::from_le_bytes(header.get(0x36..0x38)?.try_into().ok()?));
+    let count = usize::from(u16::from_le_bytes(header.get(0x38..0x3a)?.try_into().ok()?));
+    let table_len = entry
+        .checked_mul(count)
+        .filter(|len| *len <= PROGRAM_TABLE_MAX)?;
+    if entry < PROGRAM_HEADER_MIN {
+        return None;
+    }
+    file.seek(SeekFrom::Start(table_at)).ok()?;
+    let mut table = vec![0; table_len];
+    file.read_exact(&mut table).ok()?;
+    table
+        .chunks_exact(entry)
+        .filter(|segment| {
+            segment
+                .get(..4)
+                .and_then(|kind| kind.try_into().ok())
+                .is_some_and(|kind| u32::from_le_bytes(kind) == PT_LOAD)
+        })
+        .try_fold(0u64, |sum, segment| {
+            let size = u64::from_le_bytes(segment.get(0x20..0x28)?.try_into().ok()?);
+            sum.checked_add(size)
+        })
 }
 
 #[cfg(test)]
@@ -840,7 +875,7 @@ mod tests {
     fn a_truncated_header_or_table_has_no_loaded_size() {
         let file = elf(&[(1, 1000), (1, 234)]);
         for len in [0, 10, 63, 64, 100, file.len() - 1] {
-            let cut = file.get(..len).unwrap().to_vec();
+            let cut = file[..len].to_vec();
             assert_eq!(loaded_bytes(&mut Cursor::new(cut)), None, "{len}");
         }
     }
