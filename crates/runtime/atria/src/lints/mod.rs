@@ -35,6 +35,9 @@ use atria_core::definition::{Callable as Declared, Definition, GlobalDef, Proper
 use atria_core::runtime::Tables;
 use atria_core::{Diagnostic, Severity, Span};
 
+use tree::Places;
+use view::{At, Files};
+
 use crate::config::{self, Resolved};
 use crate::library::Library;
 use crate::services::nearest;
@@ -44,6 +47,8 @@ mod cost;
 mod demand;
 mod events;
 mod library_elements;
+mod tree;
+mod view;
 mod windows;
 
 /// A lint rule: its name is what `// atria: allow(<rule>)` takes and what the reference lists.
@@ -143,15 +148,53 @@ pub(crate) fn run<'a>(
             .collect(),
         tables,
         resolved: &resolved,
+        places: Places::new(resolved.root_path()),
         found: Vec::new(),
         gpu,
     };
     lints.all();
-    let mut found = lints.found;
+    let files = lints.places.files;
+    let mut found: Vec<Diagnostic> = lints
+        .found
+        .into_iter()
+        .filter_map(|finding| diagnostic(&files, finding))
+        .collect();
     found.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
     found.dedup_by(|a, b| sort_key(a) == sort_key(b));
-    found.retain(|lint| !allowed(lint));
     found
+}
+
+/// What a rule found. `declaration` is a second place where an allow comment silences it.
+struct Finding {
+    rule: &'static str,
+    at: Option<At>,
+    declaration: Option<At>,
+    message: String,
+    help: String,
+}
+
+/// `None` without a place, outside the config's files, or when allowed.
+fn diagnostic(files: &Files, finding: Finding) -> Option<Diagnostic> {
+    let at = finding.at?;
+    let file = files.files.get(at.file)?;
+    if !file.config
+        || allowed(files, at, finding.rule)
+        || finding
+            .declaration
+            .is_some_and(|declaration| allowed(files, declaration, finding.rule))
+    {
+        return None;
+    }
+    Some(Diagnostic {
+        severity: Severity::Warning,
+        code: Some(finding.rule),
+        message: finding.message,
+        primary: Some(Span {
+            path: file.path.clone(),
+            place: Some(at.place),
+        }),
+        help: Some(finding.help),
+    })
 }
 
 /// The order lints print in: file, line, column, rule, message, help.
@@ -172,7 +215,8 @@ struct Linter<'a> {
     globals: Vec<&'a GlobalDef>,
     tables: &'a Tables,
     resolved: &'a Resolved,
-    found: Vec<Diagnostic>,
+    places: Places,
+    found: Vec<Finding>,
     /// The GPU renderer draws what the software one leaves out.
     gpu: bool,
 }
@@ -406,24 +450,25 @@ impl<'a> Linter<'a> {
         message: String,
         help: Option<String>,
     ) {
-        let Some(file) = &at.source_file else {
-            return;
-        };
-        if !config::is_config_file(file.path()) || file.path() == self.resolved.root_path() {
-            return;
-        }
-        let Some(path) = file.path().as_native_path() else {
-            return;
-        };
-        self.found.push(Diagnostic {
-            severity: Severity::Warning,
-            code: Some(rule),
+        self.report_declared(at, None, rule, message, help);
+    }
+
+    /// [`report`](Self::report), and an allow at `declaration` silences it as well.
+    fn report_declared(
+        &mut self,
+        at: &SourceLocation,
+        declaration: Option<At>,
+        rule: &'static str,
+        message: String,
+        help: Option<String>,
+    ) {
+        let at = self.places.at(at);
+        self.found.push(Finding {
+            rule,
+            at,
+            declaration,
             message,
-            primary: Some(Span {
-                path: path.to_owned(),
-                place: config::place(at),
-            }),
-            help,
+            help: help.unwrap_or_default(),
         });
     }
 
@@ -500,17 +545,6 @@ impl<'a> Linter<'a> {
             let Some(binding) = owner.binding(target.name()) else {
                 continue;
             };
-            // an allow where the property is declared covers every assignment to it
-            if binding.span.as_ref().is_some_and(|span| {
-                span.source_file.as_ref().is_some_and(|file| {
-                    file.path().as_native_path().is_some_and(|path| {
-                        let line = file.line_column(span.span.offset, ByteFormat::Utf8).0;
-                        allowed_at(path, line, bindings::BOUND_ASSIGNED.name)
-                    })
-                })
-            }) {
-                continue;
-            }
             if is_callback
                 || !binding.two_way_bindings.is_empty()
                 || !depends_on_properties(&binding.expression)
@@ -528,8 +562,10 @@ impl<'a> Linter<'a> {
                     })
                     .unwrap_or_default()
             });
-            self.report(
+            let declaration = binding.span.as_ref().and_then(|span| self.places.at(span));
+            self.report_declared(
                 &at,
+                declaration,
                 bindings::BOUND_ASSIGNED.name,
                 format!(
                     "assigning `{}` removes its binding{bound}, which stops it following what it \
@@ -551,7 +587,7 @@ impl<'a> Linter<'a> {
     /// finding sits at the `animate` statement, where the author made the choice and an allow
     /// comment goes.
     fn animated_sizes(&mut self, element: &ElementRc) {
-        if !reaches_layout(element) || component_allows(element, cost::SIZE_ANIMATED.name) {
+        if !reaches_layout(element) {
             return;
         }
         let mut animated = Vec::new();
@@ -583,14 +619,40 @@ impl<'a> Linter<'a> {
                 }
             }
         }
+        let declaration = if animated.is_empty() {
+            None
+        } else {
+            self.component_declaration(element)
+        };
         for (name, at) in animated {
-            self.report(
+            self.report_declared(
                 &at,
+                declaration,
                 cost::SIZE_ANIMATED.name,
                 format!("animating `{name}` runs the layout again every frame"),
                 Some("animate `x`, `y`, `opacity` or a scale instead".to_owned()),
             );
         }
+    }
+
+    /// The `component` keyword of the declaration `element` is written in: a comment there
+    /// silences a rule for everything inside the component.
+    fn component_declaration(&mut self, element: &ElementRc) -> Option<At> {
+        let borrowed = element.borrow();
+        let debug = borrowed.debug.first()?;
+        let mut node = Some((*debug.node).clone());
+        while let Some(each) = node {
+            if each.kind() == SyntaxKind::Component {
+                // the keyword's line: the node's own start may include the comments before it
+                let start = each.child_token(SyntaxKind::Identifier).map_or_else(
+                    || each.text_range().start(),
+                    |keyword| keyword.text_range().start(),
+                );
+                return self.places.at_offset(&each.source_file, usize::from(start));
+            }
+            node = each.parent();
+        }
+        None
     }
 
     /// A binding of `transform-rotation` or `transform-scale`, which the software renderer
@@ -2001,50 +2063,22 @@ fn is_false(expression: &Expression) -> bool {
     }
 }
 
-/// Whether a comment on the declaration of the component `element` is written in (the line of
-/// `component` or the line before) allows `rule` for everything inside it.
-fn component_allows(element: &ElementRc, rule: &str) -> bool {
-    let borrowed = element.borrow();
-    let Some(debug) = borrowed.debug.first() else {
+/// Whether a comment on the line of `at` or the line before allows `rule`.
+fn allowed(files: &Files, at: At, rule: &str) -> bool {
+    let Some(file) = files.files.get(at.file) else {
         return false;
     };
-    let mut node = Some((*debug.node).clone());
-    while let Some(each) = node {
-        if each.kind() == SyntaxKind::Component {
-            let Some(path) = each.source_file.path().as_native_path() else {
-                return false;
-            };
-            // the keyword's line: the node's own start may include the comments before it
-            let start = each.child_token(SyntaxKind::Identifier).map_or_else(
-                || each.text_range().start(),
-                |keyword| keyword.text_range().start(),
-            );
-            let (line, _) = each
-                .source_file
-                .line_column(usize::from(start), ByteFormat::Utf8);
-            return allowed_at(path, line, rule);
-        }
-        node = each.parent();
-    }
-    false
-}
-
-/// Whether a comment on the finding's line or the line before allows its rule.
-fn allowed(lint: &Diagnostic) -> bool {
-    let (Some(Span { path, place }), Some(code)) = (&lint.primary, lint.code) else {
-        return false;
-    };
-    allowed_at(path, place.map_or(0, |place| place.line), code)
-}
-
-/// Whether a comment on `line` of the file at `path` or the line before allows `rule`.
-fn allowed_at(path: &Path, line: usize, rule: &str) -> bool {
-    let Ok(source) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let lines: Vec<&str> = source.lines().collect();
-    let this = line.checked_sub(1).and_then(|line| lines.get(line));
-    let before = line.checked_sub(2).and_then(|line| lines.get(line));
+    let lines: Vec<&str> = file.text.lines().collect();
+    let this = at
+        .place
+        .line
+        .checked_sub(1)
+        .and_then(|line| lines.get(line));
+    let before = at
+        .place
+        .line
+        .checked_sub(2)
+        .and_then(|line| lines.get(line));
     [before, this]
         .into_iter()
         .flatten()
