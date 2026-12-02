@@ -129,6 +129,10 @@ export global Sample {
     ///
     /// A command.
     callback open(id: string);
+    /// Pokes at a point of the calling window.
+    ///
+    /// A command.
+    callback poke(x: length, y: length);
     /// `load`, read at least every `interval` while the window counts, and the same value as the
     /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
     /// nothing; one under 100 ms reads every 100 ms.

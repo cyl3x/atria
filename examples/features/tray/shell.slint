@@ -100,14 +100,14 @@ export component TrayPanel inherits LayerWindow {
                     HorizontalLayout {
                         spacing: 6pt;
                         alignment: start;
-                        Action { text: "activate"; clicked => { Tray.activate(item.id, 0, 0); } }
-                        Action { text: "middle"; clicked => { Tray.secondary-activate(item.id, 0, 0); } }
+                        Action { text: "activate"; clicked => { Tray.activate(item.id, 0px, 0px); } }
+                        Action { text: "middle"; clicked => { Tray.secondary-activate(item.id, 0px, 0px); } }
                         Action { text: "scroll"; clicked => { Tray.scroll(item.id, 1, Orientation.vertical); } }
                         if item.menu-offered: Action {
                             text: root.menu-item == item.id ? "close menu" : "menu";
                             clicked => { root.menu-item = root.menu-item == item.id ? "" : item.id; }
                         }
-                        if !item.menu-offered: Action { text: "context menu"; clicked => { Tray.context-menu(item.id, 0, 0); } }
+                        if !item.menu-offered: Action { text: "context menu"; clicked => { Tray.context-menu(item.id, 0px, 0px); } }
                     }
                     if root.menu-item == item.id: VerticalLayout {
                         for entry in Tray.menu(item.id).entries: HorizontalLayout {

@@ -34,8 +34,8 @@ use crate::navigation::Navigator;
 use crate::services::{References, Services, Use, lists};
 use crate::shared::Shared;
 use crate::{heap, stats};
-pub(crate) use placement::decoded;
 use placement::{CLOSE_RESPONSES, POINTER_INPUTS, Pointer, read_placement};
+pub(crate) use placement::{decoded, layout_origin};
 use settings::{SettingProperty, settings_of};
 pub(crate) use settings::{from_toml, same_name};
 

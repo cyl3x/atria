@@ -860,6 +860,8 @@ pub struct ActionDef {
     pub arguments: Vec<Argument>,
     /// Whether the window asks for an activation token first ([`Callback::ACTIVATES`]).
     pub activates: bool,
+    /// Whether its `x` and `y` are a point in the calling window ([`Callback::WINDOW_POINT`]).
+    pub window_point: bool,
     /// What it does: it sets a value, or does something once.
     pub kind: ActionKind,
     /// The positions among its arguments of the fields that name its target.
@@ -897,6 +899,7 @@ fn action_def<A: Callback>(declarations: &mut Declarations) -> ActionDef {
         doc: A::DOC,
         arguments,
         activates: A::ACTIVATES,
+        window_point: A::WINDOW_POINT,
         kind: A::KIND,
         target: A::TARGET,
         attempt: A::ATTEMPT,

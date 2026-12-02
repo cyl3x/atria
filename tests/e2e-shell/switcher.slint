@@ -18,16 +18,16 @@ component Miniature inherits Rectangle {
     in property <CompositorWorkspace> workspace;
     in property <CompositorWindow> window;
     width: 120pt;
-    height: self.width * workspace.height / max(workspace.width, 1);
+    height: self.width * workspace.height / max(workspace.width, 1px);
     background: Theme.background;
     border-radius: 3pt;
     clip: true;
     for other in Compositor.windows-of(workspace.id): Rectangle {
         visible: other.visible;
-        x: other.x / max(workspace.width, 1) * parent.width;
-        y: other.y / max(workspace.height, 1) * parent.height;
-        width: other.width / max(workspace.width, 1) * parent.width;
-        height: other.height / max(workspace.height, 1) * parent.height;
+        x: other.x / max(workspace.width, 1px) * parent.width;
+        y: other.y / max(workspace.height, 1px) * parent.height;
+        width: other.width / max(workspace.width, 1px) * parent.width;
+        height: other.height / max(workspace.height, 1px) * parent.height;
         z: other.z;
         border-width: 1px;
         border-color: Theme.background;

@@ -317,7 +317,7 @@ export component DockCover inherits Logic {
             spacing: 0;
             for window in Compositor.windows-of(workspace.id): Rectangle {
                 width: workspace.visible && window.visible
-                    && (window.y + window.height) * 1px > workspace.height * 1px - Theme.dock-zone ? 1px : 0px;
+                    && window.y + window.height > workspace.height - Theme.dock-zone ? 1px : 0px;
             }
         }
     }

@@ -13,7 +13,7 @@ use atria_core::runtime::ServicesThread;
 use atria_framework::{ShellWindow as _, WindowId};
 use atria_ipc::Selector;
 use i_slint_core::properties::ChangeTracker;
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 use slint_interpreter::{ComponentDefinition, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -1447,6 +1447,72 @@ fn an_action_sent_after_one_that_activates_waits_for_its_token() {
     drop(token);
     rig.pump_until("the second rescan", |rig| rig.calls("rescan") == 2);
     assert_eq!(rig.backend.opened().last(), Some(&("c".to_owned(), None)));
+}
+
+const POKER: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample } from "@atria/sample.slint";
+    export component Poker inherits LayerWindow {
+        anchors: { right: true, bottom: true };
+        margins: { right: 10px, bottom: 20px };
+        public function poke(x: length, y: length) { Sample.poke(x, y); }
+    }
+"#;
+
+const WALKER: &str = r#"
+    import { NormalWindow } from "@atria/lib.slint";
+    import { Sample } from "@atria/sample.slint";
+    export component Walker inherits NormalWindow {
+        public function poke(x: length, y: length) { Sample.poke(x, y); }
+    }
+"#;
+
+/// The point a window at scale 2, 200 by 100 logical pixels, on the second of two outputs side by
+/// side (1920 by 1080, the second 40 lower) pokes at 5, 6, as the service gets it.
+fn poked_from(source: &str, component: &str) -> (f64, f64) {
+    let mut rig = Rig::new();
+    let window = build(&rig.load(source), component);
+    rig.pump_until("the sample available", Rig::sample_available);
+    window
+        .instance()
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    window
+        .instance()
+        .window()
+        .set_size(slint::PhysicalSize::new(400, 200));
+    for (property, pixels) in [
+        ("x", 1920.0),
+        ("y", 40.0),
+        ("width", 1920.0),
+        ("height", 1080.0),
+    ] {
+        window
+            .instance()
+            .set_global_property("Screen", property, Value::Number(pixels))
+            .unwrap();
+    }
+    window
+        .instance()
+        .invoke("poke", &[Value::Number(5.0), Value::Number(6.0)])
+        .unwrap();
+    rig.pump_until("the poke", |rig| !rig.backend.poked().is_empty());
+    rig.backend.poked()[0]
+}
+
+#[test]
+fn a_layer_windows_point_reaches_the_service_as_a_point_of_the_layout() {
+    // its top left: the output's right edge less the margin and the width, the bottom less the
+    // margin and the height, in logical pixels whatever the scale
+    assert_eq!(
+        poked_from(POKER, "Poker"),
+        (1920.0 + 1710.0 + 5.0, 40.0 + 960.0 + 6.0)
+    );
+}
+
+#[test]
+fn another_windows_point_is_counted_from_the_top_left_of_its_output() {
+    assert_eq!(poked_from(WALKER, "Walker"), (1920.0 + 5.0, 40.0 + 6.0));
 }
 
 const STARTING: &str = r#"

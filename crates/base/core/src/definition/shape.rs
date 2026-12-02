@@ -320,6 +320,32 @@ impl Shape for Image {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Length(pub f64);
 
+impl Length {
+    /// The nearest whole pixel; a NaN is 0 and an out-of-range length is the nearest `i32`.
+    #[must_use]
+    pub fn rounded(self) -> i32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "`as` from float saturates and maps NaN to 0"
+        )]
+        {
+            self.0.round() as i32
+        }
+    }
+}
+
+impl From<i32> for Length {
+    fn from(pixels: i32) -> Self {
+        Self(f64::from(pixels))
+    }
+}
+
+impl From<u32> for Length {
+    fn from(pixels: u32) -> Self {
+        Self(f64::from(pixels))
+    }
+}
+
 impl Shape for Length {
     fn slint_type() -> Cow<'static, str> {
         Cow::Borrowed("length")
@@ -332,7 +358,10 @@ impl Shape for Length {
     }
 
     fn from_value(value: &Value) -> Option<Self> {
-        value.as_number().map(Self)
+        value
+            .as_number()
+            .filter(|number| number.is_finite())
+            .map(Self)
     }
 }
 
@@ -480,6 +509,20 @@ mod tests {
         assert_eq!(f32::from_value(&Value::Number(1.5)), Some(1.5));
         assert_eq!(Length::from_value(&Value::Number(3.0)), Some(Length(3.0)));
         assert_eq!(u32::slint_field("any"), None);
+    }
+
+    #[test]
+    fn a_length_rounds_to_whole_pixels_without_failing() {
+        assert_eq!(Length::from(-7_i32), Length(-7.0));
+        assert_eq!(Length::from(7_u32), Length(7.0));
+        assert_eq!(Length(2.5).rounded(), 3);
+        assert_eq!(Length(-2.4).rounded(), -2);
+        assert_eq!(Length(f64::NAN).rounded(), 0);
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Length::from_value(&Value::Number(number)), None);
+        }
+        assert_eq!(Length(1e20).rounded(), i32::MAX);
+        assert_eq!(Length(f64::NEG_INFINITY).rounded(), i32::MIN);
     }
 
     #[test]

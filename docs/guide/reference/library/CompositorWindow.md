@@ -25,10 +25,10 @@ import { CompositorWindow } from "@atria/compositor.slint";
 | `fullscreen` | `bool` | Whether it is fullscreen itself; always false on niri, which doesn't say. |
 | `minimized` | `bool` | Whether it is minimized; always false where the compositor has no minimize (sway, Hyprland and niri). |
 | `group` | `string` | Its tab group: the windows of one tabbed or stacked container share it, so the box of the front tab can stand for them. A window outside one has a group of its own. |
-| `x` | `int` | The left edge of its box in logical pixels, relative to its workspace's origin. Floating and fullscreen windows can reach beyond the workspace's rectangle. |
-| `y` | `int` | The top edge of its box, as `x`. |
-| `width` | `int` | The width of its box in logical pixels. |
-| `height` | `int` | The height of its box in logical pixels. |
+| `x` | `length` | The left edge of its box in logical pixels, relative to its workspace's origin. Floating and fullscreen windows can reach beyond the workspace's rectangle. |
+| `y` | `length` | The top edge of its box, as `x`. |
+| `width` | `length` | The width of its box in logical pixels. |
+| `height` | `length` | The height of its box in logical pixels. |
 | `visible` | `bool` | Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked container, not hidden by a fullscreen window. |
 | `z` | `int` | Its place in its workspace's stacking order, 0 at the bottom: the tiled windows in tree order, then the floating ones as the compositor stacks them. A Slint `z:` takes it. |
 | `own` | `bool` | Whether it is one of the shell's own windows, a `NormalWindow` of the config: the window's process is the shell's, which a client can't claim. A switcher or a dock leaves such windows out with `Lists.equals("own", "false")`. Always false from the protocols, which know no process. |

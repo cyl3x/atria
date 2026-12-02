@@ -110,6 +110,8 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
 ///   required for a `Secret` field;
 /// - `activates`: the window asks for an xdg-activation token first, which the field marked
 ///   `#[action(token)]`, an `Option<String>`, holds;
+/// - `window_point`: the `length` fields `x` and `y` are a point in the calling window, which the
+///   runtime turns into the compositor's layout coordinates;
 /// - `attempt`: the global gets `<name>-attempt(target)`; with `target = <field>`,
 ///   `target = (<fields>)` or `target = none`, which a setter and an action with an attempt say;
 /// - `reports = <Action>` (a `command` only): the action has no attempt of its own and reports

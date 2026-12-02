@@ -53,6 +53,7 @@ use slint::ComponentHandle as _;
 use slint_interpreter::{ComponentDefinition, ComponentInstance};
 use tracing::{debug, error, info, warn};
 
+use crate::bridge::layout_origin;
 use crate::commands::{Command, Commands};
 use crate::registry::Registry;
 pub(crate) use demand::{Held, Read, Use};
@@ -1135,6 +1136,12 @@ impl Services {
                 return slint_interpreter::Value::Void;
             };
             let services = Services(inner);
+            if let Some(action) = global_of(&definition, global_at).and_then(|g| g.actions.get(at))
+                && action.window_point
+                && let Some(instance) = window.upgrade()
+            {
+                into_layout(action, &mut values, layout_origin(&instance));
+            }
             services.act(
                 &Called {
                     definition: &definition,
@@ -2303,6 +2310,20 @@ fn function_attempt_handler(
             _ => slint_interpreter::Value::Void,
         }
     })
+}
+
+/// Moves the point `x`, `y` of a [`WINDOW_POINT`](atria_core::definition::Callback::WINDOW_POINT)
+/// action's arguments from the window's coordinates by `origin`, the window's place in the layout.
+fn into_layout(action: &ActionDef, values: &mut [Value], origin: (f64, f64)) {
+    for (name, by) in [("x", origin.0), ("y", origin.1)] {
+        let at = action
+            .arguments
+            .iter()
+            .position(|argument| argument.name == name);
+        if let Some(Value::Number(pixels)) = at.and_then(|at| values.get_mut(at)) {
+            *pixels += by;
+        }
+    }
 }
 
 /// A call of an action's callback from a window.

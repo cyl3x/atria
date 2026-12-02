@@ -78,7 +78,7 @@ export component Windows inherits LayerWindow {
                 }
                 // filtered and sorted: the windows of the focused workspace, the widest first
                 for index in Lists.sort-compositor-window(Compositor.windows, [Lists.equals("workspace-id", root.focused-workspace >= 0 ? Compositor.workspaces[root.focused-workspace].id : "")], "width", true): Text {
-                    text: Compositor.windows[index].width + " px: " + Compositor.windows[index].title;
+                    text: Compositor.windows[index].width / 1px + " px: " + Compositor.windows[index].title;
                     accessible-role: text;
                     accessible-label: "window " + Compositor.windows[index].id;
                     color: Palette.foreground.transparentize(0.4);

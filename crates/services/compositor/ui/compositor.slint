@@ -47,13 +47,13 @@ export struct CompositorWindow {
     group: string,
     /// The left edge of its box in logical pixels, relative to its workspace's origin. Floating and
     /// fullscreen windows can reach beyond the workspace's rectangle.
-    x: int,
+    x: length,
     /// The top edge of its box, as `x`.
-    y: int,
+    y: length,
     /// The width of its box in logical pixels.
-    width: int,
+    width: length,
     /// The height of its box in logical pixels.
-    height: int,
+    height: length,
     /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
     /// container, not hidden by a fullscreen window.
     visible: bool,
@@ -92,14 +92,14 @@ export struct CompositorWorkspace {
     urgent: bool,
     /// The left edge of its area in logical pixels, relative to its output's top left: a window's
     /// `x` adds to it to give the window's place on the output.
-    x: int,
+    x: length,
     /// The top edge of its area, as `x`.
-    y: int,
+    y: length,
     /// The width of its area in logical pixels, without the space bars take: the scale of its
     /// windows' boxes. On niri and from the protocols, the whole output.
-    width: int,
+    width: length,
     /// The height of its area in logical pixels.
-    height: int,
+    height: length,
 }
 
 /// A keyboard layout.

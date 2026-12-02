@@ -27,13 +27,13 @@ component Miniature {
     in property <bool> selected;
 
     property <[CompositorWindow]> windows: Compositor.windows-of(root.workspace.id);
-    property <float> scale: min((root.width - 16px) / 1px / max(root.workspace.width, 1), (root.height - 16px) / 1px / max(root.workspace.height, 1));
+    property <float> scale: min((root.width - 16px) / max(root.workspace.width, 1px), (root.height - 16px) / max(root.workspace.height, 1px));
 
     Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
-        width: max(root.workspace.width, 1) * root.scale * 1px;
-        height: max(root.workspace.height, 1) * root.scale * 1px;
+        width: max(root.workspace.width, 1px) * root.scale;
+        height: max(root.workspace.height, 1px) * root.scale;
         background: Theme.raised;
         border-radius: Theme.radius;
         border-width: 1px;
@@ -42,11 +42,11 @@ component Miniature {
         for other in root.windows: Rectangle {
             visible: other.visible;
             // floating and fullscreen windows may reach beyond the workspace: moved inside
-            property <float> across: clamp(other.width / max(root.workspace.width, 1), 0, 1);
-            property <float> down: clamp(other.height / max(root.workspace.height, 1), 0, 1);
+            property <float> across: clamp(other.width / max(root.workspace.width, 1px), 0, 1);
+            property <float> down: clamp(other.height / max(root.workspace.height, 1px), 0, 1);
             property <bool> target: other.id == root.window.id || other.group == root.window.group;
-            x: 2px + clamp(other.x / max(root.workspace.width, 1), 0, 1 - self.across) * (parent.width - 4px);
-            y: 2px + clamp(other.y / max(root.workspace.height, 1), 0, 1 - self.down) * (parent.height - 4px);
+            x: 2px + clamp(other.x / max(root.workspace.width, 1px), 0, 1 - self.across) * (parent.width - 4px);
+            y: 2px + clamp(other.y / max(root.workspace.height, 1px), 0, 1 - self.down) * (parent.height - 4px);
             width: max(3px, self.across * (parent.width - 4px) - 1px);
             height: max(3px, self.down * (parent.height - 4px) - 1px);
             z: other.z;

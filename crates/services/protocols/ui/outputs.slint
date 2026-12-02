@@ -68,13 +68,13 @@ export struct Output {
     /// The `id` of the mode in use.
     current-mode-id: string,
     /// The left edge in the compositor's logical pixel space.
-    x: int,
+    x: length,
     /// The top edge in logical pixels.
-    y: int,
+    y: length,
     /// Width in logical pixels (after scale and rotation).
-    width: int,
+    width: length,
     /// Height in logical pixels.
-    height: int,
+    height: length,
     /// Physical pixels per logical pixel, such as 1.5.
     scale: float,
     /// How the output is rotated and flipped.
@@ -184,7 +184,7 @@ export global Outputs {
     /// pixels.
     ///
     /// A setter on `output-id`.
-    callback set-position(output-id: string, x: int, y: int);
+    callback set-position(output-id: string, x: length, y: length);
     /// Stages adaptive sync of the output `output-id` on or off.
     ///
     /// A setter on `output-id`.

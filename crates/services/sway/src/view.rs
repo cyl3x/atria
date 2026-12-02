@@ -2,7 +2,7 @@
 //! service publishes for both of its globals, and the projection from sway's replies.
 
 use atria_compositor::{CompositorState, CompositorView};
-use atria_core::definition::{Action, Project, Shape, View};
+use atria_core::definition::{Action, Length, Project, Shape, View};
 
 use crate::state::{Scratchpad, Snapshot, Window};
 
@@ -40,13 +40,13 @@ pub struct SwayWindow {
     pub group: i64,
     /// The left edge of its box in logical pixels, relative to its workspace's origin; 0 while it
     /// is hidden in the scratchpad.
-    pub x: i32,
+    pub x: Length,
     /// The top edge of its box, as `x`.
-    pub y: i32,
+    pub y: Length,
     /// The width of its box in logical pixels.
-    pub width: i32,
+    pub width: Length,
     /// The height of its box in logical pixels.
-    pub height: i32,
+    pub height: Length,
     /// Whether it is drawn on its workspace: not behind the front tab of a tabbed or stacked
     /// container, not hidden by a fullscreen window, and not in the scratchpad.
     pub visible: bool,
@@ -149,10 +149,10 @@ fn window_row(window: &Window) -> SwayWindow {
         floating: window.floating,
         fullscreen: window.fullscreen,
         group: window.group.0,
-        x: window.x,
-        y: window.y,
-        width: window.width,
-        height: window.height,
+        x: window.x.into(),
+        y: window.y.into(),
+        width: window.width.into(),
+        height: window.height.into(),
         visible: window.visible,
         z: window.z,
         scratchpad: window.scratchpad,

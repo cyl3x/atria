@@ -139,6 +139,21 @@ shown-while: Network.has-secret-request;
 text: Network.secret-request.connection.name;
 ```
 
+### Logical pixels are `length`, and `Tray` takes the window's coordinates
+
+`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
+
+| Before | After |
+|---|---|
+| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
+| `width: output.width * 1px;` | `width: output.width;` |
+| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
+| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
+| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
+| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
+
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
+
 ### `AudioProfiles` became part of `Audio`
 
 `AudioProfiles` is gone, with its `audioprofiles.slint` file. The sound cards are `Audio.cards` and the switch is `Audio.set-profile(card-id, profile-id)`; the struct `AudioProfileCard` is `AudioCard`, and `AudioProfile` and its fields are unchanged. `AudioProfiles.available` and `availability` are `Audio`'s. The `Lists` callbacks of the card struct are `count-audio-card`, `filter-audio-card` and the like. Cards are still followed only while a window reads `Audio.cards`.

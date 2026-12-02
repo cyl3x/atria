@@ -5,7 +5,8 @@
 use std::borrow::Cow;
 
 use atria_core::definition::{
-    Action, Activity, Context, Event, FunctionOver, Project, PropertyId, Query, Shape, Value, View,
+    Action, Activity, Context, Event, FunctionOver, Length, Project, PropertyId, Query, Shape,
+    Value, View,
 };
 use atria_core::{Cached, Image as ShownImage, ImageAnswer, ImageCache};
 
@@ -242,29 +243,34 @@ impl Project<TrayState> for TrayView {
 #[activity(logic)]
 pub struct TrayWatcher;
 
-/// A primary click on an item, at a place on the screen. An item that only offers its menu
-/// (`menu-only`) isn't activated: see `tray-menu-requested`.
+/// A primary click on an item, at the item's position in the calling window, as
+/// `absolute-position` gives it.
+/// The runtime knows neither where the compositor puts a normal window nor another window's
+/// exclusive zone: a point from a normal window is off by that placement, a layer window's by the
+/// zones that move it. A call from a `PopupWindow` is also off by the popup's place in its
+/// window, since `absolute-position` stops at popups.
+/// An item that only offers its menu (`menu-only`) isn't activated: see `tray-menu-requested`.
 #[derive(Debug, Action)]
-#[action(command)]
+#[action(command, window_point)]
 pub struct Activate {
     /// The item's `id`.
     pub item_id: String,
-    /// Where on the screen, horizontally.
-    pub x: i32,
-    /// Where on the screen, vertically.
-    pub y: i32,
+    /// The point's place in the window, horizontally.
+    pub x: Length,
+    /// The point's place in the window, vertically.
+    pub y: Length,
 }
 
-/// A middle click on an item.
+/// A middle click on an item, at a point of the calling window.
 #[derive(Debug, Action)]
-#[action(command)]
+#[action(command, window_point)]
 pub struct SecondaryActivate {
     /// The item's `id`.
     pub item_id: String,
-    /// Where on the screen, horizontally.
-    pub x: i32,
-    /// Where on the screen, vertically.
-    pub y: i32,
+    /// The point's place in the window, horizontally.
+    pub x: Length,
+    /// The point's place in the window, vertically.
+    pub y: Length,
 }
 
 /// Scrolling over an item, by steps, positive up or left, as `ClickArea.stepped` counts them.
@@ -279,16 +285,16 @@ pub struct Scroll {
     pub orientation: Orientation,
 }
 
-/// Asks an item without a menu to show its own context menu.
+/// Asks an item without a menu to show its own context menu, at a point of the calling window.
 #[derive(Debug, Action)]
-#[action(command)]
+#[action(command, window_point)]
 pub struct ContextMenu {
     /// The item's `id`.
     pub item_id: String,
-    /// Where on the screen, horizontally.
-    pub x: i32,
-    /// Where on the screen, vertically.
-    pub y: i32,
+    /// The point's place in the window, horizontally.
+    pub x: Length,
+    /// The point's place in the window, vertically.
+    pub y: Length,
 }
 
 /// Tells the application the submenu of entry `entry-id` is about to show, so it can fill it in.
@@ -521,6 +527,19 @@ mod tests {
 
     fn global() -> atria_core::definition::GlobalDef {
         Tray::definition().globals.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn the_clicks_take_a_point_of_the_window_and_the_other_actions_do_not() {
+        let global = global();
+        let mut points: Vec<_> = global
+            .actions
+            .iter()
+            .filter(|action| action.window_point)
+            .map(|action| action.name)
+            .collect();
+        points.sort_unstable();
+        assert_eq!(points, ["activate", "context-menu", "secondary-activate"]);
     }
 
     #[test]

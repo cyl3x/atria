@@ -129,6 +129,7 @@ Every action says what it does, or it doesn't compile:
 | `attempt` (with a target) | the global gets `<action>-attempt(target)` ([attempts](#attempts)); a target is a string, a number without a fraction, a flag or an enum, never a secret |
 | `reports = Other` (with `command`) | the action has no attempt of its own: a call of it begins `Other`'s attempt, of the same global, and its target is `Other`'s, taken from the fields of the same names ([attempts](#attempts)). For `save-region` beside `save`, `answer` beside `login` |
 | `no_wait` (with `command`) | now or never: while the service is away it is refused at once (with an attempt, `failed` as `unavailable`), never queued. For a call that must not run late: one that carries a secret (required), a power action, an answer to a prompt |
+| `window_point` | the `Length` fields `x` and `y` are a point of the calling window: the runtime adds the window's place in the layout before the call is parsed. For a click at an item |
 | `activates` with `#[action(token)] token: Option<String>` | the window collects an xdg-activation token first, for an action that starts or raises an application |
 
 A secret argument is a `Secret` field (redacted `Debug`, wiped). The handler is `fn x(&mut self, a: A, ctx: &mut Ctx<Self>)`, and `ctx` may be left out. `.action(Self::x)` on a global makes it that global's callback; `surface.internal(Self::x)` makes it none's: one only the runtime, IPC (`atria msg action`) or another service sends.

@@ -427,10 +427,10 @@ export component Screenshot inherits ShellWindow {
             for window[at] in shown: tile := Rectangle {
                 property <float> grid-row: Math.floor(at / parent.columns);
                 property <float> in-row: min(parent.columns, parent.shown.length - self.grid-row * parent.columns);
-                property <float> fit: min(parent.cell-width / 1px / window.width, parent.cell-height / 1px / window.height);
+                property <float> fit: min(parent.cell-width / window.width, parent.cell-height / window.height);
                 property <bool> picked: root.picked == window.id;
-                width: window.width * self.fit * 1px;
-                height: window.height * self.fit * 1px;
+                width: window.width * self.fit;
+                height: window.height * self.fit;
                 x: (parent.width - self.in-row * parent.cell-width - (self.in-row - 1) * parent.gap) / 2 + (at - self.grid-row * parent.columns) * (parent.cell-width + parent.gap) + (parent.cell-width - self.width) / 2;
                 y: parent.top + self.grid-row * (parent.cell-height + parent.gap) + (parent.cell-height - self.height) / 2;
                 visible: window.visible;

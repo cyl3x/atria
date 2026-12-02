@@ -46,14 +46,14 @@ export component Bar inherits LayerWindow {
             TouchArea {
                 pointer-event(event) => {
                     if event.kind != PointerEventKind.down { return; }
-                    if event.button == PointerEventButton.left { Tray.activate(item.id, 0, 0); }
-                    if event.button == PointerEventButton.middle { Tray.secondary-activate(item.id, 0, 0); }
+                    if event.button == PointerEventButton.left { Tray.activate(item.id, 0px, 0px); }
+                    if event.button == PointerEventButton.middle { Tray.secondary-activate(item.id, 0px, 0px); }
                     if event.button == PointerEventButton.right {
                         if item.menu-offered {
                             root.menu-item = item.id;
                             menu.show();
                         } else {
-                            Tray.context-menu(item.id, 0, 0);
+                            Tray.context-menu(item.id, 0px, 0px);
                         }
                     }
                 }
@@ -100,7 +100,7 @@ export component Bar inherits LayerWindow {
 - To get items, place `TrayWatcher {}` in a `Logic` window, so items register whether or not the bar is shown ([logic windows](logic-without-a-window.md)).
 - To draw an icon, give `TrayIcon.name` to `Icons.icon(name, size)` and fall back to its `pixels`; for an item whose `status` is `needs-attention`, use `attention-icon`.
 - To show a tooltip, use `tooltip-title` and `tooltip-text`.
-- To react to clicks, call `Tray.activate(item-id, x, y)` (primary), `secondary-activate` (middle), `scroll(item-id, steps, orientation)` and `context-menu` for an item without a menu, with the click's position on screen.
+- To react to clicks, call `Tray.activate(item-id, x, y)` (primary), `secondary-activate` (middle), `scroll(item-id, steps, orientation)` and `context-menu` for an item without a menu, with the item's position in the calling window (`self.absolute-position.x`, `.y`); the runtime adds the window's place on its output and the output's in the layout. A point from a normal window is off by the compositor's placement of that window, and a layer window's by another window's exclusive zone: the runtime knows neither. A call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups.
 - To show an item's menu, declare `tray-menu-requested(item-id)` and open a popup that lists `Tray.menu(item-id).entries`; click one with `Tray.menu-clicked`, and call `Tray.menu-about-to-show` first for an entry with `submenu-offered`.
 
 **Traps**

@@ -21,10 +21,10 @@ import { Output } from "@atria/outputs.slint";
 | `modes` | \[[`OutputMode`](OutputMode.md)\] | The modes the output supports, in the compositor's order. A virtual output may list a single mode with a refresh of 0, or none. |
 | `has-current-mode-id` | `bool` | Whether `current-mode-id` is known: the output is on and has modes. |
 | `current-mode-id` | `string` | The `id` of the mode in use. |
-| `x` | `int` | The left edge in the compositor's logical pixel space. |
-| `y` | `int` | The top edge in logical pixels. |
-| `width` | `int` | Width in logical pixels (after scale and rotation). |
-| `height` | `int` | Height in logical pixels. |
+| `x` | `length` | The left edge in the compositor's logical pixel space. |
+| `y` | `length` | The top edge in logical pixels. |
+| `width` | `length` | Width in logical pixels (after scale and rotation). |
+| `height` | `length` | Height in logical pixels. |
 | `scale` | `float` | Physical pixels per logical pixel, such as 1.5. |
 | `transform` | [`OutputTransform`](OutputTransform.md) | How the output is rotated and flipped. |
 | `has-adaptive-sync` | `bool` | Whether `adaptive-sync` is known: the compositor says. |
