@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use atria_framework::{Costs, Placement, Position, Settings, ShellWindow, WindowRole};
+use atria_core::Place;
+use atria_framework::{Costs, Placement, Settings, ShellWindow, WindowRole};
 use atria_ipc::{ErrorCode, Handler, Refusal};
 use atria_wayland::{InputKind, KeyLocks, KeyModifiers, Output};
 use i_slint_core::properties::ChangeTracker;
@@ -206,7 +207,7 @@ impl ShellWindow for Window {
         }
     }
 
-    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Position>, String)> {
+    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Place>, String)> {
         let exported: Vec<String> = self.instance.definition().globals().collect();
         let settings_exported = exported.iter().any(|global| global == "Settings");
         let mut problems = Vec::new();
@@ -356,7 +357,7 @@ impl ShellWindow for Window {
 }
 
 /// One problem for each key under `[atria]` that the runtime doesn't read.
-fn unknown_runtime_keys(settings: &Settings) -> Vec<(Option<Position>, String)> {
+fn unknown_runtime_keys(settings: &Settings) -> Vec<(Option<Place>, String)> {
     let Some((position, keys)) = settings.unknown_runtime_keys() else {
         return Vec::new();
     };

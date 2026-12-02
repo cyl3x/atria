@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-/// How serious a finding is; only an error fails a check.
+/// How serious a finding is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     /// The config can't be used as written.
@@ -14,9 +14,9 @@ pub enum Severity {
 /// A file, and a place in it when the finding has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Span {
-    /// The file.
+    /// The file, absolute as the compiler or the caller named it.
     pub path: PathBuf,
-    /// Where in the file.
+    /// Where in the file; `None` for a finding about the whole file.
     pub place: Option<Place>,
 }
 
@@ -37,13 +37,13 @@ pub struct Place {
 /// One finding about a config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
-    /// How serious it is.
+    /// Only an error fails a check.
     pub severity: Severity,
     /// A lint's rule, as `// atria: allow(<rule>)` takes it; `None` for anything else.
     pub code: Option<&'static str>,
     /// What is wrong.
     pub message: String,
-    /// Where.
+    /// `None` for a finding about the whole config.
     pub primary: Option<Span>,
     /// The fix, when it is a line.
     pub help: Option<String>,

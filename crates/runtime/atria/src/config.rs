@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use atria_core::{Diagnostic, Place, Severity, Span};
 use atria_framework::RUNTIME_KEY;
 use atria_ipc::CompiledSize;
-use i_slint_compiler::diagnostics::{BuildDiagnostics, Spanned};
+use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, Spanned};
 use i_slint_compiler::parser::{self, SyntaxKind, syntax_nodes};
 use i_slint_compiler::project_file::{Overrides, ProjectFileData, SlintEdition};
 use i_slint_compiler::source_path::SourcePath;
@@ -58,15 +58,39 @@ pub(crate) fn error(message: String) -> Diagnostic {
     }
 }
 
+/// A warning without a place.
+pub(crate) fn warning(message: String) -> Diagnostic {
+    Diagnostic {
+        severity: Severity::Warning,
+        ..error(message)
+    }
+}
+
+/// Where `at` is in its file; `None` for a source without one. Columns count bytes.
+pub(crate) fn place(at: &impl Spanned) -> Option<Place> {
+    let file = at.source_file()?;
+    let span = at.span();
+    // TODO(check C4): an invalid span has no place; it prints as `:0:0:` today
+    if !span.is_valid() {
+        return Some(Place {
+            start: 0,
+            end: 0,
+            line: 0,
+            column: 0,
+        });
+    }
+    let (line, column) = file.line_column(span.offset, ByteFormat::Utf8);
+    Some(Place {
+        start: span.offset,
+        end: span.offset.saturating_add(span.length),
+        line,
+        column,
+    })
+}
+
+// TODO(check C4): a warning on the generated root points at `__atria_root.slint:1:1`
 fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
-    let (line, column) = diagnostic.line_column();
     let message = diagnostic.message();
-    let span = Spanned::span(diagnostic);
-    let (start, end) = if span.is_valid() {
-        (span.offset, span.offset.saturating_add(span.length))
-    } else {
-        (0, 0)
-    };
     Diagnostic {
         severity: if diagnostic.level() == DiagnosticLevel::Error {
             Severity::Error
@@ -76,12 +100,7 @@ fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
         code: None,
         primary: diagnostic.source_file().map(|path| Span {
             path: path.to_owned(),
-            place: Some(Place {
-                start,
-                end,
-                line,
-                column,
-            }),
+            place: place(diagnostic),
         }),
         // Slint says only that a name can't be overridden; a window's own properties
         // (`icon`, `title`, `background`, ...) are the usual cause
@@ -1140,6 +1159,27 @@ mod tests {
         );
         let compiled = compile(dir.path(), &library()).unwrap();
         assert!(globals_of(&compiled).contains(&"Seen".to_owned()));
+    }
+
+    #[test]
+    fn a_compile_error_spans_the_token_at_fault() {
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                      export component Panel inherits LayerWindow { colour: red; }\n";
+        let errors = compile_source(source, &library()).err().unwrap();
+        let place = errors[0].primary.as_ref().unwrap().place.unwrap();
+        assert_eq!(source.get(place.start..place.end), Some("colour"));
+    }
+
+    #[test]
+    fn an_invalid_span_is_the_start_of_the_file() {
+        use i_slint_compiler::diagnostics::{SourceFileInner, SourceLocation};
+        let file = std::sync::Arc::new(SourceFileInner::default());
+        let at = SourceLocation {
+            source_file: Some(file),
+            span: i_slint_compiler::diagnostics::Span::default(),
+        };
+        let place = place(&at).unwrap();
+        assert_eq!((place.start, place.end, place.line), (0, 0, 0));
     }
 
     #[test]

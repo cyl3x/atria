@@ -32,7 +32,7 @@ use i_slint_compiler::{
 
 use atria_core::definition::{Callable as Declared, Definition, GlobalDef, PropertyId, RateAskDef};
 use atria_core::runtime::Tables;
-use atria_core::{Diagnostic, Place, Severity, Span};
+use atria_core::{Diagnostic, Severity, Span};
 
 use crate::config::{self, Resolved};
 use crate::library::Library;
@@ -109,27 +109,15 @@ pub(crate) fn run<'a>(
         gpu,
     };
     lints.all();
-    let mut found: Vec<Diagnostic> = lints
-        .found
-        .into_iter()
-        .filter(|lint| !allowed(lint))
-        .collect();
+    let mut found = lints.found;
     found.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
     found.dedup_by(|a, b| sort_key(a) == sort_key(b));
+    found.retain(|lint| !allowed(lint));
     found
 }
 
-type SortKey<'a> = (
-    Option<&'a Path>,
-    usize,
-    usize,
-    Option<&'a str>,
-    &'a str,
-    Option<&'a str>,
-);
-
 /// The order lints print in: file, line, column, rule, message, help.
-fn sort_key(lint: &Diagnostic) -> SortKey<'_> {
+fn sort_key(lint: &Diagnostic) -> impl Ord + '_ {
     let place = lint.primary.as_ref().and_then(|span| span.place);
     (
         lint.primary.as_ref().map(|span| span.path.as_path()),
@@ -387,19 +375,13 @@ impl<'a> Linter<'a> {
         let Some(path) = file.path().as_native_path() else {
             return;
         };
-        let (line, column) = file.line_column(at.span.offset, ByteFormat::Utf8);
         self.found.push(Diagnostic {
             severity: Severity::Warning,
             code: Some(rule),
             message,
             primary: Some(Span {
                 path: path.to_owned(),
-                place: Some(Place {
-                    start: at.span.offset,
-                    end: at.span.offset.saturating_add(at.span.length),
-                    line,
-                    column,
-                }),
+                place: config::place(at),
             }),
             help,
         });
@@ -2115,6 +2097,23 @@ mod tests {
             .map(crate::check::line)
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn a_lint_spans_the_element_at_fault() {
+        let dir = fixtures().join("lint-timer-while-hidden");
+        let source = std::fs::read_to_string(dir.join("shell.slint")).unwrap();
+        let lints = all_in(&dir);
+        let timers: Vec<_> = (lints.iter())
+            .filter(|lint| lint.message.starts_with("this `Timer`"))
+            .collect();
+        assert_ne!(timers, Vec::<&Diagnostic>::new());
+        for lint in timers {
+            let place = lint.primary.as_ref().unwrap().place.unwrap();
+            // the element's span is its qualified name and the space after it
+            let text = source.get(place.start..place.end);
+            assert_eq!(text.map(str::trim_end), Some("Timer"));
+        }
     }
 
     #[test]

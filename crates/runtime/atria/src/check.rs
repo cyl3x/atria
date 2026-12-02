@@ -9,7 +9,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use atria_core::{Diagnostic, Place, Severity, Span};
-use atria_framework::{Position, Problem, Settings, ShellWindow as _};
+use atria_framework::{Problem, Settings, ShellWindow as _};
 use atria_ipc::{Config, Instances, WindowStats};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -92,26 +92,26 @@ pub(crate) fn run(registry: &Rc<Registry>, dir: &Path, numbers: Numbers) -> Chec
     }
 }
 
-/// What is wrong with the config in `dir`, one line each, and its warnings; only the errors fail
+/// What is wrong with the config in `dir`, and its warnings; only the errors fail
 /// the check. With [`Numbers::Measure`], also the numbers, once the config compiled.
 fn problems(
     registry: &Rc<Registry>,
     dir: &Path,
     numbers: Numbers,
 ) -> (Vec<Diagnostic>, Option<Measured>) {
-    let mut lines = Vec::new();
+    let mut found = Vec::new();
     let settings_path = dir.join("settings.toml");
     let settings = Settings::load(&settings_path);
     if let Err(problem) = &settings {
-        lines.push(from_problem(problem));
+        found.push(from_problem(problem));
     }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
     let compiled = match config::compile(dir, &library) {
         Ok(compiled) => compiled,
         Err(diagnostics) => {
-            lines.extend(diagnostics);
-            return (lines, None);
+            found.extend(diagnostics);
+            return (found, None);
         }
     };
     let after_compile = stats::mark();
@@ -127,10 +127,10 @@ fn problems(
         size: compiled.size,
     };
     config.add_compile_heap(&before_compile, &after_trim);
-    lines.extend(findings(registry, dir, &library, &compiled));
+    found.extend(findings(registry, dir, &library, &compiled));
     if let Err(source) = install_headless() {
-        lines.push(config::error(format!("setting up the check: {source}")));
-        return (lines, None);
+        found.push(config::error(format!("setting up the check: {source}")));
+        return (found, None);
     }
     let services = Services::inert(Rc::clone(registry), Commands::new().0);
     let context = Rc::new(Context {
@@ -152,7 +152,7 @@ fn problems(
         let window = match kind.build() {
             Ok(window) => window,
             Err(source) => {
-                lines.push(config::error(format!(
+                found.push(config::error(format!(
                     "window {}: {source}",
                     atria_framework::WindowKind::name(&kind)
                 )));
@@ -179,7 +179,7 @@ fn problems(
         }
         // the Settings global is the config's, the same in every window: one is enough
         if let Some(settings) = settings.take() {
-            lines.extend(
+            found.extend(
                 window
                     .set_settings(&settings)
                     .into_iter()
@@ -194,7 +194,7 @@ fn problems(
         }
     }
     (
-        lines,
+        found,
         (numbers == Numbers::Measure).then_some(Measured { config, windows }),
     )
 }
@@ -223,74 +223,61 @@ fn findings(
     library: &Rc<Library>,
     compiled: &config::Compiled,
 ) -> Vec<Diagnostic> {
-    let mut lines = compiled.warnings.clone();
-    lines.extend(config::unreached(dir, library));
-    lines.extend(script_problems(registry, compiled.windows.first()));
-    lines
+    let mut found = compiled.warnings.clone();
+    found.extend(config::unreached(dir, library));
+    found.extend(script_problems(registry, compiled.windows.first()));
+    found
 }
 
 fn from_problem(problem: &Problem) -> Diagnostic {
     Diagnostic {
         primary: Some(Span {
             path: problem.path.clone(),
-            place: problem.position.map(
-                |Position {
-                     line,
-                     column,
-                     start,
-                     end,
-                 }| Place {
-                    start,
-                    end,
-                    line,
-                    column,
-                },
-            ),
+            place: problem.position,
         }),
         ..config::error(problem.message.clone())
     }
 }
 
-/// `path:line:column: message`, `path: message` or the message, by what the diagnostic knows of
-/// its place.
-pub(crate) fn located(diagnostic: &Diagnostic) -> String {
-    let message = &diagnostic.message;
+/// `path:line:column: `, `path: ` or nothing, by what the diagnostic knows of its place.
+fn prefix(diagnostic: &Diagnostic) -> String {
     match &diagnostic.primary {
         Some(Span {
             path,
             place: Some(Place { line, column, .. }),
-        }) => format!("{}:{line}:{column}: {message}", path.display()),
-        Some(Span { path, place: None }) => format!("{}: {message}", path.display()),
-        None => message.clone(),
+        }) => format!("{}:{line}:{column}: ", path.display()),
+        Some(Span { path, place: None }) => format!("{}: ", path.display()),
+        None => String::new(),
     }
 }
 
-/// The text `atria check` prints for `diagnostic`: `error: ` or `warning: ` before its place and
-/// message, and a lint as `path:line:column: warning[rule]: message` with its help on a line of its
-/// own.
+/// The diagnostic's place and message.
+pub(crate) fn located(diagnostic: &Diagnostic) -> String {
+    format!("{}{}", prefix(diagnostic), diagnostic.message)
+}
+
+/// The text `atria check` prints for `diagnostic`: its severity, place and message, with the
+/// severity after the place and followed by the rule for a lint, and the lint's help on a line of
+/// its own.
 #[must_use]
 pub fn line(diagnostic: &Diagnostic) -> String {
-    if let Some(code) = diagnostic.code {
-        let place = match &diagnostic.primary {
-            Some(Span {
-                path,
-                place: Some(Place { line, column, .. }),
-            }) => format!("{}:{line}:{column}: ", path.display()),
-            Some(Span { path, place: None }) => format!("{}: ", path.display()),
-            None => String::new(),
-        };
-        let mut text = format!("{place}warning[{code}]: {}", diagnostic.message);
-        if let Some(help) = &diagnostic.help {
-            text.push_str("\n  help: ");
-            text.push_str(help);
-        }
-        return text;
-    }
     let severity = match diagnostic.severity {
         Severity::Error => "error",
         Severity::Warning => "warning",
     };
-    format!("{severity}: {}", located(diagnostic))
+    let Some(code) = diagnostic.code else {
+        return format!("{severity}: {}", located(diagnostic));
+    };
+    let mut text = format!(
+        "{}{severity}[{code}]: {}",
+        prefix(diagnostic),
+        diagnostic.message
+    );
+    if let Some(help) = &diagnostic.help {
+        text.push_str("\n  help: ");
+        text.push_str(help);
+    }
+    text
 }
 
 #[cfg(test)]

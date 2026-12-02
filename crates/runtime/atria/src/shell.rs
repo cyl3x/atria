@@ -517,8 +517,10 @@ impl Shell {
     }
 
     /// Loads the config without a display, services, or IPC, and reports what the runtime would
-    /// have logged or shown as an error, and its lints, each with its file, line and column. Installs a Slint platform that renders nothing, so it
-    /// can't run in a process that [`run`](Self::run)s.
+    /// have logged or shown as an error, then its lints: pitfalls that compile and run but cost
+    /// wakeups or behave wrongly. The lints compile the config a second time; a config that
+    /// doesn't compile has none. Installs a Slint platform that renders nothing, so it can't run
+    /// in a process that [`run`](Self::run)s.
     ///
     /// # Errors
     ///
@@ -538,9 +540,6 @@ impl Shell {
         self.checked(Numbers::Measure)
     }
 
-    /// The problems, then the lints: pitfalls that compile and run but cost wakeups or behave
-    /// wrongly. A config that doesn't compile has none. They compile the config once more to
-    /// read its object tree.
     fn checked(&self, numbers: Numbers) -> Result<Checked, Error> {
         let mut checked = check::run(&self.registry, &self.dir()?, numbers);
         checked

@@ -3,6 +3,7 @@
 //! It owns:
 //! - the [`actor`] runtime services run on;
 //! - the [`definition`] of what a service shows a config: its globals and the generated Slint text;
+//! - what a check finds in a config: [`Diagnostic`];
 //! - what a failure means: [`Recovery`], [`UnavailableReason`], [`Availability`];
 //! - the drivers periodic and external work shares: [`Aligned`], [`FileWatch`], [`Process`],
 //!   [`spawn_blocking`];

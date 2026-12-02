@@ -2,11 +2,13 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
+## Unreleased
+
+### `Shell::check` returns diagnostics, the lints included
+
+`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `atria::check::line` prints one as `atria check` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
+
 ## 0.2.0
-
-### `Shell::check` returns diagnostics, and `Shell::lint` goes
-
-`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>` that ends with the lints, which `Shell::check` runs now; `Lint` and `Shell::lint` are gone. `atria::check::line` prints one the way `atria check` does.
 
 ### Logical pixels are `length`, and `Tray` takes the window's coordinates
 

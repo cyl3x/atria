@@ -8,18 +8,14 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
-    ops::Range,
     path::{Component, Path, PathBuf},
 };
 
-use i_slint_compiler::{
-    diagnostics::ByteFormat,
-    parser::{self, SyntaxKind, syntax_nodes},
-};
+use i_slint_compiler::parser::{self, SyntaxKind, syntax_nodes};
 
 use atria_core::{Diagnostic, Place, Severity, Span};
 
-use super::{ENTRY, error, parse_file};
+use super::{ENTRY, parse_file, place, warning};
 
 /// What the root re-exports besides `shell.slint`'s exports.
 #[derive(Debug, Default)]
@@ -39,10 +35,8 @@ struct File {
 #[derive(Clone)]
 struct Declared {
     name: String,
-    line: usize,
-    column: usize,
-    /// The bytes of the declaration.
-    span: Range<usize>,
+    /// From the keyword to the name; `None` where only the name matters.
+    place: Option<Place>,
 }
 
 /// The re-exports of the globals the files of `dir` export that `shell.slint` doesn't.
@@ -139,9 +133,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
         .filter_map(|component| {
             Some(Declared {
                 name: parser::identifier_text(&component.DeclaredIdentifier())?.to_string(),
-                line: 0,
-                column: 0,
-                span: 0..0,
+                place: None,
             })
         })
         .collect();
@@ -156,9 +148,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
         {
             exported.push(Declared {
                 name: name.to_string(),
-                line: 0,
-                column: 0,
-                span: 0..0,
+                place: None,
             });
         }
         for specifier in exports.ExportSpecifier() {
@@ -173,9 +163,7 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
                 .and_then(|alias| parser::identifier_text(&alias));
             exported.push(Declared {
                 name: alias.map_or_else(|| name.to_string(), |alias| alias.to_string()),
-                line: 0,
-                column: 0,
-                span: 0..0,
+                place: None,
             });
         }
     }
@@ -183,13 +171,15 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
 }
 
 fn conflict(name: &str, declarations: &[(&File, Declared)]) -> Diagnostic {
-    let place =
-        |(file, declared): &(&File, Declared)| format!("{}:{}", file.path.display(), declared.line);
+    let place = |(file, declared): &(&File, Declared)| {
+        format!(
+            "{}:{}",
+            file.path.display(),
+            declared.place.map_or(0, |place| place.line)
+        )
+    };
     let Some((first_file, first)) = declarations.first() else {
-        return Diagnostic {
-            severity: Severity::Warning,
-            ..error(format!("the global `{name}` is declared twice"))
-        };
+        return warning(format!("the global `{name}` is declared twice"));
     };
     let others: Vec<_> = declarations.iter().skip(1).map(place).collect();
     Diagnostic {
@@ -197,12 +187,7 @@ fn conflict(name: &str, declarations: &[(&File, Declared)]) -> Diagnostic {
         code: None,
         primary: Some(Span {
             path: first_file.path.clone(),
-            place: Some(Place {
-                start: first.span.start,
-                end: first.span.end,
-                line: first.line,
-                column: first.column,
-            }),
+            place: first.place,
         }),
         help: None,
         message: format!(
@@ -337,15 +322,14 @@ fn exported_globals(document: &syntax_nodes::Document) -> Vec<Declared> {
         })
         .filter_map(|component| {
             let name = parser::identifier_text(&component.DeclaredIdentifier())?;
-            let range = component.text_range();
-            let (line, column) = component
-                .source_file
-                .line_column(usize::from(range.start()), ByteFormat::Utf8);
+            // the span ends with the name: a snippet underlines the declaration's head, not its body
+            let place = place(&component).map(|place| Place {
+                end: usize::from(component.DeclaredIdentifier().text_range().end()),
+                ..place
+            });
             Some(Declared {
                 name: name.to_string(),
-                line,
-                column,
-                span: usize::from(range.start())..usize::from(range.end()),
+                place,
             })
         })
         .collect();

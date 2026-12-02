@@ -25,7 +25,7 @@ mod surfaces;
 mod watch;
 
 pub use error::Error;
-pub use problem::{Position, Problem};
+pub use problem::Problem;
 pub use settings::{RUNTIME_KEY, RUNTIME_TABLES, Setting, Settings};
 pub use surfaces::{
     Answer, Costs, Deliver, Input, Placement, ShellWindow, Surfaces, WindowId, WindowKind,

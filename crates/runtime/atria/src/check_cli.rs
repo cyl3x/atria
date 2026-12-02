@@ -1,6 +1,6 @@
-//! `atria check`: [`atria::Shell::check`] on a config, printed. The
-//! problems and the lints go to stderr (the lints are not logged: a build that fails on logged
-//! warnings must not fail on them) and, with `--stats`, the config's numbers to stdout.
+//! `atria check`: [`atria::Shell::check`] on a config, printed. The problems and the lints go to
+//! stderr (the lints are not logged: a build that fails on logged warnings must not fail on them)
+//! and, with `--stats`, the config's numbers to stdout.
 //!
 //! Exit codes, as `atria msg`'s: see [`EXIT_CODES`].
 
@@ -57,11 +57,12 @@ pub(crate) fn run(
         Ok(found) => found,
         Err(line) => return report(&[line], USAGE),
     };
-    let lints = checked
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code.is_some());
-    let code = if checked.failed() || (deny_warnings && lints) {
+    let denied = deny_warnings
+        && checked
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code.is_some());
+    let code = if checked.failed() || denied {
         PROBLEMS
     } else {
         0
