@@ -68,6 +68,7 @@ impl ServicesThread {
         let thread = std::thread::Builder::new()
             .name("services".into())
             .spawn(move || {
+                crate::wall_sleep::mark_runtime_never_paused();
                 let runtime = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     // longer than the 3 s sampling intervals: a shorter keep-alive would start a
