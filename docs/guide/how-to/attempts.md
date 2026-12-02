@@ -11,13 +11,12 @@ export component Connections inherits LayerWindow {
     VerticalLayout {
         for saved in Network.saved-connections: row := HorizontalLayout {
             property <NetworkAttempt> attempt: Network.set-active-attempt(saved.id);
-            property <bool> active: Lists.count-network-active-connection(Network.active-connections, [Lists.equals("id", saved.id), Lists.equals("state", "activated")]) > 0;
             Text {
-                text: @tr("{}: {}", saved.name, row.active ? @tr("on") : @tr("off"));
+                text: @tr("{}: {}", saved.name, saved.active ? @tr("on") : @tr("off"));
                 TouchArea {
                     accessible-role: button;
                     accessible-label: saved.name;
-                    clicked => { Network.set-active(saved.id, !row.active); }
+                    clicked => { Network.set-active(saved.id, !saved.active); }
                 }
             }
             if row.attempt.status == AttemptStatus.busy || row.attempt.status == AttemptStatus.waiting: Text { text: "…"; }
