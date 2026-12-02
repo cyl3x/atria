@@ -2406,6 +2406,22 @@ mod tests {
     }
 
     #[test]
+    fn a_component_of_the_config_named_lock_window_is_not_the_library_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("shell.slint"),
+            "import { LayerWindow } from \"@atria/lib.slint\";\n\
+             component LockWindow inherits LayerWindow { background: #20202080; }\n\
+             export component Mine inherits LockWindow { }\n",
+        )
+        .unwrap();
+        assert_eq!(
+            found_in(dir.path(), "lock-transparent"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn a_shown_while_that_reads_a_watched_property_no_logic_window_reads_is_flagged() {
         assert_eq!(
             found("shown-while-reads-watched"),
