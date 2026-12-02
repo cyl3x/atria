@@ -18,11 +18,10 @@ use std::{
 };
 
 use i_slint_compiler::{
-    diagnostics::{ByteFormat, SourceLocation, Spanned},
+    diagnostics::{ByteFormat, SourceLocation},
     element_type::{ElementType, PropertyLookupMode},
     expression_tree::{Callable, Expression},
     langtype::{StructName, Type},
-    native_class::PropertyVisibility,
     object_tree::{Component, ElementRc, PropertyAnimation},
     source_path::SourcePath,
 };
@@ -43,7 +42,6 @@ use view::{At, Config, Files, Showing};
 
 use crate::config::{self, Resolved};
 use crate::library::Library;
-use crate::services::nearest;
 
 mod bindings;
 mod cost;
@@ -301,7 +299,6 @@ impl<'a> Linter<'a> {
             .collect();
         let mut every_component: Vec<Rc<Component>> = Vec::new();
         for window in &windows {
-            self.events(&window.component);
             self.rate_overridden(&window.component);
             if !window.logic {
                 self.activities_outside_logic(window);
@@ -751,124 +748,6 @@ impl<'a> Linter<'a> {
                 Some("give it `x: 0;` if it only measures; delete it otherwise".to_owned()),
             );
         }
-    }
-
-    /// A callback a window declares that is spelled almost like an event of a global (`<global>-…`,
-    /// the prefix of its events) but is none of them, or is one of them with other arguments: no
-    /// service calls it, and `atria msg call` doesn't reach the events either.
-    fn events(&mut self, window: &Rc<Component>) {
-        let events: Vec<(String, &'static str, Vec<String>)> = self
-            .globals
-            .iter()
-            .flat_map(|global| &global.events)
-            .map(|event| {
-                let arguments = event
-                    .arguments
-                    .iter()
-                    .map(|argument| format!("{}: {}", argument.name, argument.slint_type))
-                    .collect();
-                (event.callback.clone(), event.global, arguments)
-            })
-            .collect();
-        let prefixes: Vec<(String, &'static str)> = self
-            .globals
-            .iter()
-            .filter(|global| !global.events.is_empty())
-            .map(|global| (global.event_prefix(), global.name))
-            .collect();
-        let mut found = Vec::new();
-        let mut component = Rc::clone(window);
-        loop {
-            if !is_library(&component) {
-                let element = component.root_element.borrow();
-                for (name, declaration) in &element.property_declarations {
-                    let Type::Callback(signature) = &declaration.property_type else {
-                        continue;
-                    };
-                    if declaration.visibility == PropertyVisibility::Private {
-                        continue;
-                    }
-                    let Some((prefix, global)) = prefixes
-                        .iter()
-                        .find(|(prefix, _)| name.starts_with(prefix.as_str()))
-                    else {
-                        continue;
-                    };
-                    let Some(at) = declaration.node.as_ref().map(Spanned::to_source_location)
-                    else {
-                        continue;
-                    };
-                    let declared: Vec<String> =
-                        signature.args.iter().map(ToString::to_string).collect();
-                    found.push((name.to_string(), declared, at, prefix.clone(), *global));
-                }
-            }
-            let next = match &component.root_element.borrow().base_type {
-                ElementType::Component(base) => Rc::clone(base),
-                _ => break,
-            };
-            component = next;
-        }
-        for (name, declared, at, prefix, global) in found {
-            self.event_callback(&name, &declared, &at, (&prefix, global), &events);
-        }
-    }
-
-    /// The finding for the callback `name` that takes `declared`, named with `prefix`, the prefix
-    /// of `global`'s events: none when it is one of `events` and takes its arguments.
-    fn event_callback(
-        &mut self,
-        name: &str,
-        declared: &[String],
-        at: &SourceLocation,
-        (prefix, global): (&str, &str),
-        events: &[(String, &'static str, Vec<String>)],
-    ) {
-        if let Some((_, _, arguments)) = events.iter().find(|(callback, _, _)| callback == name) {
-            let types: Vec<&str> = arguments
-                .iter()
-                .filter_map(|argument| argument.split_once(": ").map(|(_, ty)| ty))
-                .collect();
-            if declared == types {
-                return;
-            }
-            self.report(
-                at,
-                events::EVENT_SIGNATURE.name,
-                format!(
-                    "`{name}` is an event of `{global}`, but takes ({}) where the event passes \
-                     ({}): the event isn't delivered to it",
-                    declared.join(", "),
-                    types.join(", ")
-                ),
-                Some(format!(
-                    "declare it as `callback {name}({});`",
-                    arguments.join(", ")
-                )),
-            );
-            return;
-        }
-        let known: Vec<&str> = events
-            .iter()
-            .filter(|(callback, _, _)| callback.starts_with(prefix))
-            .map(|(callback, _, _)| callback.as_str())
-            .collect();
-        // a name that only starts like the global's is the config's own
-        let Some(nearest) = nearest(name, &known) else {
-            return;
-        };
-        self.report(
-            at,
-            events::EVENT_UNKNOWN.name,
-            format!(
-                "`{name}` is spelled like an event of `{global}` but is none of its events, so no \
-                 service calls it"
-            ),
-            Some(format!(
-                "did you mean `{nearest}`? A callback of the config's own needs a name further \
-                 from the events of `{global}`"
-            )),
-        );
     }
 
     /// The watched or rate-driven property `expression` reads, or asks at a rate: its global, its
