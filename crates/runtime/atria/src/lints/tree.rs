@@ -826,37 +826,6 @@ pub(super) fn elements(component: &Component) -> Vec<ElementRc> {
     all
 }
 
-/// Whether `element` is a layout, or inherits one.
-pub(super) fn is_layout(element: &ElementRc) -> bool {
-    match &element.borrow().base_type {
-        ElementType::Builtin(builtin) => matches!(
-            builtin.name.as_str(),
-            "HorizontalLayout" | "VerticalLayout" | "GridLayout"
-        ),
-        ElementType::Component(base) => is_layout(&base.root_element),
-        _ => false,
-    }
-}
-
-/// Whether `element` is a layout or holds one, in its children or in the components they are of.
-pub(super) fn holds_layout(element: &ElementRc) -> bool {
-    is_layout(element)
-        || element.borrow().children.iter().any(|child| {
-            holds_layout(child)
-                || matches!(
-                    &child.borrow().base_type,
-                    ElementType::Component(base) if elements(base).iter().any(is_layout)
-                )
-        })
-}
-
-/// Whether a change of `element`'s size reaches a layout: it sits in one, or it is or holds one.
-pub(super) fn reaches_layout(element: &ElementRc) -> bool {
-    i_slint_compiler::object_tree::find_parent_element(element)
-        .is_some_and(|parent| is_layout(&parent))
-        || holds_layout(element)
-}
-
 /// Whether `element` is inside an `if` or a `for` of its component, which decides whether it
 /// exists.
 pub(super) fn under_condition(element: &ElementRc) -> bool {
@@ -1174,21 +1143,4 @@ pub(super) fn animate_statement(
                 .any(|name| name.text().to_string().trim() == property)
         })
         .map(|statement| statement.to_source_location())
-}
-
-/// Whether the expression is the number 0, through the casts the compiler puts around it.
-pub(super) fn is_zero(expression: &Expression) -> bool {
-    match expression {
-        Expression::NumberLiteral(value, _) => *value == 0.0,
-        Expression::Cast { from, .. } => is_zero(from),
-        _ => false,
-    }
-}
-
-pub(super) fn is_false(expression: &Expression) -> bool {
-    match expression {
-        Expression::BoolLiteral(value) => !*value,
-        Expression::Cast { from, .. } => is_false(from),
-        _ => false,
-    }
 }

@@ -24,10 +24,9 @@ use atria_core::runtime::Tables;
 use atria_core::{Diagnostic, Severity, Span};
 
 use tree::{
-    Places, Reach, TimerAction, TimerUse, animate_statement, animation_is_endless,
-    duration_literal, each_binding, each_dependency_expression, each_expression, element_key,
-    element_location, elements, is_false, is_layout, is_timer, is_zero, library_global, reach,
-    reaches_layout, reference, showing, stops_itself, timer_call, timer_runs_always,
+    Places, Reach, TimerAction, TimerUse, animation_is_endless, duration_literal, each_binding,
+    each_dependency_expression, each_expression, element_key, element_location, elements, is_timer,
+    library_global, reach, reference, showing, stops_itself, timer_call, timer_runs_always,
     timer_starts_stopped, under_condition,
 };
 use view::{At, Config, Files, Showing};
@@ -177,7 +176,6 @@ pub(crate) fn run<'a>(
         resolved: &resolved,
         places: Places::new(resolved.root_path()),
         found: Vec::new(),
-        gpu,
     };
     lints.all();
     let Linter {
@@ -254,8 +252,6 @@ struct Linter<'a> {
     resolved: &'a Resolved,
     places: Places,
     found: Vec<Finding>,
-    /// The GPU renderer draws what the software one leaves out.
-    gpu: bool,
 }
 
 /// What a window shows of its own: its components, and whether it hides.
@@ -291,19 +287,6 @@ impl<'a> Linter<'a> {
                 {
                     every_component.push(Rc::clone(&each.component));
                 }
-            }
-        }
-        for component in &every_component {
-            for element in elements(component) {
-                self.animated_sizes(&element);
-                if !(self.gpu && cost::TRANSFORM_NOT_DRAWN.software_renderer) {
-                    self.undrawn_transforms(&element);
-                }
-                if !(self.gpu && cost::BACKDROP_BLUR_NOT_DRAWN.software_renderer) {
-                    self.undrawn_backdrop_blur(&element);
-                }
-                self.long_for(&element);
-                self.hidden_measure(&element);
             }
         }
         self.restarted_stopped_timers(&every_component);
@@ -401,143 +384,6 @@ impl<'a> Linter<'a> {
         }
     }
 
-    /// `animate width` and `animate height` run the layout every frame, of an element in a layout
-    /// or one that holds a layout; a plain rectangle outside any layout has none to run. The
-    /// finding sits at the `animate` statement, where the author made the choice and an allow
-    /// comment goes.
-    fn animated_sizes(&mut self, element: &ElementRc) {
-        if !reaches_layout(element) {
-            return;
-        }
-        let mut animated = Vec::new();
-        each_binding(element, |binding, name, at| {
-            if matches!(name, "width" | "height")
-                && matches!(binding.animation, Some(PropertyAnimation::Static(_)))
-            {
-                let statements = element
-                    .borrow()
-                    .debug
-                    .iter()
-                    .flat_map(|debug| debug.node.PropertyAnimation())
-                    .collect::<Vec<_>>();
-                animated.push((
-                    name.to_owned(),
-                    animate_statement(statements, name).unwrap_or_else(|| at.clone()),
-                ));
-            }
-        });
-        for transition in &element.borrow().transitions {
-            for (target, at, _) in &transition.property_animations {
-                let name = target.name();
-                if matches!(name.as_str(), "width" | "height") {
-                    let statements = transition.node.PropertyAnimation().collect();
-                    animated.push((
-                        name.to_string(),
-                        animate_statement(statements, name).unwrap_or_else(|| at.clone()),
-                    ));
-                }
-            }
-        }
-        let declaration = if animated.is_empty() {
-            None
-        } else {
-            self.places.declaration(element)
-        };
-        for (name, at) in animated {
-            self.report_declared(
-                &at,
-                declaration,
-                cost::SIZE_ANIMATED.name,
-                format!("animating `{name}` runs the layout again every frame"),
-                Some("animate `x`, `y`, `opacity` or a scale instead".to_owned()),
-            );
-        }
-    }
-
-    /// A binding of `transform-rotation` or `transform-scale`, which the software renderer
-    /// leaves out.
-    fn undrawn_transforms(&mut self, element: &ElementRc) {
-        let mut bound = Vec::new();
-        each_binding(element, |_, name, at| {
-            if matches!(
-                name,
-                "transform-rotation"
-                    | "transform-scale"
-                    | "transform-scale-x"
-                    | "transform-scale-y"
-            ) {
-                bound.push((name.to_owned(), at.clone()));
-            }
-        });
-        for (name, at) in bound {
-            self.report(
-                &at,
-                cost::TRANSFORM_NOT_DRAWN.name,
-                format!(
-                    "`{name}` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint"
-                ),
-                Some(
-                    "animate the size, the position or the opacity instead, or draw the shape with a `Path`"
-                        .to_owned(),
-                ),
-            );
-        }
-    }
-
-    /// A binding of `backdrop-blur`, which the software renderer leaves out.
-    fn undrawn_backdrop_blur(&mut self, element: &ElementRc) {
-        let mut bound = Vec::new();
-        each_binding(element, |_, name, at| {
-            if name == "backdrop-blur" {
-                bound.push(at.clone());
-            }
-        });
-        for at in bound {
-            self.report(
-                &at,
-                cost::BACKDROP_BLUR_NOT_DRAWN.name,
-                "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
-                Some(
-                    "draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant"
-                        .to_owned(),
-                ),
-            );
-        }
-    }
-
-    /// An element that is invisible for good (`opacity: 0` or `visible: false`, constant) and
-    /// has no `x` or `y`, in a parent that is no layout: the compiler merges its layout info
-    /// into the parent's, so it holds the parent at least as large as itself.
-    fn hidden_measure(&mut self, element: &ElementRc) {
-        let Some(parent) = i_slint_compiler::object_tree::find_parent_element(element) else {
-            return;
-        };
-        if is_layout(&parent) {
-            return;
-        }
-        let invisible = {
-            let element = element.borrow();
-            if element.binding("x").is_some() || element.binding("y").is_some() {
-                return;
-            }
-            let constant = |name: &str, value: fn(&Expression) -> bool| {
-                element.binding(name).is_some_and(|binding| {
-                    binding.two_way_bindings.is_empty() && value(&binding.expression)
-                })
-            };
-            constant("opacity", is_zero) || constant("visible", is_false)
-        };
-        if invisible {
-            self.report(
-                &element_location(element),
-                cost::MEASURE_WHILE_HIDDEN.name,
-                "the element holds its parent at least as large as itself although it is invisible"
-                    .to_owned(),
-                Some("give it `x: 0;` if it only measures; delete it otherwise".to_owned()),
-            );
-        }
-    }
-
     /// The watched or rate-driven property `expression` reads, or asks at a rate: its global, its
     /// name and its id.
     fn read_of(&self, expression: &Expression) -> Option<(&'a GlobalDef, String, PropertyId)> {
@@ -618,43 +464,6 @@ impl<'a> Linter<'a> {
                     "ask the same interval everywhere, or move the faster read under the `if` that needs it"
                         .to_owned(),
                 ),
-            );
-        }
-    }
-
-    /// A `for` over a list that can grow long, outside a `ListView`.
-    fn long_for(&mut self, element: &ElementRc) {
-        let model = {
-            let element = element.borrow();
-            let Some(repeated) = &element.repeated else {
-                return;
-            };
-            if repeated.is_conditional_element || repeated.is_listview.is_some() {
-                return;
-            }
-            repeated.model.clone()
-        };
-        let mut long = Vec::new();
-        model.visit_recursive(&mut |expression| {
-            if let Some(target) = reference(expression)
-                && let Some(global) = library_global(target)
-                && self.global(&global).is_some_and(|definition| {
-                    definition
-                        .properties
-                        .iter()
-                        .any(|property| property.long && property.name == target.name().as_str())
-                })
-            {
-                long.push(format!("{global}.{}", target.name()));
-            }
-        });
-        let at = element_location(element);
-        for list in long {
-            self.report(
-                &at,
-                cost::FOR_LONG.name,
-                format!("`for` builds a row for every entry of `{list}`, shown or not"),
-                Some("show it in a `ListView`, which builds only the visible rows".to_owned()),
             );
         }
     }
