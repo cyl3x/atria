@@ -4,21 +4,6 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
-### Logical pixels are `length`, and `Tray` takes the window's coordinates
-
-`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
-
-| Before | After |
-|---|---|
-| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
-| `width: output.width * 1px;` | `width: output.width;` |
-| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
-| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
-| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
-| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
-
-`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
-
 ### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
 
 `Toplevels`, `Workspaces` and their structs `Toplevel` and `Workspace` are gone, with `toplevels.slint` and `workspaces.slint`. A bar or a switcher reads `Compositor.windows` and `Compositor.workspaces`; where no IPC compositor (sway, Hyprland, niri) answers, the protocols serve `Compositor`, with `workspace-id` empty, no geometry and no keyboard layouts. The windows a screen-share chooser lists are `Capture.windows` (`CaptureWindow`: `id`, `app-id`, `title`), the windows a capture can target.
@@ -49,6 +34,20 @@ import { Compositor } from "@atria/compositor.slint";
 for window in Compositor.windows: Text { text: window.title; }
 ```
 
+### `Pad.set-grabbed` became the element `PadGrab`
+
+`Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).
+
+```slint
+// fragment: before
+changed modal => { Pad.set-grabbed(root.modal); }
+```
+
+```slint
+// fragment: after
+if root.modal: PadGrab { }
+```
+
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
 `Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
@@ -63,6 +62,53 @@ for head in Outputs.heads: Text { text: head.id; }
 for output in Outputs.outputs: Text { text: output.id; }
 ```
 
+### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
+
+The three structs, each `{ error, text }`, are one: `PamNotice`, which `Lock.notices`, the `message` of a `LockMethod`, `Greetd.notices` and `Polkit.request.notices` hold. Import it from `@atria/lib.slint`; the list functions are `Lists.filter-pam-notice` and its siblings (`count-`, `find-`, `sort-`, `distinct-`, `aggregate-`) in place of the three sets. One component can now take the notices of any of the three.
+
+```slint
+// fragment: before
+import { Lock, LockNotice } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-lock-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+```slint
+// fragment: after
+import { PamNotice } from "@atria/lib.slint";
+import { Lock } from "@atria/lock.slint";
+property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
+```
+
+### Logical pixels are `length`, and `Tray` takes the window's coordinates
+
+`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
+
+| Before | After |
+|---|---|
+| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
+| `width: output.width * 1px;` | `width: output.width;` |
+| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
+| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
+| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
+| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
+
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
+
+### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
+
+The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.
+
+```slint
+// fragment: before
+shown-while: Network.secret-requests.length > 0;
+text: Network.secret-requests[0].connection.name;
+```
+
+```slint
+// fragment: after
+shown-while: Network.has-secret-request;
+text: Network.secret-request.connection.name;
+```
 
 ### `AudioProfiles` became part of `Audio`
 

@@ -12,7 +12,7 @@
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
 import { LayerWindow, Logic } from "@atria/lib.slint";
-import { Pad, PadButton, PadDesktop, PadKey, PadKeysToShell, PadLayout, PadPointer } from "@atria/pad.slint";
+import { Pad, PadButton, PadDesktop, PadGrab, PadKey, PadKeysToShell, PadLayout, PadPointer } from "@atria/pad.slint";
 import { Palette } from "std-widgets.slint";
 
 component Action inherits Rectangle {
@@ -55,6 +55,7 @@ export component PadPanel inherits LayerWindow {
     property <bool> grabbed;
     property <bool> keys-to-shell: true;
     if root.keys-to-shell: PadKeysToShell { }
+    if root.grabbed: PadGrab { }
 
     // handlers the runtime calls
     callback pad-key-pressed(/* key */ PadKey);
@@ -118,10 +119,7 @@ export component PadPanel inherits LayerWindow {
                 Action {
                     text: "grab";
                     active: root.grabbed;
-                    clicked => {
-                        root.grabbed = !root.grabbed;
-                        Pad.set-grabbed(root.grabbed);
-                    }
+                    clicked => { root.grabbed = !root.grabbed; }
                 }
                 Action { text: "close wheel"; clicked => { Pad.close-wheel(); } }
                 Action {
