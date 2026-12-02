@@ -1143,27 +1143,6 @@ pub(super) fn animation_is_endless(animation: &ElementRc) -> bool {
         })
 }
 
-/// The assignments inside `expression`, with the property each one assigns.
-pub(super) fn collect_assignments(
-    expression: &Expression,
-    at: &SourceLocation,
-    out: &mut Vec<(NamedReference, SourceLocation)>,
-) {
-    let Expression::SelfAssignment { lhs, node, .. } = expression else {
-        return;
-    };
-    let mut target = &**lhs;
-    while let Expression::StructFieldAccess { base, .. } = target {
-        target = base;
-    }
-    if let Expression::PropertyReference(property) = target {
-        let place = node
-            .as_ref()
-            .map_or_else(|| at.clone(), Spanned::to_source_location);
-        out.push((property.clone(), place));
-    }
-}
-
 /// Whether the value can change: it reads a property, a model row or calls a function.
 pub(super) fn depends_on_properties(expression: &Expression) -> bool {
     let mut depends = false;

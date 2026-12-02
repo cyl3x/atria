@@ -13,9 +13,8 @@ use std::{collections::BTreeMap, fmt::Write as _, path::Path, rc::Rc, time::Dura
 
 use i_slint_compiler::{
     diagnostics::{ByteFormat, SourceLocation},
-    element_type::{ElementType, PropertyLookupMode},
-    expression_tree::{Callable, Expression},
-    langtype::{StructName, Type},
+    element_type::ElementType,
+    expression_tree::Expression,
     object_tree::{Component, ElementRc, PropertyAnimation},
     source_path::SourcePath,
 };
@@ -26,11 +25,10 @@ use atria_core::{Diagnostic, Severity, Span};
 
 use tree::{
     Places, Reach, TimerAction, TimerUse, animate_statement, animation_is_endless,
-    collect_assignments, condition_field, depends_on_properties, duration_literal, each_binding,
-    each_dependency_expression, each_expression, element_key, element_location, elements, is_false,
-    is_layout, is_timer, is_zero, library_global, reach, reaches_layout, reference, showing,
-    stops_itself, string_literal, timer_call, timer_runs_always, timer_starts_stopped,
-    under_condition,
+    duration_literal, each_binding, each_dependency_expression, each_expression, element_key,
+    element_location, elements, is_false, is_layout, is_timer, is_zero, library_global, reach,
+    reaches_layout, reference, showing, stops_itself, timer_call, timer_runs_always,
+    timer_starts_stopped, under_condition,
 };
 use view::{At, Config, Files, Showing};
 
@@ -297,7 +295,6 @@ impl<'a> Linter<'a> {
         }
         for component in &every_component {
             for element in elements(component) {
-                self.assignments(&element);
                 self.animated_sizes(&element);
                 if !(self.gpu && cost::TRANSFORM_NOT_DRAWN.software_renderer) {
                     self.undrawn_transforms(&element);
@@ -306,7 +303,6 @@ impl<'a> Linter<'a> {
                     self.undrawn_backdrop_blur(&element);
                 }
                 self.long_for(&element);
-                self.unknown_list_fields(&element);
                 self.hidden_measure(&element);
             }
         }
@@ -402,61 +398,6 @@ impl<'a> Linter<'a> {
                     );
                 }
             }
-        }
-    }
-
-    /// An assignment that removes a binding that depends on other properties.
-    fn assignments(&mut self, element: &ElementRc) {
-        let mut assigned = Vec::new();
-        each_expression(element, |expression, at| {
-            collect_assignments(expression, at, &mut assigned);
-        });
-        for (target, at) in assigned {
-            let owner = target.element();
-            let owner = owner.borrow();
-            let is_callback = matches!(
-                owner
-                    .lookup_property(target.name(), PropertyLookupMode::InternalName)
-                    .property_type,
-                Type::Callback(_)
-            );
-            let Some(binding) = owner.binding(target.name()) else {
-                continue;
-            };
-            if is_callback
-                || !binding.two_way_bindings.is_empty()
-                || !depends_on_properties(&binding.expression)
-            {
-                continue;
-            }
-            let bound = binding.span.as_ref().map_or_else(String::new, |span| {
-                span.source_file
-                    .as_ref()
-                    .map(|file| {
-                        format!(
-                            " at line {}",
-                            file.line_column(span.span.offset, ByteFormat::Utf8).0
-                        )
-                    })
-                    .unwrap_or_default()
-            });
-            let declaration = binding.span.as_ref().and_then(|span| self.places.at(span));
-            self.report_declared(
-                &at,
-                declaration,
-                bindings::BOUND_ASSIGNED.name,
-                format!(
-                    "assigning `{}` removes its binding{bound}, which stops it following what it \
-                     depends on",
-                    target.name()
-                ),
-                Some(
-                    "keep the changing value in a property of its own, or bind with `<=>`; a \
-                     binding meant to hold only until the first assignment is fine: silence it \
-                     with `// atria: allow(bound-assigned)` here or on the declaration"
-                        .to_owned(),
-                ),
-            );
         }
     }
 
@@ -714,68 +655,6 @@ impl<'a> Linter<'a> {
                 cost::FOR_LONG.name,
                 format!("`for` builds a row for every entry of `{list}`, shown or not"),
                 Some("show it in a `ListView`, which builds only the visible rows".to_owned()),
-            );
-        }
-    }
-
-    /// A literal field name of a `Lists` callback's conditions or `field` argument that the row
-    /// type doesn't have: it would match nothing. A name built at run time is skipped.
-    fn unknown_list_fields(&mut self, element: &ElementRc) {
-        let mut found: Vec<(SourceLocation, String, String, Vec<String>)> = Vec::new();
-        each_expression(element, |expression, binding_at| {
-            let Expression::FunctionCall {
-                function: Callable::Callback(target),
-                arguments,
-                source_location,
-            } = expression
-            else {
-                return;
-            };
-            if library_global(target).as_deref() != Some("Lists") {
-                return;
-            }
-            let Type::Callback(signature) = target.ty() else {
-                return;
-            };
-            let Some(Type::Array(row)) = signature.args.first() else {
-                return;
-            };
-            let Type::Struct(row) = &**row else {
-                return;
-            };
-            let StructName::User { name: row_name, .. } = &row.name else {
-                return;
-            };
-            let fields: Vec<String> = row.fields.keys().map(ToString::to_string).collect();
-            let mut named: Vec<String> = Vec::new();
-            for (argument, name) in arguments.iter().zip(&signature.arg_names) {
-                match name.as_str() {
-                    "field" => named.extend(string_literal(argument)),
-                    "conditions" => argument.visit_recursive(&mut |inner| {
-                        named.extend(condition_field(inner));
-                    }),
-                    _ => {}
-                }
-            }
-            for field in named {
-                if !fields.contains(&field.replace('_', "-")) {
-                    found.push((
-                        source_location
-                            .clone()
-                            .unwrap_or_else(|| binding_at.clone()),
-                        field,
-                        row_name.to_string(),
-                        fields.clone(),
-                    ));
-                }
-            }
-        });
-        for (at, field, row, fields) in found {
-            self.report(
-                &at,
-                bindings::LIST_FIELD_UNKNOWN.name,
-                format!("`{field}` is not a field of `{row}`, so this matches nothing"),
-                Some(format!("the fields are {}", fields.join(", "))),
             );
         }
     }
