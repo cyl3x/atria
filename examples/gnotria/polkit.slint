@@ -22,7 +22,7 @@ export component PolkitDialog inherits ShellWindow {
     // which a reload runs too while the request goes on
 
     // PAM's latest line that isn't a failure
-    property <string> notice: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+    property <string> notice: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
 
     // what the field holds was typed for one request: polkitd may replace it meanwhile
     property <string> request: Polkit.request.id;
@@ -33,7 +33,7 @@ export component PolkitDialog inherits ShellWindow {
 
     // polkit's helper says nothing about a refused answer: the notice is ours
     // what PAM or the agent said last is a problem: it is the notice, and a refusal has no words of its own
-    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[Polkit.request.notices.length - 1].error;
+    property <bool> problem: Polkit.request.notices.length > 0 && Polkit.request.notices[0].error;
     property <bool> refused: Polkit.request.failures > 0 && !root.problem && Polkit.request.phase != PolkitPhase.checking;
     property <bool> asking: Polkit.request.phase == PolkitPhase.prompt;
     // who is asked: root is the "Administrator", in the warning colour

@@ -115,7 +115,7 @@ export global Greetd {
     in property <string> prompt;
     /// Whether the answer to `prompt` is hidden, as a password's is.
     in property <bool> prompt-secret;
-    /// What PAM said during the login, oldest first: what a security key or a second factor asks
+    /// What PAM said during the login, newest first: what a security key or a second factor asks
     /// for, or why an account is locked. Kept when the login fails.
     in property <[PamNotice]> notices;
     /// The users to choose from, by uid: accounts with a login shell and a uid from 1000 to 60000.

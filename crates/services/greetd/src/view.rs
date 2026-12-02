@@ -92,7 +92,7 @@ pub struct GreetdView {
     pub prompt: String,
     /// Whether the answer to `prompt` is hidden, as a password's is.
     pub prompt_secret: bool,
-    /// What PAM said during the login, oldest first: what a security key or a second factor asks
+    /// What PAM said during the login, newest first: what a security key or a second factor asks
     /// for, or why an account is locked. Kept when the login fails.
     #[view(by_position)]
     pub notices: Vec<PamNotice>,
@@ -175,7 +175,7 @@ impl Project<GreetdState> for GreetdView {
             user_id: user.map_or_else(String::new, |user| user.0.clone()),
             prompt: prompt.map_or_else(String::new, |prompt| prompt.text.clone()),
             prompt_secret: prompt.is_some_and(|prompt| prompt.kind == PromptKind::Secret),
-            notices: state.notices.iter().map(shown_notice).collect(),
+            notices: state.notices.iter().rev().map(shown_notice).collect(),
             users: state
                 .users
                 .iter()
@@ -371,14 +371,15 @@ mod tests {
             view.notices,
             vec![
                 PamNotice {
-                    error: false,
-                    text: "Touch your security key".into(),
-                },
-                PamNotice {
                     error: true,
                     text: "Account locked".into(),
                 },
-            ]
+                PamNotice {
+                    error: false,
+                    text: "Touch your security key".into(),
+                },
+            ],
+            "newest first"
         );
         assert_eq!(
             view.users,

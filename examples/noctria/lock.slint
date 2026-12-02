@@ -232,9 +232,9 @@ export component Locker inherits LockWindow {
                 if Compositor.has-keyboard-layout && Compositor.keyboard-layouts.length > 1: Chip { text: Compositor.keyboard-layout.name; id: "lock-layout"; y: (parent.height - self.height) / 2; }
             }
 
-            // what PAM's modules said, such as a locked account; the last three
+            // what PAM's modules said, such as a locked account; the newest three
             for index in min(3, Lock.notices.length): Text {
-                property <PamNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
+                property <PamNotice> notice: Lock.notices[index];
                 text: self.notice.text;
                 color: self.notice.error ? Theme.error : Theme.on-surface-variant;
                 font-size: Theme.text-caption;

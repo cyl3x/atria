@@ -155,7 +155,7 @@ pub struct LockView {
     pub prompt: String,
     /// Whether the answer to `prompt` is hidden, as a password's is.
     pub prompt_secret: bool,
-    /// What the typed method's modules said during the attempt, oldest first, such as that an
+    /// What the typed method's modules said during the attempt, newest first, such as that an
     /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
     /// failure and cleared when the next attempt begins.
     #[view(by_position)]
@@ -203,7 +203,7 @@ impl Project<LockState> for LockView {
                 && state.retry_end.is_none(),
             prompt: state.prompt.label.clone(),
             prompt_secret: !state.prompt.echo,
-            notices: state.notices.iter().map(PamNotice::from).collect(),
+            notices: state.notices.iter().rev().map(PamNotice::from).collect(),
             methods: state.methods.iter().map(LockMethodView::from).collect(),
         }
     }
@@ -233,10 +233,16 @@ mod tests {
                 label: "Code: ".to_owned(),
                 echo: true,
             },
-            notices: vec![Notice {
-                kind: MessageKind::Error,
-                text: "The account is locked".to_owned(),
-            }],
+            notices: vec![
+                Notice {
+                    kind: MessageKind::Info,
+                    text: "Touch your key".to_owned(),
+                },
+                Notice {
+                    kind: MessageKind::Error,
+                    text: "The account is locked".to_owned(),
+                },
+            ],
             methods: vec![MethodStatus {
                 id: "fingerprint".to_owned(),
                 label: "Fingerprint".to_owned(),
@@ -279,10 +285,17 @@ mod tests {
             assert!(!view.prompt_secret, "a visible question");
             assert_eq!(
                 view.notices,
-                [PamNotice {
-                    error: true,
-                    text: "The account is locked".to_owned()
-                }]
+                [
+                    PamNotice {
+                        error: true,
+                        text: "The account is locked".to_owned()
+                    },
+                    PamNotice {
+                        error: false,
+                        text: "Touch your key".to_owned()
+                    },
+                ],
+                "newest first"
             );
             assert_eq!(view.methods.len(), 1);
             assert_eq!(view.methods[0].state, MethodState::Paused);

@@ -18,7 +18,7 @@ pub enum PolkitPhase {
     /// An answer was sent and PAM checks it, which takes seconds after a refusal.
     Checking,
     /// The helper ended without a verdict on an answer, for instance for a locked account:
-    /// the last of `notices` says what it reported. Only `cancel` or another identity ends the
+    /// the first of `notices` says what it reported. Only `cancel` or another identity ends the
     /// request.
     Failed,
 }
@@ -84,7 +84,7 @@ pub struct PolkitRequest {
     pub prompt: String,
     /// Whether the answer to `prompt` is hidden, as a password's is.
     pub prompt_secret: bool,
-    /// What PAM said during the request, oldest first: what a fingerprint reader or a security key
+    /// What PAM said during the request, newest first: what a fingerprint reader or a security key
     /// asks for, or what went wrong. Empty again once an answer was sent, and after another
     /// identity is picked.
     pub notices: Vec<PamNotice>,
@@ -217,6 +217,7 @@ fn request_view(request: &crate::Request) -> PolkitRequest {
         notices: request
             .notices
             .iter()
+            .rev()
             .map(|notice| PamNotice {
                 error: notice.error,
                 text: notice.text.clone(),
@@ -259,10 +260,16 @@ mod tests {
                 ],
                 identity: UserName("alice".into()),
                 phase,
-                notices: vec![Notice {
-                    error: false,
-                    text: "Place your finger".into(),
-                }],
+                notices: vec![
+                    Notice {
+                        error: true,
+                        text: "Try again".into(),
+                    },
+                    Notice {
+                        error: false,
+                        text: "Place your finger".into(),
+                    },
+                ],
                 error: "Authentication failure".into(),
                 failures: 2,
             }),
@@ -322,10 +329,17 @@ mod tests {
         assert_eq!(request.identity_id, "alice");
         assert_eq!(
             request.notices,
-            [PamNotice {
-                error: false,
-                text: "Place your finger".into(),
-            }]
+            [
+                PamNotice {
+                    error: false,
+                    text: "Place your finger".into(),
+                },
+                PamNotice {
+                    error: true,
+                    text: "Try again".into(),
+                },
+            ],
+            "newest first"
         );
         assert_eq!(request.failures, 2);
         assert_eq!(request.prompt, "");

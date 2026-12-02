@@ -170,7 +170,7 @@ export global Lock {
     in property <string> prompt;
     /// Whether the answer to `prompt` is hidden, as a password's is.
     in property <bool> prompt-secret;
-    /// What the typed method's modules said during the attempt, oldest first, such as that an
+    /// What the typed method's modules said during the attempt, newest first, such as that an
     /// account is locked for ten minutes, each one line of at most 200 characters. Kept after a
     /// failure and cleared when the next attempt begins.
     in property <[PamNotice]> notices;

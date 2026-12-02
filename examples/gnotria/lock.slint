@@ -215,9 +215,9 @@ export component Locker inherits LockWindow {
                     tint: Theme.lock-error;
                     id: "lock-status";
                 }
-                // what PAM's modules said, such as a locked account; the last three
+                // what PAM's modules said, such as a locked account; the newest three
                 for index in min(3, Lock.notices.length): Message {
-                    property <PamNotice> notice: Lock.notices[Lock.notices.length - min(3, Lock.notices.length) + index];
+                    property <PamNotice> notice: Lock.notices[index];
                     text: self.notice.text;
                     tint: self.notice.error ? Theme.lock-error : Theme.lock-dim;
                     size: Theme.font-small;
