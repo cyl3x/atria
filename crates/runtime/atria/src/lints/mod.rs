@@ -18,16 +18,12 @@ use std::{
 };
 
 use i_slint_compiler::{
-    builtin_functions::BuiltinFunction,
     diagnostics::{ByteFormat, SourceLocation, Spanned},
     element_type::{ElementType, PropertyLookupMode},
-    expression_tree::{BindingExpression, Callable, Expression},
-    expression_types::Unit,
+    expression_tree::{Callable, Expression},
     langtype::{StructName, Type},
-    namedreference::NamedReference,
     native_class::PropertyVisibility,
     object_tree::{Component, ElementRc, PropertyAnimation},
-    parser::{SyntaxKind, syntax_nodes},
     source_path::SourcePath,
 };
 
@@ -35,8 +31,15 @@ use atria_core::definition::{Callable as Declared, Definition, GlobalDef, Proper
 use atria_core::runtime::Tables;
 use atria_core::{Diagnostic, Severity, Span};
 
-use tree::Places;
-use view::{At, Files};
+use tree::{
+    Places, Reach, TimerAction, TimerUse, animate_statement, animation_is_endless,
+    collect_assignments, condition_field, depends_on_properties, duration_literal, each_binding,
+    each_dependency_expression, each_expression, each_handler, element_key, element_location,
+    elements, inherits_library, is_false, is_layout, is_library, is_logic, is_timer, is_zero,
+    library_global, reach, reaches_layout, reference, showing, stops_itself, string_literal,
+    timer_call, timer_runs_always, timer_starts_stopped, under_condition,
+};
+use view::{At, Config, Files, Showing};
 
 use crate::config::{self, Resolved};
 use crate::library::Library;
@@ -59,7 +62,41 @@ pub(crate) struct Rule {
     /// The GPU renderer draws what the software one leaves out, so `check --renderer gpu` skips
     /// the rule.
     pub(crate) software_renderer: bool,
+    pub(crate) run: fn(&Config<'_>, &mut Sink<'_>),
 }
+
+/// Where a rule reports into: the findings, named after the rule.
+pub(crate) struct Sink<'a> {
+    rule: &'static str,
+    found: &'a mut Vec<Finding>,
+}
+
+impl Sink<'_> {
+    pub(crate) fn warning(&mut self, at: Option<At>, message: String, help: String) {
+        self.warning_declared(at, None, message, help);
+    }
+
+    /// An allow at `declaration` silences it as well.
+    pub(crate) fn warning_declared(
+        &mut self,
+        at: Option<At>,
+        declaration: Option<At>,
+        message: String,
+        help: String,
+    ) {
+        self.found.push(Finding {
+            rule: self.rule,
+            at,
+            declaration,
+            message,
+            help,
+        });
+    }
+}
+
+/// The run of a rule that still reads the compiler's tree.
+// TODO(check C3): goes with the `Linter`
+pub(crate) fn pending(_: &Config<'_>, _: &mut Sink<'_>) {}
 
 /// The reference's sections.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,11 +178,12 @@ pub(crate) fn run<'a>(
     let Some(resolved) = config::resolved(dir, library) else {
         return Vec::new();
     };
+    let globals: Vec<&GlobalDef> = definitions
+        .into_iter()
+        .flat_map(|definition| &definition.globals)
+        .collect();
     let mut lints = Linter {
-        globals: definitions
-            .into_iter()
-            .flat_map(|definition| &definition.globals)
-            .collect(),
+        globals: globals.clone(),
         tables,
         resolved: &resolved,
         places: Places::new(resolved.root_path()),
@@ -153,11 +191,22 @@ pub(crate) fn run<'a>(
         gpu,
     };
     lints.all();
-    let files = lints.places.files;
-    let mut found: Vec<Diagnostic> = lints
-        .found
+    let Linter {
+        places, mut found, ..
+    } = lints;
+    let Some(config) = tree::view(&resolved, globals, tables, places) else {
+        return Vec::new();
+    };
+    for rule in RULES.iter().filter(|rule| !(gpu && rule.software_renderer)) {
+        let mut sink = Sink {
+            rule: rule.name,
+            found: &mut found,
+        };
+        (rule.run)(&config, &mut sink);
+    }
+    let mut found: Vec<Diagnostic> = found
         .into_iter()
-        .filter_map(|finding| diagnostic(&files, finding))
+        .filter_map(|finding| diagnostic(&config.files, finding))
         .collect();
     found.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
     found.dedup_by(|a, b| sort_key(a) == sort_key(b));
@@ -221,17 +270,10 @@ struct Linter<'a> {
     gpu: bool,
 }
 
-/// A component reached from a window, and whether it sits under an `if` or a `for` over a
-/// condition at some use: what it holds may not exist.
-struct Reached {
-    component: Rc<Component>,
-    conditional: bool,
-}
-
 /// What a window shows of its own: its components, and whether it hides.
 struct Window {
     component: Rc<Component>,
-    reached: Vec<Reached>,
+    reached: Vec<Reach>,
     showing: Showing,
     /// A `Logic`: it counts without a frame, and the only place for servers and agents.
     logic: bool,
@@ -257,21 +299,14 @@ impl<'a> Linter<'a> {
             .flat_map(|each| elements(&each.component))
             .filter_map(|element| self.activity_of(&element).map(|(name, _)| name.to_owned()))
             .collect();
-        let followed = self.read_by_logic(&windows);
         let mut every_component: Vec<Rc<Component>> = Vec::new();
         for window in &windows {
-            self.reveal_edge(&window.component);
-            self.lock_transparent(&window.component);
             self.events(&window.component);
             self.rate_overridden(&window.component);
-            if window.showing == Showing::Always {
-                self.shown_while_starts_shown(&window.component);
-            }
             if !window.logic {
                 self.activities_outside_logic(window);
             }
             if window.showing == Showing::Hides {
-                self.shown_while_reads_watched(&window.component, &followed);
                 self.while_hidden(&window.component, &window.reached);
             }
             for each in &window.reached {
@@ -473,7 +508,7 @@ impl<'a> Linter<'a> {
     }
 
     /// A timer or an endless animation that keeps running while the window is hidden.
-    fn while_hidden(&mut self, window: &Rc<Component>, reached: &[Reached]) {
+    fn while_hidden(&mut self, window: &Rc<Component>, reached: &[Reach]) {
         for component in reached {
             for element in elements(&component.component) {
                 if component.conditional || under_condition(&element) {
@@ -622,7 +657,7 @@ impl<'a> Linter<'a> {
         let declaration = if animated.is_empty() {
             None
         } else {
-            self.component_declaration(element)
+            self.places.declaration(element)
         };
         for (name, at) in animated {
             self.report_declared(
@@ -633,26 +668,6 @@ impl<'a> Linter<'a> {
                 Some("animate `x`, `y`, `opacity` or a scale instead".to_owned()),
             );
         }
-    }
-
-    /// The `component` keyword of the declaration `element` is written in: a comment there
-    /// silences a rule for everything inside the component.
-    fn component_declaration(&mut self, element: &ElementRc) -> Option<At> {
-        let borrowed = element.borrow();
-        let debug = borrowed.debug.first()?;
-        let mut node = Some((*debug.node).clone());
-        while let Some(each) = node {
-            if each.kind() == SyntaxKind::Component {
-                // the keyword's line: the node's own start may include the comments before it
-                let start = each.child_token(SyntaxKind::Identifier).map_or_else(
-                    || each.text_range().start(),
-                    |keyword| keyword.text_range().start(),
-                );
-                return self.places.at_offset(&each.source_file, usize::from(start));
-            }
-            node = each.parent();
-        }
-        None
     }
 
     /// A binding of `transform-rotation` or `transform-scale`, which the software renderer
@@ -735,107 +750,6 @@ impl<'a> Linter<'a> {
                 "the element holds its parent at least as large as itself although it is invisible"
                     .to_owned(),
                 Some("give it `x: 0;` if it only measures; delete it otherwise".to_owned()),
-            );
-        }
-    }
-
-    /// A `reveal-edge` on a window whose anchors give it no edge: anchored to none, to two
-    /// opposite sides only, or to a corner. Silent where `anchors` isn't a literal.
-    fn reveal_edge(&mut self, window: &Rc<Component>) {
-        let mut reveal = None;
-        let mut anchors = None;
-        let mut element = Rc::clone(&window.root_element);
-        loop {
-            let next = {
-                let borrowed = element.borrow();
-                if reveal.is_none()
-                    && let Some(binding) = borrowed.binding("reveal-edge")
-                {
-                    reveal = Some((
-                        is_zero(&binding.expression),
-                        binding
-                            .span
-                            .clone()
-                            .unwrap_or_else(|| element_location(&element)),
-                    ));
-                }
-                if anchors.is_none()
-                    && let Some(binding) = borrowed.binding("anchors")
-                {
-                    anchors = Some(literal_anchors(&binding.expression));
-                }
-                match &borrowed.base_type {
-                    ElementType::Component(base) => Rc::clone(&base.root_element),
-                    _ => break,
-                }
-            };
-            element = next;
-        }
-        let Some((false, at)) = reveal else {
-            return;
-        };
-        // not bound: every side false
-        let sides = anchors.unwrap_or(Some([false; 4]));
-        let Some([top, bottom, left, right]) = sides else {
-            return;
-        };
-        let anchor = atria_wayland::Anchor {
-            top,
-            bottom,
-            left,
-            right,
-        };
-        if anchor.edge().is_none() {
-            self.report(
-                &at,
-                windows::REVEAL_EDGE_WITHOUT_EDGE.name,
-                "`reveal-edge` does nothing: the window's anchors give it no edge".to_owned(),
-                Some(
-                    "anchor the window to one side (`bottom: true`, with `left` and `right` to stretch along it), not to none, two opposite sides only, or a corner"
-                        .to_owned(),
-                ),
-            );
-        }
-    }
-
-    /// A `LockWindow` whose `background` is a constant with alpha below 1.
-    fn lock_transparent(&mut self, window: &Rc<Component>) {
-        let mut background = None;
-        let mut is_lock = false;
-        let mut element = Rc::clone(&window.root_element);
-        loop {
-            let next = {
-                let borrowed = element.borrow();
-                if background.is_none()
-                    && let Some(binding) = borrowed.binding("background")
-                {
-                    background = Some((
-                        is_translucent(&binding.expression),
-                        binding
-                            .span
-                            .clone()
-                            .unwrap_or_else(|| element_location(&element)),
-                    ));
-                }
-                match &borrowed.base_type {
-                    ElementType::Component(base) => {
-                        is_lock |= base.id == "LockWindow" && is_library(base);
-                        Rc::clone(&base.root_element)
-                    }
-                    _ => break,
-                }
-            };
-            element = next;
-        }
-        let Some((true, at)) = background else {
-            return;
-        };
-        if is_lock {
-            self.report(
-                &at,
-                windows::LOCK_TRANSPARENT.name,
-                "this lock window's `background` is not opaque, and the compositor shows only its own colour behind a lock".to_owned(),
-                Some("use an opaque `background`; a lock window has no desktop to show through".to_owned()),
             );
         }
     }
@@ -984,56 +898,6 @@ impl<'a> Linter<'a> {
         );
     }
 
-    /// A `shown-while` bound by a window that starts shown, in its own body, through a two-way
-    /// binding, or in a base the config declares.
-    fn shown_while_starts_shown(&mut self, window: &Rc<Component>) {
-        let mut element = Rc::clone(&window.root_element);
-        loop {
-            let next = {
-                let borrowed = element.borrow();
-                if let Some(binding) = borrowed.binding("shown-while") {
-                    let at = binding
-                        .span
-                        .clone()
-                        .unwrap_or_else(|| borrowed.to_source_location());
-                    self.report(
-                        &at,
-                        windows::SHOWN_WHILE_STARTS_SHOWN.name,
-                        format!(
-                            "`shown-while` does nothing on window `{}`, which starts shown: the runtime follows it only for a window that starts hidden",
-                            window.id
-                        ),
-                        Some("add `starts-hidden: true;` to the window".to_owned()),
-                    );
-                    return;
-                }
-                match &borrowed.base_type {
-                    ElementType::Component(base) => Rc::clone(&base.root_element),
-                    _ => return,
-                }
-            };
-            element = next;
-        }
-    }
-
-    /// The watched or rate-driven properties a `Logic` window reads, which stay followed while
-    /// every other window is hidden.
-    fn read_by_logic(&self, windows: &[Window]) -> Vec<(&'a str, PropertyId)> {
-        let mut followed = Vec::new();
-        for each in windows.iter().filter(|window| window.logic) {
-            for reached in &each.reached {
-                for element in elements(&reached.component) {
-                    each_expression(&element, |expression, _| {
-                        if let Some(read) = self.read_of(expression) {
-                            followed.push((read.0.name, read.2));
-                        }
-                    });
-                }
-            }
-        }
-        followed
-    }
-
     /// The watched or rate-driven property `expression` reads, or asks at a rate: its global, its
     /// name and its id.
     fn read_of(&self, expression: &Expression) -> Option<(&'a GlobalDef, String, PropertyId)> {
@@ -1051,48 +915,6 @@ impl<'a> Linter<'a> {
                 Some(ask.property)
             })?;
         Some((global, name, id))
-    }
-
-    /// A `shown-while` of a window that starts hidden, reading a watched or rate-driven property
-    /// that no `Logic` window reads: the hidden window doesn't count, so the property is not
-    /// kept current and the condition cannot change.
-    fn shown_while_reads_watched(
-        &mut self,
-        window: &Rc<Component>,
-        followed: &[(&'a str, PropertyId)],
-    ) {
-        let (at, reads) = {
-            let element = window.root_element.borrow();
-            let Some(binding) = element.binding("shown-while") else {
-                return;
-            };
-            let at = binding
-                .span
-                .clone()
-                .unwrap_or_else(|| element.to_source_location());
-            let mut reads = Vec::new();
-            binding.expression.visit_recursive(&mut |inner| {
-                if let Some((global, name, id)) = self.read_of(inner)
-                    && !followed.contains(&(global.name, id))
-                {
-                    reads.push(format!("{}.{name}", global.name));
-                }
-            });
-            (at, reads)
-        };
-        for read in reads {
-            self.report(
-                &at,
-                windows::SHOWN_WHILE_READS_WATCHED.name,
-                format!(
-                    "`shown-while` of window `{}` reads `{read}`, which no counting window keeps current while it is hidden: the condition cannot change",
-                    window.id
-                ),
-                Some(format!(
-                    "read `{read}` in a `Logic` window, or in a window that is shown"
-                )),
-            );
-        }
     }
 
     /// A rate ask, `<property>-every(interval)`, that another read of the property in the same
@@ -1279,9 +1101,9 @@ impl<'a> Linter<'a> {
                         stops: false,
                     });
                     match call {
-                        TimerCall::Start => timer_use.starts = true,
-                        TimerCall::Stop => timer_use.stops = true,
-                        TimerCall::Restart(place) => {
+                        TimerAction::Start => timer_use.starts = true,
+                        TimerAction::Stop => timer_use.stops = true,
+                        TimerAction::Restart(place) => {
                             timer_use.restarts.push(place.unwrap_or_else(|| at.clone()));
                         }
                     }
@@ -1303,354 +1125,6 @@ impl<'a> Linter<'a> {
                 );
             }
         }
-    }
-}
-
-/// How the config uses one `Timer`: where it restarts it, and whether anything starts it.
-struct TimerUse {
-    timer: ElementRc,
-    restarts: Vec<SourceLocation>,
-    starts: bool,
-    stops: bool,
-}
-
-/// What an expression does to a timer: the timer and whether it starts, stops or restarts it.
-enum TimerCall {
-    Start,
-    Stop,
-    /// With the place of the call, when the compiler kept it.
-    Restart(Option<SourceLocation>),
-}
-
-/// The timer `expression` starts, stops, restarts or assigns `running`, and how. An assignment of
-/// anything but `false` counts as a start.
-fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerCall)> {
-    match expression {
-        Expression::FunctionCall {
-            function: Callable::Builtin(function),
-            arguments,
-            source_location,
-        } => {
-            let call = match function {
-                BuiltinFunction::StartTimer => TimerCall::Start,
-                BuiltinFunction::StopTimer => TimerCall::Stop,
-                BuiltinFunction::RestartTimer => TimerCall::Restart(source_location.clone()),
-                _ => return None,
-            };
-            match arguments.first() {
-                Some(Expression::ElementReference(timer)) => Some((timer.upgrade()?, call)),
-                _ => None,
-            }
-        }
-        Expression::SelfAssignment { lhs, rhs, .. } => {
-            let Expression::PropertyReference(target) = &**lhs else {
-                return None;
-            };
-            if target.name() != "running" || !is_timer(&target.element()) {
-                return None;
-            }
-            let call = if matches!(**rhs, Expression::BoolLiteral(false)) {
-                TimerCall::Stop
-            } else {
-                TimerCall::Start
-            };
-            Some((target.element(), call))
-        }
-        _ => None,
-    }
-}
-
-/// Where the element is written, which names it across the lowered copies Slint makes of a timer
-/// (the one its calls point to and the one its assignments point to are two elements).
-fn element_key(element: &ElementRc) -> Option<(SourcePath, usize)> {
-    let at = element.borrow().debug.first()?.node.to_source_location();
-    Some((at.source_file?.path().to_owned(), at.span.offset))
-}
-
-/// Whether the timer's `running` is the constant `false` in the config's source, or not written
-/// there and so true until stopped. The lowered timer has no bindings left to read.
-fn timer_starts_stopped(timer: &ElementRc, stops: bool) -> bool {
-    let element = timer.borrow();
-    let Some(debug) = element.debug.first() else {
-        return false;
-    };
-    let written = debug.node.Binding().find_map(|binding| {
-        (binding.child_token(SyntaxKind::Identifier)?.text() == "running")
-            .then(|| binding.BindingExpression().text().to_string())
-    });
-    if let Some(value) = written {
-        return value.trim().trim_end_matches(';').trim() == "false";
-    }
-    let two_way = debug.node.TwoWayBinding().any(|binding| {
-        binding
-            .child_token(SyntaxKind::Identifier)
-            .is_some_and(|name| name.text() == "running")
-    });
-    !two_way && stops
-}
-
-/// The components `window` reaches: itself, those its elements are of, and the globals its
-/// expressions name, each with whether some use of it sits under a condition.
-fn reach(window: &Rc<Component>) -> Vec<Reached> {
-    let mut reached: Vec<Reached> = Vec::new();
-    let mut pending = vec![(Rc::clone(window), false)];
-    while let Some((component, conditional)) = pending.pop() {
-        if reached.iter().any(|known| {
-            Rc::ptr_eq(&known.component, &component) && known.conditional == conditional
-        }) {
-            continue;
-        }
-        for element in elements(&component) {
-            let element_conditional = conditional || under_condition(&element);
-            if let ElementType::Component(base) = &element.borrow().base_type {
-                pending.push((Rc::clone(base), element_conditional));
-            }
-            each_expression(&element, |expression, _| {
-                if let Some(target) = reference(expression)
-                    && let Some(owner) = target.element().borrow().enclosing_component.upgrade()
-                    && owner.is_global()
-                {
-                    pending.push((owner, false));
-                }
-            });
-        }
-        reached.push(Reached {
-            component,
-            conditional,
-        });
-    }
-    reached
-}
-
-/// Every element of `component`, its root first, not those of the components it uses.
-fn elements(component: &Component) -> Vec<ElementRc> {
-    let mut all = Vec::new();
-    let mut pending = vec![Rc::clone(&component.root_element)];
-    while let Some(element) = pending.pop() {
-        pending.extend(element.borrow().children.iter().rev().map(Rc::clone));
-        all.push(element);
-    }
-    all
-}
-
-/// Whether `element` is a layout, or inherits one.
-fn is_layout(element: &ElementRc) -> bool {
-    match &element.borrow().base_type {
-        ElementType::Builtin(builtin) => matches!(
-            builtin.name.as_str(),
-            "HorizontalLayout" | "VerticalLayout" | "GridLayout"
-        ),
-        ElementType::Component(base) => is_layout(&base.root_element),
-        _ => false,
-    }
-}
-
-/// Whether `element` is a layout or holds one, in its children or in the components they are of.
-fn holds_layout(element: &ElementRc) -> bool {
-    is_layout(element)
-        || element.borrow().children.iter().any(|child| {
-            holds_layout(child)
-                || matches!(
-                    &child.borrow().base_type,
-                    ElementType::Component(base) if elements(base).iter().any(is_layout)
-                )
-        })
-}
-
-/// Whether a change of `element`'s size reaches a layout: it sits in one, or it is or holds one.
-fn reaches_layout(element: &ElementRc) -> bool {
-    i_slint_compiler::object_tree::find_parent_element(element)
-        .is_some_and(|parent| is_layout(&parent))
-        || holds_layout(element)
-}
-
-/// Whether `element` is inside an `if` or a `for` of its component, which decides whether it
-/// exists.
-fn under_condition(element: &ElementRc) -> bool {
-    let mut current = Some(Rc::clone(element));
-    while let Some(each) = current {
-        if each
-            .borrow()
-            .repeated
-            .as_ref()
-            .is_some_and(|repeated| repeated.is_conditional_element)
-        {
-            return true;
-        }
-        current = i_slint_compiler::object_tree::find_parent_element(&each);
-    }
-    false
-}
-
-/// Calls `visit` with each binding of `element`: the binding, its property's name, and where it
-/// stands (the element's, where the binding has no place).
-fn each_binding(
-    element: &ElementRc,
-    mut visit: impl FnMut(&BindingExpression, &str, &SourceLocation),
-) {
-    let element_at = element_location(element);
-    let element = element.borrow();
-    for (name, binding) in element.bindings_including_synthetic() {
-        let binding = binding.borrow();
-        let at = binding.span.clone().unwrap_or_else(|| element_at.clone());
-        visit(&binding, name, &at);
-    }
-}
-
-fn element_location(element: &ElementRc) -> SourceLocation {
-    element.borrow().to_source_location()
-}
-
-/// Calls `visit` with every expression of `element`, and each one inside those, with the place
-/// of the binding it is in (the element's, where there is none): its bindings, handlers and
-/// functions, the model of its `for`, its `changed` handlers and states, and, on a component's
-/// root, its `init` code.
-fn each_expression(handle: &ElementRc, mut visit: impl FnMut(&Expression, &SourceLocation)) {
-    each_expression_except_model(handle, &mut visit);
-    if let Some(repeated) = &handle.borrow().repeated {
-        repeated
-            .model
-            .visit_recursive(&mut |inner| visit(inner, &element_location(handle)));
-    }
-}
-
-/// Calls `visit` with the expressions of `element` that a property can depend on: its bindings
-/// and functions and its states, not callback handlers, `changed` handlers or `init` code, which
-/// run once and make no read the services hear of. The model of an `if` or a `for` is left out.
-fn each_dependency_expression(
-    element: &ElementRc,
-    mut visit: impl FnMut(&Expression, &SourceLocation),
-) {
-    each_binding(element, |binding, name, at| {
-        let is_handler = matches!(
-            element
-                .borrow()
-                .lookup_property(name, PropertyLookupMode::InternalName)
-                .property_type,
-            Type::Callback(_)
-        );
-        if !is_handler {
-            binding
-                .expression
-                .visit_recursive(&mut |inner| visit(inner, at));
-        }
-    });
-    let at = element_location(element);
-    for state in &element.borrow().states {
-        let conditions = state.condition.iter();
-        let changes = state
-            .property_changes
-            .iter()
-            .map(|(_, expression, _)| expression);
-        for expression in conditions.chain(changes) {
-            expression.visit_recursive(&mut |inner| visit(inner, &at));
-        }
-    }
-}
-
-/// [`each_expression`] without the model of the element's `if` or `for`, which is read where the
-/// element is, not inside it.
-fn each_expression_except_model(
-    handle: &ElementRc,
-    mut visit: impl FnMut(&Expression, &SourceLocation),
-) {
-    let element = handle;
-    let mut each = |expression: &Expression, at: &SourceLocation| {
-        expression.visit_recursive(&mut |inner| visit(inner, at));
-    };
-    each_binding(element, |binding, _, at| each(&binding.expression, at));
-    let at = element_location(element);
-    let element = element.borrow();
-    for expressions in element.change_callbacks.values() {
-        for expression in expressions.borrow().iter() {
-            each(expression, &at);
-        }
-    }
-    for state in &element.states {
-        if let Some(condition) = &state.condition {
-            each(condition, &at);
-        }
-        for (_, expression, _) in &state.property_changes {
-            each(expression, &at);
-        }
-    }
-    if let Some(component) = element.enclosing_component.upgrade()
-        && Rc::ptr_eq(&component.root_element, handle)
-    {
-        for expression in component.init_code.borrow().iter() {
-            each(expression, &at);
-        }
-    }
-}
-
-/// Calls `visit` with the code of `element` that runs once when something happens, with the place
-/// of the handler it is in (the element's, where there is none): its callback handlers, its
-/// `changed` handlers, and, on a component's root, its `init` code. A binding, a function and
-/// a state are left out.
-fn each_handler(handle: &ElementRc, visit: &mut dyn FnMut(&Expression, &SourceLocation)) {
-    let element = handle;
-    let mut handlers = Vec::new();
-    each_binding(element, |binding, name, at| {
-        let is_handler = matches!(
-            element
-                .borrow()
-                .lookup_property(name, PropertyLookupMode::InternalName)
-                .property_type,
-            Type::Callback(_)
-        );
-        if is_handler {
-            handlers.push((binding.expression.clone(), at.clone()));
-        }
-    });
-    for (expression, at) in &handlers {
-        visit(expression, at);
-    }
-    let at = element_location(element);
-    let element = element.borrow();
-    for expressions in element.change_callbacks.values() {
-        for expression in expressions.borrow().iter() {
-            visit(expression, &at);
-        }
-    }
-    if let Some(component) = element.enclosing_component.upgrade()
-        && Rc::ptr_eq(&component.root_element, handle)
-    {
-        for expression in component.init_code.borrow().iter() {
-            visit(expression, &at);
-        }
-    }
-}
-
-/// The text of a string literal, through the casts the compiler puts around it.
-fn string_literal(expression: &Expression) -> Option<String> {
-    match expression {
-        Expression::StringLiteral(text) => Some(text.to_string()),
-        Expression::Cast { from, .. } => string_literal(from),
-        _ => None,
-    }
-}
-
-/// The literal field a condition names: the first argument of `Lists.equals(…)` and its
-/// siblings, or the `field` of a `ListCondition` written out.
-fn condition_field(expression: &Expression) -> Option<String> {
-    match expression {
-        Expression::FunctionCall {
-            function: Callable::Function(target),
-            arguments,
-            ..
-        } if library_global(target).as_deref() == Some("Lists") => {
-            let Type::Function(signature) = target.ty() else {
-                return None;
-            };
-            (signature
-                .arg_names
-                .first()
-                .is_some_and(|name| name == "field"))
-            .then(|| string_literal(arguments.first()?))
-            .flatten()
-        }
-        Expression::Struct { values, .. } => string_literal(values.get("field")?),
-        _ => None,
     }
 }
 
@@ -1759,35 +1233,12 @@ impl RateWalk<'_, '_> {
     }
 }
 
-/// The value of a constant duration, through the casts the compiler puts around it.
-fn duration_literal(expression: &Expression) -> Option<Duration> {
-    match expression {
-        Expression::NumberLiteral(millis, Unit::Ms) => {
-            Duration::try_from_secs_f64(*millis / 1000.0).ok()
-        }
-        Expression::Cast { from, .. } => duration_literal(from),
-        _ => None,
-    }
-}
-
 /// `3s` or `500ms` as a config writes it, `3 s` or `500 ms` with a `gap`.
 fn compact(interval: Duration, gap: &str) -> String {
     if interval.subsec_millis() == 0 {
         format!("{}{gap}s", interval.as_secs())
     } else {
         format!("{}{gap}ms", interval.as_millis())
-    }
-}
-
-/// The property or callback an expression reads or calls.
-fn reference(expression: &Expression) -> Option<&NamedReference> {
-    match expression {
-        Expression::PropertyReference(target)
-        | Expression::FunctionCall {
-            function: Callable::Callback(target) | Callable::Function(target),
-            ..
-        } => Some(target),
-        _ => None,
     }
 }
 
@@ -1831,237 +1282,6 @@ const REPLACED: &[Replaced] = &[
         help: "use `stepped(steps)`, or a `TouchArea` to handle `scroll-event` yourself",
     },
 ];
-
-/// Whether `element`'s base chain reaches the library component `name`.
-fn inherits_library(element: &ElementRc, name: &str) -> bool {
-    let mut base = match &element.borrow().base_type {
-        ElementType::Component(base) => Rc::clone(base),
-        _ => return false,
-    };
-    loop {
-        if base.id == name && is_library(&base) {
-            return true;
-        }
-        let next = match &base.root_element.borrow().base_type {
-            ElementType::Component(next) => Rc::clone(next),
-            _ => return false,
-        };
-        base = next;
-    }
-}
-
-/// The name of the library global `target` belongs to, when it is one.
-fn library_global(target: &NamedReference) -> Option<String> {
-    let owner = target.element().borrow().enclosing_component.upgrade()?;
-    if !owner.is_global() {
-        return None;
-    }
-    let location = owner.root_element.borrow().to_source_location();
-    let file = location.source_file?;
-    (!config::is_config_file(file.path())).then(|| owner.id.to_string())
-}
-
-/// Whether a window can be hidden.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Showing {
-    /// `starts-hidden` is the constant `false`, or not set.
-    Always,
-    /// `starts-hidden` is anything else.
-    Hides,
-    /// The window has no `starts-hidden` (a lock window): it is neither always shown nor hidden.
-    Neither,
-}
-
-fn showing(window: &Rc<Component>) -> Showing {
-    let mut element = Rc::clone(&window.root_element);
-    loop {
-        let next = {
-            let borrowed = element.borrow();
-            if let Some(binding) = borrowed.binding("starts-hidden") {
-                let always = matches!(binding.expression, Expression::BoolLiteral(false));
-                return if always {
-                    Showing::Always
-                } else {
-                    Showing::Hides
-                };
-            }
-            if borrowed.property_declarations.contains_key("starts-hidden") {
-                return Showing::Always;
-            }
-            match &borrowed.base_type {
-                // a `Logic` counts as shown
-                ElementType::Component(base) if base.id == "Logic" && is_library(base) => {
-                    return Showing::Always;
-                }
-                ElementType::Component(base) => Rc::clone(&base.root_element),
-                _ => return Showing::Neither,
-            }
-        };
-        element = next;
-    }
-}
-
-/// Whether the window inherits the library's `Logic`.
-fn is_logic(window: &Rc<Component>) -> bool {
-    let mut element = Rc::clone(&window.root_element);
-    loop {
-        let next = match &element.borrow().base_type {
-            ElementType::Component(base) if base.id == "Logic" && is_library(base) => return true,
-            ElementType::Component(base) => Rc::clone(&base.root_element),
-            _ => return false,
-        };
-        element = next;
-    }
-}
-
-/// Whether the component is declared in the library, not in the config.
-fn is_library(component: &Rc<Component>) -> bool {
-    component
-        .root_element
-        .borrow()
-        .to_source_location()
-        .source_file
-        .is_some_and(|file| !config::is_config_file(file.path()))
-}
-
-/// The sides (top, bottom, left, right) an `anchors` binding sets, when it is a struct literal of
-/// literal booleans; `None` for anything else.
-fn literal_anchors(expression: &Expression) -> Option<[bool; 4]> {
-    let Expression::Struct { values, .. } = expression else {
-        return None;
-    };
-    let side = |name: &str| match values.get(name) {
-        Some(Expression::BoolLiteral(on)) => Some(*on),
-        None => Some(false),
-        Some(_) => None,
-    };
-    Some([side("top")?, side("bottom")?, side("left")?, side("right")?])
-}
-
-fn is_timer(element: &ElementRc) -> bool {
-    matches!(&element.borrow().base_type, ElementType::Builtin(builtin) if builtin.name == "Timer")
-}
-
-/// Whether the timer's `running` is true whatever happens: not bound, or bound to `true`.
-fn timer_runs_always(element: &ElementRc) -> bool {
-    element.borrow().binding("running").is_none_or(|binding| {
-        binding.two_way_bindings.is_empty()
-            && matches!(
-                binding.expression,
-                Expression::BoolLiteral(true) | Expression::Invalid
-            )
-    })
-}
-
-/// Whether the timer's `triggered` handler assigns its own `running`: a one-shot timer.
-fn stops_itself(timer: &ElementRc) -> bool {
-    let mut stops = false;
-    if let Some(triggered) = timer.borrow().binding("triggered") {
-        triggered.expression.visit_recursive(&mut |expression| {
-            if let Expression::SelfAssignment { lhs, .. } = expression
-                && let Expression::PropertyReference(target) = &**lhs
-            {
-                stops |= target.name() == "running" && Rc::ptr_eq(&target.element(), timer);
-            }
-        });
-    }
-    stops
-}
-
-/// Whether the animation's `iteration-count` is a negative literal.
-fn animation_is_endless(animation: &ElementRc) -> bool {
-    animation
-        .borrow()
-        .binding("iteration-count")
-        .is_some_and(|binding| match &binding.expression {
-            Expression::NumberLiteral(count, _) => *count < 0.0,
-            Expression::UnaryOp { sub, op: '-' } => {
-                matches!(&**sub, Expression::NumberLiteral(count, _) if *count > 0.0)
-            }
-            _ => false,
-        })
-}
-
-/// The assignments inside `expression`, with the property each one assigns.
-fn collect_assignments(
-    expression: &Expression,
-    at: &SourceLocation,
-    out: &mut Vec<(NamedReference, SourceLocation)>,
-) {
-    let Expression::SelfAssignment { lhs, node, .. } = expression else {
-        return;
-    };
-    let mut target = &**lhs;
-    while let Expression::StructFieldAccess { base, .. } = target {
-        target = base;
-    }
-    if let Expression::PropertyReference(property) = target {
-        let place = node
-            .as_ref()
-            .map_or_else(|| at.clone(), Spanned::to_source_location);
-        out.push((property.clone(), place));
-    }
-}
-
-/// Whether the value can change: it reads a property, a model row or calls a function.
-fn depends_on_properties(expression: &Expression) -> bool {
-    let mut depends = false;
-    expression.visit_recursive(&mut |each| {
-        depends |= matches!(
-            each,
-            Expression::PropertyReference(_)
-                | Expression::RepeaterModelReference { .. }
-                | Expression::RepeaterIndexReference { .. }
-                | Expression::FunctionCall {
-                    function: Callable::Callback(_) | Callable::Function(_),
-                    ..
-                }
-        );
-    });
-    depends
-}
-
-/// Where the first `animate` statement of `statements` that names `property` begins.
-fn animate_statement(
-    statements: Vec<syntax_nodes::PropertyAnimation>,
-    property: &str,
-) -> Option<SourceLocation> {
-    statements
-        .into_iter()
-        .find(|statement| {
-            statement
-                .QualifiedName()
-                .any(|name| name.text().to_string().trim() == property)
-        })
-        .map(|statement| statement.to_source_location())
-}
-
-/// Whether the expression is a constant colour with alpha below 1, through the casts the compiler
-/// puts around it (a colour literal is its ARGB number).
-fn is_translucent(expression: &Expression) -> bool {
-    match expression {
-        Expression::NumberLiteral(argb, _) => *argb < f64::from(0xff00_0000_u32),
-        Expression::Cast { from, .. } => is_translucent(from),
-        _ => false,
-    }
-}
-
-/// Whether the expression is the number 0, through the casts the compiler puts around it.
-fn is_zero(expression: &Expression) -> bool {
-    match expression {
-        Expression::NumberLiteral(value, _) => *value == 0.0,
-        Expression::Cast { from, .. } => is_zero(from),
-        _ => false,
-    }
-}
-
-fn is_false(expression: &Expression) -> bool {
-    match expression {
-        Expression::BoolLiteral(value) => !*value,
-        Expression::Cast { from, .. } => is_false(from),
-        _ => false,
-    }
-}
 
 /// Whether a comment on the line of `at` or the line before allows `rule`.
 fn allowed(files: &Files, at: At, rule: &str) -> bool {
