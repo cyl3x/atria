@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use std::fmt::Debug;
 
+use atria_compositor::{CompositorState, CompositorView};
 use atria_core::actor::{ActionType, Demand, DemandOf, SnapshotOf};
 use atria_core::definition::{AnyQuery, AttemptKey, AttemptValue, Callback, Length, Wants};
 use atria_core::runtime::Mailbox;
@@ -28,8 +29,6 @@ use atria_protocols::view::capture::{
 use atria_protocols::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use atria_protocols::view::gamma::{self, GammaLease, GammaView};
 use atria_protocols::view::outputs::{self, OutputsView};
-use atria_protocols::view::toplevels::{self, ToplevelsView};
-use atria_protocols::view::workspaces::{self, WorkspacesView};
 use atria_protocols::{
     CaptureState, CaptureTarget, ClipboardState, EntryId, GammaState, InputMethodPolicy,
     InputMethodState, OutputChange, OutputId, OutputsState, Protocols, ProtocolsConfig,
@@ -285,7 +284,10 @@ impl<T: Send + 'static> Drop for Fake<T> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Command {
     WantToplevels(bool),
+    /// `Compositor.workspaces` read, or not.
     WantWorkspaces(bool),
+    /// `Compositor.windows` read, or not.
+    WantCompositorWindows(bool),
     WantOutputs(bool),
     WantClipboard(bool),
     WantClipboardHistory(bool),
@@ -328,6 +330,15 @@ pub(crate) enum Command {
         minimized: bool,
     },
     ActivateWorkspace(WorkspaceId),
+    /// The `Compositor` actions, by the window's or the workspace's id.
+    CompositorSetFullscreen {
+        id: String,
+        fullscreen: bool,
+    },
+    CompositorMoveToWorkspace {
+        window: String,
+        workspace: String,
+    },
     SetOutput {
         id: OutputId,
         change: OutputChange,
@@ -362,6 +373,7 @@ pub(crate) enum GammaTarget {
 struct Wanting {
     toplevels: bool,
     workspaces: bool,
+    compositor_windows: bool,
     outputs: bool,
     clipboard: bool,
     history: bool,
@@ -378,8 +390,9 @@ impl Wanting {
     fn demand(&self) -> DemandOf<Protocols> {
         let mut wants = Wants::default();
         for (wanted, property) in [
-            (self.toplevels, ToplevelsView::TOPLEVELS),
-            (self.workspaces, WorkspacesView::WORKSPACES),
+            (self.toplevels, CaptureView::WINDOWS),
+            (self.workspaces, CompositorView::WORKSPACES),
+            (self.compositor_windows, CompositorView::WINDOWS),
             (self.outputs, OutputsView::OUTPUTS),
             (self.clipboard, ClipboardView::SELECTION),
             (self.still, CaptureView::STILL),
@@ -474,6 +487,7 @@ impl Commands {
         match command {
             Command::WantToplevels(on) => wanting.toplevels = on,
             Command::WantWorkspaces(on) => wanting.workspaces = on,
+            Command::WantCompositorWindows(on) => wanting.compositor_windows = on,
             Command::WantOutputs(on) => wanting.outputs = on,
             Command::WantClipboard(on) => wanting.clipboard = on,
             Command::WantClipboardHistory(on) => wanting.history = on,
@@ -511,14 +525,30 @@ impl Commands {
             }),
             Command::RemoveEntry(entry_id) => mailbox.act(clipboard::Remove { entry_id }),
             Command::ClearHistory => mailbox.act(clipboard::ClearHistory),
-            Command::Activate(toplevel_id) => mailbox.act(toplevels::Activate { toplevel_id }),
-            Command::Close(toplevel_id) => mailbox.act(toplevels::Close { toplevel_id }),
-            Command::SetMinimized { id, minimized } => mailbox.act(toplevels::SetMinimized {
-                toplevel_id: id,
-                minimized,
-            }),
+            Command::Activate(id) => mailbox.act(atria_compositor::Activate { window_id: id.0 }),
+            Command::Close(id) => mailbox.act(atria_compositor::Close { window_id: id.0 }),
+            Command::SetMinimized { id, minimized } => {
+                mailbox.act(atria_compositor::SetMinimized {
+                    window_id: id.0,
+                    minimized,
+                });
+            }
             Command::ActivateWorkspace(workspace_id) => {
-                mailbox.act(workspaces::Activate { workspace_id });
+                mailbox.act(atria_compositor::ActivateWorkspace {
+                    workspace_id: workspace_id.0,
+                });
+            }
+            Command::CompositorSetFullscreen { id, fullscreen } => {
+                mailbox.act(atria_compositor::SetFullscreen {
+                    window_id: id,
+                    fullscreen,
+                });
+            }
+            Command::CompositorMoveToWorkspace { window, workspace } => {
+                mailbox.act(atria_compositor::MoveToWorkspace {
+                    window_id: window,
+                    workspace_id: workspace,
+                });
             }
             Command::SetOutput { id, change } => match change {
                 OutputChange::Enabled(enabled) => mailbox.act(outputs::SetEnabled {
@@ -620,6 +650,7 @@ pub(crate) async fn until<T: Clone + Debug + 'static>(
 pub(crate) struct States {
     pub(crate) toplevels: Part<ToplevelsState>,
     pub(crate) workspaces: Part<WorkspacesState>,
+    pub(crate) compositor: Part<CompositorState>,
     pub(crate) outputs: Part<OutputsState>,
     pub(crate) clipboard: Part<ClipboardState>,
     pub(crate) capture: Part<CaptureState>,
@@ -679,6 +710,10 @@ pub(crate) async fn start(socket: &Path) -> Started {
         workspaces: Part {
             snapshot: running.snapshot.clone(),
             get: |state| &state.workspaces,
+        },
+        compositor: Part {
+            snapshot: running.snapshot.clone(),
+            get: |state| &state.compositor,
         },
         outputs: Part {
             snapshot: running.snapshot.clone(),

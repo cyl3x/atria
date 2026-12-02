@@ -1,10 +1,10 @@
 # `Lists`
 
-Slint bindings cannot count, filter or sort a list. `Lists` does it for any list a library global publishes (`Toplevels.toplevels`, `Audio.devices`, `Notifications.notifications`, ...), so services publish no counts or filtered copies. Every `Lists` callback is pure: call it in a binding.
+Slint bindings cannot count, filter or sort a list. `Lists` does it for any list a library global publishes (`Compositor.windows`, `Audio.devices`, `Notifications.notifications`, ...), so services publish no counts or filtered copies. Every `Lists` callback is pure: call it in a binding.
 
 ```slint
 import { Lists, LayerWindow } from "@atria/lib.slint";
-import { Toplevels } from "@atria/toplevels.slint";
+import { Compositor } from "@atria/compositor.slint";
 
 export component Bar inherits LayerWindow {
     namespace: "bar";
@@ -12,11 +12,11 @@ export component Bar inherits LayerWindow {
     VerticalLayout {
         Text {
             text: "minimized windows: "
-                + Lists.count-toplevel(Toplevels.toplevels, [Lists.equals("minimized", "true")]);
+                + Lists.count-compositor-window(Compositor.windows, [Lists.equals("minimized", "true")]);
         }
         // answers are indices; the rows stay where they are
-        for index in Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("minimized", "true")]): Text {
-            text: Toplevels.toplevels[index].title;
+        for index in Lists.filter-compositor-window(Compositor.windows, [Lists.equals("minimized", "true")]): Text {
+            text: Compositor.windows[index].title;
         }
     }
 }
@@ -53,7 +53,6 @@ A field name a row does not have never matches. `atria check` warns about a lite
 import { LayerWindow, ListAggregate, Lists } from "@atria/lib.slint";
 import { Bluetooth } from "@atria/bluetooth.slint";
 import { Compositor } from "@atria/compositor.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 
 export component Status inherits LayerWindow {
     namespace: "status";
@@ -64,8 +63,8 @@ export component Status inherits LayerWindow {
         Lists.either(1, Lists.equals("bonded", "true")),
         Lists.differs("kind", "mouse"),
     ]);
-    property <int> terminals: Lists.count-toplevel(Toplevels.toplevels, [Lists.matches("app-id", "^(foot|alacritty)$")]);
-    property <int> browser-tabs: Lists.count-toplevel(Toplevels.toplevels, [Lists.contains("title", "firefox")]);
+    property <int> terminals: Lists.count-compositor-window(Compositor.windows, [Lists.matches("app-id", "^(foot|alacritty)$")]);
+    property <int> browser-tabs: Lists.count-compositor-window(Compositor.windows, [Lists.contains("title", "firefox")]);
     // the widest window: 0 when nothing matches or the field is not a number
     property <float> widest: Lists.aggregate-compositor-window(Compositor.windows, [], "width", ListAggregate.max);
     // the next layout after the current one, wrapping around

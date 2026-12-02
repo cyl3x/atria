@@ -12,7 +12,7 @@ use std::time::Duration;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorView, FrontOf, KeyboardLayout, MoveToWorkspace,
-    SetFloating, SetFullscreen, SetKeyboardLayout, WindowsOf,
+    SetFloating, SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
 };
 use atria_core::Availability;
 use atria_core::actor::{Demand, DemandOf, Service};
@@ -1050,6 +1050,11 @@ async fn compositor_actions_move_float_and_fullscreen_a_window_and_switch_the_la
             fullscreen: false,
         });
         assert_eq!(fake.next_command().await, "[con_id=5] fullscreen disable");
+        // sway has no minimize: nothing is sent, and the next command is the layout's
+        act.act(SetMinimized {
+            window_id: left(),
+            minimized: true,
+        });
 
         act.act(SetKeyboardLayout {
             layout_id: "us".into(),

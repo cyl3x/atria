@@ -4,6 +4,36 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
+
+`Toplevels`, `Workspaces` and their structs `Toplevel` and `Workspace` are gone, with `toplevels.slint` and `workspaces.slint`. A bar or a switcher reads `Compositor.windows` and `Compositor.workspaces`; where no IPC compositor (sway, Hyprland, niri) answers, the protocols serve `Compositor`, with `workspace-id` empty, no geometry and no keyboard layouts. The windows a screen-share chooser lists are `Capture.windows` (`CaptureWindow`: `id`, `app-id`, `title`), the windows a capture can target.
+
+| Before | After |
+|---|---|
+| `Toplevels.toplevels[i].activated` | `Compositor.windows[i].focused` |
+| `Toplevels.toplevels[i].minimized` | `Compositor.windows[i].minimized` (new; false on sway, Hyprland and niri) |
+| `Toplevels.activate(id)`, `close(id)` | `Compositor.activate(id)`, `Compositor.close(id)` |
+| `Toplevels.set-minimized(id, on)` | `Compositor.set-minimized(id, on)` (new; does nothing on sway, Hyprland and niri) |
+| `Toplevels.toplevels` in a chooser | `Capture.windows` |
+| `Workspaces.workspaces[i].active` | `Compositor.workspaces[i].visible` |
+| `Workspaces.activate(id)` | `Compositor.activate-workspace(id)` |
+| `Lists.filter-toplevel(Toplevels.toplevels, …)` | `Lists.filter-compositor-window(Compositor.windows, …)` |
+| `Lists.filter-workspace(Workspaces.workspaces, …)` | `Lists.filter-compositor-workspace(Compositor.workspaces, …)` |
+
+`Toplevel.maximized` and `controllable` have no replacement. `Toplevels` listed every window the protocols knew; `Compositor.windows` leaves out what the compositor's own IPC hides or doesn't give: sway's scratchpad windows, windows on Hyprland's hidden special workspaces, and niri's windows that have no workspace yet. `Workspaces` listed what `ext-workspace` announces, hidden ones excluded now; on sway, Hyprland and niri `Compositor.workspaces` is the compositor's own list. A window's `id` in `Compositor.windows` is the identifier a capture takes where the compositor gives one; niri's and sway before 1.11's aren't, so a chooser reads `Capture.windows`.
+
+```slint
+// fragment: before
+import { Toplevels } from "@atria/toplevels.slint";
+for window in Toplevels.toplevels: Text { text: window.title; }
+```
+
+```slint
+// fragment: after
+import { Compositor } from "@atria/compositor.slint";
+for window in Compositor.windows: Text { text: window.title; }
+```
+
 ### `Pad.set-grabbed` became the element `PadGrab`
 
 `Pad.set-grabbed(grabbed)` is gone. The controllers are grabbed while a counting window places a `PadGrab { }`, never while the session is locked, and are given back when the last one goes. A reload with the element placed grabs again. Replace the call that mirrored a condition with the element under that condition, in a window that counts while the condition holds (a `Logic` window, or a window shown for as long).

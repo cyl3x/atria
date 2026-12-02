@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+atria-compositor.workspace = true
 atria-core.workspace = true
 png.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "time"] }

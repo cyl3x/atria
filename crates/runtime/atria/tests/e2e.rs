@@ -404,13 +404,12 @@ fn a_guard_on_a_protocol_globals_availability_holds_and_the_data_read_inside_it_
     let shell = Shell::start(SHELL, repo("examples/features/protocol-availability"));
     let probe = shell.window("test-protocol-availability");
     expect(&probe).to_be_shown();
-    expect(probe.id("workspaces")).to_have_text("workspaces available");
     // the read inside the guard wants the list, and the windows listed are the ones of the session
-    expect(probe.id("toplevels")).to_be_visible();
+    expect(probe.id("windows")).to_be_visible();
     eventually("the list inside the guard to count", || {
-        demand_of(&shell, "Toplevels")
+        demand_of(&shell, "Capture")
             .iter()
-            .any(|read| read == "toplevels")
+            .any(|read| read == "windows")
     });
 }
 
@@ -2640,7 +2639,7 @@ fn the_workspace_area_follows_the_exclusive_zones_of_the_shells_own_bars_without
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-fn compositor_lists_windows_by_the_toplevels_ids_focuses_by_a_click_and_switches_workspaces() {
+fn compositor_lists_windows_by_the_captures_ids_focuses_by_a_click_and_switches_workspaces() {
     let session = Session::require();
     let shell = Shell::start(SHELL, repo("examples/features/compositor"));
     let strip = shell.window("test-compositor");
@@ -2656,15 +2655,15 @@ fn compositor_lists_windows_by_the_toplevels_ids_focuses_by_a_click_and_switches
     expect(strip.id("window-focused-0")).to_have_text("focused");
     expect(strip.id("window-workspace-0")).to_have_text("1");
 
-    // the same identifiers Toplevels has, which is what Capture takes
+    // the same identifiers Capture lists
     let texts = |prefix: &str| -> BTreeSet<String> {
         (0..2)
             .map(|index| strip.id(&format!("{prefix}-{index}")).text())
             .collect()
     };
     let ids = texts("window-id");
-    expect(strip.id("toplevel-id-1")).to_be_visible();
-    assert_eq!(ids, texts("toplevel-id"));
+    expect(strip.id("capture-id-1")).to_be_visible();
+    assert_eq!(ids, texts("capture-id"));
     assert!(ids.iter().all(|id| !id.starts_with("sway:")), "{ids:?}");
 
     // a click on the other window focuses it and moves it to the front of the list
@@ -3893,7 +3892,7 @@ fn a_left_click_on_an_item_that_only_offers_its_menu_opens_it() {
 }
 
 /// `atria msg call screencast-chooser` as the portal runs it, its answer in `answers`.
-fn ask_the_chooser(answers: &Path) -> std::process::Child {
+pub(crate) fn ask_the_chooser(answers: &Path) -> std::process::Child {
     Command::new(SHELL)
         .args(["msg", "call", "screencast-chooser"])
         .stdin(std::process::Stdio::null())
@@ -3906,6 +3905,10 @@ fn ask_the_chooser(answers: &Path) -> std::process::Child {
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn the_chooser_answers_the_window_tile_clicked_and_escape_answers_nothing() {
     let session = Session::require();
+    if session.compositor() == atria_e2e::Compositor::Niri {
+        // niri's own variant is in `niri.rs`
+        return;
+    }
     let shell = Shell::start(SHELL, repo("examples/features/chooser"));
     let window = shell.window("atria-chooser");
     let answers = shell.dir().join("chooser-answer");
@@ -3923,7 +3926,7 @@ fn the_chooser_answers_the_window_tile_clicked_and_escape_answers_nothing() {
     expect(&window).to_be_hidden();
     assert_eq!(fs::read_to_string(&answers).expect("the answer"), "");
 
-    // a click on a window's tile answers that window's identifier, the one `Toplevels` lists
+    // a click on a window's tile answers that window's identifier, the one `Capture.windows` lists
     let mut call = ask_the_chooser(&answers);
     expect(&window).to_be_shown();
     let tile = window.role("button").with_label("chooser target");
@@ -4215,6 +4218,9 @@ mod overview;
 
 #[path = "e2e/pictures.rs"]
 mod pictures;
+
+#[path = "e2e/protocols_compositor.rs"]
+mod protocols_compositor;
 
 #[path = "e2e/raster.rs"]
 mod raster;

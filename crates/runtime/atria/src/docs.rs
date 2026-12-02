@@ -13,7 +13,11 @@ use crate::Args;
 
 /// Writes every generated page under `out`, creating directories and replacing files. It removes
 /// none.
-pub(crate) fn write(out: &Path, shell: &ShellBuilder, examples: Option<&Path>) -> io::Result<()> {
+pub(crate) fn write(
+    out: &Path,
+    shell: &mut ShellBuilder,
+    examples: Option<&Path>,
+) -> io::Result<()> {
     for page in pages(shell, examples) {
         let path = out.join(&page.path);
         if let Some(directory) = path.parent() {
@@ -25,7 +29,7 @@ pub(crate) fn write(out: &Path, shell: &ShellBuilder, examples: Option<&Path>) -
 }
 
 /// Writes every file of the `@atria` library under `dir`, creating it and replacing files.
-pub(crate) fn write_library(dir: &Path, shell: &ShellBuilder) -> io::Result<()> {
+pub(crate) fn write_library(dir: &Path, shell: &mut ShellBuilder) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     for (path, source) in shell.library_files() {
         fs::write(dir.join(path), source)?;
@@ -34,7 +38,7 @@ pub(crate) fn write_library(dir: &Path, shell: &ShellBuilder) -> io::Result<()> 
 }
 
 /// The library's pages and the command line's.
-pub(crate) fn pages(shell: &ShellBuilder, examples: Option<&Path>) -> Vec<Page> {
+pub(crate) fn pages(shell: &mut ShellBuilder, examples: Option<&Path>) -> Vec<Page> {
     let mut pages = shell.library_reference(examples);
     pages.push(Page {
         path: "cli.md".into(),
@@ -148,22 +152,36 @@ mod tests {
     #[test]
     fn docs_writes_the_library_and_the_cli_pages() {
         let out = tempfile::tempdir().unwrap();
-        write(out.path(), &atria::Shell::builder(), None).unwrap();
+        write(out.path(), &mut atria::Shell::builder(), None).unwrap();
         assert!(out.path().join("library/events.md").is_file());
         assert!(out.path().join("cli.md").is_file());
         assert!(out.path().join("library/Network.md").is_file());
         assert!(out.path().join("library/README.md").is_file());
+        // the services that serve `Compositor` are part of the library whatever the session
+        assert!(out.path().join("library/Compositor.md").is_file());
+        assert!(out.path().join("library/Capture.md").is_file());
     }
 
     #[test]
     fn the_library_directory_has_the_generated_files_an_editor_imports() {
         let out = tempfile::tempdir().unwrap();
         let dir = out.path().join("ui");
-        write_library(&dir, &atria::Shell::builder()).unwrap();
+        write_library(&dir, &mut atria::Shell::builder()).unwrap();
         let entry = fs::read_to_string(dir.join("lib.slint")).unwrap();
         assert!(entry.contains("LayerWindow"), "{entry}");
         assert!(dir.join("lists.slint").is_file());
         assert!(dir.join("audio.slint").is_file());
         assert!(dir.join("window.slint").is_file());
+        assert!(dir.join("compositor.slint").is_file());
+        assert!(dir.join("capture.slint").is_file());
+        assert!(dir.join("sway.slint").is_file());
+        // a service's names come from its own file, and its row types have `Lists` callbacks
+        let lists = fs::read_to_string(dir.join("lists.slint")).unwrap();
+        assert!(lists.contains("filter-compositor-window"));
+        assert!(lists.contains("filter-capture-window"));
+        let compositor = fs::read_to_string(dir.join("compositor.slint")).unwrap();
+        assert!(compositor.contains("export global Compositor"));
+        let capture = fs::read_to_string(dir.join("capture.slint")).unwrap();
+        assert!(capture.contains("export global Capture"));
     }
 }

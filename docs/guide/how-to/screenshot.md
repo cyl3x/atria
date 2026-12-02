@@ -99,7 +99,7 @@ export component Screenshot inherits LayerWindow {
 ```
 
 **Adapting it**
-- To capture an output or a window, call `Capture.capture({ kind: CaptureKind.output, id: Screen.name })`, or `CaptureKind.toplevel` with a window's `id` from `Compositor.windows` or `Toplevels` (and check `Capture.windows-supported`).
+- To capture an output or a window, call `Capture.capture({ kind: CaptureKind.output, id: Screen.name })`, or `CaptureKind.toplevel` with a window's `id` from `Capture.windows` or `Compositor.windows` (and check `Capture.windows-supported`).
 - To keep the overlay out of the picture, call `capture` before `Surface.show()`, and `Capture.discard()` from `hidden()`.
 - To save a region, convert logical pixels to the still's: multiply by `Capture.still-width` over the window's width. `Capture.save` and `copy` take the whole still, `save-region` and `copy-region` a `CaptureRegion`.
 - To say how it ended, read `Capture.save-attempt()` (with `saved-path`) and `copy-attempt()`.

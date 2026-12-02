@@ -33,8 +33,8 @@ pub struct KeyboardLayout {
 }
 
 /// A window's identifier: its `ext-foreign-toplevel-list` identifier where the compositor gives
-/// one, so it equals `Toplevel.id`; otherwise the backend's own id, prefixed so that it can't
-/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), and matches no `Toplevel`.
+/// one, so it equals `CaptureWindow.id`; otherwise the backend's own id, prefixed so that it can't
+/// collide with one (sway: `sway:<container id>`, niri: `niri:<id>`), and is in no `Capture.windows`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WindowId(pub String);
 
@@ -69,6 +69,8 @@ pub struct Window {
     pub floating: bool,
     /// Whether it's fullscreen itself.
     pub fullscreen: bool,
+    /// Whether it's minimized: only where the compositor has the concept.
+    pub minimized: bool,
     /// The windows of one tab group share it: the id of its container (sway: the outermost tabbed
     /// or stacked one around the window; Hyprland: the group's first window), or the window's own
     /// id.
@@ -146,6 +148,9 @@ pub enum Command {
     SetFloating(WindowId, bool),
     /// Makes the window fullscreen, or ends its fullscreen.
     SetFullscreen(WindowId, bool),
+    /// Minimizes the window, or restores it. A backend whose compositor has no minimize drops it,
+    /// and it names no window to look up.
+    SetMinimized(WindowId, bool),
     /// Switches the keyboards to the layout with this [`KeyboardLayout::id`]; an id that isn't in
     /// [`CompositorState::keyboard_layouts`] is dropped.
     SetKeyboardLayout(String),

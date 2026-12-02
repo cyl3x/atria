@@ -63,6 +63,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 ## capture.slint
 
+- [`CaptureWindow`](CaptureWindow.md): A window a capture can target.
 - [`CaptureKind`](CaptureKind.md): What a capture is of.
 - [`CaptureTarget`](CaptureTarget.md): An output or a window.
 - [`CaptureRegion`](CaptureRegion.md): A rectangle of pixels in the still, from its top left corner; the still's pixels, not logical ones: at scale 2, twice the output's logical size.
@@ -330,11 +331,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SystemAttempt`](SystemAttempt.md): How the latest call of an action on a target went.
 - [`System`](System.md): CPU, memory, uptime, load, temperature sensors, disk usage, and the busiest processes, from the system service, which reads `/proc`, `/sys` and `statvfs`.
 
-## toplevels.slint
-
-- [`Toplevel`](Toplevel.md): One window.
-- [`Toplevels`](Toplevels.md): The windows the compositor lists, on any compositor with `ext-foreign-toplevel-list-v1` or `wlr-foreign-toplevel-management`, from the protocols service.
-
 ## tray.slint
 
 - [`TrayCategory`](TrayCategory.md): What kind of item it is.
@@ -381,11 +377,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`DragContent`](DragContent.md): What a drag carries that a program can take: a text, the absolute paths of files, or both.
 - [`DragData`](DragData.md): What a `data-transfer` carries, for the drops a `DropArea` takes and the drags a `DragArea` offers.
 
-## workspaces.slint
-
-- [`Workspace`](Workspace.md): One workspace.
-- [`Workspaces`](Workspaces.md): The workspaces the compositor lists, on any compositor with `ext-workspace-v1`, from the protocols service.
-
 ## Elements for a `Logic` window
 
 These elements must work while no layer window is shown, so a config places them in a `Logic` window.
@@ -398,7 +389,7 @@ These elements must work while no layer window is shown, so a config places them
 - [`PinentryAgent`](PinentryAgent.md)
 - [`PolkitAgent`](PolkitAgent.md)
 - [`PowerBatteryAlert`](PowerBatteryAlert.md)
+- [`TrayWatcher`](TrayWatcher.md)
 - [`ClipboardHistory`](ClipboardHistory.md)
 - [`GammaLease`](GammaLease.md)
 - [`InputMethodKeyboard`](InputMethodKeyboard.md)
-- [`TrayWatcher`](TrayWatcher.md)

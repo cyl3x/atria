@@ -10,22 +10,20 @@ use crate::gamma::Tint;
 /// A window's identifier: `ext-foreign-toplevel-list-v1`'s, unique and unchanged while the window
 /// exists. Where the compositor has only `wlr-foreign-toplevel-management` it is made up by the
 /// service (`wlr-` and a number) and stays unique for the connection's life.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Shape)]
-#[shape(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ToplevelId(pub String);
 
 /// A workspace's identifier: `ext-workspace-v1`'s `id`, or, where the compositor sends none, a
 /// made-up one (`ws-` and a number) that holds while the workspaces are bound.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Shape)]
-#[shape(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WorkspaceId(pub String);
 
 /// One window.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "mirrors the library's Toplevel field by field"
+    reason = "the window flags the protocol has"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toplevel {
     /// The window's identifier: unchanged while the window exists, never reused. Not sway's
     /// container id (that is `SwayWindow.id`).
@@ -35,9 +33,6 @@ pub struct Toplevel {
     /// Its title.
     pub title: String,
     /// The name of the output the window is on, such as `HDMI-A-1`.
-    #[shape(
-        has_doc = "Whether `output` is known. Only compositors with `wlr-foreign-toplevel-management` say."
-    )]
     pub output: Option<String>,
     /// Whether the window has the keyboard focus.
     pub activated: bool,
@@ -58,22 +53,27 @@ pub struct ToplevelsState {
     /// Whether the compositor has a protocol that lists windows, once the service has read its
     /// globals; `None` before that, or while it can't connect.
     pub supported: Option<bool>,
+    /// Whether the ids are `ext-foreign-toplevel-list-v1` identifiers, which a capture takes: not
+    /// where the compositor has only `wlr-foreign-toplevel-management`.
+    pub identified: bool,
+    /// The output of the window that has the focus, which `Compositor.workspaces` needs; kept
+    /// beside the list, which is empty while no window reads it.
+    pub focused_output: Option<String>,
     /// The windows, most recently activated first. Windows never activated since the service
     /// began to watch them follow, in the order the compositor announced them.
     pub toplevels: Vec<Toplevel>,
 }
 
 /// One workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Shape)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workspace {
     /// The workspace's identifier: the compositor's own, or a made-up one where it sends none.
     pub id: WorkspaceId,
     /// Its name.
     pub name: String,
+    /// The first coordinate `ext-workspace-v1` gives it, `None` where it has none.
+    pub number: Option<i32>,
     /// The name of the first output of the workspace's group, such as `HDMI-A-1`.
-    #[shape(
-        has_doc = "Whether `output` is known: the workspace belongs to a group that has an output."
-    )]
     pub output: Option<String>,
     /// Whether the workspace is the one shown (on its output, where each has its own).
     pub active: bool,
@@ -633,4 +633,7 @@ pub struct ProtocolsState {
     pub gamma: Arc<GammaState>,
     /// The text field of another client that wants input.
     pub input_method: Arc<InputMethodState>,
+    /// What `Compositor` shows of the windows, the workspaces and the outputs, projected when
+    /// one of them changes.
+    pub compositor: Arc<atria_compositor::CompositorState>,
 }

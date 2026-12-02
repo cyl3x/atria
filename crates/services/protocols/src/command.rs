@@ -19,6 +19,8 @@ pub(crate) enum Command {
     Close(ToplevelId),
     /// Minimizes or restores the window.
     SetMinimized { id: ToplevelId, minimized: bool },
+    /// Makes the window fullscreen on its output, or ends it.
+    SetFullscreen { id: ToplevelId, fullscreen: bool },
     /// Asks the compositor to show the workspace.
     ActivateWorkspace(WorkspaceId),
     /// Stages one property of an output; the last change of a property wins.

@@ -18,6 +18,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use atria_compositor::{
+    Activate, ActivateWorkspace, Close, CompositorView, FrontOf, MoveToWorkspace, SetFloating,
+    SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
+};
 use atria_core::ImageAnswer;
 
 use atria_core::actor::{Attempt, Ctx, Done, Needs, RetryWhen, Service, Surface, Work};
@@ -28,15 +32,14 @@ use crate::client::{Demand, Finished, ReadDone, Support, Updates, Wayland};
 use crate::command::{Command, Ended, Outcome};
 use crate::gamma::{GammaDemand, GammaTarget};
 use crate::state::{
-    CaptureFailureReason, CaptureTarget, OutputFailureReason, ProtocolsState, Shot,
+    CaptureFailureReason, CaptureTarget, OutputFailureReason, ProtocolsState, Shot, ToplevelId,
+    WorkspaceId,
 };
 use crate::view::capture::{self, CaptureView, Preview, PreviewEvery};
 use crate::view::clipboard::{self, ClipboardHistory, ClipboardView};
 use crate::view::gamma::{self, GammaLease, GammaView};
 use crate::view::input_method::{self, InputMethodKeyboard, InputMethodView};
 use crate::view::outputs::{self, OutputsView};
-use crate::view::toplevels::{self, ToplevelsView};
-use crate::view::workspaces::{self, WorkspacesView};
 
 /// The socket of the compositor this process runs under: `$WAYLAND_DISPLAY`, relative to
 /// `$XDG_RUNTIME_DIR` unless it is an absolute path. `None` when either is unset.
@@ -215,13 +218,17 @@ impl Service for Protocols {
 
     fn surface(surface: &mut Surface<Self>) {
         surface
-            .global::<ToplevelsView>()
-            .action(Self::activate_toplevel)
-            .action(Self::close)
-            .action(Self::set_minimized);
-        surface
-            .global::<WorkspacesView>()
-            .action(Self::activate_workspace);
+            .global::<CompositorView>()
+            .action(Self::activate_window)
+            .action(Self::close_window)
+            .action(Self::activate_workspace)
+            .action(Self::move_to_workspace)
+            .action(Self::set_floating)
+            .action(Self::set_window_fullscreen)
+            .action(Self::set_window_minimized)
+            .action(Self::set_keyboard_layout)
+            .function::<WindowsOf, _>()
+            .function::<FrontOf, _>();
         surface
             .global::<OutputsView>()
             .failure::<OutputFailureReason>()
@@ -340,38 +347,95 @@ impl Service for Protocols {
 }
 
 impl Protocols {
-    fn activate_toplevel(
-        &mut self,
-        action: toplevels::Activate,
-        ctx: &mut Ctx<Self>,
-    ) -> Result<(), Error> {
-        self.send(&Command::Activate(action.toplevel_id), ctx)
+    fn activate_window(&mut self, action: Activate, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.act(Command::Activate(ToplevelId(action.window_id)), ctx)
     }
 
-    fn close(&mut self, action: toplevels::Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.send(&Command::Close(action.toplevel_id), ctx)
+    fn close_window(&mut self, action: Close, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.act(Command::Close(ToplevelId(action.window_id)), ctx)
     }
 
-    fn set_minimized(
+    fn activate_workspace(
         &mut self,
-        action: toplevels::SetMinimized,
+        action: ActivateWorkspace,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
-        self.send(
-            &Command::SetMinimized {
-                id: action.toplevel_id,
+        self.act(
+            Command::ActivateWorkspace(WorkspaceId(action.workspace_id)),
+            ctx,
+        )
+    }
+
+    fn set_window_fullscreen(
+        &mut self,
+        action: SetFullscreen,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.act(
+            Command::SetFullscreen {
+                id: ToplevelId(action.window_id),
+                fullscreen: action.fullscreen,
+            },
+            ctx,
+        )
+    }
+
+    fn set_window_minimized(
+        &mut self,
+        action: SetMinimized,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.act(
+            Command::SetMinimized {
+                id: ToplevelId(action.window_id),
                 minimized: action.minimized,
             },
             ctx,
         )
     }
 
-    fn activate_workspace(
+    /// No protocol moves a window to a workspace.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn move_to_workspace(
         &mut self,
-        action: workspaces::Activate,
-        ctx: &mut Ctx<Self>,
+        action: MoveToWorkspace,
+        _: &mut Ctx<Self>,
     ) -> Result<(), Error> {
-        self.send(&Command::ActivateWorkspace(action.workspace_id), ctx)
+        debug!(?action, "dropped: the protocols can't move a window");
+        Ok(())
+    }
+
+    /// No protocol floats a window.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn set_floating(&mut self, action: SetFloating, _: &mut Ctx<Self>) -> Result<(), Error> {
+        debug!(?action, "dropped: the protocols can't float a window");
+        Ok(())
+    }
+
+    /// The protocols know no keyboard layouts.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "an action handler has the shape of the others"
+    )]
+    fn set_keyboard_layout(
+        &mut self,
+        action: SetKeyboardLayout,
+        _: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        debug!(?action, "dropped: the protocols have no keyboard layouts");
+        Ok(())
     }
 
     fn set_enabled(
@@ -619,13 +683,21 @@ impl Protocols {
         }
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
-            toplevels: needs.reads(ToplevelsView::TOPLEVELS)
+            toplevels_listed: needs.reads(CaptureView::WINDOWS)
+                || needs.reads(CompositorView::WINDOWS),
+            toplevels: needs.reads(CaptureView::WINDOWS)
+                || needs.reads(CompositorView::WINDOWS)
+                || needs.reads(CompositorView::WORKSPACES)
+                || self.wayland.waits_for_windows()
                 || previews
                     .iter()
                     .chain(self.still.target.iter().filter(|_| self.still.held))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
-            workspaces: needs.reads(WorkspacesView::WORKSPACES),
-            outputs: needs.reads(OutputsView::OUTPUTS) || self.outputs_held,
+            workspaces: needs.reads(CompositorView::WORKSPACES)
+                || self.wayland.waits_for_workspaces(),
+            outputs: needs.reads(OutputsView::OUTPUTS)
+                || needs.reads(CompositorView::WORKSPACES)
+                || self.outputs_held,
             clipboard: needs.reads(ClipboardView::SELECTION),
             clipboard_history: needs
                 .placed::<ClipboardHistory>()
@@ -651,6 +723,17 @@ impl Protocols {
             input_method: needs.placed::<InputMethodKeyboard>().is_some(),
             input_method_policy: self.policy,
         }
+    }
+
+    /// Sends a request for a window or a workspace. While its protocol isn't bound it is kept,
+    /// and the protocol is bound until the target is known or the request is given up on, so a
+    /// key binding's call works with no window reading the lists.
+    fn act(&mut self, command: Command, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        if self.wayland.act(command) {
+            let wanted = self.wanted(ctx.needs());
+            self.apply_demand(&wanted);
+        }
+        self.settle(ctx)
     }
 
     /// Sends the request, then dispatches, flushes and publishes what that brought.
@@ -684,6 +767,7 @@ impl Protocols {
     /// change the demand (`capture`, the gamma actions), which `bind` or `release` settles after.
     fn settle(&mut self, ctx: &mut Ctx<Self>) -> Result<(), Error> {
         self.wayland.dispatch()?;
+        self.wayland.run_waiting();
         self.wayland.flush()?;
         // a global the compositor adds or withdraws changes what is supported
         let support = self.wayland.support();
@@ -878,7 +962,20 @@ mod tests {
     #[test]
     fn the_generated_files_are_the_committed_ones() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-        check_generated(&Protocols::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
+        // `Compositor`'s file lives in its own crate
+        check_generated(&Protocols::definition().without_global("Compositor"), &dir)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let shared = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../compositor/ui/compositor.slint"),
+        )
+        .unwrap();
+        let definition = Protocols::definition();
+        let global = definition
+            .globals
+            .iter()
+            .find(|global| global.name == "Compositor")
+            .expect("the protocols declare Compositor");
+        assert_eq!(global.slint(), shared, "the shared file is the global's");
     }
 
     #[tokio::test]
@@ -898,8 +995,8 @@ mod tests {
             "nothing is bound at rest"
         );
         for read in [
-            ToplevelsView::TOPLEVELS,
-            WorkspacesView::WORKSPACES,
+            CaptureView::WINDOWS,
+            CompositorView::WORKSPACES,
             OutputsView::OUTPUTS,
             ClipboardView::SELECTION,
             CaptureView::STILL,
@@ -933,7 +1030,7 @@ mod tests {
                 interval: Duration::from_millis(500),
                 window_scale: 2.0,
             })
-            .read(ToplevelsView::TOPLEVELS)
+            .read(CaptureView::WINDOWS)
             .place(ClipboardHistory { quota: 4096.0 })
             .place(InputMethodKeyboard);
 
@@ -968,6 +1065,24 @@ mod tests {
         let wanted = protocols.wanted(&Needs::default());
         assert!(wanted.wants_still(), "a request is a demand of its own");
         assert_eq!(wanted.still_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn compositor_binds_the_windows_and_the_workspaces_with_what_they_need() {
+        let (protocols, _ctx, _compositor) = started().await;
+
+        let windows = protocols.wanted(&Needs::default().read(CompositorView::WINDOWS));
+        assert!(windows.toplevels && !windows.workspaces && !windows.outputs);
+
+        // a workspace is focused by the focused window's output, and sized by the outputs
+        let workspaces = protocols.wanted(&Needs::default().read(CompositorView::WORKSPACES));
+        assert!(workspaces.toplevels && workspaces.workspaces && workspaces.outputs);
+
+        let rest = protocols.wanted(&Needs::default());
+        assert!(
+            !rest.toplevels && !rest.workspaces && !rest.outputs,
+            "nothing at rest"
+        );
     }
 
     #[tokio::test]
@@ -1106,11 +1221,11 @@ mod tests {
     fn what_the_windows_read_is_the_services_demand() {
         let definition = Protocols::definition();
         let mut demanded = Demanded::default();
-        demanded.read(ToplevelsView::TOPLEVELS);
+        demanded.read(CaptureView::WINDOWS);
         demanded.read(CaptureView::STILL);
         let joined = definition.demand(&demanded, &mut |error| panic!("{error}"));
-        assert!(joined.reads(ToplevelsView::TOPLEVELS));
+        assert!(joined.reads(CaptureView::WINDOWS));
         assert!(joined.reads(CaptureView::STILL));
-        assert!(!joined.reads(WorkspacesView::WORKSPACES));
+        assert!(!joined.reads(CompositorView::WORKSPACES));
     }
 }

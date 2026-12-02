@@ -124,6 +124,9 @@ struct Compositor {
     ext_lists: Vec<ExtForeignToplevelListV1>,
     wlr_managers: Vec<ZwlrForeignToplevelManagerV1>,
     workspace_managers: Vec<ExtWorkspaceManagerV1>,
+    /// Windows the compositor announces as soon as a client binds the window managers: an
+    /// identifier, an application id and a title.
+    preload: Vec<(String, String, String)>,
     notifiers: Vec<ExtIdleNotifierV1>,
     notifications: Vec<(u32, ExtIdleNotificationV1)>,
 }
@@ -512,13 +515,16 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
 impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for State {
     fn bind(
         state: &mut Self,
-        _handle: &DisplayHandle,
+        handle: &DisplayHandle,
         _client: &Client,
         resource: New<ZwlrForeignToplevelManagerV1>,
         (): &(),
         init: &mut DataInit<'_, Self>,
     ) {
         state.inner.wlr_managers.push(init.init(resource, ()));
+        for (identifier, app_id, title) in std::mem::take(&mut state.inner.preload) {
+            state.window(handle, &identifier, &app_id, &title, &[]);
+        }
     }
 }
 
@@ -560,6 +566,30 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             }
             zwlr_foreign_toplevel_handle_v1::Request::Close => {
                 state.inner.seen.push(Seen::Request("wlr_handle.close"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.set_minimized"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.unset_minimized"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.set_fullscreen"));
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                state
+                    .inner
+                    .seen
+                    .push(Seen::Request("wlr_handle.unset_fullscreen"));
             }
             _ => {}
         }
@@ -1233,6 +1263,43 @@ async fn a_window_both_protocols_announce_is_one_window_with_the_state_of_the_ma
 }
 
 #[tokio::test]
+async fn the_ids_are_identifiers_only_where_the_list_exists() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantToplevels(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[]);
+            });
+            let state = until(&mut running.states.toplevels, |state| {
+                !state.toplevels.is_empty()
+            })
+            .await;
+            assert!(state.identified);
+            assert_eq!(state.toplevels[0].id.0, "id-1");
+            running.shutdown().await;
+
+            // only `wlr` announces the window: its id is made up, and no capture takes it
+            let (_dir, fake, mut running) =
+                rig(&[Proto::Seat, Proto::Output(A), Proto::WlrToplevels]).await;
+            running.commands.send(Command::WantToplevels(true));
+            fake.bound(Proto::WlrToplevels).await;
+            fake.call(|state, handle| {
+                state.wlr_window(handle, "foot", "shell", words(&[]), Some(A), true);
+            });
+            let state = until(&mut running.states.toplevels, |state| {
+                !state.toplevels.is_empty()
+            })
+            .await;
+            assert!(!state.identified);
+            assert!(state.toplevels[0].id.0.starts_with("wlr-"));
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn an_event_counts_under_the_name_of_its_protocol() {
     LocalSet::new()
         .run_until(async {
@@ -1766,6 +1833,342 @@ async fn activating_a_workspace_sends_the_request_and_a_commit() {
                     Seen::Request("workspace.activate"),
                     Seen::Request("workspace.commit")
                 ]
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+// Compositor
+
+#[tokio::test]
+async fn compositor_has_the_windows_of_both_protocols_and_the_actions_reach_them() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantCompositorWindows(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::WlrToplevels).await;
+            fake.bound(Proto::Seat).await;
+
+            fake.call(|state, handle| {
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED, FULLSCREEN]);
+                // a window only the list announces has the identifier and no state
+                state.ext_window(handle, "id-2", "mpv", "film", true);
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state.windows.len() == 2
+                    && state
+                        .windows
+                        .iter()
+                        .any(|window| window.focused && window.fullscreen)
+            })
+            .await;
+            let shell = &state.windows[0];
+            assert_eq!(shell.id.0, "id-1");
+            assert_eq!(
+                (
+                    shell.app_id.as_str(),
+                    shell.title.as_str(),
+                    shell.output.as_str()
+                ),
+                ("foot", "shell", A)
+            );
+            assert!(shell.focused && shell.fullscreen && !shell.minimized);
+            assert_eq!(shell.workspace.0, "");
+            assert_eq!(state.windows[1].id.0, "id-2");
+
+            running
+                .commands
+                .send(Command::Activate(atria_protocols::ToplevelId(
+                    "id-1".into(),
+                )));
+            running.commands.send(Command::SetMinimized {
+                id: atria_protocols::ToplevelId("id-1".into()),
+                minimized: true,
+            });
+            // setters of one window that wait together in the mailbox are one: the last wins; so
+            // the first is served before the second goes
+            fake.saw("wlr_handle.set_minimized").await;
+            running.commands.send(Command::SetMinimized {
+                id: atria_protocols::ToplevelId("id-1".into()),
+                minimized: false,
+            });
+            running.commands.send(Command::CompositorSetFullscreen {
+                id: "id-1".into(),
+                fullscreen: false,
+            });
+            running
+                .commands
+                .send(Command::Close(atria_protocols::ToplevelId("id-1".into())));
+            // no protocol moves a window, and an id nobody knows is dropped
+            running.commands.send(Command::CompositorMoveToWorkspace {
+                window: "id-1".into(),
+                workspace: "w1".into(),
+            });
+            running
+                .commands
+                .send(Command::Close(atria_protocols::ToplevelId("nobody".into())));
+            let seen = fake
+                .seen_until(|seen| seen.contains(&Seen::Request("wlr_handle.close")))
+                .await;
+            settle().await;
+            let requests: Vec<_> = fake
+                .seen()
+                .into_iter()
+                .filter(
+                    |seen| matches!(seen, Seen::Request(name) if name.starts_with("wlr_handle.")),
+                )
+                .collect();
+            assert_eq!(
+                requests,
+                [
+                    "wlr_handle.activate",
+                    "wlr_handle.set_minimized",
+                    "wlr_handle.unset_minimized",
+                    "wlr_handle.unset_fullscreen",
+                    "wlr_handle.close",
+                ]
+                .map(Seen::Request),
+                "{seen:?}"
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn compositor_has_the_visible_workspaces_by_output_and_switching_reaches_the_compositor() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            running.commands.send(Command::WantWorkspaces(true));
+            fake.bound(Proto::Workspaces).await;
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::Outputs).await;
+            running.until_available().await;
+
+            fake.call(|state, handle| {
+                let group = state.group(handle, Some(A));
+                let one =
+                    state.workspace(handle, Some("w1"), "one", WORKSPACE_ACTIVE, Some(&group));
+                one.coordinates(words(&[1]));
+                state.workspace(handle, Some("w2"), "two", 0, Some(&group));
+                state.workspace(handle, Some("w3"), "hidden", WORKSPACE_HIDDEN, Some(&group));
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED]);
+                state.workspaces_done();
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state.workspaces.len() == 2
+                    && state.workspaces.iter().any(|workspace| workspace.focused)
+            })
+            .await;
+            let [one, two] = state.workspaces.as_slice() else {
+                panic!("two workspaces, the hidden one left out: {state:?}");
+            };
+            assert_eq!((one.id.0.as_str(), one.name.as_str()), ("w1", "one"));
+            assert_eq!((one.number, one.output.as_str()), (Some(1), A));
+            assert!(one.visible && one.focused && !two.visible && !two.focused);
+            assert!(one.windows.is_empty() && one.front.is_none());
+
+            running
+                .commands
+                .send(Command::ActivateWorkspace(WorkspaceId("w2".into())));
+            let seen = fake
+                .seen_until(|seen| seen.contains(&Seen::Request("workspace.commit")))
+                .await;
+            assert_eq!(
+                seen,
+                [
+                    Seen::Request("workspace.activate"),
+                    Seen::Request("workspace.commit")
+                ]
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_window_action_with_no_reader_binds_the_windows_until_it_reaches_the_window() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-1".into(), "foot".into(), "shell".into())];
+            });
+            // nothing reads the windows: a key binding's call
+            running
+                .commands
+                .send(Command::Activate(atria_protocols::ToplevelId(
+                    "id-1".into(),
+                )));
+            fake.saw("wlr_handle.activate").await;
+            // the windows are let go again
+            fake.unbound(Proto::WlrToplevels).await;
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn actions_in_a_burst_with_no_reader_all_reach_the_window_in_order() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-1".into(), "foot".into(), "shell".into())];
+            });
+            let id = || atria_protocols::ToplevelId("id-1".into());
+            running.commands.send(Command::SetMinimized {
+                id: id(),
+                minimized: false,
+            });
+            running.commands.send(Command::Activate(id()));
+            fake.saw("wlr_handle.activate").await;
+            let requests: Vec<_> = fake
+                .seen()
+                .into_iter()
+                .filter(
+                    |seen| matches!(seen, Seen::Request(name) if name.starts_with("wlr_handle.") && *name != "wlr_handle.destroy"),
+                )
+                .collect();
+            assert_eq!(
+                requests,
+                ["wlr_handle.unset_minimized", "wlr_handle.activate"].map(Seen::Request)
+            );
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_action_on_a_target_nobody_lists_doesnt_hold_back_the_next() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            fake.call(|state, _| {
+                state.inner.preload = vec![("id-2".into(), "foot".into(), "shell".into())];
+            });
+            let id = |id: &str| atria_protocols::ToplevelId(id.into());
+            let began = std::time::Instant::now();
+            // a window that closed, then a listed one
+            running.commands.send(Command::Close(id("nobody")));
+            running.commands.send(Command::Activate(id("id-2")));
+            fake.saw("wlr_handle.activate").await;
+            assert!(
+                began.elapsed() < Duration::from_millis(500),
+                "the unknown target is dropped once the windows are in, not after the wait"
+            );
+            assert!(!fake.seen().contains(&Seen::Request("wlr_handle.close")));
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_workspace_action_with_no_reader_binds_the_workspaces_until_it_reaches_the_workspace() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            running
+                .commands
+                .send(Command::ActivateWorkspace(WorkspaceId("w1".into())));
+            fake.bound(Proto::Workspaces).await;
+            fake.call(|state, handle| {
+                let group = state.group(handle, None);
+                state.workspace(handle, Some("w1"), "one", 0, Some(&group));
+                state.workspaces_done();
+            });
+            fake.saw("workspace.activate").await;
+            fake.unbound(Proto::Workspaces).await;
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_action_for_a_window_nobody_lists_is_given_up_on() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, running) = rig(&everything()).await;
+            running
+                .commands
+                .send(Command::Close(atria_protocols::ToplevelId("nobody".into())));
+            // the windows are let go as soon as they are in, and nothing was sent
+            fake.saw("wlr_manager.stop").await;
+            assert!(!fake.seen().contains(&Seen::Request("wlr_handle.close")));
+            running.shutdown().await;
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn windows_not_read_publish_nothing_for_a_title_and_only_the_focused_output_counts() {
+    LocalSet::new()
+        .run_until(async {
+            let (_dir, fake, mut running) = rig(&everything()).await;
+            // only the workspaces are read: the windows are bound for the focused output alone
+            running.commands.send(Command::WantWorkspaces(true));
+            fake.bound(Proto::ExtToplevels).await;
+            fake.bound(Proto::WlrToplevels).await;
+            fake.bound(Proto::Workspaces).await;
+            let (ext, wlr) = fake.call(|state, handle| {
+                let group = state.group(handle, Some(A));
+                state.workspace(handle, Some("w1"), "one", WORKSPACE_ACTIVE, Some(&group));
+                let group = state.group(handle, Some(B));
+                state.workspace(handle, Some("w2"), "two", WORKSPACE_ACTIVE, Some(&group));
+                state.workspaces_done();
+                state.window(handle, "id-1", "foot", "shell", &[ACTIVATED])
+            });
+            until(&mut running.states.compositor, |state| {
+                state.workspaces.iter().any(|workspace| workspace.focused)
+            })
+            .await;
+            settle().await;
+            running.snapshot.borrow_and_update();
+            // no row of the list is published for a window nobody reads
+            assert_eq!(running.states.toplevels.get().toplevels, []);
+
+            // titles change, and nothing is published
+            for title in ["a", "b", "c"] {
+                let (ext, wlr) = (ext.clone(), wlr.clone());
+                fake.call(move |_, _| {
+                    ext.title(title.into());
+                    ext.done();
+                    wlr.title(title.into());
+                    wlr.done();
+                });
+            }
+            settle().await;
+            assert!(
+                !running.snapshot.has_changed().expect("running"),
+                "a title is no news to the workspaces"
+            );
+
+            // the window moves to the other output: the focused workspace changes
+            fake.call(move |state, _| {
+                let from = state.output_of(A, &wlr).expect("an output");
+                let to = state.output_of(B, &wlr).expect("an output");
+                wlr.output_leave(&from);
+                wlr.output_enter(&to);
+                wlr.done();
+            });
+            let state = until(&mut running.states.compositor, |state| {
+                state
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.focused && workspace.output == B)
+            })
+            .await;
+            assert_eq!(
+                state
+                    .workspaces
+                    .iter()
+                    .filter(|workspace| workspace.focused)
+                    .count(),
+                1
             );
             running.shutdown().await;
         })

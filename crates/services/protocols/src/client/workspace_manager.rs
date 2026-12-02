@@ -24,6 +24,8 @@ pub(super) struct LiveWorkspaces {
     groups: HashMap<ObjectId, ExtWorkspaceGroupHandleV1>,
     book: workspaces::Book<ObjectId>,
     commit_pending: bool,
+    /// Whether the first batch of the manager arrived, or there is no manager to send one.
+    pub(super) settled: bool,
 }
 
 impl Client {
@@ -31,6 +33,7 @@ impl Client {
         let manager = self.globals.bind(&self.qh, 1..=1, ()).ok();
         debug!(manager = manager.is_some(), "watching workspaces");
         self.workspaces = Some(LiveWorkspaces {
+            settled: manager.is_none(),
             manager,
             ..LiveWorkspaces::default()
         });
@@ -70,6 +73,18 @@ impl Client {
         {
             manager.commit();
         }
+    }
+
+    pub(super) fn workspaces_settled(&self) -> bool {
+        self.workspaces.as_ref().is_some_and(|live| live.settled)
+    }
+
+    pub(super) fn knows_workspace(&self, id: &WorkspaceId) -> bool {
+        self.workspaces.as_ref().is_some_and(|live| {
+            live.book
+                .key_of(id)
+                .is_some_and(|key| live.handles.contains_key(&key))
+        })
     }
 
     pub(super) fn activate_workspace(&mut self, id: &WorkspaceId) {
@@ -120,7 +135,12 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Client {
                 None => workspace.destroy(),
             },
             // the batch of changes since the last `done` is complete
-            ext_workspace_manager_v1::Event::Done => state.refresh_workspaces(),
+            ext_workspace_manager_v1::Event::Done => {
+                if let Some(live) = &mut state.workspaces {
+                    live.settled = true;
+                }
+                state.refresh_workspaces();
+            }
             _ => {}
         }
     }
@@ -185,6 +205,9 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Client {
         match event {
             ext_workspace_handle_v1::Event::Id { id } => live.book.id(&key, id),
             ext_workspace_handle_v1::Event::Name { name } => live.book.name(&key, name),
+            ext_workspace_handle_v1::Event::Coordinates { coordinates } => {
+                live.book.coordinates(&key, &coordinates);
+            }
             ext_workspace_handle_v1::Event::State { state: bits } => {
                 let bits = match bits {
                     WEnum::Value(known) => known.bits(),

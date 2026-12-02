@@ -15,7 +15,7 @@ use std::sync::Arc;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, Command, CompositorView, FrontOf, MoveToWorkspace,
-    SetFloating, SetFullscreen, SetKeyboardLayout, WindowsOf,
+    SetFloating, SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
 };
 use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use tokio::sync::OnceCell;
@@ -121,6 +121,7 @@ impl Service for Niri {
             .action(Self::move_to_workspace)
             .action(Self::set_floating)
             .action(Self::set_fullscreen)
+            .action(Self::set_minimized)
             .action(Self::set_keyboard_layout)
             .function::<WindowsOf, _>()
             .function::<FrontOf, _>();
@@ -231,6 +232,10 @@ impl Niri {
         self.execute(&action.into()).await
     }
 
+    async fn set_minimized(&mut self, action: SetMinimized) -> Result<(), Error> {
+        self.execute(&action.into()).await
+    }
+
     async fn set_keyboard_layout(&mut self, action: SetKeyboardLayout) -> Result<(), Error> {
         self.execute(&action.into()).await
     }
@@ -300,7 +305,7 @@ impl Niri {
                 window(id).map(|id| command::set_floating(id, *floating))
             }
             // niri only toggles fullscreen, and doesn't say whether a window is
-            Command::SetFullscreen(..) => None,
+            Command::SetFullscreen(..) | Command::SetMinimized(..) => None,
             Command::SetKeyboardLayout(id) => state
                 .layout_index(&self.registry, id)
                 .map(command::switch_layout),

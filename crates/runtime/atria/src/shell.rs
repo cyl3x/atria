@@ -83,7 +83,94 @@ pub struct ShellBuilder {
     lock: Option<atria_lock::LockConfig>,
     /// The built-in protocols service's config, whose input method policy `input_method` sets.
     protocols: Option<atria_protocols::ProtocolsConfig>,
+    /// The configs of the services that can serve `Compositor`, registered by `build`.
+    compositor: CompositorServices,
+    /// Whether `register_compositor` ran: a config given after it replaces the registered one.
+    compositor_registered: bool,
     renderer: Renderer,
+}
+
+/// The services that can serve `Compositor`, which `build` registers once it knows which
+/// session the configs make.
+#[derive(Debug, Default)]
+struct CompositorServices {
+    hyprland: Option<atria_hyprland::HyprlandConfig>,
+    niri: Option<atria_niri::NiriConfig>,
+    sway: Option<atria_sway::SwayConfig>,
+    protocols: Option<atria_protocols::ProtocolsConfig>,
+}
+
+/// Which service declares `Compositor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Serving {
+    Hyprland,
+    Niri,
+    Sway,
+    Protocols,
+}
+
+impl CompositorServices {
+    /// Takes `config` when it is one of these services', as `service` and `replace` give it:
+    /// `None` for another service's, `Some(Err)` with the service's name when `service` finds
+    /// its slot filled already.
+    fn take<C: Clone + 'static>(
+        &mut self,
+        config: &C,
+        replacing: bool,
+    ) -> Option<Result<(), &'static str>> {
+        fn put<T: Clone>(
+            slot: &mut Option<T>,
+            config: &T,
+            replacing: bool,
+            name: &'static str,
+        ) -> Result<(), &'static str> {
+            if slot.is_some() && !replacing {
+                return Err(name);
+            }
+            *slot = Some(config.clone());
+            Ok(())
+        }
+        let any: &dyn std::any::Any = config;
+        if let Some(config) = any.downcast_ref::<atria_hyprland::HyprlandConfig>() {
+            Some(put(&mut self.hyprland, config, replacing, "hyprland"))
+        } else if let Some(config) = any.downcast_ref::<atria_niri::NiriConfig>() {
+            Some(put(&mut self.niri, config, replacing, "niri"))
+        } else if let Some(config) = any.downcast_ref::<atria_sway::SwayConfig>() {
+            Some(put(&mut self.sway, config, replacing, "sway"))
+        } else if let Some(config) = any.downcast_ref::<atria_protocols::ProtocolsConfig>() {
+            Some(put(&mut self.protocols, config, replacing, "protocols"))
+        } else {
+            None
+        }
+    }
+
+    /// Hyprland's where its instance is live, else niri's where its socket is, else sway's where
+    /// it has one, else the protocols'; sway's when none of the others is there either.
+    fn serving(&self) -> Serving {
+        if self
+            .hyprland
+            .as_ref()
+            .is_some_and(atria_hyprland::HyprlandConfig::in_session)
+        {
+            Serving::Hyprland
+        } else if self
+            .niri
+            .as_ref()
+            .is_some_and(atria_niri::NiriConfig::in_session)
+        {
+            Serving::Niri
+        } else if self
+            .sway
+            .as_ref()
+            .is_some_and(atria_sway::SwayConfig::in_session)
+        {
+            Serving::Sway
+        } else if self.protocols.is_some() {
+            Serving::Protocols
+        } else {
+            Serving::Sway
+        }
+    }
 }
 
 impl ShellBuilder {
@@ -99,6 +186,19 @@ impl ShellBuilder {
     where
         S::Config: Clone,
     {
+        match self.compositor.take(&config, false) {
+            Some(Ok(())) => return self,
+            Some(Err(name)) => {
+                self.problem
+                    .get_or_insert(Error::Duplicate(atria_core::runtime::Duplicate {
+                        name: name.to_owned(),
+                        first: name,
+                        second: name,
+                    }));
+                return self;
+            }
+            None => {}
+        }
         if let Err(problem) = self.registry.add::<S>(config) {
             self.problem.get_or_insert(Error::Duplicate(problem));
         }
@@ -115,19 +215,13 @@ impl ShellBuilder {
     where
         S::Config: Clone,
     {
+        if !self.compositor_registered && self.compositor.take(&config, true).is_some() {
+            return self;
+        }
         if let Err(problem) = self.registry.replace::<S>(config) {
             self.problem.get_or_insert(Error::Duplicate(problem));
         }
         self
-    }
-
-    /// Registers the protocols service and keeps its config for
-    /// [`input_method`](Self::input_method).
-    #[must_use]
-    fn protocols(mut self) -> Self {
-        let config = atria_protocols::ProtocolsConfig::system();
-        self.protocols = Some(config.clone());
-        self.service::<atria_protocols::Protocols>(config)
     }
 
     /// Registers the lock service; [`build`](Self::build) reads its methods from the `atria.lock`
@@ -140,49 +234,86 @@ impl ShellBuilder {
         self.service::<atria_lock::Lock>(config)
     }
 
-    /// Registers the services of all three compositors; only the one of the session declares
-    /// `Compositor`: Hyprland's where `hyprland` names a live instance, else niri's where `niri`
-    /// does, else sway's. The others keep their own global (`Hyprland`, `Niri`, `Sway`), so a
-    /// config that imports one compiles on every session.
+    /// Gives the services that can serve `Compositor` their configs: the three compositors' and
+    /// the protocols', whose config is kept for [`input_method`](Self::input_method). `build`
+    /// registers them, and only one declares `Compositor`: see [`CompositorServices::serving`].
+    /// The others keep their own global (`Hyprland`, `Niri`, `Sway`), so a config that imports
+    /// one compiles on every session.
     #[must_use]
     fn compositor(
         mut self,
         hyprland: atria_hyprland::HyprlandConfig,
         niri: atria_niri::NiriConfig,
         sway: atria_sway::SwayConfig,
+        protocols: atria_protocols::ProtocolsConfig,
     ) -> Self {
-        let hyprland_session = hyprland.in_session();
-        let niri_session = !hyprland_session && niri.in_session();
+        self.protocols = Some(protocols.clone());
+        self.compositor = CompositorServices {
+            hyprland: Some(hyprland),
+            niri: Some(niri),
+            sway: Some(sway),
+            protocols: Some(protocols),
+        };
+        self
+    }
+
+    /// Registers the services of `compositor`, the one that serves the session with
+    /// `Compositor`.
+    fn register_compositor(&mut self) {
+        self.compositor_registered = true;
+        let services = std::mem::take(&mut self.compositor);
+        let serving = services.serving();
         let alone = |definition: atria_core::definition::Definition| {
             definition.without_global("Compositor")
         };
-        let hyprland_definition = atria_hyprland::Hyprland::definition();
-        let niri_definition = atria_niri::Niri::definition();
-        let sway_definition = atria_sway::Sway::definition();
-        let results = [
-            if hyprland_session {
-                self.registry.add::<atria_hyprland::Hyprland>(hyprland)
+        let mut results = Vec::new();
+        if let Some(config) = services.hyprland {
+            let definition = atria_hyprland::Hyprland::definition();
+            results.push(if serving == Serving::Hyprland {
+                self.registry.add::<atria_hyprland::Hyprland>(config)
             } else {
                 self.registry
-                    .add_with::<atria_hyprland::Hyprland>(hyprland, alone(hyprland_definition))
-            },
-            if niri_session {
-                self.registry.add::<atria_niri::Niri>(niri)
+                    .add_with::<atria_hyprland::Hyprland>(config, alone(definition))
+            });
+        }
+        if let Some(config) = services.niri {
+            let definition = atria_niri::Niri::definition();
+            results.push(if serving == Serving::Niri {
+                self.registry.add::<atria_niri::Niri>(config)
             } else {
                 self.registry
-                    .add_with::<atria_niri::Niri>(niri, alone(niri_definition))
-            },
-            if hyprland_session || niri_session {
-                self.registry
-                    .add_with::<atria_sway::Sway>(sway, alone(sway_definition))
+                    .add_with::<atria_niri::Niri>(config, alone(definition))
+            });
+        }
+        if let Some(config) = services.sway {
+            let definition = atria_sway::Sway::definition();
+            results.push(if serving == Serving::Sway {
+                self.registry.add::<atria_sway::Sway>(config)
             } else {
-                self.registry.add::<atria_sway::Sway>(sway)
-            },
-        ];
+                self.registry
+                    .add_with::<atria_sway::Sway>(config, alone(definition))
+            });
+        }
+        if let Some(config) = services.protocols {
+            let mut definition = atria_protocols::Protocols::definition();
+            results.push(if serving == Serving::Protocols {
+                // the protocols stay unbound until a window reads one of their globals: serving
+                // `Compositor` doesn't keep them connected
+                for global in &mut definition.globals {
+                    if global.name == "Compositor" {
+                        global.needed = atria_core::definition::Needed::ByReference;
+                    }
+                }
+                self.registry
+                    .add_with::<atria_protocols::Protocols>(config, definition)
+            } else {
+                self.registry
+                    .add_with::<atria_protocols::Protocols>(config, alone(definition))
+            });
+        }
         if let Some(problem) = results.into_iter().find_map(Result::err) {
             self.problem.get_or_insert(Error::Duplicate(problem));
         }
-        self
     }
 
     /// The capability that reaches the UI thread's platform (the session lock, presentation),
@@ -195,7 +326,8 @@ impl ShellBuilder {
     /// Every file of the `@atria` library as (path relative to its root, source), the generated
     /// `lib.slint` and `lists.slint` among them: what an editor's language server needs on disk.
     #[must_use]
-    pub fn library_files(&self) -> Vec<(String, String)> {
+    pub fn library_files(&mut self) -> Vec<(String, String)> {
+        self.register_compositor();
         reference::library_files(&self.registry.library())
     }
 
@@ -204,7 +336,8 @@ impl ShellBuilder {
     /// path of the `examples` directory, a global's page also names the configs there that import
     /// it and links the pages of `docs/guide/how-to` beside it that reference it.
     #[must_use]
-    pub fn library_reference(&self, examples: Option<&Path>) -> Vec<Page> {
+    pub fn library_reference(&mut self, examples: Option<&Path>) -> Vec<Page> {
+        self.register_compositor();
         let library = self.registry.library();
         let examples_dir = examples;
         let examples = examples_dir
@@ -263,7 +396,8 @@ impl ShellBuilder {
     ///
     /// [`Error::Duplicate`], when a registered service declares a name another already declares
     /// ([`service`](Self::service)).
-    pub fn build(self) -> Result<Shell, Error> {
+    pub fn build(mut self) -> Result<Shell, Error> {
+        self.register_compositor();
         if let Some(lock) = &self.lock {
             lock.set_methods(lock_methods(self.config.as_deref()));
         }
@@ -332,7 +466,6 @@ impl Shell {
             .service::<atria_pinentry::Pinentry>(atria_pinentry::PinentryConfig::system(ui.clone()))
             .service::<atria_polkit::Polkit>(atria_polkit::PolkitConfig::system(ui.clone()))
             .service::<atria_power::Power>(atria_power::Backends::system())
-            .protocols()
             .service::<atria_session::Session>(atria_session::Backends::system())
             .service::<atria_shapes::Shapes>(())
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
@@ -345,6 +478,7 @@ impl Shell {
                 atria_hyprland::HyprlandConfig::system(ui.clone()),
                 atria_niri::NiriConfig::system(),
                 atria_sway::SwayConfig::system(ui),
+                atria_protocols::ProtocolsConfig::system(),
             )
     }
 
@@ -361,6 +495,8 @@ impl Shell {
             queue,
             lock: None,
             protocols: None,
+            compositor: CompositorServices::default(),
+            compositor_registered: false,
             renderer: Renderer::default(),
         }
     }
@@ -1704,6 +1840,14 @@ mod tests {
         (dir, socket, listener)
     }
 
+    /// A socket sway listens on.
+    fn live_sway() -> (tempfile::TempDir, PathBuf, std::os::unix::net::UnixListener) {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("sway-ipc.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        (dir, socket, listener)
+    }
+
     fn compositor_shell(
         hyprland: Option<atria_hyprland::Sockets>,
         niri: Option<PathBuf>,
@@ -1716,7 +1860,14 @@ mod tests {
                     |_| {},
                 ),
                 atria_niri::NiriConfig::new(niri.filter(|socket| atria_niri::is_live(socket))),
-                atria_sway::SwayConfig::new(sway, |_| {}),
+                atria_sway::SwayConfig::new(
+                    sway.filter(|socket| atria_sway::is_live(socket)),
+                    |_| {},
+                ),
+                atria_protocols::ProtocolsConfig::new(
+                    "/nonexistent/wayland-0",
+                    InputMethodPolicy::Off,
+                ),
             )
             .build()
             .unwrap()
@@ -1760,10 +1911,11 @@ mod tests {
     }
 
     #[test]
-    fn the_session_is_hyprlands_first_then_niris_then_sways() {
+    fn the_session_is_hyprlands_first_then_niris_then_sways_then_the_protocols() {
         let (_dir, sockets, _events) = live_hyprland();
         let (_niri_dir, niri, _listener) = live_niri();
-        let sway = Some(PathBuf::from("/nonexistent/sway-ipc.sock"));
+        let (_sway_dir, sway_socket, _sway_listener) = live_sway();
+        let sway = Some(sway_socket);
         let served = |hyprland, niri, sway| compositor_session(hyprland, niri, sway).0;
         assert_eq!(
             served(Some(sockets.clone()), Some(niri.clone()), sway.clone()),
@@ -1778,15 +1930,35 @@ mod tests {
         // nor does a socket variable that names nobody
         let stale = Some(PathBuf::from("/nonexistent/niri.sock"));
         assert_eq!(served(None, stale, sway), "sway");
+        // a `$SWAYSOCK` nobody listens on (a user manager that outlives sway keeps it) doesn't
+        // claim the session either
+        let stale_sway = Some(PathBuf::from("/nonexistent/sway-ipc.sock"));
+        assert_eq!(served(None, None, stale_sway), "protocols");
         assert_eq!(served(Some(sockets), None, None), "hyprland");
-        assert_eq!(served(None, None, None), "sway");
+        // no socket of any compositor's IPC: the protocols serve it
+        assert_eq!(served(None, None, None), "protocols");
+        assert_eq!(
+            served(None, Some(PathBuf::from("/nonexistent/niri.sock")), None),
+            "protocols"
+        );
     }
 
     #[test]
     fn every_session_offers_sway_hyprland_niri_and_compositor() {
         let (_dir, sockets, _events) = live_hyprland();
         let (_niri_dir, niri, _listener) = live_niri();
-        let all = ["Compositor", "Hyprland", "Niri", "Sway"].map(str::to_owned);
+        let all = [
+            "Capture",
+            "Clipboard",
+            "Compositor",
+            "Gamma",
+            "Hyprland",
+            "InputMethod",
+            "Niri",
+            "Outputs",
+            "Sway",
+        ]
+        .map(str::to_owned);
         assert_eq!(compositor_session(Some(sockets), None, None).1, all);
         assert_eq!(compositor_session(None, Some(niri), None).1, all);
         assert_eq!(compositor_session(None, None, None).1, all);
@@ -1800,9 +1972,12 @@ mod tests {
             (Some(sockets.clone()), Some(niri.clone()), "hyprland"),
             (None, Some(niri), "niri"),
             (None, None, "sway"),
+            (None, None, "protocols"),
         ];
         for (hyprland, niri, serving) in sessions {
-            let shell = compositor_shell(hyprland, niri, None);
+            let (_sway_dir, sway_socket, _sway_listener) = live_sway();
+            let sway = (serving == "sway").then_some(sway_socket);
+            let shell = compositor_shell(hyprland, niri, sway);
             for (service, global) in [("hyprland", "Hyprland"), ("niri", "Niri"), ("sway", "Sway")]
             {
                 let definition = shell
@@ -1825,13 +2000,108 @@ mod tests {
                     );
                 }
             }
+            let protocols = shell
+                .registry
+                .definitions()
+                .find(|definition| definition.service == "protocols")
+                .unwrap();
+            assert_eq!(
+                protocols
+                    .globals
+                    .iter()
+                    .any(|global| global.name == "Compositor"),
+                serving == "protocols",
+                "protocols serving {serving}"
+            );
+            // serving `Compositor` doesn't keep the protocols running for a config that reads
+            // none of their globals
+            if let Some(compositor) = protocols
+                .globals
+                .iter()
+                .find(|global| global.name == "Compositor")
+            {
+                assert_eq!(
+                    compositor.needed,
+                    atria_core::definition::Needed::ByReference
+                );
+            }
         }
-        // the whole definitions beside each other would declare `Compositor` twice
-        let both = Shell::bare()
-            .service::<atria_hyprland::Hyprland>(atria_hyprland::HyprlandConfig::new(None, |_| {}))
-            .service::<atria_niri::Niri>(atria_niri::NiriConfig::new(None))
+    }
+
+    /// The services that declare `Compositor` in the built shell.
+    fn declaring_compositor(shell: &Shell) -> Vec<&'static str> {
+        shell
+            .registry
+            .definitions()
+            .filter(|definition| {
+                definition
+                    .globals
+                    .iter()
+                    .any(|global| global.name == "Compositor")
+            })
+            .map(|definition| definition.service)
+            .collect()
+    }
+
+    #[test]
+    fn the_session_is_chosen_from_the_configs_registered_by_build() {
+        let (_dir, socket, _listener) = live_sway();
+        let protocols = || {
+            atria_protocols::ProtocolsConfig::new("/nonexistent/wayland-0", InputMethodPolicy::Off)
+        };
+        // a binary with no `$SWAYSOCK` that gives sway its socket gets sway behind `Compositor`
+        let shell = Shell::bare()
+            .compositor(
+                atria_hyprland::HyprlandConfig::new(None, |_| {}),
+                atria_niri::NiriConfig::new(None),
+                atria_sway::SwayConfig::new(None, |_| {}),
+                protocols(),
+            )
+            .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(Some(socket), |_| {}))
+            .build()
+            .unwrap();
+        assert_eq!(declaring_compositor(&shell), ["sway"]);
+        // and without it the protocols serve, whatever order the services came in
+        let shell = Shell::bare()
+            .replace::<atria_protocols::Protocols>(protocols())
+            .compositor(
+                atria_hyprland::HyprlandConfig::new(None, |_| {}),
+                atria_niri::NiriConfig::new(None),
+                atria_sway::SwayConfig::new(None, |_| {}),
+                protocols(),
+            )
+            .replace::<atria_protocols::Protocols>(protocols())
+            .build()
+            .unwrap();
+        assert_eq!(declaring_compositor(&shell), ["protocols"]);
+    }
+
+    #[test]
+    fn a_compositor_service_registered_twice_fails_the_build_and_a_replace_does_not() {
+        let twice = Shell::builder()
+            .service::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
             .build();
-        assert_matches!(both, Err(Error::Duplicate(_)));
+        assert_matches!(twice, Err(Error::Duplicate(_)));
+        let replaced = Shell::builder()
+            .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .build();
+        assert!(replaced.is_ok());
+    }
+
+    #[test]
+    fn a_compositor_config_replaced_after_the_library_was_asked_for_replaces_the_registered_one() {
+        let mut builder = Shell::builder();
+        // the library registers the compositor services, whose slots are empty afterwards
+        let _library = builder.library_files();
+        let shell = builder
+            .replace::<atria_sway::Sway>(atria_sway::SwayConfig::new(None, |_| {}))
+            .replace::<atria_protocols::Protocols>(atria_protocols::ProtocolsConfig::new(
+                "/nonexistent/wayland-0",
+                InputMethodPolicy::Off,
+            ))
+            .build();
+        let shell = shell.expect("registered once");
+        assert_eq!(declaring_compositor(&shell).len(), 1);
     }
 
     #[test]

@@ -20,7 +20,7 @@ use atria_compositor as compositor;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorState, KeyboardLayout, MoveToWorkspace,
-    SetFloating, SetFullscreen, SetKeyboardLayout,
+    SetFloating, SetFullscreen, SetKeyboardLayout, SetMinimized,
 };
 use atria_core::actor::{Demand, DemandOf, Service};
 use atria_core::definition::{Demanded, FunctionOver, Service as _, Value};
@@ -394,6 +394,10 @@ fn send(running: &Started, command: compositor::Command) {
         Command::SetFullscreen(id, fullscreen) => mailbox.act(SetFullscreen {
             window_id: id.0,
             fullscreen,
+        }),
+        Command::SetMinimized(id, minimized) => mailbox.act(SetMinimized {
+            window_id: id.0,
+            minimized,
         }),
         Command::SetKeyboardLayout(id) => mailbox.act(SetKeyboardLayout { layout_id: id }),
     }
@@ -976,6 +980,11 @@ async fn window_actions_are_lua_dispatches_in_0_57() {
         send(&running, set_fullscreen("1a1", true));
         running.mailbox.settled().await;
         send(&running, set_fullscreen("1a1", false));
+        // Hyprland has no minimize: nothing is dispatched
+        send(
+            &running,
+            compositor::Command::SetMinimized(compositor::WindowId("1a1".into()), true),
+        );
         send(&running, set_floating("not-listed", true));
         for expected in [
             r#"dispatch hl.dsp.window.move({ workspace = "name:web", follow = false, window = "address:0x5d0000a1" })"#,

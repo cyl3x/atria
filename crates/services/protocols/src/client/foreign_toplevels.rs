@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use tracing::debug;
 use wayland_client::backend::ObjectId;
+use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
 use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::{
@@ -28,6 +29,11 @@ pub(super) struct LiveToplevels {
     pub(super) list_handles: HashMap<ObjectId, ExtForeignToplevelHandleV1>,
     pub(super) manager_handles: HashMap<ObjectId, ZwlrForeignToplevelHandleV1>,
     pub(super) book: toplevels::Book<ObjectId>,
+    /// Whether the windows are published whole, or only the focused one's output.
+    pub(super) listed: bool,
+    /// Whether the compositor has sent the windows it had when they were bound: a round trip
+    /// after the bind has come back.
+    pub(super) settled: bool,
 }
 
 impl LiveToplevels {
@@ -48,11 +54,14 @@ impl Client {
             manager = manager.is_some(),
             "watching windows"
         );
+        let nothing_to_wait_for = list.is_none() && manager.is_none();
         self.toplevels = Some(LiveToplevels {
             list,
             manager,
+            settled: nothing_to_wait_for,
             ..LiveToplevels::default()
         });
+        self.sync_toplevels();
         self.refresh_toplevels();
     }
 
@@ -75,15 +84,53 @@ impl Client {
         self.updates.toplevels = Some(ToplevelsState::default());
     }
 
+    /// Publishes the windows whole, or only what the workspaces need of them.
+    pub(super) fn list_toplevels(&mut self, listed: bool) {
+        if let Some(live) = &mut self.toplevels
+            && live.listed != listed
+        {
+            live.listed = listed;
+            self.refresh_toplevels();
+        }
+    }
+
     pub(super) fn refresh_toplevels(&mut self) {
         let outputs = self.output_names();
         if let Some(live) = &self.toplevels {
             let bound = live.bound();
+            let toplevels = live.book.snapshot(bound, &outputs);
             self.updates.toplevels = Some(ToplevelsState {
                 supported: Some(bound.ext || bound.wlr),
-                toplevels: live.book.snapshot(bound, &outputs),
+                identified: bound.ext,
+                focused_output: toplevels
+                    .iter()
+                    .find(|window| window.activated)
+                    .and_then(|window| window.output.clone()),
+                toplevels: if live.listed { toplevels } else { Vec::new() },
             });
         }
+    }
+
+    /// Asks for a round trip: the compositor answers after the windows it sends on the bind.
+    fn sync_toplevels(&self) {
+        if let Some(backend) = self.globals.registry().backend().upgrade() {
+            Connection::from_backend(backend)
+                .display()
+                .sync(&self.qh, Synced::Toplevels);
+        }
+    }
+
+    /// Whether a window that isn't known by now never will be.
+    pub(super) fn toplevels_settled(&self) -> bool {
+        self.toplevels.as_ref().is_some_and(|live| live.settled)
+    }
+
+    pub(super) fn knows_toplevel(&self, id: &ToplevelId) -> bool {
+        self.toplevels.as_ref().is_some_and(|live| {
+            live.book
+                .wlr_key(id, live.bound())
+                .is_some_and(|key| live.manager_handles.contains_key(&key))
+        }) && self.seat.is_some()
     }
 
     pub(super) fn control(
@@ -265,4 +312,30 @@ fn flags(states: &[u8]) -> Flags {
         }
     }
     flags
+}
+
+/// What a `wl_display.sync` was asked for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Synced {
+    Toplevels,
+}
+
+impl Dispatch<WlCallback, Synced> for Client {
+    fn event(
+        state: &mut Self,
+        _: &WlCallback,
+        _: wl_callback::Event,
+        synced: &Synced,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.events.toplevels.count();
+        match synced {
+            Synced::Toplevels => {
+                if let Some(live) = &mut state.toplevels {
+                    live.settled = true;
+                }
+            }
+        }
+    }
 }

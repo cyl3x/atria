@@ -127,12 +127,12 @@ flowchart TD
   atria --> atria_appearance & atria_applications & atria_audio & atria_backlight & atria_bluetooth & atria_calculator & atria_clock & atria_core & atria_framework & atria_greetd & atria_hyprland & atria_icons & atria_idle & atria_ipc & atria_lock & atria_lock_pam & atria_media & atria_network & atria_niri & atria_notifications & atria_pad & atria_pinentry & atria_polkit & atria_power & atria_protocols & atria_session & atria_shapes & atria_sources & atria_strings & atria_sway & atria_system & atria_tray & atria_wayland
   atria_appearance & atria_audio & atria_backlight & atria_bluetooth & atria_lock & atria_network & atria_pinentry & atria_polkit & atria_session & atria_sources --> atria_core & atria_dbus
   atria_applications & atria_media & atria_tray --> atria_core & atria_dbus & atria_pictures
-  atria_calculator & atria_clock & atria_compositor & atria_dbus & atria_greetd & atria_ipc & atria_lease & atria_pad & atria_pictures & atria_protocols & atria_shapes & atria_strings & atria_system & atria_test_support --> atria_core
+  atria_calculator & atria_clock & atria_compositor & atria_dbus & atria_greetd & atria_ipc & atria_lease & atria_pad & atria_pictures & atria_shapes & atria_strings & atria_system & atria_test_support --> atria_core
   atria_core --> atria_macros
   atria_e2e --> atria_headless & atria_headless_input & atria_ipc
   atria_e2e_runner --> atria_headless
   atria_framework --> atria_core & atria_ipc & atria_wayland
-  atria_hyprland & atria_niri & atria_sway --> atria_compositor & atria_core
+  atria_hyprland & atria_niri & atria_protocols & atria_sway --> atria_compositor & atria_core
   atria_icons --> atria_core & atria_pictures
   atria_idle --> atria_core & atria_dbus & atria_protocols
   atria_lock_pam --> atria_core & atria_lock
@@ -225,11 +225,11 @@ atria runs Slint on its own Wayland layer-shell backend ([ADR 0023](decisions/00
 - Every window is a layer surface, an `xdg_toplevel` (`NormalWindow`), or, while the session is locked, a lock surface; a popup is an `xdg_popup` of the surface it opens from.
 - Rendering uses one EGL context shared by all windows with FemtoVG, or Slint's software renderer into `wl_shm` buffers; it is driven by frame callbacks, so a hidden surface or a screen that is off draws nothing and runs no animation.
 - The platform owns the Wayland connection. It does not know what a window shows or when: the framework decides that. Compositor state (windows, workspaces) comes from the compositor's service.
-- A second Wayland connection belongs to the `protocols` service, on the services thread and opened only while a window uses one of its globals (`Toplevels`, `Workspaces`, `Idle`, `Outputs`, `Gamma`, `Capture`, `Clipboard`, `InputMethod`) ([ADR 0025](decisions/0025-portable-protocol-globals.md)).
+- A second Wayland connection belongs to the `protocols` service, on the services thread and opened only while a window uses one of its globals (`Outputs`, `Gamma`, `Capture`, `Clipboard`, `InputMethod`, and `Compositor` where no IPC compositor answers) ([ADR 0025](decisions/0025-portable-protocol-globals.md)).
 
 ### Compositors
 
-One `Compositor` global has a backend per compositor over its own IPC client (`sway`, `hyprland`); what is compositor-specific keeps the compositor's name, and a config that imports `Sway` or `Hyprland` is specific to that compositor ([ADR 0024](decisions/0024-compositor-backend-per-compositor.md)). The platform itself needs `wlr-layer-shell` and the other protocols [the platform page](development/wayland-platform.md#compositor-requirements) lists.
+One `Compositor` global has a backend per compositor over its own IPC client (`sway`, `hyprland`, `niri`), and the protocols service for any other compositor; what is compositor-specific keeps the compositor's name, and a config that imports `Sway` or `Hyprland` is specific to that compositor ([ADR 0024](decisions/0024-compositor-backend-per-compositor.md)). The platform itself needs `wlr-layer-shell` and the other protocols [the platform page](development/wayland-platform.md#compositor-requirements) lists.
 
 ## Shared state
 

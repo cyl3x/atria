@@ -93,12 +93,12 @@ The values and what each means are on the [`ServiceAvailability`](reference/libr
 
 | `availability` | What to try |
 |---|---|
-| `starting` | Wait a second: normal after the shell starts. A protocol global (`Workspaces`, `Toplevels`, …) says it until the compositor's globals have been read. If it stays, read the service's lines in the log. |
+| `starting` | Wait a second: normal after the shell starts. A protocol global (`Capture`, `Outputs`, …) says it until the compositor's globals have been read. If it stays, read the service's lines in the log. |
 | `restarting` | Look at the daemon: it crashed or was restarted. The service recovers when the daemon is back. |
 | `not-running` | Start the daemon or socket, for example `systemctl --user status pipewire` or `systemctl status upower` (PipeWire for `Audio`, UPower or a power profiles daemon for `Power`, NetworkManager for `Network`, BlueZ for `Bluetooth`, the compositor's IPC socket for `Sway` and `Compositor`). On a machine without it (no battery daemon on a desktop, no Bluetooth) the reason is permanent; hide the widget with `if X.available`. |
 | `no-permission` | Read the log line of the service. Game controllers need the seat's access: `programs.atria.pad.enable` in the NixOS module, or the udev rule of [the optional parts](install-other-distributions.md#6-optional-parts). |
 | `in-use` | Stop the other program that holds it, such as another polkit agent. |
-| `not-configured` | `Lock`: the PAM service `atria-lock` is not installed, so the session is never locked (the log has an `error` line); on NixOS set `programs.atria.enable = true`, elsewhere install the PAM file ([the lock](install-other-distributions.md#4-the-lock)); `atria-lock-auth` must be in the directory of the `atria` binary. `Compositor`: no backend's compositor is the session's (the log names the variable looked for); run on a compositor that has a backend, or use `Workspaces` and `Toplevels`. |
+| `not-configured` | `Lock`: the PAM service `atria-lock` is not installed, so the session is never locked (the log has an `error` line); on NixOS set `programs.atria.enable = true`, elsewhere install the PAM file ([the lock](install-other-distributions.md#4-the-lock)); `atria-lock-auth` must be in the directory of the `atria` binary. `Compositor`: the shell has no Wayland display to connect to (an IPC compositor's variable naming a live instance picks that compositor's backend, else the protocols serve it; it is `not-supported` where the compositor has neither window protocol). |
 | `not-supported` | The compositor lacks the Wayland protocol the global needs: use one that has it, or the compositor's own global (`Sway`). |
 
 ## A high idle cost

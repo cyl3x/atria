@@ -317,6 +317,7 @@ fn window(entry: &Entry<'_>, group: String, row: &Row<'_>) -> Option<Window> {
         urgent: row.urgent.contains(&entry.address),
         floating: entry.client.floating,
         fullscreen: entry.fullscreen,
+        minimized: false,
         group,
         x: x.saturating_sub(area.x),
         y: y.saturating_sub(area.y),

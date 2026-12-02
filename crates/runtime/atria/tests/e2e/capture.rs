@@ -6,7 +6,7 @@ use super::SHELL;
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-fn a_windows_preview_works_without_a_read_of_toplevels() {
+fn a_windows_preview_works_without_a_read_of_the_capture_windows() {
     let session = Session::require();
     let shell = Shell::start(
         SHELL,
@@ -25,7 +25,7 @@ fn a_windows_preview_works_without_a_read_of_toplevels() {
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
-fn a_still_of_a_window_works_without_a_read_of_toplevels() {
+fn a_still_of_a_window_works_without_a_read_of_the_capture_windows() {
     let session = Session::require();
     let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/capture-still"));
     let panel = shell.window("test-capture-still");

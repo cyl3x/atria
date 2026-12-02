@@ -362,7 +362,7 @@ fn an_action_runs_as_json_and_a_bad_one_is_logged() {
 
 #[test]
 #[ignore = "end-to-end: runs in a niri session (docs/testing.md)"]
-fn a_stale_niri_socket_leaves_the_global_unavailable() {
+fn a_stale_niri_socket_leaves_the_global_unavailable_and_the_protocols_serve_compositor() {
     let Some(_session) = niri() else { return };
     // a socket file nobody listens on: a user manager that outlives a niri session keeps it
     let dir = tempfile::tempdir().expect("tempdir");
@@ -374,5 +374,35 @@ fn a_stale_niri_socket_leaves_the_global_unavailable() {
         .start();
     let strip = shell.window("test-niri");
     expect(strip.id("niri")).to_have_text("unavailable: not configured");
-    expect(strip.id("count")).to_have_text("no compositor: not configured");
+    // no IPC compositor answers, so the protocols serve `Compositor`
+    expect(strip.id("count")).to_have_text("0 windows");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a niri session (docs/testing.md)"]
+fn the_chooser_offers_outputs_only_and_answers_one() {
+    let Some(session) = niri() else { return };
+    let shell = Shell::start(SHELL, repo("examples/features/chooser"));
+    let window = shell.window("atria-chooser");
+    let answers = shell.dir().join("chooser-answer");
+    let _target = session.open_window("chooser target");
+    let output = session.outputs().remove(0);
+
+    let mut call = super::ask_the_chooser(&answers);
+    expect(&window).to_be_shown();
+    let tile = window.role("button").with_label(&output);
+    expect(tile.clone()).to_be_visible();
+    // niri 26.04 has no `ext-foreign-toplevel-image-capture-source`: a window can't be shared
+    expect(window.role("button").with_label("chooser target")).to_have_count(0);
+    eventually("the answer", || {
+        if call.try_wait().ok().flatten().is_some() {
+            return true;
+        }
+        if window.stats().is_some_and(|stats| stats.shown) {
+            tile.click();
+        }
+        false
+    });
+    let answer = std::fs::read_to_string(&answers).expect("the answer");
+    assert_eq!(answer.trim(), format!("Monitor: {output}"));
 }

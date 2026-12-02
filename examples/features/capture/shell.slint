@@ -17,7 +17,6 @@
 import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
 import { Capture, CaptureAttempt, CaptureKind, CaptureTarget } from "@atria/capture.slint";
 import { Outputs } from "@atria/outputs.slint";
-import { Toplevels } from "@atria/toplevels.slint";
 import { Palette } from "std-widgets.slint";
 
 component Action inherits Rectangle {
@@ -131,7 +130,7 @@ export component Panel inherits LayerWindow {
                     }
                     if root.windows: HorizontalLayout {
                         spacing: 6pt;
-                        for window in Toplevels.toplevels: Tile {
+                        for window in Capture.windows: Tile {
                             target: { kind: CaptureKind.toplevel, id: window.id };
                         }
                     }
@@ -140,7 +139,7 @@ export component Panel inherits LayerWindow {
                     text: "capture " + output.id;
                     clicked => { Capture.capture({ kind: CaptureKind.output, id: output.id }); }
                 }
-                for window in Toplevels.toplevels: Action {
+                for window in Capture.windows: Action {
                     text: "capture window " + window.title;
                     clicked => { Capture.capture({ kind: CaptureKind.toplevel, id: window.id }); }
                 }

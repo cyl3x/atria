@@ -13,7 +13,7 @@ use crate::state::{self, Snapshot};
 use crate::tree;
 
 /// What a window without a `foreign_toplevel_identifier` (sway before 1.11) is called, followed by
-/// its container id. An identifier is hexadecimal, so no `Toplevel` has such an id.
+/// its container id. An identifier is hexadecimal, so no `CaptureWindow` has such an id.
 const OWN_ID: &str = "sway:";
 
 /// The id a window has on `Compositor`.
@@ -54,6 +54,7 @@ pub(crate) fn project(
                 urgent: window.urgent,
                 floating: window.floating,
                 fullscreen: window.fullscreen,
+                minimized: false,
                 group: window.group.0.to_string(),
                 x: window.x,
                 y: window.y,
@@ -153,6 +154,7 @@ pub(crate) fn command_line(
             container(tree, id)?,
             enabled(*fullscreen)
         )),
+        Command::SetMinimized(..) => None,
         Command::SetKeyboardLayout(id) => {
             let index = layouts.iter().position(|layout| layout.id == *id)?;
             Some(format!("input type:keyboard xkb_switch_layout {index}"))

@@ -1,5 +1,5 @@
 // Shows `Compositor`, which has one shape on every compositor: the windows in the order they were
-// focused, each with its workspace and the id `Toplevels` has for it, focus by a click,
+// focused, each with its workspace and the id `Capture.windows` has for it, focus by a click,
 // closing a window, moving it to another workspace, making it float or fullscreen, the workspaces
 // with `activate-workspace`, the keyboard layouts, and the focused workspace as boxes.
 //
@@ -17,7 +17,7 @@
 
 import { Layer, LayerWindow, Lists } from "@atria/lib.slint";
 import { Compositor, CompositorWorkspace } from "@atria/compositor.slint";
-import { Toplevels } from "@atria/toplevels.slint";
+import { Capture } from "@atria/capture.slint";
 import { Palette } from "std-widgets.slint";
 
 component Action inherits Rectangle {
@@ -179,11 +179,11 @@ export component Strip inherits LayerWindow {
                     }
                     Rectangle { horizontal-stretch: 1; }
                 }
-                // what Toplevels knows, to see that the ids are the same
-                for toplevel[index] in Toplevels.toplevels: Text {
-                    text: toplevel.id;
+                // what Capture lists, to see that the ids are the same
+                for window[index] in Capture.windows: Text {
+                    text: window.id;
                     accessible-role: text;
-                    accessible-id: "toplevel-id-" + index;
+                    accessible-id: "capture-id-" + index;
                     color: Palette.foreground.transparentize(0.4);
                     font-size: 7.5pt;
                     vertical-alignment: center;

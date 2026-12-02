@@ -14,7 +14,7 @@ use std::sync::Arc;
 use atria_compositor::xkb::Registry;
 use atria_compositor::{
     Activate, ActivateWorkspace, Close, CompositorView, FrontOf, MoveToWorkspace, SetFloating,
-    SetFullscreen, SetKeyboardLayout, WindowsOf,
+    SetFullscreen, SetKeyboardLayout, SetMinimized, WindowsOf,
 };
 use atria_core::actor::{Ctx, Needs, RetryWhen, Service, Surface, Work};
 use atria_core::ui::Ui;
@@ -58,16 +58,16 @@ impl std::fmt::Debug for SwayConfig {
 }
 
 impl SwayConfig {
-    /// The machine's own: the socket `$SWAYSOCK` names, none where it isn't set or is empty (the
-    /// service is then unavailable, not configured). `bindsym Mod4+Tab nop atria call
+    /// The machine's own: the socket `$SWAYSOCK` names when sway answers on it, none where it
+    /// isn't set or is empty, or nothing listens (a user manager that outlives a sway session
+    /// keeps the variable); the service is then unavailable, not configured, and the protocols
+    /// serve `Compositor`. `bindsym Mod4+Tab nop atria call
     /// switcher-next` sends `call switcher-next` to the runtime's requests through `ui`, in the
     /// order the bindings were pressed, without starting a process; sway does nothing for `nop`.
     /// Other bindings aren't sent.
     #[must_use]
     pub fn system(ui: Ui) -> Self {
-        let socket = std::env::var_os(SOCKET)
-            .filter(|socket| !socket.is_empty())
-            .map(PathBuf::from);
+        let socket = crate::ipc::live_socket(std::env::var_os(SOCKET));
         Self::new(socket, move |line| ui.request(line))
     }
 
@@ -81,6 +81,12 @@ impl SwayConfig {
             bindings: Arc::new(bindings),
             registry: Arc::default(),
         }
+    }
+
+    /// Whether the session is sway's: there is a socket.
+    #[must_use]
+    pub fn in_session(&self) -> bool {
+        self.socket.is_some()
     }
 
     /// Names the keyboard layouts through `registry` instead of the one installed on the machine.
@@ -140,6 +146,7 @@ impl Service for Sway {
             .action(Self::move_to_workspace)
             .action(Self::set_floating)
             .action(Self::set_fullscreen)
+            .action(Self::set_minimized)
             .action(Self::set_keyboard_layout)
             .function::<WindowsOf, _>()
             .function::<FrontOf, _>();
@@ -230,6 +237,10 @@ impl Sway {
     }
 
     async fn set_fullscreen(&mut self, action: SetFullscreen) -> Result<(), Error> {
+        self.compositor_command(action.into()).await
+    }
+
+    async fn set_minimized(&mut self, action: SetMinimized) -> Result<(), Error> {
         self.compositor_command(action.into()).await
     }
 

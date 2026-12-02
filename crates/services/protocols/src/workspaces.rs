@@ -18,6 +18,7 @@ struct Entry<K> {
     made_up: String,
     name: String,
     state: u32,
+    coordinates: Vec<u32>,
 }
 
 #[derive(Debug)]
@@ -53,6 +54,7 @@ impl<K: Clone + PartialEq> Book<K> {
             made_up: format!("ws-{}", self.next),
             name: String::new(),
             state: 0,
+            coordinates: Vec::new(),
         });
     }
 
@@ -75,6 +77,18 @@ impl<K: Clone + PartialEq> Book<K> {
     pub(crate) fn state(&mut self, key: &K, state: u32) {
         if let Some(entry) = self.workspace_mut(key) {
             entry.state = state;
+        }
+    }
+
+    /// The protocol's coordinates arrive as an array of native-endian words.
+    pub(crate) fn coordinates(&mut self, key: &K, bytes: &[u8]) {
+        if let Some(entry) = self.workspace_mut(key) {
+            entry.coordinates = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|word| u32::from_ne_bytes(*word))
+                .collect();
         }
     }
 
@@ -143,6 +157,10 @@ impl<K: Clone + PartialEq> Book<K> {
             .map(|entry| Workspace {
                 id: WorkspaceId(identifier(entry).to_owned()),
                 name: entry.name.clone(),
+                number: entry
+                    .coordinates
+                    .first()
+                    .and_then(|coordinate| i32::try_from(*coordinate).ok()),
                 output: self
                     .groups
                     .iter()
@@ -242,6 +260,28 @@ mod tests {
             book.snapshot(&OutputNames::new())[0].id,
             WorkspaceId("web-id".into())
         );
+    }
+
+    #[test]
+    fn a_workspaces_number_is_its_first_coordinate() {
+        let mut book = Book::default();
+        workspace(&mut book, 1, "one", "1", 0);
+        workspace(&mut book, 2, "two", "2", 0);
+        let words: Vec<u8> = [3_u32, 9]
+            .iter()
+            .flat_map(|word| word.to_ne_bytes())
+            .collect();
+        book.coordinates(&1, &words);
+        // a trailing partial word is dropped
+        book.coordinates(&2, &[1, 0]);
+
+        let numbers: Vec<_> = book
+            .snapshot(&OutputNames::new())
+            .into_iter()
+            .map(|workspace| workspace.number)
+            .collect();
+
+        assert_eq!(numbers, [Some(3), None]);
     }
 
     #[test]

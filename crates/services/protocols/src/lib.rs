@@ -1,5 +1,6 @@
-//! The Wayland protocols behind the `Outputs`, `Toplevels`, `Workspaces`, `Gamma`, `Clipboard`,
-//! `Capture` and `InputMethod` globals, on any compositor that has them.
+//! The Wayland protocols behind the `Outputs`, `Gamma`, `Clipboard`, `Capture` and
+//! `InputMethod` globals, on any compositor that has them, and behind `Compositor` where no IPC
+//! compositor (sway, Hyprland, niri) answers.
 //!
 //! [`Protocols`] is one service with a Wayland connection of its own, never the UI thread's. The
 //! connection's event queue is read on the services runtime, with no thread of its own. Wayland
@@ -13,8 +14,8 @@
 //!
 //! | Protocol | Bound while |
 //! |---|---|
-//! | windows | `Toplevels.toplevels` is read, or a window is the target of a preview or still |
-//! | workspaces | `Workspaces.workspaces` is read |
+//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for the windows to arrive (a target not in them is dropped then; 2 s at most) |
+//! | workspaces | `Compositor.workspaces` is read, or `activate-workspace` waits for its target |
 //! | outputs | `Outputs.outputs` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
 //! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |
@@ -32,14 +33,14 @@
 //!
 //! | Interface | Version | Used for |
 //! |---|---|---|
-//! | `ext_foreign_toplevel_list_v1` | 1 | `Toplevels`: the list and the identifiers |
-//! | `zwlr_foreign_toplevel_manager_v1` | 3 | `Toplevels`: state, `activate`, `close`, `set-minimized` |
-//! | `ext_workspace_manager_v1` | 1 | `Workspaces` |
+//! | `ext_foreign_toplevel_list_v1` | 1 | `Capture.windows` and `Compositor.windows`: the list and the identifiers |
+//! | `zwlr_foreign_toplevel_manager_v1` | 3 | `Compositor.windows`: state, `activate`, `close`, `set-fullscreen`, `set-minimized` |
+//! | `ext_workspace_manager_v1` | 1 | `Compositor.workspaces` |
 //! | `zwlr_output_manager_v1` | 4 | `Outputs`: heads, modes, the configuration transaction |
 //! | `zxdg_output_manager_v1` | 3 | `Outputs`: logical sizes |
 //! | `ext_data_control_manager_v1` | 1 | `Clipboard` (`zwlr_data_control_manager_v1`, bound at version 1 to 2, only where the ext one is missing) |
 //! | `ext_image_copy_capture_manager_v1` | 1 | `Capture`: frames of a source into shared memory |
-//! | `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 1 | `Capture`: the sources, an output or a window of the `Toplevels` list |
+//! | `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 1 | `Capture`: the sources, an output or a window of `Capture.windows` |
 //! | `zwlr_screencopy_manager_v1` | 3 | `Capture`: the fallback for outputs where the ext manager is missing |
 //! | `zwlr_gamma_control_manager_v1` | 1 | `Gamma`: a gamma table per output |
 //! | `wl_shm` | bound at 1 | `Capture`: the pool frames are written into |
@@ -52,7 +53,7 @@
 //!   [`ProtocolsConfig::system`]), so a test can't reach the live compositor; see [`Link`]. Only
 //!   the first round trip, which reads the globals, waits for the compositor, on the blocking pool.
 //!   Requests are queued and flushed, and a full socket buffer is left to the next flush.
-//! - **Toplevels.** `ext-foreign-toplevel-list-v1` gives a window an identifier but no state,
+//! - **Windows.** `ext-foreign-toplevel-list-v1` gives a window an identifier but no state,
 //!   `zwlr-foreign-toplevel-management-v1` state and the actions but no identifier. A window both
 //!   announce is matched by application id and title, in announcement order (sway announces both
 //!   in creation order, so windows with the same title pair as they should), once both sides have
@@ -63,7 +64,9 @@
 //!   `output` is the first output the manager says the window entered. Actions go to the
 //!   manager's handle: `activate` names the first seat; unknown ids are logged at debug and
 //!   dropped. sway 1.12 ignores `set_minimized`, so `minimized` is only ever true on compositors
-//!   that have the concept.
+//!   that have the concept. `Capture.windows` lists the windows only where the ids are list
+//!   identifiers; `Compositor` projects the windows and the workspaces (the area of a workspace is
+//!   its output's logical size from `Outputs`), see `compositor.rs`.
 //! - **Workspaces.** A batch of events is complete at the manager's `done`; the published list is
 //!   built then, never from half a batch. The protocol's `id` is optional: a workspace without one
 //!   gets a made-up id (`ws-N`) that holds while the workspaces are bound, and the protocol's once
@@ -91,6 +94,7 @@
 mod client;
 mod clipboard;
 mod command;
+mod compositor;
 mod data_control;
 mod error;
 mod frames;
@@ -118,10 +122,8 @@ pub use state::{
     ProtocolsState, Region, Selection, Shot, StillStatus, Text, Toplevel, ToplevelId,
     ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
 };
-pub use view::capture::{CaptureImages, CaptureView};
+pub use view::capture::{CaptureImages, CaptureView, CaptureWindow};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
 pub use view::gamma::{GammaLease, GammaView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};
 pub use view::outputs::{Output, OutputMode, OutputsView};
-pub use view::toplevels::ToplevelsView;
-pub use view::workspaces::WorkspacesView;

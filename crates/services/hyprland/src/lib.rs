@@ -31,7 +31,7 @@
 //!   Nothing is polled. Hyprland sends no event when a window is resized by its dispatchers or the
 //!   mouse, so a size that only changed that way shows with the next event.
 //! - **Window ids:** `stableId`, which is the window's `ext-foreign-toplevel-list` identifier
-//!   (lowercase hexadecimal), so `Compositor.windows` and `Toplevels` meet by id. The address
+//!   (lowercase hexadecimal), so `Compositor.windows` and `Capture.windows` meet by id. The address
 //!   (the pointer `j/clients` names a window by) is kept for `dispatch`.
 //! - **Workspace ids:** a numbered workspace's number as text, and a workspace with a name only
 //!   `name:` and its name, which is what `dispatch` selects it by. Special workspaces aren't

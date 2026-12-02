@@ -93,13 +93,13 @@ export struct ListCondition {
 
 /// Counting, filtering, finding and sorting a list of the library's rows, which a binding can't
 /// otherwise do. Every callback exists per row type, named for it in `kebab-case`
-/// (`count-toplevel`, `filter-notification`, …), and takes the rows and `conditions`: the
+/// (`count-compositor-window`, `filter-notification`, …), and takes the rows and `conditions`: the
 /// conditions every row must meet (none: all rows). The answers are pure, and a binding that
 /// calls one runs again when the list changes.
 ///
 /// Rows are answered as indices, so a config keeps the rows themselves where they are:
-/// `for index in Lists.filter-toplevel(Toplevels.toplevels, [Lists.equals("minimized", "true")]):
-/// Row { window: Toplevels.toplevels[index] }`. The lists a callback returns stay the same model
+/// `for index in Lists.filter-compositor-window(Compositor.windows, [Lists.equals("minimized", "true")]):
+/// Row { window: Compositor.windows[index] }`. The lists a callback returns stay the same model
 /// while their arguments do, and change in place, so a `for` over one keeps the components of
 /// rows that remain.
 ///
