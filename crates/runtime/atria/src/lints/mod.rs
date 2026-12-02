@@ -9,13 +9,7 @@
 //! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`;
 //! `diagnostics`' `SourceLocation`; and `parser`'s `syntax_nodes::PropertyAnimation`.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt::Write as _,
-    path::Path,
-    rc::Rc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, fmt::Write as _, path::Path, rc::Rc, time::Duration};
 
 use i_slint_compiler::{
     diagnostics::{ByteFormat, SourceLocation},
@@ -26,17 +20,17 @@ use i_slint_compiler::{
     source_path::SourcePath,
 };
 
-use atria_core::definition::{Callable as Declared, Definition, GlobalDef, PropertyId, RateAskDef};
+use atria_core::definition::{Definition, GlobalDef, PropertyId, RateAskDef};
 use atria_core::runtime::Tables;
 use atria_core::{Diagnostic, Severity, Span};
 
 use tree::{
     Places, Reach, TimerAction, TimerUse, animate_statement, animation_is_endless,
     collect_assignments, condition_field, depends_on_properties, duration_literal, each_binding,
-    each_dependency_expression, each_expression, each_handler, element_key, element_location,
-    elements, is_false, is_layout, is_library, is_logic, is_timer, is_zero, library_global, reach,
-    reaches_layout, reference, showing, stops_itself, string_literal, timer_call,
-    timer_runs_always, timer_starts_stopped, under_condition,
+    each_dependency_expression, each_expression, element_key, element_location, elements, is_false,
+    is_layout, is_timer, is_zero, library_global, reach, reaches_layout, reference, showing,
+    stops_itself, string_literal, timer_call, timer_runs_always, timer_starts_stopped,
+    under_condition,
 };
 use view::{At, Config, Files, Showing};
 
@@ -182,7 +176,6 @@ pub(crate) fn run<'a>(
         .collect();
     let mut lints = Linter {
         globals: globals.clone(),
-        tables,
         resolved: &resolved,
         places: Places::new(resolved.root_path()),
         found: Vec::new(),
@@ -260,7 +253,6 @@ fn sort_key(lint: &Diagnostic) -> impl Ord + '_ {
 struct Linter<'a> {
     /// Every service's globals.
     globals: Vec<&'a GlobalDef>,
-    tables: &'a Tables,
     resolved: &'a Resolved,
     places: Places,
     found: Vec<Finding>,
@@ -273,8 +265,6 @@ struct Window {
     component: Rc<Component>,
     reached: Vec<Reach>,
     showing: Showing,
-    /// A `Logic`: it counts without a frame, and the only place for servers and agents.
-    logic: bool,
 }
 
 impl<'a> Linter<'a> {
@@ -287,22 +277,12 @@ impl<'a> Linter<'a> {
             .map(|component| Window {
                 reached: reach(&component),
                 showing: showing(&component),
-                logic: is_logic(&component),
                 component,
             })
-            .collect();
-        let placed: BTreeSet<String> = windows
-            .iter()
-            .flat_map(|window| &window.reached)
-            .flat_map(|each| elements(&each.component))
-            .filter_map(|element| self.activity_of(&element).map(|(name, _)| name.to_owned()))
             .collect();
         let mut every_component: Vec<Rc<Component>> = Vec::new();
         for window in &windows {
             self.rate_overridden(&window.component);
-            if !window.logic {
-                self.activities_outside_logic(window);
-            }
             if window.showing == Showing::Hides {
                 self.while_hidden(&window.component, &window.reached);
             }
@@ -317,8 +297,6 @@ impl<'a> Linter<'a> {
         }
         for component in &every_component {
             for element in elements(component) {
-                self.missing_activities(&element, &placed);
-                self.queries_in_handlers(&element);
                 self.assignments(&element);
                 self.animated_sizes(&element);
                 if !(self.gpu && cost::TRANSFORM_NOT_DRAWN.software_renderer) {
@@ -341,137 +319,6 @@ impl<'a> Linter<'a> {
             .iter()
             .copied()
             .find(|global| global.name == name)
-    }
-
-    /// The activity `element` is an instance of, with whether it is placed only in `Logic`
-    /// windows.
-    fn activity_of(&self, element: &ElementRc) -> Option<(&'static str, bool)> {
-        let ElementType::Component(base) = &element.borrow().base_type else {
-            return None;
-        };
-        if !is_library(base) {
-            return None;
-        }
-        let activity = self.tables.element(&base.id)?;
-        Some((activity.name, activity.logic_only))
-    }
-
-    /// A read of what only an activity fills, while no window of the config places the
-    /// activity's element: the property stays empty.
-    fn missing_activities(&mut self, element: &ElementRc, placed: &BTreeSet<String>) {
-        let mut reads = Vec::new();
-        each_expression(element, |expression, at| {
-            if let Expression::PropertyReference(target) = expression
-                && let Some(global) = library_global(target)
-            {
-                reads.push((global, target.name().to_string(), at.clone()));
-            }
-        });
-        for (global, name, at) in reads {
-            let Some(definition) = self.global(&global) else {
-                continue;
-            };
-            let Some(activity) = definition
-                .properties
-                .iter()
-                .find(|property| property.name == name)
-                .and_then(|property| property.activity)
-            else {
-                continue;
-            };
-            if placed.contains(activity) {
-                continue;
-            }
-            let logic = self
-                .tables
-                .element(activity)
-                .is_some_and(|element| element.logic_only);
-            let place = if logic {
-                format!("place `{activity} {{}}` in a `Logic` window")
-            } else {
-                format!("place `{activity} {{}}` in the window that shows it")
-            };
-            self.report(
-                &at,
-                demand::ACTIVITY_MISSING.name,
-                format!("`{global}.{name}` stays empty: no window places `{activity}`"),
-                Some(place),
-            );
-        }
-    }
-
-    /// A query called inside a handler, a `changed` handler or `init`: its answer arrives later,
-    /// so the call gives the pending value, and the service hears nothing once the code has run.
-    fn queries_in_handlers(&mut self, element: &ElementRc) {
-        let mut asked = Vec::new();
-        let mut look = |expression: &Expression, at: &SourceLocation| {
-            expression.visit_recursive(&mut |inner| {
-                if let Expression::FunctionCall {
-                    function: Callable::Callback(target),
-                    source_location,
-                    ..
-                } = inner
-                    && let Some(global) = library_global(target)
-                {
-                    asked.push((
-                        global,
-                        target.name().to_string(),
-                        source_location.clone().unwrap_or_else(|| at.clone()),
-                    ));
-                }
-            });
-        };
-        each_handler(element, &mut look);
-        for (global, name, at) in asked {
-            let Some(definition) = self.global(&global) else {
-                continue;
-            };
-            // an action's attempt answers from the table at once, so reading it is fine
-            let Some(Declared::Query(query) | Declared::QueryAttempt(query)) =
-                definition.callable(&name)
-            else {
-                continue;
-            };
-            self.report(
-                &at,
-                demand::QUERY_IN_HANDLER.name,
-                format!(
-                    "`{global}.{name}` is a query, whose answer arrives later: in a handler it \
-                     gives the pending value, and the service hears nothing of it after the \
-                     handler returns"
-                ),
-                Some(format!(
-                    "read a query in a binding: bind `{global}.{}(…)` to a property and read the \
-                     property in the handler",
-                    query.name
-                )),
-            );
-        }
-    }
-
-    /// A server or an agent (`#[activity(logic)]`) placed in a window that isn't a `Logic`: a
-    /// hidden layer window counts nothing, so it acts only while the window is shown, and an
-    /// `if` around it doesn't update while hidden.
-    fn activities_outside_logic(&mut self, window: &Window) {
-        for each in &window.reached {
-            for element in elements(&each.component) {
-                let Some((name, true)) = self.activity_of(&element) else {
-                    continue;
-                };
-                self.report(
-                    &element_location(&element),
-                    demand::ACTIVITY_OUTSIDE_LOGIC.name,
-                    format!(
-                        "`{name}` acts only while window `{}` is shown: a server or an agent \
-                         belongs in a `Logic` window",
-                        window.component.id
-                    ),
-                    Some(format!(
-                        "move `{name} {{}}` into a window that inherits `Logic`"
-                    )),
-                );
-            }
-        }
     }
 
     fn report(

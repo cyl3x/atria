@@ -979,47 +979,6 @@ pub(super) fn each_expression_except_model(
     }
 }
 
-/// Calls `visit` with the code of `element` that runs once when something happens, with the place
-/// of the handler it is in (the element's, where there is none): its callback handlers, its
-/// `changed` handlers, and, on a component's root, its `init` code. A binding, a function and
-/// a state are left out.
-pub(super) fn each_handler(
-    handle: &ElementRc,
-    visit: &mut dyn FnMut(&Expression, &SourceLocation),
-) {
-    let element = handle;
-    let mut handlers = Vec::new();
-    each_binding(element, |binding, name, at| {
-        let is_handler = matches!(
-            element
-                .borrow()
-                .lookup_property(name, PropertyLookupMode::InternalName)
-                .property_type,
-            Type::Callback(_)
-        );
-        if is_handler {
-            handlers.push((binding.expression.clone(), at.clone()));
-        }
-    });
-    for (expression, at) in &handlers {
-        visit(expression, at);
-    }
-    let at = element_location(element);
-    let element = element.borrow();
-    for expressions in element.change_callbacks.values() {
-        for expression in expressions.borrow().iter() {
-            visit(expression, &at);
-        }
-    }
-    if let Some(component) = element.enclosing_component.upgrade()
-        && Rc::ptr_eq(&component.root_element, handle)
-    {
-        for expression in component.init_code.borrow().iter() {
-            visit(expression, &at);
-        }
-    }
-}
-
 /// The text of a string literal, through the casts the compiler puts around it.
 pub(super) fn string_literal(expression: &Expression) -> Option<String> {
     match expression {
@@ -1111,19 +1070,6 @@ pub(super) fn showing(window: &Rc<Component>) -> Showing {
                 ElementType::Component(base) => Rc::clone(&base.root_element),
                 _ => return Showing::Neither,
             }
-        };
-        element = next;
-    }
-}
-
-/// Whether the window inherits the library's `Logic`.
-pub(super) fn is_logic(window: &Rc<Component>) -> bool {
-    let mut element = Rc::clone(&window.root_element);
-    loop {
-        let next = match &element.borrow().base_type {
-            ElementType::Component(base) if base.id == "Logic" && is_library(base) => return true,
-            ElementType::Component(base) => Rc::clone(&base.root_element),
-            _ => return false,
         };
         element = next;
     }
