@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -626,7 +626,6 @@ impl Bench<'_> {
         let (two, two_idle) = self.two_output_run(shell_dir, options.idle)?;
         let reloads = self.reload_run(shell_dir)?;
         // the helpers next to the shell's binary; a build without them leaves the number out
-        let size = |path: &Path| fs::metadata(path).ok().map(|meta| meta.len());
         let beside = |name: &str| self.bin.parent().map(|dir| dir.join(name));
         Ok(report::build(&Inputs {
             renderer: if options.gpu { "gpu" } else { "software" },
@@ -640,9 +639,9 @@ impl Bench<'_> {
             rounds,
             reloads,
             latency,
-            binary_bytes: size(&self.bin).unwrap_or(0),
-            pinentry_bytes: beside("pinentry-atria").and_then(|path| size(&path)),
-            lock_auth_bytes: beside("atria-lock-auth").and_then(|path| size(&path)),
+            binary_bytes: loaded_size(&self.bin).unwrap_or(0),
+            pinentry_bytes: beside("pinentry-atria").and_then(|path| loaded_size(&path)),
+            lock_auth_bytes: beside("atria-lock-auth").and_then(|path| loaded_size(&path)),
             panel_open: idle.panel_open.to_value(),
             panel_closed: idle.panel_closed.to_value(),
             two,
@@ -798,9 +797,78 @@ fn lines_text(lines: &[String]) -> String {
     })
 }
 
+/// What the loader maps from the file: the sum of the `PT_LOAD` segments' file sizes, the same
+/// for a stripped and an unstripped build. `None` for a missing file or one that is not an ELF64
+/// little-endian.
+fn loaded_size(path: &Path) -> Option<u64> {
+    fs::metadata(path).ok().map(|meta| meta.len())
+}
+
+fn loaded_bytes(_file: &mut (impl Read + Seek)) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
+
+    /// An ELF64 header and program headers of the given `(type, file size)`.
+    fn elf(segments: &[(u32, u64)]) -> Vec<u8> {
+        let mut file = vec![0; 64];
+        file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        file[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+        file[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+        file[0x38..0x3a].copy_from_slice(&u16::try_from(segments.len()).unwrap().to_le_bytes());
+        for (kind, size) in segments {
+            let mut header = [0; 56];
+            header[..4].copy_from_slice(&kind.to_le_bytes());
+            header[0x20..0x28].copy_from_slice(&size.to_le_bytes());
+            file.extend_from_slice(&header);
+        }
+        file
+    }
+
+    #[test]
+    fn the_loaded_size_sums_the_load_segments() {
+        let file = elf(&[(1, 1000), (6, 56), (1, 234), (7, 99)]);
+        assert_eq!(loaded_bytes(&mut Cursor::new(file)), Some(1234));
+    }
+
+    #[test]
+    fn a_truncated_header_or_table_has_no_loaded_size() {
+        let file = elf(&[(1, 1000), (1, 234)]);
+        for len in [0, 10, 63, 64, 100, file.len() - 1] {
+            let cut = file.get(..len).unwrap().to_vec();
+            assert_eq!(loaded_bytes(&mut Cursor::new(cut)), None, "{len}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_an_elf_has_no_loaded_size() {
+        assert_eq!(loaded_bytes(&mut Cursor::new(vec![b'a'; 4096])), None);
+        let mut big_endian = elf(&[(1, 5)]);
+        big_endian[5] = 2;
+        assert_eq!(loaded_bytes(&mut Cursor::new(big_endian)), None);
+    }
+
+    #[test]
+    fn a_program_table_beyond_the_limit_has_no_loaded_size() {
+        let mut file = elf(&[(1, 5)]);
+        file[0x38..0x3a].copy_from_slice(&u16::MAX.to_le_bytes());
+        file[0x36..0x38].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert_eq!(loaded_bytes(&mut Cursor::new(file)), None);
+    }
+
+    #[test]
+    fn the_test_binary_loads_less_than_its_file_holds() {
+        let exe = std::env::current_exe().expect("exe");
+        let file = fs::metadata(&exe).expect("metadata").len();
+        let loaded = loaded_size(&exe).expect("loaded size");
+        assert!(loaded > 0 && loaded < file, "{loaded} of {file}");
+        assert_eq!(loaded_size(&exe.join("missing")), None);
+    }
 
     fn words(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
