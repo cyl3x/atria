@@ -1241,7 +1241,7 @@ impl Model {
                             .unwrap_or_default(),
                         default: default == Some(name.as_str()),
                         unplugged: info.is_some_and(|info| self.unplugged(info)),
-                        has_state: channels.is_some(),
+                        has_state: channels.is_some() && info.is_some(),
                         volume: channels.map_or(0.0, Channels::volume),
                         muted: bound.and_then(|bound| bound.mute).unwrap_or(false),
                         kind: info.map_or_else(DeviceKind::default, |info| info.kind(direction)),
@@ -1276,7 +1276,7 @@ impl Model {
                         .unwrap_or_default(),
                     default: true,
                     unplugged: false,
-                    has_state: channels.is_some(),
+                    has_state: channels.is_some() && info.is_some(),
                     volume: channels.map_or(0.0, Channels::volume),
                     muted: bound.and_then(|bound| bound.monitor_mute).unwrap_or(false),
                     kind: info.map_or_else(DeviceKind::default, |info| info.kind(direction)),
@@ -2846,6 +2846,35 @@ mod tests {
             (bare.kind(Direction::Output), bare.bus, bare.icon_name),
             (DeviceKind::Other, DeviceBus::Other, None)
         );
+    }
+
+    #[test]
+    fn a_device_has_its_state_once_its_info_and_its_volume_are_read() {
+        let mut model = Model::default();
+        model.global_added(Global::Node {
+            id: SINK,
+            node: node_global("sink", None),
+        });
+        model.bound_nodes.insert(SINK, BoundNode::default());
+        let find = |model: &Model| {
+            model
+                .snapshot()
+                .devices
+                .into_iter()
+                .find(|device| device.name == "sink")
+                .expect("the sink is listed")
+        };
+        model.node_props(SINK, &volume_props(0.5, false));
+        assert!(
+            !find(&model).has_state,
+            "the volume alone leaves the profile and the plug unknown"
+        );
+        model.node_info(
+            SINK,
+            NodeInfo::read(props(&[("device.profile.description", "Speaker")])),
+        );
+        let read = find(&model);
+        assert!(read.has_state && read.profile == "Speaker");
     }
 
     #[test]
