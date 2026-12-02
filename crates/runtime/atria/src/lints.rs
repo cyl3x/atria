@@ -738,7 +738,7 @@ impl<'a> Linter<'a> {
                 }
                 match &borrowed.base_type {
                     ElementType::Component(base) => {
-                        is_lock |= base.id == "LockWindow";
+                        is_lock |= base.id == "LockWindow" && is_library(base);
                         Rc::clone(&base.root_element)
                     }
                     _ => break,
@@ -2402,6 +2402,22 @@ mod tests {
         assert_eq!(
             found("lock-transparent"),
             ["lock-transparent 13:17", "lock-transparent 17:17"]
+        );
+    }
+
+    #[test]
+    fn a_component_of_the_config_named_lock_window_is_not_the_library_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("shell.slint"),
+            "import { LayerWindow } from \"@atria/lib.slint\";\n\
+             component LockWindow inherits LayerWindow { background: #20202080; }\n\
+             export component Mine inherits LockWindow { }\n",
+        )
+        .unwrap();
+        assert_eq!(
+            found_in(dir.path(), "lock-transparent"),
+            Vec::<String>::new()
         );
     }
 
