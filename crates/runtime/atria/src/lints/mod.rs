@@ -35,9 +35,9 @@ use tree::{
     Places, Reach, TimerAction, TimerUse, animate_statement, animation_is_endless,
     collect_assignments, condition_field, depends_on_properties, duration_literal, each_binding,
     each_dependency_expression, each_expression, each_handler, element_key, element_location,
-    elements, inherits_library, is_false, is_layout, is_library, is_logic, is_timer, is_zero,
-    library_global, reach, reaches_layout, reference, showing, stops_itself, string_literal,
-    timer_call, timer_runs_always, timer_starts_stopped, under_condition,
+    elements, is_false, is_layout, is_library, is_logic, is_timer, is_zero, library_global, reach,
+    reaches_layout, reference, showing, stops_itself, string_literal, timer_call,
+    timer_runs_always, timer_starts_stopped, under_condition,
 };
 use view::{At, Config, Files, Showing};
 
@@ -323,7 +323,6 @@ impl<'a> Linter<'a> {
                 self.missing_activities(&element, &placed);
                 self.queries_in_handlers(&element);
                 self.assignments(&element);
-                self.replaced_handlers(&element);
                 self.animated_sizes(&element);
                 if !(self.gpu && cost::TRANSFORM_NOT_DRAWN.software_renderer) {
                     self.undrawn_transforms(&element);
@@ -751,32 +750,6 @@ impl<'a> Linter<'a> {
                     .to_owned(),
                 Some("give it `x: 0;` if it only measures; delete it otherwise".to_owned()),
             );
-        }
-    }
-
-    /// A handler written on a library element for a callback that the element's own behaviour
-    /// sets: it replaces that behaviour.
-    fn replaced_handlers(&mut self, element: &ElementRc) {
-        for replaced in REPLACED {
-            let at = element.borrow().binding(replaced.handler).map(|binding| {
-                binding
-                    .span
-                    .clone()
-                    .unwrap_or_else(|| element_location(element))
-            });
-            if let Some(at) = at
-                && inherits_library(element, replaced.component)
-            {
-                self.report(
-                    &at,
-                    replaced.rule,
-                    format!(
-                        "this `{}` handler replaces the one of `{}`, which {}",
-                        replaced.handler, replaced.component, replaced.loses
-                    ),
-                    Some(replaced.help.to_owned()),
-                );
-            }
         }
     }
 
@@ -1241,47 +1214,6 @@ fn compact(interval: Duration, gap: &str) -> String {
         format!("{}{gap}ms", interval.as_millis())
     }
 }
-
-/// A callback of a library element that the element sets itself.
-struct Replaced {
-    component: &'static str,
-    handler: &'static str,
-    rule: &'static str,
-    /// What a handler of the config takes away.
-    loses: &'static str,
-    help: &'static str,
-}
-
-const REPLACED: &[Replaced] = &[
-    Replaced {
-        component: "SecretField",
-        handler: "accepted",
-        rule: library_elements::SECRET_FIELD_HANDLER_REPLACED.name,
-        loses: "calls `submitted` and clears the text: the secret stays in the field",
-        help: "handle `submitted(secret)` for Return, and `field.clear()` after sending by a button",
-    },
-    Replaced {
-        component: "SecretField",
-        handler: "edited",
-        rule: library_elements::SECRET_FIELD_HANDLER_REPLACED.name,
-        loses: "calls `typed` and restarts `clear-after`: the text is never cleared by time",
-        help: "handle `typed()` for an edit",
-    },
-    Replaced {
-        component: "ClickArea",
-        handler: "pointer-event",
-        rule: library_elements::CLICK_AREA_HANDLER_REPLACED.name,
-        loses: "calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`",
-        help: "use `clicked-with`, `pressed-with`, `released-with` and `held`, or a `TouchArea` to handle `pointer-event` yourself",
-    },
-    Replaced {
-        component: "ClickArea",
-        handler: "scroll-event",
-        rule: library_elements::CLICK_AREA_HANDLER_REPLACED.name,
-        loses: "calls `stepped`",
-        help: "use `stepped(steps)`, or a `TouchArea` to handle `scroll-event` yourself",
-    },
-];
 
 /// Whether a comment on the line of `at` or the line before allows `rule`.
 fn allowed(files: &Files, at: At, rule: &str) -> bool {

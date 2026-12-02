@@ -1076,24 +1076,6 @@ pub(super) fn reference(expression: &Expression) -> Option<&NamedReference> {
     }
 }
 
-/// Whether `element`'s base chain reaches the library component `name`.
-pub(super) fn inherits_library(element: &ElementRc, name: &str) -> bool {
-    let mut base = match &element.borrow().base_type {
-        ElementType::Component(base) => Rc::clone(base),
-        _ => return false,
-    };
-    loop {
-        if base.id == name && is_library(&base) {
-            return true;
-        }
-        let next = match &base.root_element.borrow().base_type {
-            ElementType::Component(next) => Rc::clone(next),
-            _ => return false,
-        };
-        base = next;
-    }
-}
-
 /// The name of the library global `target` belongs to, when it is one.
 pub(super) fn library_global(target: &NamedReference) -> Option<String> {
     let owner = target.element().borrow().enclosing_component.upgrade()?;
