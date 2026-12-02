@@ -153,12 +153,13 @@ pub struct NotificationServer {
     /// `low-timeout` does.
     #[join(max)]
     pub normal_timeout: Duration,
-    /// How many banners show at once, 10 unless set; 0 for no limit. A newer banner past the limit
-    /// waits with `banner` false and no timer running, and shows once one leaves, in arrival order,
-    /// with its whole time. A banner that starts to leave, lingering or not, frees its slot. One that ends
-    /// while it waits (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner
-    /// never expires, so with a limit of 1 it keeps the later banners waiting until it is
-    /// dismissed. Lowering the limit keeps the banners that already show.
+    /// How many banners show at once, 10 unless set; 0 for no limit, which gives way to another
+    /// element's number. A newer banner past the limit waits with `banner` false and no timer
+    /// running, and shows once one leaves, in arrival order, with its whole time. A banner that
+    /// starts to leave, lingering or not, frees its slot. One that ends while it waits
+    /// (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner never expires, so
+    /// with a limit of 1 it keeps the later banners waiting until it is dismissed. Lowering the
+    /// limit keeps the banners that already show.
     #[join(max)]
     pub max_banners: i32,
 }
