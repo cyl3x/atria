@@ -98,11 +98,9 @@ fn problems(
     let mut lines = Vec::new();
     let settings_path = dir.join("settings.toml");
     let settings = Settings::load(&settings_path);
-    if let Err(problem) = &settings {
-        lines.push(error(problem));
-    }
-    if let Ok(settings) = &settings {
-        lines.extend(lock_problem(settings, &settings_path));
+    match &settings {
+        Ok(settings) => lines.extend(lock_problem(settings, &settings_path)),
+        Err(problem) => lines.push(error(problem)),
     }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
@@ -198,8 +196,7 @@ fn problems(
     )
 }
 
-/// The `atria.lock` table's problem, which the running shell logs and the lock then has the
-/// password method only.
+/// What is wrong with the `atria.lock` table, which the running shell logs as it falls back.
 fn lock_problem(settings: &Settings, path: &Path) -> Option<String> {
     let reason = atria_lock::methods::from_settings(settings.runtime("lock")).err()?;
     Some(error(&Problem {
