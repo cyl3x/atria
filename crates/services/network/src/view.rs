@@ -127,6 +127,8 @@ pub struct NetworkSavedConnection {
     pub kind: ConnectionKind,
     /// Whether NetworkManager connects it on its own when it can.
     pub autoconnect: bool,
+    /// Whether its connection is up: an active connection with its UUID is `activated`.
+    pub active: bool,
 }
 
 /// The connection the internet is reached through: the one a bar shows. With a VPN up, it's the
@@ -251,7 +253,11 @@ impl Project<NetworkState> for NetworkView {
             primary: state.primary.as_ref().map(primary),
             devices: state.devices.iter().map(device).collect(),
             active_connections: state.active.iter().map(active).collect(),
-            saved_connections: state.connections.iter().map(saved).collect(),
+            saved_connections: state
+                .connections
+                .iter()
+                .map(|c| saved(c, &state.active))
+                .collect(),
             access_points: state.access_points.iter().map(access_point).collect(),
             secret_request: state.secret_requests.first().map(secret_request),
             queued_secret_requests: u32::try_from(state.secret_requests.len().saturating_sub(1))
@@ -501,12 +507,15 @@ fn active(active: &ActiveConnection) -> NetworkActiveConnection {
     }
 }
 
-fn saved(saved: &SavedConnection) -> NetworkSavedConnection {
+fn saved(saved: &SavedConnection, active: &[ActiveConnection]) -> NetworkSavedConnection {
     NetworkSavedConnection {
         id: saved.uuid.0.clone(),
         name: saved.id.clone(),
         kind: saved.kind,
         autoconnect: saved.autoconnect,
+        active: active
+            .iter()
+            .any(|a| a.uuid == saved.uuid && a.state == ActiveState::Activated),
     }
 }
 
@@ -746,6 +755,35 @@ mod tests {
         assert_eq!(view.saved_connections[0].id, "8f2d");
         assert_eq!(view.saved_connections[0].name, "home/5G");
         assert_eq!(view.primary.as_ref().unwrap().id, "8f2d");
+    }
+
+    #[test]
+    fn a_saved_connection_is_active_only_while_its_connection_is_activated() {
+        let mut state = state();
+        let other = SavedConnection {
+            id: "work".into(),
+            uuid: ConnectionUuid("77aa".into()),
+            kind: ConnectionKind::Vpn,
+            autoconnect: false,
+        };
+        state.connections.push(other);
+        let active = |state: &NetworkState| {
+            NetworkView::project(state, &())
+                .saved_connections
+                .iter()
+                .map(|c| c.active)
+                .collect::<Vec<_>>()
+        };
+        for (next, expected) in [
+            (ActiveState::Activated, [true, false]),
+            (ActiveState::Activating, [false, false]),
+            (ActiveState::Deactivating, [false, false]),
+        ] {
+            state.active[0].state = next;
+            assert_eq!(active(&state), expected, "{next:?}");
+        }
+        state.active.clear();
+        assert_eq!(active(&state), [false, false]);
     }
 
     #[test]

@@ -238,7 +238,7 @@ export component NetworkPanel inherits VerticalLayout {
             spacing: 0;
             for connection in Network.saved-connections: VerticalLayout {
                 property <bool> shown: connection.kind == NetworkConnectionKind.vpn || connection.kind == NetworkConnectionKind.wireguard;
-                property <bool> active: Lists.count-network-active-connection(Network.active-connections, [Lists.equals("id", connection.id), Lists.equals("state", "activated")]) > 0;
+                property <bool> active: connection.active;
                 property <bool> pending: Lists.count-network-active-connection(Network.active-connections, [Lists.equals("id", connection.id), Lists.one-of("state", ["activating", "deactivating"])]) > 0;
                 property <NetworkAttempt> attempt: Network.set-active-attempt(connection.id);
                 changed attempt => { root.joined(connection.name, self.attempt); }

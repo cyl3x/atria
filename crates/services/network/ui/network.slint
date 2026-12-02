@@ -251,6 +251,8 @@ export struct NetworkSavedConnection {
     kind: NetworkConnectionKind,
     /// Whether NetworkManager connects it on its own when it can.
     autoconnect: bool,
+    /// Whether its connection is up: an active connection with its UUID is `activated`.
+    active: bool,
 }
 
 /// Why NetworkManager asks for a secret.

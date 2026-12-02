@@ -140,14 +140,13 @@ export component NetworkTab inherits Scroller {
             spacing: Theme.space-xs;
             Caption { text: @tr("VPN"); }
             for i in root.vpns: Row {
-                property <int> up: Lists.find-network-active-connection(Network.active-connections, [Lists.equals("id", Network.saved-connections[i].id)]);
                 icon: "shield-check";
                 title: Network.saved-connections[i].name;
-                subtitle: self.up >= 0 ? @tr("Connected") : "";
-                selected: self.up >= 0;
+                subtitle: Network.saved-connections[i].active ? @tr("Connected") : "";
+                selected: Network.saved-connections[i].active;
                 id: "network/vpn/" + Network.saved-connections[i].id;
                 clicked => {
-                    Network.set-active(Network.saved-connections[i].id, self.up < 0);
+                    Network.set-active(Network.saved-connections[i].id, !Network.saved-connections[i].active);
                 }
             }
         }
