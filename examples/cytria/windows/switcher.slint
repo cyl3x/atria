@@ -73,7 +73,7 @@ component WindowTile inherits PreviewTile {
 
     // the selected tile is kept live; the others are taken once
     property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
-    image: Capture.windows-supported ? (root.selected ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px)) : @image-url("");
+    image: Capture.windows-supported ? Capture.preview-every(root.target, 480px, 270px, root.selected ? 500ms : 0ms) : @image-url("");
     has-image: root.image.width > 0;
     title: root.window.title;
     caption: root.window.app-id + (root.window.has-workspace-index ? "  ·  " + root.window.workspace-id : "");

@@ -19,7 +19,7 @@ component Tile inherits PreviewTile {
     in property <CaptureTarget> target;
     in property <bool> live;
 
-    image: root.live ? Capture.preview-every(root.target, 480px, 270px, 500ms) : Capture.preview(root.target, 480px, 270px);
+    image: Capture.preview-every(root.target, 480px, 270px, root.live ? 500ms : 0ms);
     has-image: root.image.width > 0;
 }
 
