@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Hash a struct's fields with FxHash
+
+## Problem
+`Struct` keeps its fields in a `HashMap<SmolStr, Value>` with the standard SipHash. Struct fields are short, trusted names that the compiler wrote, so the hash's DoS resistance buys nothing, and building and reading structs is on the hot path of a host that converts rows: every layout info, every model row. A burst of notifications spends about 1 ms per notification in `HashMap::insert`, `Sip13Rounds` and `Struct::get_field`.
+
+## Proposal
+`Struct(HashMap<SmolStr, Value, rustc_hash::FxBuildHasher>)`. The field is private to the crate, so no public signature names the hasher; `Struct`'s `Clone`, `PartialEq`, `Debug` and `Default` derive as before. `rustc-hash` is already in the dependency tree of the compiler's build tooling and of `naga`.
+
+## Measurements
+In the commit's PR.
+
+## Notes / risks
+`StructOpaque` in `ffi.rs` is sized for the standard `RandomState` (48 bytes); with the zero-sized hasher `Struct` is 32 bytes and the `ffi` feature stops compiling its size assertion (`[usize; 6]` to `[usize; 4]`). atria does not enable `ffi`. Iteration order of a struct's fields changes, which no code may rely on.
+
+## Status
+Carried in vendor/slint-interpreter (`api.rs`, `json.rs`, `Cargo.toml`). Not filed upstream.
+---
+ Cargo.toml | 4 ++++
+ api.rs     | 2 +-
+ json.rs    | 2 +-
+ 3 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 3390706..207d198 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -266,6 +266,10 @@ package = "raw-window-handle"
+ version = "1.0.96"
+ optional = true
+ 
++[dependencies.rustc-hash]
++version = "2.1"
++default-features = false
++
+ [dependencies.smol_str]
+ version = "0.3.1"
+ default-features = false
+diff --git a/api.rs b/api.rs
+index 0ebb16d..395a752 100644
+--- a/api.rs
++++ b/api.rs
+@@ -562,7 +562,7 @@ pub(crate) fn normalize_identifier(ident: &str) -> SmolStr {
+ /// assert_eq!(s.get_field("foo").cloned().unwrap().try_into(), Ok(45u32));
+ /// ```
+ #[derive(Clone, PartialEq, Debug, Default)]
+-pub struct Struct(pub(crate) HashMap<SmolStr, Value>);
++pub struct Struct(pub(crate) HashMap<SmolStr, Value, rustc_hash::FxBuildHasher>);
+ impl Struct {
+     /// Get the value for a given struct field
+     pub fn get_field(&self, name: &str) -> Option<&Value> {
+diff --git a/json.rs b/json.rs
+index 46ff7ff..1141a8b 100644
+--- a/json.rs
++++ b/json.rs
+@@ -223,7 +223,7 @@ pub fn value_from_json(t: &langtype::Type, v: &serde_json::Value) -> Result<Valu
+                                 None => Err(format!("Found unknown field in struct: {k}")),
+                             }
+                         })
+-                        .collect::<Result<HashMap<SmolStr, Value>, _>>()?,
++                        .collect::<Result<HashMap<SmolStr, Value, rustc_hash::FxBuildHasher>, _>>()?,
+                 );
+                 crate::eval::fill_missing_struct_fields(&mut value, s);
+                 Ok(value.into())
