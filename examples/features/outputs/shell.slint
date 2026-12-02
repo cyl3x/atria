@@ -12,6 +12,8 @@
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
 import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
 import { OutputAttempt, Outputs, OutputStatus, OutputTransform } from "@atria/outputs.slint";
 import { Palette } from "std-widgets.slint";
 
@@ -99,7 +101,7 @@ export component Panel inherits LayerWindow {
                 }
                 Text {
                     text: "status " + status-name(Outputs.status) + (Outputs.staged ? ", staged" : "")
-                        + (Outputs.status == OutputStatus.confirming ? ", " + Outputs.confirm-timeout / 1s + " s to confirm" : "");
+                        + (Outputs.status == OutputStatus.confirming ? ", " + Strings.duration(Clock.remaining(Outputs.confirm-end)) + " to confirm" : "");
                     accessible-role: text;
                     accessible-label: "status";
                     color: Palette.foreground.transparentize(0.4);

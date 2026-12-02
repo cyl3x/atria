@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atria_core::actor::{
     Attempt, Ctx, Done, Failure, Needs, ProcessEvent, RetryWhen, Service, Surface, Work,
@@ -259,6 +259,17 @@ enum Report {
     Activity,
 }
 
+/// The wall-clock moment of the monotonic `at`, as of `now` and `wall`: the one kept for `at`,
+/// unless the clocks moved apart by more than a second since (a suspend stops the monotonic
+/// clock, a clock step moves the wall one), then the moment `wall` and `now` give.
+fn kept_moment(kept: Option<(Instant, f64)>, at: Instant, now: Instant, wall: f64) -> f64 {
+    let current = wall + at.saturating_duration_since(now).as_secs_f64();
+    match kept {
+        Some((was, end)) if was == at && (end - current).abs() <= 1.0 => end,
+        _ => current,
+    }
+}
+
 /// Has the UI thread report into `reports` from now on, the compositor's lock first.
 fn watch_platform(ui: &Ui, reports: mpsc::UnboundedSender<Report>) {
     ui.tell(move |platform| {
@@ -316,6 +327,9 @@ pub struct Lock {
     connecting: bool,
     logind_failures: u32,
     logind_retry: Option<Instant>,
+    /// The wall-clock moment of the wait's end, fixed when it is first published so that a later
+    /// state doesn't move it.
+    retry_moment: Option<(Instant, f64)>,
     /// When the inhibitor goes although a lock window hasn't drawn yet.
     release_by: Option<Instant>,
     last_phase: LockPhase,
@@ -398,6 +412,7 @@ impl Service for Lock {
             connecting: false,
             logind_failures: 0,
             logind_retry: None,
+            retry_moment: None,
             release_by: None,
             last_phase: LockPhase::Unlocked,
             asked: false,
@@ -582,6 +597,21 @@ impl Lock {
         }
     }
 
+    /// When answers are taken again, as a moment on the wall clock; `None` while they are.
+    fn retry_end(&mut self, now: Instant) -> Option<f64> {
+        let Some(at) = self.machine.retry_at(now) else {
+            self.retry_moment = None;
+            return None;
+        };
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        let end = kept_moment(self.retry_moment, at, now, wall);
+        self.retry_moment = Some((at, end));
+        Some(end)
+    }
+
     /// What follows every change: the methods, the marker, the state, and what the platform and
     /// logind are told for it.
     async fn settle(&mut self, ctx: &mut Ctx<Self>) {
@@ -604,7 +634,8 @@ impl Lock {
             self.marker_is = Some(marked);
         }
 
-        let mut state = self.machine.snapshot(now);
+        let mut state = self.machine.state().clone();
+        state.retry_end = self.retry_end(now);
         state.awaiting = self.driver.awaiting();
         state.checking = state.checking && !state.awaiting;
         state.prompt = self.driver.prompt();
@@ -873,6 +904,33 @@ impl Lock {
 
 #[cfg(test)]
 mod tests {
+    use super::kept_moment;
+
+    #[test]
+    fn a_kept_moment_follows_the_clocks_when_they_move_apart() {
+        let now = Instant::now();
+        let at = now + Duration::from_secs(30);
+        let first = kept_moment(None, at, now, 1_000.0);
+        assert_eq!(first, 1_030.0);
+        let later = now + Duration::from_secs(5);
+        assert_eq!(
+            kept_moment(Some((at, first)), at, later, 1_005.4),
+            first,
+            "the clocks agree: the moment stays"
+        );
+        // a suspend of 100 s: the wall clock moved on, the monotonic one didn't
+        assert_eq!(kept_moment(Some((at, first)), at, later, 1_105.0), 1_130.0);
+        assert_eq!(
+            kept_moment(
+                Some((at, first)),
+                at + Duration::from_secs(1),
+                later,
+                1_005.0
+            ),
+            1_031.0,
+            "another wait is another moment"
+        );
+    }
     use std::fs;
 
     use atria_core::definition::Service as _;

@@ -95,6 +95,20 @@ import { Lock } from "@atria/lock.slint";
 property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
 ```
 
+### `Lock.retry-in` and `Outputs.confirm-timeout` became moments
+
+`Lock.retry-in` was the wait left when the state was published, and a binding on it never counted down. `Lock.has-retry-end` and `Lock.retry-end` give the moment answers are taken again, and `Outputs.confirm-end` the moment the confirmation of `confirming` runs out (0 otherwise), both as seconds since the Unix epoch like `Clock.now`. The new `Clock.remaining(end)` is the time left, in whole seconds and never below 0; while a window asks it, the clock ticks on each second of `end` and stops at it. `Lock.retry-in > 0ms` is `Lock.has-retry-end`.
+
+```slint
+// fragment: before
+text: Lock.retry-in > 0ms ? @tr("try again in {} s", Math.round(Lock.retry-in / 1s)) : "";
+```
+
+```slint
+// fragment: after
+text: Lock.has-retry-end ? @tr("try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))) : "";
+```
+
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.

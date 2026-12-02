@@ -70,16 +70,6 @@ impl Machine {
         &self.state
     }
 
-    /// The state to publish at `now`: with the time left before an answer is taken again.
-    pub(crate) fn snapshot(&self, now: Instant) -> LockState {
-        LockState {
-            retry_in: self
-                .retry_at
-                .map_or(Duration::ZERO, |at| at.saturating_duration_since(now)),
-            ..self.state.clone()
-        }
-    }
-
     /// When answers are taken again, as the last refusal set it; the time may have passed.
     pub(crate) fn retry_deadline(&self) -> Option<Instant> {
         self.retry_at
@@ -298,6 +288,11 @@ mod tests {
     }
 
     /// Fails `count` answers in a row, a second apart from `from`; returns when the last ended.
+    /// The wait before an answer is taken again, as of `now`.
+    fn left(machine: &Machine, now: Instant) -> Duration {
+        machine.retry_at(now).map_or(Duration::ZERO, |at| at - now)
+    }
+
     fn fail(machine: &mut Machine, clock: &Clock, from: u64, count: u64) -> u64 {
         for second in from..from + count {
             assert!(
@@ -342,7 +337,7 @@ mod tests {
         for _ in 0..12 {
             assert!(machine.begin_attempt(clock.after(at), false));
             machine.end_attempt(MethodEnd::Refused, clock.after(at));
-            let wait = machine.snapshot(clock.after(at)).retry_in.as_secs();
+            let wait = left(&machine, clock.after(at)).as_secs();
             waits.push(wait);
             at += wait;
         }
@@ -355,15 +350,12 @@ mod tests {
         let mut machine = locked();
         let last = fail(&mut machine, &clock, 0, 5);
         let fifth = clock.after(last);
-        assert_eq!(machine.snapshot(fifth).retry_in, Duration::from_secs(30));
+        assert_eq!(left(&machine, fifth), Duration::from_secs(30));
         assert_eq!(
-            machine.snapshot(clock.after(last + 20)).retry_in,
+            left(&machine, clock.after(last + 20)),
             Duration::from_secs(10)
         );
-        assert_eq!(
-            machine.snapshot(clock.after(last + 31)).retry_in,
-            Duration::ZERO
-        );
+        assert_eq!(left(&machine, clock.after(last + 31)), Duration::ZERO);
         assert_eq!(machine.retry_at(fifth), Some(clock.after(last + 30)));
         assert_eq!(machine.retry_deadline(), Some(clock.after(last + 30)));
         assert_eq!(
@@ -392,7 +384,7 @@ mod tests {
         machine.compositor(CompositorLock::Unlocked);
         machine.lock();
         machine.compositor(CompositorLock::Locked);
-        assert_eq!(machine.snapshot(clock.after(last)).retry_in, Duration::ZERO);
+        assert_eq!(left(&machine, clock.after(last)), Duration::ZERO);
         assert!(machine.begin_attempt(clock.after(last), false));
     }
 

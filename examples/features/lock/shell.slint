@@ -12,6 +12,8 @@
 // the tests find elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
 import { AttemptStatus, LayerWindow, LockWindow, Screen, SecretField, ServiceAvailability, Surface } from "@atria/lib.slint";
+import { Clock } from "@atria/clock.slint";
+import { Strings } from "@atria/strings.slint";
 import { Lock, LockFailureReason, LockMethodState, LockPhase } from "@atria/lock.slint";
 import { Palette } from "std-widgets.slint";
 
@@ -126,7 +128,7 @@ export component Locker inherits LockWindow {
         }
         Text {
             horizontal-alignment: center;
-            text: Lock.retry-in > 0ms ? "try again in \{Math.round(Lock.retry-in / 1s)} s" : "";
+            text: Lock.has-retry-end ? "try again in \{Strings.duration(Clock.remaining(Lock.retry-end))}" : "";
             accessible-role: text;
             accessible-id: "retry";
             color: Palette.accent-background;

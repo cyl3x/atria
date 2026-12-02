@@ -74,7 +74,7 @@ export component Locker inherits LockWindow {
 
     pure function status() -> string {
         if Lock.keyboard-elsewhere { return @tr("Another program has the keyboard: don't type here"); }
-        if Lock.retry-in > 0ms { return @tr("Too many wrong passwords: try again in {} s", Math.round(Lock.retry-in / 1s)); }
+        if Lock.has-retry-end { return @tr("Too many wrong passwords: try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))); }
         if Lock.checking { return @tr("Checking…"); }
         if root.wrong { return @tr("Wrong password"); }
         if root.failed { return @tr("The password couldn't be checked"); }

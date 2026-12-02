@@ -5,7 +5,7 @@ A global of the `@atria` library, declared in `clock.slint`.
 The time now, and functions to write and compute dates in the local time zone.
 
 It wakes the shell only as often as a window shows it: on the minute, or every second while a
-binding asks `now-every(1s)`.
+binding asks `now-every(1s)`, or each second until an end `remaining` is asked about.
 
 ## Properties
 
@@ -24,6 +24,7 @@ binding asks `now-every(1s)`.
 | `pure callback format-in(time: float, zone: string, pattern: string) -> string` | `format` in the time zone `zone`, an IANA name from the system's zoneinfo (`UTC`, `Europe/Berlin`, `America/New_York`); a name the system doesn't know (logged) counts as `UTC`. |
 | `pure callback date(year: int, month: int, day: int) -> float` | The start of a day in the local time zone, in seconds since the Unix epoch; 0 for a date out of range.<br><br>A month outside 1 to 12 counts on into the next or back into the previous year, as calendars paging through months need. A day past the month's end is its last day, and one below 1 its first. |
 | `pure callback days-in-month(year: int, month: int) -> int` | How many days a month has, 0 for one out of range; months outside 1 to 12 count as for `date`. |
+| `pure callback remaining(end: float) -> duration` | The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up to whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))` counts down.<br><br>While a counting window asks, the service answers on each second boundary relative to `end`, once more with 0 at `end`, and then no more. Every ask shares one timer.<br><br>The answer arrives later: until it does, this returns `0`. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
 
 ## Use
 
@@ -31,6 +32,6 @@ binding asks `now-every(1s)`.
 import { Clock } from "@atria/clock.slint";
 ```
 
-Shown in `examples/features/clock`, `examples/cytria`, `examples/gnotria`, `examples/greeter` and 4 more.
+Shown in `examples/features/clock`, `examples/cytria`, `examples/gnotria`, `examples/greeter` and 6 more.
 
 How-to: [A calendar](../../how-to/calendar.md), [Ticking only while shown](../../how-to/timer-while-shown.md).

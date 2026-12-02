@@ -27,7 +27,7 @@ export struct ClockParts {
 /// The time now, and functions to write and compute dates in the local time zone.
 ///
 /// It wakes the shell only as often as a window shows it: on the minute, or every second while a
-/// binding asks `now-every(1s)`.
+/// binding asks `now-every(1s)`, or each second until an end `remaining` is asked about.
 export global Clock {
     /// Seconds since the Unix epoch, a whole number of them, as of the last tick. Ticks fall on
     /// whole multiples of the interval on the wall clock.
@@ -72,4 +72,16 @@ export global Clock {
     /// How many days a month has, 0 for one out of range; months outside 1 to 12 count as for
     /// `date`.
     pure callback days-in-month(year: int, month: int) -> int;
+    /// The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up
+    /// to whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))`
+    /// counts down.
+    ///
+    /// While a counting window asks, the service answers on each second boundary relative to `end`,
+    /// once more with 0 at `end`, and then no more. Every ask shares one timer.
+    ///
+    /// The answer arrives later: until it does, this returns `0`. A binding that calls this asks
+    /// while its window counts, and runs again when the answer changes. A call that an `||`, `&&`
+    /// or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback remaining(end: float) -> duration;
 }

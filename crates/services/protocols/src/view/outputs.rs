@@ -91,9 +91,9 @@ pub struct OutputsView {
     pub staged: bool,
     /// Whether the new setup waits for its confirmation, or was taken back.
     pub status: OutputStatus,
-    /// While `status` is `confirming`: the time `apply` gave to confirm. A config counts down from
-    /// the moment `status` becomes `confirming`.
-    pub confirm_timeout: Duration,
+    /// While `status` is `confirming`: when the confirmation runs out, in seconds since the Unix
+    /// epoch (`Clock.now`'s unit); 0 otherwise. `Clock.remaining(confirm-end)` counts it down.
+    pub confirm_end: f64,
 }
 
 impl Default for OutputsView {
@@ -102,7 +102,7 @@ impl Default for OutputsView {
             outputs: Vec::new(),
             staged: false,
             status: OutputStatus::Idle,
-            confirm_timeout: Duration::ZERO,
+            confirm_end: 0.0,
         }
     }
 }
@@ -114,7 +114,7 @@ impl Project<ProtocolsState> for OutputsView {
             outputs: outputs.heads.iter().map(head).collect(),
             staged: outputs.staged,
             status: outputs.status,
-            confirm_timeout: outputs.confirm_timeout,
+            confirm_end: outputs.confirm_end,
         }
     }
 

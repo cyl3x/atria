@@ -1141,7 +1141,7 @@ fn a_wrong_password_is_the_answers_failed_attempt_until_the_next_answer() {
 }
 
 /// After five wrong passwords the service takes none for 30 s, the right one included, and the
-/// lock window shows the wait (`Lock.retry-in`) and disables its field. A restarted shell takes the
+/// lock window shows the wait (`Lock.retry-end`) and disables its field. A restarted shell takes the
 /// lock over without the wait: the test unlocks that way instead of waiting out the 30 s.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
@@ -1151,10 +1151,26 @@ fn five_wrong_passwords_make_the_lock_window_show_a_wait_and_drop_the_next_passw
     let shell = locked_feature_shell(&session);
     refuse_five_times(&session, &shell);
     let retries = lock_fields(&shell, "retry");
+    // the first frame of a count reads 0 s until the clock answers: only a non-zero wait counts
+    let seconds = |retry: &atria_e2e::Locator| {
+        retry
+            .text()
+            .strip_prefix("try again in ")?
+            .strip_suffix(" s")?
+            .parse::<u64>()
+            .ok()
+            .filter(|seconds| *seconds > 0)
+    };
+    let mut shown = 0;
     eventually("the wait to show", || {
+        shown = retries.iter().find_map(seconds).unwrap_or(0);
+        shown > 0
+    });
+    eventually("the wait to count down", || {
         retries
             .iter()
-            .any(|retry| retry.text().starts_with("try again in "))
+            .filter_map(seconds)
+            .any(|seconds| seconds < shown)
     });
 
     // dropped, though it is right
