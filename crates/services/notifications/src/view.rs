@@ -728,4 +728,23 @@ mod tests {
             0.0
         );
     }
+
+    #[test]
+    fn the_server_shows_10_banners_unless_set() {
+        assert_eq!(NotificationServer::default().max_banners, 10);
+    }
+
+    #[test]
+    fn a_server_without_limit_joins_with_a_default_server_at_the_limit() {
+        let unlimited = NotificationServer {
+            max_banners: 0,
+            ..NotificationServer::default()
+        };
+        let joined = unlimited.clone().join(NotificationServer::default());
+        assert_eq!(joined.max_banners, 10);
+        assert_eq!(
+            NotificationServer::default().join(unlimited).max_banners,
+            10
+        );
+    }
 }
