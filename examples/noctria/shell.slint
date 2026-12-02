@@ -17,7 +17,7 @@ import { WallpaperDriver } from "wallpaper.slint";
 // The shell is the notification server, the tray's host, the clipboard's keeper, the authentication and pairing
 // agent, and what picks the wallpaper and acts on idleness, while this window exists, shown or not.
 export component Agents inherits Logic {
-    NotificationServer { }
+    NotificationServer { max-banners: Settings.max-visible; }
     IdleInhibitorServer { }
     TrayWatcher { }
     ClipboardHistory { quota: Settings.clipboard-quota; }

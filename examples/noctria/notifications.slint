@@ -233,7 +233,7 @@ export component NotificationPopups inherits ShellWindow {
         padding: root.bleed;
         for index in root.count: VerticalLayout {
             property <Notification> notification: Notifications.banners[root.slot(index)];
-            if Settings.max-visible == 0 || index < Settings.max-visible: Toast {
+            Toast {
                 notification: parent.notification;
                 clicked => {
                     Notifications.invoke(self.notification.id, "default");
