@@ -74,7 +74,7 @@ component PreviewWindow inherits Rectangle {
     property <CaptureTarget> target: { kind: CaptureKind.toplevel, id: root.window.id };
     // the one under the pointer is kept current, the others are taken once
     property <image> picture: root.pictures
-        ? (root.hot ? Capture.preview-every(root.target, root.asked-width, root.asked-height, 500ms) : Capture.preview(root.target, root.asked-width, root.asked-height))
+        ? Capture.preview-every(root.target, root.asked-width, root.asked-height, root.hot ? 500ms : 0ms)
         : @image-url("");
     property <bool> has-picture: root.picture.width > 0;
     // the close button sits partly outside the window, so the pointer on it keeps the window hot

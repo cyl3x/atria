@@ -194,9 +194,9 @@ export global Capture {
     /// `Global.query(…) && !other` does.
     pure callback preview(target: CaptureTarget, width: length, height: length) -> image;
     /// As `preview`, and taken again once per `interval` while it is asked for: a chooser keeps the
-    /// tile under the pointer live and the rest still. Never faster than every 100 ms. A target
-    /// that is asked for with `preview` as well is live too. Across windows, the shortest interval
-    /// counts.
+    /// tile under the pointer live and the rest still. Never faster than every 100 ms; an interval
+    /// of 0 takes one picture, as `preview` does. A target that is asked for with `preview` as well
+    /// is live too. Across windows, the shortest interval counts.
     ///
     /// The answer arrives later: until it does, this returns the empty value of its type. A binding
     /// that calls this asks while its window counts, and runs again when the answer changes. A call

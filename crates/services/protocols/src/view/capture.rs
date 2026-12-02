@@ -174,8 +174,9 @@ pub struct Preview {
 }
 
 /// As `preview`, and taken again once per `interval` while it is asked for: a chooser keeps the
-/// tile under the pointer live and the rest still. Never faster than every 100 ms. A target that
-/// is asked for with `preview` as well is live too. Across windows, the shortest interval counts.
+/// tile under the pointer live and the rest still. Never faster than every 100 ms; an interval of 0
+/// takes one picture, as `preview` does. A target that is asked for with `preview` as well is live
+/// too. Across windows, the shortest interval counts.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = ImageAnswer)]
 pub struct PreviewEvery {
@@ -215,7 +216,7 @@ impl PreviewEvery {
         Wanted {
             target: (&self.target).into(),
             pixels: pixels(self.width, self.height, self.window_scale),
-            every: Some(self.interval),
+            every: (!self.interval.is_zero()).then_some(self.interval),
         }
     }
 }
@@ -349,6 +350,11 @@ mod tests {
             CaptureTarget::Toplevel(ToplevelId("abc".into()))
         );
         assert_eq!(wanted.every, Some(Duration::from_millis(500)));
+        let still = PreviewEvery {
+            interval: Duration::ZERO,
+            ..ask
+        };
+        assert_eq!(still.wanted().every, None);
     }
 
     fn windows_state(supported: bool, identified: bool) -> ProtocolsState {

@@ -1018,6 +1018,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_ask_of_every_zero_does_not_repeat() {
+        let (protocols, _ctx, _compositor) = started().await;
+        let every = |name: &str, millis: u64| PreviewEvery {
+            target: target(name),
+            width: Length(10.0),
+            height: Length(10.0),
+            interval: Duration::from_millis(millis),
+            window_scale: 1.0,
+        };
+
+        let still = protocols.wanted(&Needs::default().query(every("A", 0)));
+        assert_eq!(still.live_previews, []);
+        assert_eq!(still.preview_interval, None);
+
+        let mixed = protocols.wanted(&Needs::default().query(every("A", 0)).query(every("B", 500)));
+        assert_eq!(mixed.preview_interval, Some(Duration::from_millis(500)));
+        assert_eq!(
+            mixed.live_previews,
+            [CaptureTarget::Output(OutputId("B".into()))]
+        );
+    }
+
+    #[tokio::test]
     async fn the_windows_demand_is_what_the_connection_is_asked_for() {
         let (mut protocols, mut ctx, _compositor) = started().await;
         let needs = Needs::default()
