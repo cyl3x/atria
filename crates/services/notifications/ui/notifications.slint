@@ -205,14 +205,14 @@ export component NotificationServer {
     /// How long a normal-urgency banner stays when its application asks for the default, as
     /// `low-timeout` does. Elements in several windows join at the largest.
     in property <duration> normal-timeout: 10000ms;
-    /// How many banners show at once; 0 for no limit. A newer banner past the limit waits with
-    /// `banner` false and no timer running, and shows once one leaves, in arrival order, with its
-    /// whole time. A banner that starts to leave, lingering or not, frees its slot. One that ends
-    /// while it waits (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner
-    /// never expires, so with a limit of 1 it keeps the later banners waiting until it is
+    /// How many banners show at once, 10 unless set; 0 for no limit. A newer banner past the limit
+    /// waits with `banner` false and no timer running, and shows once one leaves, in arrival order,
+    /// with its whole time. A banner that starts to leave, lingering or not, frees its slot. One
+    /// that ends while it waits (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical
+    /// banner never expires, so with a limit of 1 it keeps the later banners waiting until it is
     /// dismissed. Lowering the limit keeps the banners that already show. Elements in several
     /// windows join at the largest.
-    in property <int> max-banners;
+    in property <int> max-banners: 10;
     property <bool> active: Notifications.activity-notification-server(low-timeout, normal-timeout, max-banners);
     changed active => {}
 }

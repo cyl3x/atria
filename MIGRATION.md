@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## 0.2.0
 
+### `NotificationServer.max-banners` defaults to 10
+
+It was 0, no limit. A config that wants every banner shown sets `max-banners: 0`; a 0 joined with a 10 from another window gives 10.
+
 ### Logical pixels are `length`, and `Tray` takes the window's coordinates
 
 `Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
