@@ -72,7 +72,7 @@ notification-opacity = 0.97
 notification-offset-x = 20
 notification-offset-y = 8
 # 0 shows as many as arrive
-max-visible = 5
+max-visible = 10
 show-actions = true
 
 # --- osd ---

@@ -18,8 +18,7 @@ import { Fmt } from "../lib/fmt.slint";
 import { State } from "../state.slint";
 
 export component Watcher inherits Logic {
-    // a burst lays out every banner it shows: past five they wait their turn
-    NotificationServer { max-banners: 5; }
+    NotificationServer { }
     TrayWatcher { }
     PolkitAgent { }
     PinentryAgent { }
