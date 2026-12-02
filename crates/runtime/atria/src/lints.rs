@@ -738,7 +738,7 @@ impl<'a> Linter<'a> {
                 }
                 match &borrowed.base_type {
                     ElementType::Component(base) => {
-                        is_lock |= base.id == "LockWindow";
+                        is_lock |= base.id == "LockWindow" && is_library(base);
                         Rc::clone(&base.root_element)
                     }
                     _ => break,
