@@ -8,6 +8,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 `Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `atria::check::line` prints one as `atria check` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
 
+### `NotificationServer.max-banners` defaults to 10
+
+It was 0, no limit. A config that wants every banner shown sets `max-banners: 0`; a 0 joined with a 10 from another window gives 10.
+
 ## 0.2.0
 
 ### Logical pixels are `length`, and `Tray` takes the window's coordinates

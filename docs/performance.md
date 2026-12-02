@@ -81,7 +81,7 @@ It starts a session of its own and makes these runs:
 | heap and anonymous RSS growth per round of opens | 512 kB and 4096 kB | a leak in the open and close of windows |
 | heap and anonymous RSS growth per reload | 512 kB and 4096 kB | what a reload leaves behind; threads and windows after the last reload equal those after the first |
 | GPU memory kept after windows opened and hid again | 8 MB | a hidden window releases its GPU state ([ADR 0038](decisions/0038-hidden-window-releases-gpu.md)) |
-| the binary | 68 MB | code size; set with room above the current size, so a feature shows its cost without failing the gate |
+| the binary | 68 MB | loaded size (the file's `PT_LOAD` segments, the same with or without debug info); set with room above the current size, so a feature shows its cost without failing the gate |
 | `pinentry-atria`, `atria-lock-auth` | 2.0 and 1.8 MB | the helpers stay small: they link what they need and nothing else |
 
 **The tracked numbers** are first frame, config compile, PSS, heap, idle CPU and switches per second, and every latency, cold and repeat. `--baseline tests/bench/baseline.json` prints them against the baseline and marks `REGRESSED` where one is above baseline × (1 + relative) + floor; the tolerances (`timing` and `size`, each with `relative` and `floor`) are in the baseline's `tolerance` object. They never fail the run. A new baseline is a bench report (release, the software renderer, the machine in `renderer` and `cores`) committed with the change that moves the numbers.
@@ -95,7 +95,7 @@ It starts a session of its own and makes these runs:
 
 ## The baseline
 
-From `tests/bench/baseline.json` (release build, stripped, the end-to-end shell with the fakes, the software renderer, 16 cores):
+From `tests/bench/baseline.json` (release build, the end-to-end shell with the fakes, the software renderer, 16 cores):
 
 | What | Value |
 |---|---|
@@ -110,7 +110,7 @@ From `tests/bench/baseline.json` (release build, stripped, the end-to-end shell 
 | latency, cold then repeat | notification centre 7.4 and 7.7 ms, notification popup 4.7 and 5.1 ms, OSD 3.2 and 3.1 ms, popup panel 1.5 and 1.4 ms, tooltip 1.1 and 1.1 ms |
 | growth per round of opens | heap 106 kB, anonymous RSS 60 kB |
 | growth per reload | heap 4 kB, anonymous RSS 106 kB |
-| binary, helpers | 52.1 MB; `pinentry-atria` 1.3 MB, `atria-lock-auth` 1.2 MB |
+| binary, helpers (loaded size) | 52.1 MB; `pinentry-atria` 1.3 MB, `atria-lock-auth` 1.2 MB |
 
 The same run with `--gpu`: PSS 100.2 MB (88.3 without the GL driver), `[heap]` in use 46.2 MB, first frame 132 ms, latency (cold) notification centre 15.5 ms, notification popup 9.6 ms, OSD 7.5 ms, popup panel 7.0 ms, tooltip 3.6 ms, and about 16 MB of GPU memory at rest.
 

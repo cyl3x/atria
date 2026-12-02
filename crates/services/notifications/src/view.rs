@@ -153,12 +153,13 @@ pub struct NotificationServer {
     /// `low-timeout` does.
     #[join(max)]
     pub normal_timeout: Duration,
-    /// How many banners show at once; 0 for no limit. A newer banner past the limit waits with
-    /// `banner` false and no timer running, and shows once one leaves, in arrival order, with its
-    /// whole time. A banner that starts to leave, lingering or not, frees its slot. One that ends
-    /// while it waits (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner
-    /// never expires, so with a limit of 1 it keeps the later banners waiting until it is
-    /// dismissed. Lowering the limit keeps the banners that already show.
+    /// How many banners show at once, 10 unless set; 0 for no limit, which gives way to another
+    /// element's number. A newer banner past the limit waits with `banner` false and no timer
+    /// running, and shows once one leaves, in arrival order, with its whole time. A banner that
+    /// starts to leave, lingering or not, frees its slot. One that ends while it waits
+    /// (do-not-disturb, `mark-seen`, a dismissal) never shows. A critical banner never expires, so
+    /// with a limit of 1 it keeps the later banners waiting until it is dismissed. Lowering the
+    /// limit keeps the banners that already show.
     #[join(max)]
     pub max_banners: i32,
 }
@@ -168,7 +169,7 @@ impl Default for NotificationServer {
         Self {
             low_timeout: crate::store::LOW_TIMEOUT,
             normal_timeout: crate::store::NORMAL_TIMEOUT,
-            max_banners: 0,
+            max_banners: 10,
         }
     }
 }
@@ -726,6 +727,25 @@ mod tests {
         assert_eq!(
             NotificationsView::project(&state, &images()).notifications[0].time,
             0.0
+        );
+    }
+
+    #[test]
+    fn the_server_shows_10_banners_unless_set() {
+        assert_eq!(NotificationServer::default().max_banners, 10);
+    }
+
+    #[test]
+    fn a_server_without_limit_joins_with_a_default_server_at_the_limit() {
+        let unlimited = NotificationServer {
+            max_banners: 0,
+            ..NotificationServer::default()
+        };
+        let joined = unlimited.clone().join(NotificationServer::default());
+        assert_eq!(joined.max_banners, 10);
+        assert_eq!(
+            NotificationServer::default().join(unlimited).max_banners,
+            10
         );
     }
 }

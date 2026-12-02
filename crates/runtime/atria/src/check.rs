@@ -102,8 +102,9 @@ fn problems(
     let mut found = Vec::new();
     let settings_path = dir.join("settings.toml");
     let settings = Settings::load(&settings_path);
-    if let Err(problem) = &settings {
-        found.push(from_problem(problem));
+    match &settings {
+        Ok(settings) => found.extend(lock_problem(settings, &settings_path)),
+        Err(problem) => found.push(from_problem(problem)),
     }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
@@ -197,6 +198,18 @@ fn problems(
         found,
         (numbers == Numbers::Measure).then_some(Measured { config, windows }),
     )
+}
+
+/// What is wrong with the `atria.lock` table, which the running shell logs as it falls back.
+fn lock_problem(settings: &Settings, path: &Path) -> Option<Diagnostic> {
+    let reason = atria_lock::methods::from_settings(settings.runtime("lock")).err()?;
+    Some(from_problem(&Problem {
+        path: path.to_path_buf(),
+        position: None,
+        message: format!(
+            "the `atria.lock` table isn't valid: {reason}; the lock has the password method only"
+        ),
+    }))
 }
 
 /// What is wrong with the script globals `first`, a window of the config, declares.

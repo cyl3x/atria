@@ -8,8 +8,11 @@
 //! clock. A change of time zone sets no clock; the next tick shows it.
 //!
 //! The monotonic sleep stays as the wait's upper bound: it is the whole wait if no timerfd can
-//! be had, and it is what moves under tokio's paused time in tests.
+//! be had, and it is what moves under tokio's paused time in tests. On the services thread,
+//! whose runtime is never paused, an armed timerfd is the whole wait: the sleep would wake the
+//! thread early, as tokio's timer wheel parks only until the start of the slot that holds a timer.
 
+use std::cell::Cell;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,6 +24,15 @@ use rustix::time::{
 };
 use tokio::io::unix::AsyncFd;
 use tokio::time::sleep;
+
+thread_local! {
+    static RUNTIME_NEVER_PAUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks the calling thread's runtime as one whose time is never paused.
+pub(crate) fn mark_runtime_never_paused() {
+    RUNTIME_NEVER_PAUSED.set(true);
+}
 
 const CLOCK: TimerfdClockId = TimerfdClockId::Realtime;
 const CREATE: TimerfdFlags = TimerfdFlags::NONBLOCK.union(TimerfdFlags::CLOEXEC);
@@ -37,11 +49,14 @@ pub(crate) async fn wait_wall(wait: Duration) {
 
 /// Waits until the wall clock reads `deadline` since the epoch, but at most `monotonic`.
 async fn wait_until(deadline: Duration, monotonic: Duration) {
-    let backstop = sleep(monotonic);
     match armed(deadline) {
+        Ok(timer) if RUNTIME_NEVER_PAUSED.get() => {
+            // readable, or an error: the deadline passed or the clock was set
+            drop(timer.readable().await);
+        }
         Ok(timer) => {
             tokio::select! {
-                () = backstop => {}
+                () = sleep(monotonic) => {}
                 // readable, or an error: the deadline passed or the clock was set
                 _ = timer.readable() => {}
             }
@@ -51,7 +66,7 @@ async fn wait_until(deadline: Duration, monotonic: Duration) {
             if !WARNED.swap(true, Ordering::Relaxed) {
                 tracing::warn!(%error, "no wall-clock timer; timed work may run late after a resume");
             }
-            backstop.await;
+            sleep(monotonic).await;
         }
     }
 }

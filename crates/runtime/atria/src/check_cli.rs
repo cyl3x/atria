@@ -154,4 +154,22 @@ mod tests {
         let fine = with_unused("export component Unused { VerticalLayout { Rectangle { } } }");
         assert_eq!(check(&fine), ExitCode::SUCCESS);
     }
+
+    #[test]
+    fn an_invalid_lock_table_fails_the_check() {
+        let dir = with_unused("export component Unused { Rectangle { } }");
+        let settings = dir.path().join("settings.toml");
+        let check = || {
+            run(
+                atria::Shell::builder(),
+                Some(dir.path().into()),
+                false,
+                false,
+            )
+        };
+        std::fs::write(&settings, "[atria.lock]\nmethods = 5\n").unwrap();
+        assert_eq!(check(), ExitCode::from(PROBLEMS));
+        std::fs::write(&settings, "[atria.lock.methods.password]\n").unwrap();
+        assert_eq!(check(), ExitCode::SUCCESS);
+    }
 }
