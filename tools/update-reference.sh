@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rewrites the generated files from their sources: each service crate's library file, the
-# reference pages of the library and the command line, and the crate diagram in
+# reference pages of the library, the command line and the lints, and the crate diagram in
 # docs/architecture.md. It runs cargo only.
 #
 # With --options it also rewrites the Nix option pages through a nix build (only Nix can evaluate
@@ -19,7 +19,7 @@ export ATRIA_TEST_BLESS=1
 
 # the service crates' files in ui/; the filter matches the one test each crate has
 cargo test --locked --workspace -- the_generated_file
-# the library pages first, then the command line page, whose test is in the binary
+# the library pages first, then the command line and lints pages, whose test is in the binary
 cargo test --locked -p atria --lib -- --ignored reference::tests::the_committed
 cargo test --locked -p atria --bin atria -- --ignored docs::tests::the_committed
 # the crate diagram

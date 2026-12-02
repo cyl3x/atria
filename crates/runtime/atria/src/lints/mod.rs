@@ -11,6 +11,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
     path::Path,
     rc::Rc,
     time::Duration,
@@ -38,53 +39,90 @@ use crate::config::{self, Resolved};
 use crate::library::Library;
 use crate::services::nearest;
 
-const ACTIVITY_MISSING: &str = "activity-missing";
-const QUERY_IN_HANDLER: &str = "query-in-handler";
-const ACTIVITY_OUTSIDE_LOGIC: &str = "activity-outside-logic";
-const EVENT_UNKNOWN: &str = "event-unknown";
-const EVENT_SIGNATURE: &str = "event-signature";
-const TIMER_WHILE_HIDDEN: &str = "timer-while-hidden";
-const BOUND_ASSIGNED: &str = "bound-assigned";
-const SIZE_ANIMATED: &str = "size-animated";
-const FOR_LONG: &str = "for-long";
-const TIMER_RESTARTED_WHILE_STOPPED: &str = "timer-restarted-while-stopped";
-const LIST_FIELD_UNKNOWN: &str = "list-field-unknown";
-const MEASURE_WHILE_HIDDEN: &str = "measure-while-hidden";
-const REVEAL_EDGE_WITHOUT_EDGE: &str = "reveal-edge-without-edge";
-const LOCK_TRANSPARENT: &str = "lock-transparent";
-const SHOWN_WHILE_STARTS_SHOWN: &str = "shown-while-starts-shown";
-const SHOWN_WHILE_READS_WATCHED: &str = "shown-while-reads-watched";
-const SECRET_FIELD_HANDLER_REPLACED: &str = "secret-field-handler-replaced";
-const CLICK_AREA_HANDLER_REPLACED: &str = "click-area-handler-replaced";
-const RATE_OVERRIDDEN: &str = "rate-overridden";
-const TRANSFORM_NOT_DRAWN: &str = "transform-not-drawn";
-const BACKDROP_BLUR_NOT_DRAWN: &str = "backdrop-blur-not-drawn";
+mod bindings;
+mod cost;
+mod demand;
+mod events;
+mod library_elements;
+mod windows;
 
-/// Every rule's name, as `// atria: allow(<rule>)` takes it.
-#[cfg(test)]
-pub(crate) const RULES: &[&str] = &[
-    ACTIVITY_MISSING,
-    QUERY_IN_HANDLER,
-    ACTIVITY_OUTSIDE_LOGIC,
-    EVENT_UNKNOWN,
-    EVENT_SIGNATURE,
-    TIMER_WHILE_HIDDEN,
-    BOUND_ASSIGNED,
-    SIZE_ANIMATED,
-    FOR_LONG,
-    TIMER_RESTARTED_WHILE_STOPPED,
-    LIST_FIELD_UNKNOWN,
-    MEASURE_WHILE_HIDDEN,
-    REVEAL_EDGE_WITHOUT_EDGE,
-    LOCK_TRANSPARENT,
-    SHOWN_WHILE_STARTS_SHOWN,
-    SHOWN_WHILE_READS_WATCHED,
-    SECRET_FIELD_HANDLER_REPLACED,
-    CLICK_AREA_HANDLER_REPLACED,
-    RATE_OVERRIDDEN,
-    TRANSFORM_NOT_DRAWN,
-    BACKDROP_BLUR_NOT_DRAWN,
+/// A lint rule: its name is what `// atria: allow(<rule>)` takes and what the reference lists.
+pub(crate) struct Rule {
+    pub(crate) name: &'static str,
+    pub(crate) group: Group,
+    pub(crate) summary: &'static str,
+    /// The GPU renderer draws what the software one leaves out, so `check --renderer gpu` skips
+    /// the rule.
+    pub(crate) software_renderer: bool,
+}
+
+/// The reference's sections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Group {
+    Demand,
+    Events,
+    Windows,
+    Cost,
+    Bindings,
+    LibraryElements,
+}
+
+impl Group {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Demand => "Demand",
+            Self::Events => "Events",
+            Self::Windows => "Windows",
+            Self::Cost => "Cost",
+            Self::Bindings => "Bindings and lists",
+            Self::LibraryElements => "Library elements",
+        }
+    }
+}
+
+/// Every rule, in the reference's order.
+pub(crate) const RULES: &[Rule] = &[
+    demand::ACTIVITY_MISSING,
+    demand::ACTIVITY_OUTSIDE_LOGIC,
+    demand::QUERY_IN_HANDLER,
+    events::EVENT_UNKNOWN,
+    events::EVENT_SIGNATURE,
+    windows::SHOWN_WHILE_STARTS_SHOWN,
+    windows::SHOWN_WHILE_READS_WATCHED,
+    windows::REVEAL_EDGE_WITHOUT_EDGE,
+    windows::LOCK_TRANSPARENT,
+    cost::TIMER_WHILE_HIDDEN,
+    cost::TIMER_RESTARTED_WHILE_STOPPED,
+    cost::SIZE_ANIMATED,
+    cost::FOR_LONG,
+    cost::MEASURE_WHILE_HIDDEN,
+    cost::RATE_OVERRIDDEN,
+    cost::TRANSFORM_NOT_DRAWN,
+    cost::BACKDROP_BLUR_NOT_DRAWN,
+    bindings::BOUND_ASSIGNED,
+    bindings::LIST_FIELD_UNKNOWN,
+    library_elements::SECRET_FIELD_HANDLER_REPLACED,
+    library_elements::CLICK_AREA_HANDLER_REPLACED,
 ];
+
+const REFERENCE_INTRO: &str = "Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each is a warning that `atria check --deny-warnings` turns into exit code 1. What each finds, an example and the fix are in the [lints guide](../lints.md); the names are stable like the rest of the public interface.";
+
+/// The reference page of the rules.
+pub(crate) fn reference_page() -> crate::Page {
+    let mut markdown =
+        format!("# Lints\n\n{REFERENCE_INTRO}\n\n| Rule | Group | Finds |\n|---|---|---|\n");
+    for rule in RULES {
+        let (name, group, summary) = (rule.name, rule.group.title(), rule.summary);
+        let _infallible = writeln!(
+            markdown,
+            "| [`{name}`](../lints.md#{name}) | {group} | {summary} |"
+        );
+    }
+    crate::Page {
+        path: "lints.md".into(),
+        markdown,
+    }
+}
 
 /// The lints of the config in `dir` against the services `definitions`, whose names `tables`
 /// looks up, in file and position order; none when it doesn't compile.
@@ -208,8 +246,10 @@ impl<'a> Linter<'a> {
                 self.assignments(&element);
                 self.replaced_handlers(&element);
                 self.animated_sizes(&element);
-                if !self.gpu {
+                if !(self.gpu && cost::TRANSFORM_NOT_DRAWN.software_renderer) {
                     self.undrawn_transforms(&element);
+                }
+                if !(self.gpu && cost::BACKDROP_BLUR_NOT_DRAWN.software_renderer) {
                     self.undrawn_backdrop_blur(&element);
                 }
                 self.long_for(&element);
@@ -278,7 +318,7 @@ impl<'a> Linter<'a> {
             };
             self.report(
                 &at,
-                ACTIVITY_MISSING,
+                demand::ACTIVITY_MISSING.name,
                 format!("`{global}.{name}` stays empty: no window places `{activity}`"),
                 Some(place),
             );
@@ -319,7 +359,7 @@ impl<'a> Linter<'a> {
             };
             self.report(
                 &at,
-                QUERY_IN_HANDLER,
+                demand::QUERY_IN_HANDLER.name,
                 format!(
                     "`{global}.{name}` is a query, whose answer arrives later: in a handler it \
                      gives the pending value, and the service hears nothing of it after the \
@@ -345,7 +385,7 @@ impl<'a> Linter<'a> {
                 };
                 self.report(
                     &element_location(&element),
-                    ACTIVITY_OUTSIDE_LOGIC,
+                    demand::ACTIVITY_OUTSIDE_LOGIC.name,
                     format!(
                         "`{name}` acts only while window `{}` is shown: a server or an agent \
                          belongs in a `Logic` window",
@@ -398,7 +438,7 @@ impl<'a> Linter<'a> {
                 if is_timer(&element) && timer_runs_always(&element) && !stops_itself(&element) {
                     self.report(
                         &at,
-                        TIMER_WHILE_HIDDEN,
+                        cost::TIMER_WHILE_HIDDEN.name,
                         format!(
                             "this `Timer` runs while window `{}` is hidden, and wakes the shell \
                              each interval",
@@ -425,7 +465,7 @@ impl<'a> Linter<'a> {
                 for location in endless {
                     self.report(
                         &location,
-                        TIMER_WHILE_HIDDEN,
+                        cost::TIMER_WHILE_HIDDEN.name,
                         format!(
                             "this animation never ends, and keeps the shell drawing while \
                              window `{}` is hidden",
@@ -465,7 +505,7 @@ impl<'a> Linter<'a> {
                 span.source_file.as_ref().is_some_and(|file| {
                     file.path().as_native_path().is_some_and(|path| {
                         let line = file.line_column(span.span.offset, ByteFormat::Utf8).0;
-                        allowed_at(path, line, BOUND_ASSIGNED)
+                        allowed_at(path, line, bindings::BOUND_ASSIGNED.name)
                     })
                 })
             }) {
@@ -490,7 +530,7 @@ impl<'a> Linter<'a> {
             });
             self.report(
                 &at,
-                BOUND_ASSIGNED,
+                bindings::BOUND_ASSIGNED.name,
                 format!(
                     "assigning `{}` removes its binding{bound}, which stops it following what it \
                      depends on",
@@ -511,7 +551,7 @@ impl<'a> Linter<'a> {
     /// finding sits at the `animate` statement, where the author made the choice and an allow
     /// comment goes.
     fn animated_sizes(&mut self, element: &ElementRc) {
-        if !reaches_layout(element) || component_allows(element, SIZE_ANIMATED) {
+        if !reaches_layout(element) || component_allows(element, cost::SIZE_ANIMATED.name) {
             return;
         }
         let mut animated = Vec::new();
@@ -546,7 +586,7 @@ impl<'a> Linter<'a> {
         for (name, at) in animated {
             self.report(
                 &at,
-                SIZE_ANIMATED,
+                cost::SIZE_ANIMATED.name,
                 format!("animating `{name}` runs the layout again every frame"),
                 Some("animate `x`, `y`, `opacity` or a scale instead".to_owned()),
             );
@@ -571,7 +611,7 @@ impl<'a> Linter<'a> {
         for (name, at) in bound {
             self.report(
                 &at,
-                TRANSFORM_NOT_DRAWN,
+                cost::TRANSFORM_NOT_DRAWN.name,
                 format!(
                     "`{name}` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint"
                 ),
@@ -594,7 +634,7 @@ impl<'a> Linter<'a> {
         for at in bound {
             self.report(
                 &at,
-                BACKDROP_BLUR_NOT_DRAWN,
+                cost::BACKDROP_BLUR_NOT_DRAWN.name,
                 "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
                 Some(
                     "draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant"
@@ -629,7 +669,7 @@ impl<'a> Linter<'a> {
         if invisible {
             self.report(
                 &element_location(element),
-                MEASURE_WHILE_HIDDEN,
+                cost::MEASURE_WHILE_HIDDEN.name,
                 "the element holds its parent at least as large as itself although it is invisible"
                     .to_owned(),
                 Some("give it `x: 0;` if it only measures; delete it otherwise".to_owned()),
@@ -686,7 +726,7 @@ impl<'a> Linter<'a> {
         if anchor.edge().is_none() {
             self.report(
                 &at,
-                REVEAL_EDGE_WITHOUT_EDGE,
+                windows::REVEAL_EDGE_WITHOUT_EDGE.name,
                 "`reveal-edge` does nothing: the window's anchors give it no edge".to_owned(),
                 Some(
                     "anchor the window to one side (`bottom: true`, with `left` and `right` to stretch along it), not to none, two opposite sides only, or a corner"
@@ -731,7 +771,7 @@ impl<'a> Linter<'a> {
         if is_lock {
             self.report(
                 &at,
-                LOCK_TRANSPARENT,
+                windows::LOCK_TRANSPARENT.name,
                 "this lock window's `background` is not opaque, and the compositor shows only its own colour behind a lock".to_owned(),
                 Some("use an opaque `background`; a lock window has no desktop to show through".to_owned()),
             );
@@ -845,7 +885,7 @@ impl<'a> Linter<'a> {
             }
             self.report(
                 at,
-                EVENT_SIGNATURE,
+                events::EVENT_SIGNATURE.name,
                 format!(
                     "`{name}` is an event of `{global}`, but takes ({}) where the event passes \
                      ({}): the event isn't delivered to it",
@@ -870,7 +910,7 @@ impl<'a> Linter<'a> {
         };
         self.report(
             at,
-            EVENT_UNKNOWN,
+            events::EVENT_UNKNOWN.name,
             format!(
                 "`{name}` is spelled like an event of `{global}` but is none of its events, so no \
                  service calls it"
@@ -896,7 +936,7 @@ impl<'a> Linter<'a> {
                         .unwrap_or_else(|| borrowed.to_source_location());
                     self.report(
                         &at,
-                        SHOWN_WHILE_STARTS_SHOWN,
+                        windows::SHOWN_WHILE_STARTS_SHOWN.name,
                         format!(
                             "`shown-while` does nothing on window `{}`, which starts shown: the runtime follows it only for a window that starts hidden",
                             window.id
@@ -981,7 +1021,7 @@ impl<'a> Linter<'a> {
         for read in reads {
             self.report(
                 &at,
-                SHOWN_WHILE_READS_WATCHED,
+                windows::SHOWN_WHILE_READS_WATCHED.name,
                 format!(
                     "`shown-while` of window `{}` reads `{read}`, which no counting window keeps current while it is hidden: the condition cannot change",
                     window.id
@@ -1043,7 +1083,7 @@ impl<'a> Linter<'a> {
                 .unwrap_or_default();
             self.report(
                 &ask.at,
-                RATE_OVERRIDDEN,
+                cost::RATE_OVERRIDDEN.name,
                 format!(
                     "{} has no effect: `{}` at {file}:{line} asks every {} in the same window, and the shortest interval wins",
                     ask.name,
@@ -1088,7 +1128,7 @@ impl<'a> Linter<'a> {
         for list in long {
             self.report(
                 &at,
-                FOR_LONG,
+                cost::FOR_LONG.name,
                 format!("`for` builds a row for every entry of `{list}`, shown or not"),
                 Some("show it in a `ListView`, which builds only the visible rows".to_owned()),
             );
@@ -1150,7 +1190,7 @@ impl<'a> Linter<'a> {
         for (at, field, row, fields) in found {
             self.report(
                 &at,
-                LIST_FIELD_UNKNOWN,
+                bindings::LIST_FIELD_UNKNOWN.name,
                 format!("`{field}` is not a field of `{row}`, so this matches nothing"),
                 Some(format!("the fields are {}", fields.join(", "))),
             );
@@ -1193,7 +1233,7 @@ impl<'a> Linter<'a> {
             for at in timer_use.restarts {
                 self.report(
                     &at,
-                    TIMER_RESTARTED_WHILE_STOPPED,
+                    cost::TIMER_RESTARTED_WHILE_STOPPED.name,
                     "`restart()` does nothing on a timer that isn't running, and nothing starts \
                      this one"
                         .to_owned(),
@@ -1703,28 +1743,28 @@ const REPLACED: &[Replaced] = &[
     Replaced {
         component: "SecretField",
         handler: "accepted",
-        rule: SECRET_FIELD_HANDLER_REPLACED,
+        rule: library_elements::SECRET_FIELD_HANDLER_REPLACED.name,
         loses: "calls `submitted` and clears the text: the secret stays in the field",
         help: "handle `submitted(secret)` for Return, and `field.clear()` after sending by a button",
     },
     Replaced {
         component: "SecretField",
         handler: "edited",
-        rule: SECRET_FIELD_HANDLER_REPLACED,
+        rule: library_elements::SECRET_FIELD_HANDLER_REPLACED.name,
         loses: "calls `typed` and restarts `clear-after`: the text is never cleared by time",
         help: "handle `typed()` for an edit",
     },
     Replaced {
         component: "ClickArea",
         handler: "pointer-event",
-        rule: CLICK_AREA_HANDLER_REPLACED,
+        rule: library_elements::CLICK_AREA_HANDLER_REPLACED.name,
         loses: "calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`",
         help: "use `clicked-with`, `pressed-with`, `released-with` and `held`, or a `TouchArea` to handle `pointer-event` yourself",
     },
     Replaced {
         component: "ClickArea",
         handler: "scroll-event",
-        rule: CLICK_AREA_HANDLER_REPLACED,
+        rule: library_elements::CLICK_AREA_HANDLER_REPLACED.name,
         loses: "calls `stepped`",
         help: "use `stepped(steps)`, or a `TouchArea` to handle `scroll-event` yourself",
     },
@@ -2118,11 +2158,11 @@ mod tests {
 
     #[test]
     fn every_fixture_shows_only_its_rule() {
-        for rule in RULES {
+        for rule in RULES.iter().map(|rule| rule.name) {
             let lints = all_in(&fixtures().join(format!("lint-{rule}")));
             let others: Vec<_> = lints
                 .iter()
-                .filter(|lint| lint.code != Some(*rule))
+                .filter(|lint| lint.code != Some(rule))
                 .collect();
             assert!(others.is_empty(), "lint-{rule} also shows {others:?}");
         }
@@ -2130,7 +2170,7 @@ mod tests {
 
     #[test]
     fn every_rule_has_its_fixture() {
-        for rule in RULES {
+        for rule in RULES.iter().map(|rule| rule.name) {
             assert!(
                 fixtures()
                     .join(format!("lint-{rule}/shell.slint"))
@@ -2146,7 +2186,7 @@ mod tests {
         let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide");
         let guide = std::fs::read_to_string(docs.join("lints.md")).unwrap();
         let reference = std::fs::read_to_string(docs.join("reference/lints.md")).unwrap();
-        for rule in RULES {
+        for rule in RULES.iter().map(|rule| rule.name) {
             assert!(guide.contains(&format!("### `{rule}`")), "lints.md: {rule}");
             assert!(
                 reference.contains(&format!("| [`{rule}`](../lints.md#{rule}) |")),

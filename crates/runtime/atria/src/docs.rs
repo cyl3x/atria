@@ -1,5 +1,6 @@
 //! `atria docs`: writes the generated reference, the pages that come from the program itself:
-//! the library's (from the `.slint` files) and the command line's (from the clap definitions).
+//! the library's (from the `.slint` files), the command line's (from the clap definitions) and
+//! the lints'.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -37,13 +38,14 @@ pub(crate) fn write_library(dir: &Path, shell: &mut ShellBuilder) -> io::Result<
     Ok(())
 }
 
-/// The library's pages and the command line's.
+/// The library's pages, the command line's and the lints'.
 pub(crate) fn pages(shell: &mut ShellBuilder, examples: Option<&Path>) -> Vec<Page> {
     let mut pages = shell.library_reference(examples);
     pages.push(Page {
         path: "cli.md".into(),
         markdown: cli_reference(),
     });
+    pages.push(atria::lint_reference());
     pages
 }
 
@@ -123,6 +125,22 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/reference/cli.md");
         let generated = cli_reference();
+        if std::env::var_os("ATRIA_TEST_BLESS").is_some() {
+            fs::write(&path, &generated).unwrap();
+        }
+        assert!(
+            fs::read_to_string(&path).is_ok_and(|committed| committed == generated),
+            "{} is out of date: run tools/update-reference.sh",
+            path.display()
+        );
+    }
+
+    #[test]
+    #[ignore = "needs docs/guide/reference/lints.md"]
+    fn the_committed_lints_page_is_what_the_rules_generate() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/reference/lints.md");
+        let generated = atria::lint_reference().markdown;
         if std::env::var_os("ATRIA_TEST_BLESS").is_some() {
             fs::write(&path, &generated).unwrap();
         }
