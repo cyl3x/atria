@@ -872,28 +872,18 @@ mod tests {
     }
 
     #[test]
-    fn a_truncated_header_or_table_has_no_loaded_size() {
+    fn a_file_without_a_whole_elf64_header_and_table_has_no_loaded_size() {
         let file = elf(&[(1, 1000), (1, 234)]);
-        for len in [0, 10, 63, 64, 100, file.len() - 1] {
-            let cut = file[..len].to_vec();
-            assert_eq!(loaded_bytes(&mut Cursor::new(cut)), None, "{len}");
-        }
-    }
-
-    #[test]
-    fn a_file_that_is_not_an_elf_has_no_loaded_size() {
-        assert_eq!(loaded_bytes(&mut Cursor::new(vec![b'a'; 4096])), None);
-        let mut big_endian = elf(&[(1, 5)]);
+        let mut big_endian = file.clone();
         big_endian[5] = 2;
-        assert_eq!(loaded_bytes(&mut Cursor::new(big_endian)), None);
-    }
-
-    #[test]
-    fn a_program_table_beyond_the_limit_has_no_loaded_size() {
-        let mut file = elf(&[(1, 5)]);
-        file[0x38..0x3a].copy_from_slice(&u16::MAX.to_le_bytes());
-        file[0x36..0x38].copy_from_slice(&u16::MAX.to_le_bytes());
-        assert_eq!(loaded_bytes(&mut Cursor::new(file)), None);
+        let mut huge_table = file.clone();
+        huge_table[0x36..0x3a].copy_from_slice(&[0xff; 4]);
+        let mut cases = vec![vec![b'a'; 4096], big_endian, huge_table];
+        cases.extend([0, 10, 63, 64, 100, file.len() - 1].map(|len| file[..len].to_vec()));
+        for case in cases {
+            let len = case.len();
+            assert_eq!(loaded_bytes(&mut Cursor::new(case)), None, "{len} bytes");
+        }
     }
 
     #[test]

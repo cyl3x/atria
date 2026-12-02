@@ -95,7 +95,7 @@ It starts a session of its own and makes these runs:
 
 ## The baseline
 
-From `tests/bench/baseline.json` (release build, loaded size, the end-to-end shell with the fakes, the software renderer, 16 cores):
+From `tests/bench/baseline.json` (release build, the end-to-end shell with the fakes, the software renderer, 16 cores):
 
 | What | Value |
 |---|---|
