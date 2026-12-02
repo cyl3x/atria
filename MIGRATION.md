@@ -79,21 +79,6 @@ import { Lock } from "@atria/lock.slint";
 property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
 ```
 
-### Logical pixels are `length`, and `Tray` takes the window's coordinates
-
-`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
-
-| Before | After |
-|---|---|
-| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
-| `width: output.width * 1px;` | `width: output.width;` |
-| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
-| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
-| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
-| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
-
-`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
-
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.
@@ -109,6 +94,21 @@ text: Network.secret-requests[0].connection.name;
 shown-while: Network.has-secret-request;
 text: Network.secret-request.connection.name;
 ```
+
+### Logical pixels are `length`, and `Tray` takes the window's coordinates
+
+`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
+
+| Before | After |
+|---|---|
+| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
+| `width: output.width * 1px;` | `width: output.width;` |
+| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
+| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
+| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
+| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
+
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
 
 ### `AudioProfiles` became part of `Audio`
 
