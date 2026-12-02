@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -626,7 +626,6 @@ impl Bench<'_> {
         let (two, two_idle) = self.two_output_run(shell_dir, options.idle)?;
         let reloads = self.reload_run(shell_dir)?;
         // the helpers next to the shell's binary; a build without them leaves the number out
-        let size = |path: &Path| fs::metadata(path).ok().map(|meta| meta.len());
         let beside = |name: &str| self.bin.parent().map(|dir| dir.join(name));
         Ok(report::build(&Inputs {
             renderer: if options.gpu { "gpu" } else { "software" },
@@ -640,9 +639,9 @@ impl Bench<'_> {
             rounds,
             reloads,
             latency,
-            binary_bytes: size(&self.bin).unwrap_or(0),
-            pinentry_bytes: beside("pinentry-atria").and_then(|path| size(&path)),
-            lock_auth_bytes: beside("atria-lock-auth").and_then(|path| size(&path)),
+            binary_bytes: loaded_size(&self.bin).unwrap_or(0),
+            pinentry_bytes: beside("pinentry-atria").and_then(|path| loaded_size(&path)),
+            lock_auth_bytes: beside("atria-lock-auth").and_then(|path| loaded_size(&path)),
             panel_open: idle.panel_open.to_value(),
             panel_closed: idle.panel_closed.to_value(),
             two,
@@ -798,9 +797,103 @@ fn lines_text(lines: &[String]) -> String {
     })
 }
 
+/// What the loader maps from the file: the sum of the `PT_LOAD` segments' file sizes, the same
+/// for a stripped and an unstripped build. `None` for a missing file or one that is not an ELF64
+/// little-endian.
+fn loaded_size(path: &Path) -> Option<u64> {
+    loaded_bytes(&mut fs::File::open(path).ok()?)
+}
+
+const ELF_HEADER: usize = 64;
+const PROGRAM_HEADER_MIN: usize = 0x28;
+/// An ELF's program table is a few dozen entries; a larger one is not read.
+const PROGRAM_TABLE_MAX: usize = 64 * 1024;
+const PT_LOAD: u32 = 1;
+
+fn loaded_bytes(file: &mut (impl Read + Seek)) -> Option<u64> {
+    let mut header = [0; ELF_HEADER];
+    file.read_exact(&mut header).ok()?;
+    // magic, then ELFCLASS64 and ELFDATA2LSB
+    if header.get(..6)? != b"\x7fELF\x02\x01" {
+        return None;
+    }
+    let table_at = u64::from_le_bytes(header.get(0x20..0x28)?.try_into().ok()?);
+    let entry = usize::from(u16::from_le_bytes(header.get(0x36..0x38)?.try_into().ok()?));
+    let count = usize::from(u16::from_le_bytes(header.get(0x38..0x3a)?.try_into().ok()?));
+    let table_len = entry
+        .checked_mul(count)
+        .filter(|len| *len <= PROGRAM_TABLE_MAX)?;
+    if entry < PROGRAM_HEADER_MIN {
+        return None;
+    }
+    file.seek(SeekFrom::Start(table_at)).ok()?;
+    let mut table = vec![0; table_len];
+    file.read_exact(&mut table).ok()?;
+    table
+        .chunks_exact(entry)
+        .filter(|segment| {
+            segment
+                .get(..4)
+                .and_then(|kind| kind.try_into().ok())
+                .is_some_and(|kind| u32::from_le_bytes(kind) == PT_LOAD)
+        })
+        .try_fold(0u64, |sum, segment| {
+            let size = u64::from_le_bytes(segment.get(0x20..0x28)?.try_into().ok()?);
+            sum.checked_add(size)
+        })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
+
+    /// An ELF64 header and program headers of the given `(type, file size)`.
+    fn elf(segments: &[(u32, u64)]) -> Vec<u8> {
+        let mut file = vec![0; 64];
+        file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        file[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+        file[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+        file[0x38..0x3a].copy_from_slice(&u16::try_from(segments.len()).unwrap().to_le_bytes());
+        for (kind, size) in segments {
+            let mut header = [0; 56];
+            header[..4].copy_from_slice(&kind.to_le_bytes());
+            header[0x20..0x28].copy_from_slice(&size.to_le_bytes());
+            file.extend_from_slice(&header);
+        }
+        file
+    }
+
+    #[test]
+    fn the_loaded_size_sums_the_load_segments() {
+        let file = elf(&[(1, 1000), (6, 56), (1, 234), (7, 99)]);
+        assert_eq!(loaded_bytes(&mut Cursor::new(file)), Some(1234));
+    }
+
+    #[test]
+    fn a_file_without_a_whole_elf64_header_and_table_has_no_loaded_size() {
+        let file = elf(&[(1, 1000), (1, 234)]);
+        let mut big_endian = file.clone();
+        big_endian[5] = 2;
+        let mut huge_table = file.clone();
+        huge_table[0x36..0x3a].copy_from_slice(&[0xff; 4]);
+        let mut cases = vec![vec![b'a'; 4096], big_endian, huge_table];
+        cases.extend([0, 10, 63, 64, 100, file.len() - 1].map(|len| file[..len].to_vec()));
+        for case in cases {
+            let len = case.len();
+            assert_eq!(loaded_bytes(&mut Cursor::new(case)), None, "{len} bytes");
+        }
+    }
+
+    #[test]
+    fn the_test_binary_loads_less_than_its_file_holds() {
+        let exe = std::env::current_exe().expect("exe");
+        let file = fs::metadata(&exe).expect("metadata").len();
+        let loaded = loaded_size(&exe).expect("loaded size");
+        assert!(loaded > 0 && loaded < file, "{loaded} of {file}");
+        assert_eq!(loaded_size(&exe.join("missing")), None);
+    }
 
     fn words(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
