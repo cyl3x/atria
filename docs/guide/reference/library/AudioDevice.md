@@ -23,4 +23,6 @@ import { AudioDevice } from "@atria/audio.slint";
 | `kind` | [`AudioDeviceKind`](AudioDeviceKind.md) | What it is, from PipeWire's form factor, icon name and the direction; `other` when they say nothing, and for a device that isn't read: PipeWire tells these only of a device that is read. |
 | `bus` | [`AudioBus`](AudioBus.md) | How it is connected, from `device.bus`; `other` when it says nothing or for a device that isn't read. |
 | `icon-name` | `string` | PipeWire's `device.icon-name`, such as `audio-headset-bluetooth`, an icon name for `Icons.icon`; empty when PipeWire gives none or for a device that isn't read. |
+| `has-bluetooth-address` | `bool` | Whether it is a Bluetooth device that is read. |
+| `bluetooth-address` | `string` | The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address` writes it; meaningful while `has-bluetooth-address`. |
 | `ports` | \[[`AudioPort`](AudioPort.md)\] | The ports of its sound card that serve it, such as headphones and speakers, in PipeWire's order; the ids stay put. Empty for a device that isn't read and for a device without ports, such as a Bluetooth sink or a virtual one. |

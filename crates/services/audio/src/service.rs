@@ -333,6 +333,7 @@ mod tests {
             kind: DeviceKind::Speaker,
             bus: DeviceBus::Pci,
             icon_name: String::new(),
+            bluetooth_address: None,
             ports: Vec::new(),
         }
     }

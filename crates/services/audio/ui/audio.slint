@@ -96,6 +96,11 @@ export struct AudioDevice {
     /// PipeWire's `device.icon-name`, such as `audio-headset-bluetooth`, an icon name for
     /// `Icons.icon`; empty when PipeWire gives none or for a device that isn't read.
     icon-name: string,
+    /// Whether it is a Bluetooth device that is read.
+    has-bluetooth-address: bool,
+    /// The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address`
+    /// writes it; meaningful while `has-bluetooth-address`.
+    bluetooth-address: string,
     /// The ports of its sound card that serve it, such as headphones and speakers, in PipeWire's
     /// order; the ids stay put. Empty for a device that isn't read and for a device without ports,
     /// such as a Bluetooth sink or a virtual one.

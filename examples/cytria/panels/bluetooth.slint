@@ -4,7 +4,6 @@
 import { AttemptStatus, Lists } from "@atria/lib.slint";
 import { Exec } from "@atria/exec.slint";
 import { Bluetooth, BluetoothAttempt, BluetoothDevice, BluetoothFailureReason, BluetoothRequestKind } from "@atria/bluetooth.slint";
-import { Strings } from "@atria/strings.slint";
 import { Card, CardHeader } from "../lib/card.slint";
 import { Button, ListGroup, ListRow, Switch, TextField } from "../lib/controls.slint";
 import { Fmt } from "../lib/fmt.slint";
@@ -201,7 +200,7 @@ export component BluetoothPanel inherits VerticalLayout {
                         clicked => {
                             if root.busy(device) { return; }
                             Bluetooth.set-connected(device.id, !device.connected);
-                            if !device.connected && BluetoothGlyphs.audio(device.kind) { State.following = Strings.replace(":", device.address, "_"); }
+                            if !device.connected && BluetoothGlyphs.audio(device.kind) { State.following = device.address; }
                         }
                         trust := Button {
                             id: row.id + "/trust";

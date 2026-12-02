@@ -248,6 +248,7 @@ pub(crate) struct NodeInfo {
     bus: DeviceBus,
     /// `device.icon-name`.
     icon_name: Option<String>,
+    bluetooth_address: Option<String>,
 }
 
 impl NodeInfo {
@@ -265,6 +266,7 @@ impl NodeInfo {
             form_factor: get("device.form-factor").map(str::to_owned),
             bus: bus_of(get("device.bus")),
             icon_name: get("device.icon-name").map(str::to_owned),
+            bluetooth_address: bluetooth_address(&get),
         }
     }
 
@@ -1249,6 +1251,7 @@ impl Model {
                         icon_name: info
                             .and_then(|info| info.icon_name.clone())
                             .unwrap_or_default(),
+                        bluetooth_address: info.and_then(|info| info.bluetooth_address.clone()),
                         ports: info
                             .filter(|_| channels.is_some())
                             .map(|info| self.ports(info))
@@ -1284,6 +1287,7 @@ impl Model {
                     icon_name: info
                         .and_then(|info| info.icon_name.clone())
                         .unwrap_or_default(),
+                    bluetooth_address: info.and_then(|info| info.bluetooth_address.clone()),
                     ports: Vec::new(),
                 });
             }
@@ -2915,6 +2919,37 @@ mod tests {
                 "audio-headphones-bluetooth"
             )
         );
+    }
+
+    #[test]
+    fn a_bluetooth_sink_carries_its_address_once_read() {
+        let mut model = Model::default();
+        for (id, name) in [(SINK, "bluez_output.AA"), (SINK + 1, "alsa_output.pci")] {
+            model.global_added(Global::Node {
+                id,
+                node: node_global(name, None),
+            });
+            model.bound_nodes.insert(id, BoundNode::default());
+        }
+        let address = |model: &Model, name: &str| {
+            model
+                .snapshot()
+                .devices
+                .into_iter()
+                .find(|device| device.name == name)
+                .and_then(|device| device.bluetooth_address)
+        };
+        assert_eq!(address(&model, "bluez_output.AA"), None, "before its info");
+        model.node_info(
+            SINK,
+            NodeInfo::read(props(&[("api.bluez5.address", "aa:bb:cc:dd:ee:ff")])),
+        );
+        model.node_info(SINK + 1, NodeInfo::read(props(&[("device.bus", "pci")])));
+        assert_eq!(
+            address(&model, "bluez_output.AA").as_deref(),
+            Some("AA:BB:CC:DD:EE:FF")
+        );
+        assert_eq!(address(&model, "alsa_output.pci"), None);
     }
 
     #[test]

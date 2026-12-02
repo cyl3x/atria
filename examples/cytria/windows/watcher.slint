@@ -4,8 +4,8 @@
 // per discharge, and the output following a headset connected from the dropdown. A hidden
 // window's reads don't count; this one's do.
 
-import { Logic } from "@atria/lib.slint";
-import { Audio, AudioDirection } from "@atria/audio.slint";
+import { Lists, Logic } from "@atria/lib.slint";
+import { Audio } from "@atria/audio.slint";
 import { BluetoothPairingAgent } from "@atria/bluetooth.slint";
 import { ClipboardHistory } from "@atria/clipboard.slint";
 import { InputMethodKeyboard } from "@atria/inputmethod.slint";
@@ -13,28 +13,9 @@ import { NotificationServer, NotificationUrgency, Notifications } from "@atria/n
 import { PinentryAgent } from "@atria/pinentry.slint";
 import { PolkitAgent } from "@atria/polkit.slint";
 import { Power, PowerBatteryAlert } from "@atria/power.slint";
-import { Strings } from "@atria/strings.slint";
 import { TrayWatcher } from "@atria/tray.slint";
 import { Fmt } from "../lib/fmt.slint";
 import { State } from "../state.slint";
-
-// a headset connected from the dropdown becomes the output once its sink shows up, named
-// bluez_output.AA_BB_CC_DD_EE_FF.1 after the device address; A2DP can take its time
-component Follower {
-    in property <string> name;
-    in property <bool> output;
-    property <bool> match: root.output && State.following != "" && Strings.matches(State.following, root.name);
-
-    function adopt() {
-        if root.match {
-            Audio.set-default(root.name);
-            State.following = "";
-        }
-    }
-
-    init => { root.adopt(); }
-    changed match => { root.adopt(); }
-}
 
 export component Watcher inherits Logic {
     NotificationServer { }
@@ -56,7 +37,19 @@ export component Watcher inherits Logic {
         Notifications.notify("Battery low", Fmt.percent(Power.summary.level) + left, "battery-caution", NotificationUrgency.critical);
     }
 
-    for device in Audio.devices: Follower { name: device.id; output: device.direction == AudioDirection.output; }
+    // a headset connected from the dropdown becomes the output once its sink shows up; A2DP can
+    // take its time
+    property <int> followed: State.following != ""
+        ? Lists.find-audio-device(Audio.devices, [Lists.equals("bluetooth-address", State.following), Lists.equals("direction", "output")])
+        : -1;
+    function adopt() {
+        if root.followed >= 0 {
+            Audio.set-default(Audio.devices[root.followed].id);
+            State.following = "";
+        }
+    }
+    init => { root.adopt(); }
+    changed followed => { root.adopt(); }
 
     follow-timer := Timer {
         interval: 30s;

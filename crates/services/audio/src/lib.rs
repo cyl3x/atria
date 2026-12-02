@@ -83,7 +83,8 @@
 //! - **Kind, bus and icon:** a bound node's properties `device.form-factor`, `device.bus` and
 //!   `device.icon-name` (the registry lists none of them) give a row its `kind`, `bus` and
 //!   `icon-name`, so they are known for a bound node: the defaults, and every device while a window
-//!   reads `Audio.devices`. The direction decides between a speaker and a microphone.
+//!   reads `Audio.devices`. The direction decides between a speaker and a microphone. The node's
+//!   `api.bluez5.address` is its `bluetooth-address`, in upper case.
 //! - **Lists:** the sinks, then the sources (`media.class` `Audio/Sink`, `Audio/Source` and their
 //!   subclasses) from the registry, each sorted by node name. A row's `id` is the node name;
 //!   `sink` and `source` repeat the defaults while their volume is known. A row's volume, mute,
