@@ -59,7 +59,7 @@ export component Handler inherits LayerWindow {
     property <string> calls;
     pure function key-name(key: PadKey) -> string {
         return key == PadKey.up ? "up" : key == PadKey.down ? "down" : key == PadKey.left ? "left" : key == PadKey.right ? "right"
-            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "prev";
+            : key == PadKey.confirm ? "confirm" : key == PadKey.back ? "back" : key == PadKey.next ? "next" : "previous";
     }
     callback pad-key-pressed(/* key */ PadKey) -> EventResult;
     pad-key-pressed(key) => {

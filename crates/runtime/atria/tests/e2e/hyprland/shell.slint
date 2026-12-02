@@ -5,7 +5,7 @@
 // times the compositor's `event` dispatcher called `count` (`calls`). Its handlers act on the window
 // with a title, or on a workspace, so a test needs no pointer: `go`, `move`, `float`, `fullscreen`
 // and `shut` (close), and for the `Hyprland` global: `hypr` (its availability), `language`, `submap`,
-// `special-N` (a window of a special workspace as `name|monitor|id|title`), `layout-N` (the
+// `special-N` (a window of a special workspace as `name|output|id|title`), `layout-N` (the
 // keyboard layouts), `layout` (the active one), `power` and `network` (whether the services that
 // read the session's fakes are available), with the handlers `dispatch-text`,
 // `set-special-shown`, `to-special`, `refresh` and `set-layout`. `test-hyprland-bar` is a bar with an
@@ -101,7 +101,7 @@ export component Strip inherits LayerWindow {
         for special[index] in Hyprland.special-workspaces: VerticalLayout {
             for window[at] in special.windows: Row {
                 id: "special-\{index * 10 + at}";
-                text: "\{special.id}|\{special.monitor}|\{window.id}|\{window.title}";
+                text: "\{special.id}|\{special.output}|\{window.id}|\{window.title}";
             }
         }
         Row {

@@ -793,7 +793,7 @@ fn shell_key(code: u16) -> Option<Key> {
         BTN_SOUTH => Some(Key::Confirm),
         BTN_EAST => Some(Key::Back),
         BTN_TR => Some(Key::Next),
-        BTN_TL => Some(Key::Prev),
+        BTN_TL => Some(Key::Previous),
         _ => None,
     }
 }
@@ -1282,7 +1282,7 @@ mod tests {
                 button(Button::Circle, true),
                 Event::Key(Key::Back),
                 button(Button::L1, true),
-                Event::Key(Key::Prev),
+                Event::Key(Key::Previous),
                 button(Button::R1, true),
                 Event::Key(Key::Next)
             ]

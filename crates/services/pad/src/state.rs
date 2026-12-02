@@ -138,7 +138,7 @@ pub enum Key {
     /// R1.
     Next,
     /// L1.
-    Prev,
+    Previous,
 }
 
 /// A button named by its position on a `PlayStation` controller; the guide, start, select, and

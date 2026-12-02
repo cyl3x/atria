@@ -48,6 +48,22 @@ changed modal => { Pad.set-grabbed(root.modal); }
 if root.modal: PadGrab { }
 ```
 
+### `HyprlandSpecialWorkspace.monitor` became `output` and `shown`, `PadKey.prev` became `previous`
+
+`HyprlandSpecialWorkspace.monitor` is `output`, as every other field that names an output, and the row has `shown`, the `shown` that `Hyprland.set-special-shown` sets. `output` is still empty while the workspace is hidden. The `PadKey` variant `prev` is `previous`, as `Media` has it; a config that compares `key == PadKey.prev` or writes the name `"prev"` for the key changes it.
+
+```slint
+// fragment: before
+text: special.monitor == "" ? "hidden" : special.monitor;
+if key == PadKey.prev { }
+```
+
+```slint
+// fragment: after
+text: special.shown ? special.output : "hidden";
+if key == PadKey.previous { }
+```
+
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
 `Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.

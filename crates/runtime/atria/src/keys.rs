@@ -73,7 +73,7 @@ pub(crate) fn pad_key(name: &str) -> Option<SharedString> {
             "confirm" => Key::Return,
             "back" => Key::Escape,
             "next" => Key::Tab,
-            "prev" => Key::Backtab,
+            "previous" => Key::Backtab,
             _ => return None,
         }
         .into(),
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn every_pad_key_has_a_key() {
         for name in [
-            "up", "down", "left", "right", "confirm", "back", "next", "prev",
+            "up", "down", "left", "right", "confirm", "back", "next", "previous",
         ] {
             assert!(pad_key(name).is_some(), "{name}");
         }

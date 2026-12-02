@@ -1696,7 +1696,11 @@ async fn special_workspaces_are_empty_until_a_window_reads_them_and_list_the_one
             assert_eq!(view.special_workspaces.len(), 1, "{version}");
             let scratch = &view.special_workspaces[0];
             assert_eq!(scratch.id, "scratch");
-            assert_eq!(scratch.monitor, "", "hidden");
+            assert_eq!(
+                (scratch.output.as_str(), scratch.shown),
+                ("", false),
+                "hidden"
+            );
             let ids: Vec<&str> = scratch
                 .windows
                 .iter()
@@ -1747,7 +1751,7 @@ async fn special_workspaces_are_empty_until_a_window_reads_them_and_list_the_one
                 .until_hyprland(|view| {
                     view.special_workspaces
                         .first()
-                        .is_some_and(|row| row.monitor == "DP-1")
+                        .is_some_and(|row| row.output == "DP-1" && row.shown)
                 })
                 .await;
             let ids: Vec<&str> = view.special_workspaces[0]
