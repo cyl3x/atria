@@ -1,23 +1,121 @@
 //! The cost rules.
 
-use super::view::{Config, Literal, Repeat};
-use super::{Group, Rule, Sink, pending};
+use std::time::Duration;
+
+use atria_core::definition::{PropertyId, RateAskDef};
+
+use super::view::{At, Base, Config, Literal, Repeat, Showing, TimerKind, Use, UseKind};
+use super::{Group, Rule, Sink};
 
 pub(crate) const TIMER_WHILE_HIDDEN: Rule = Rule {
     name: "timer-while-hidden",
     group: Group::Cost,
     summary: "A `Timer` or an endless animation keeps running while its window is hidden.",
     software_renderer: false,
-    run: pending,
+    run: timer_while_hidden,
 };
+
+/// A timer or an endless animation that keeps running while the window is hidden.
+fn timer_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
+    for window in config
+        .windows
+        .iter()
+        .filter(|window| window.showing == Showing::Hides)
+    {
+        let name = config.window_name(window);
+        for reached in window.reached.iter().filter(|reached| !reached.conditional) {
+            let Some(component) = config.component(reached.component) else {
+                continue;
+            };
+            for index in component.elements.clone() {
+                let Some(element) = config.element(index) else {
+                    continue;
+                };
+                // an `if` decides whether the element exists; a `for` doesn't count
+                if config
+                    .ancestors(index)
+                    .any(|each| matches!(each.repeat, Some(Repeat::If)))
+                {
+                    continue;
+                }
+                if let Some(timer) = &element.timer
+                    && timer.always
+                    && !timer.stops_itself
+                {
+                    out.warning(
+                        element.at,
+                        format!(
+                            "this `Timer` runs while window `{name}` is hidden, and wakes the shell \
+                             each interval"
+                        ),
+                        "bind `running` to `Surface.shown`".to_owned(),
+                    );
+                }
+                for animate in element.animations.iter().filter(|animate| animate.endless) {
+                    out.warning(
+                        animate.at,
+                        format!(
+                            "this animation never ends, and keeps the shell drawing while \
+                             window `{name}` is hidden"
+                        ),
+                        "bind `iteration-count` to `Surface.visible ? -1 : 1`, or start it \
+                         from `Surface.visible`"
+                            .to_owned(),
+                    );
+                }
+            }
+        }
+    }
+}
 
 pub(crate) const TIMER_RESTARTED_WHILE_STOPPED: Rule = Rule {
     name: "timer-restarted-while-stopped",
     group: Group::Cost,
     summary: "`restart()` on a timer that nothing starts does nothing.",
     software_renderer: false,
-    run: pending,
+    run: timer_restarted_while_stopped,
 };
+
+/// `restart()` on a timer that nothing starts: Slint's `restart` does nothing on a timer that
+/// isn't running, so one that begins stopped and is never started stays stopped.
+fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
+    #[derive(Default)]
+    struct Calls {
+        restarts: Vec<Option<At>>,
+        starts: bool,
+        stops: bool,
+    }
+    let mut calls: Vec<Calls> = config.timers.iter().map(|_| Calls::default()).collect();
+    for element in &config.elements {
+        for code in element.codes() {
+            for call in &code.timers {
+                let Some(timer) = calls.get_mut(call.timer) else {
+                    continue;
+                };
+                match call.kind {
+                    TimerKind::Start => timer.starts = true,
+                    TimerKind::Stop => timer.stops = true,
+                    TimerKind::Restart => timer.restarts.push(call.at.or(code.at)),
+                }
+            }
+        }
+    }
+    for (timer, calls) in config.timers.iter().zip(calls) {
+        let stopped = timer.written.unwrap_or(!timer.two_way && calls.stops);
+        if calls.starts || !stopped {
+            continue;
+        }
+        for at in calls.restarts {
+            out.warning(
+                at,
+                "`restart()` does nothing on a timer that isn't running, and nothing starts \
+                 this one"
+                    .to_owned(),
+                "`if t.running { t.restart(); } else { t.start(); }`".to_owned(),
+            );
+        }
+    }
+}
 
 pub(crate) const SIZE_ANIMATED: Rule = Rule {
     name: "size-animated",
@@ -136,8 +234,193 @@ pub(crate) const RATE_OVERRIDDEN: Rule = Rule {
     group: Group::Cost,
     summary: "A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval.",
     software_renderer: false,
-    run: pending,
+    run: rate_overridden,
 };
+
+/// A rate ask, `<property>-every(interval)`, that another read of the property in the same
+/// window asks a shorter interval of, in its scope or one around it: the window follows the
+/// shortest interval asked, so the ask changes nothing.
+fn rate_overridden(config: &Config<'_>, out: &mut Sink<'_>) {
+    for window in &config.windows {
+        let Some(root) = config
+            .component(window.component)
+            .map(|component| component.root)
+        else {
+            continue;
+        };
+        let mut walk = RateWalk {
+            config,
+            scopes: vec![0],
+            reads: Vec::new(),
+        };
+        walk.element(root, 0);
+        let RateWalk { scopes, reads, .. } = walk;
+        let encloses = |outer: usize, inner: usize| {
+            let mut scope = inner;
+            loop {
+                if scope == outer {
+                    return true;
+                }
+                match scopes.get(scope) {
+                    Some(&parent) if parent != scope => scope = parent,
+                    _ => return false,
+                }
+            }
+        };
+        for ask in reads.iter().filter(|read| read.ask) {
+            let shorter = reads
+                .iter()
+                .filter(|read| {
+                    read.global == ask.global
+                        && read.property == ask.property
+                        && read.interval < ask.interval
+                        && encloses(read.scope, ask.scope)
+                })
+                .min_by_key(|read| read.interval);
+            let Some(shorter) = shorter else {
+                continue;
+            };
+            let line = shorter.at.map_or(0, |at| at.place.line);
+            let file = shorter
+                .at
+                .and_then(|at| config.files.files.get(at.file))
+                .and_then(|file| file.path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            out.warning(
+                ask.at,
+                format!(
+                    "{} has no effect: `{}` at {file}:{line} asks every {} in the same window, and the shortest interval wins",
+                    ask.name,
+                    shorter.name,
+                    compact(shorter.interval, " "),
+                ),
+                "ask the same interval everywhere, or move the faster read under the `if` that needs it"
+                    .to_owned(),
+            );
+        }
+    }
+}
+
+/// A read of a rate-driven property: bare, which asks the property's default interval, or a
+/// `-every` ask.
+struct RateRead<'a> {
+    global: &'a str,
+    property: PropertyId,
+    /// `System.memory` for a bare read, `System.memory-every(3s)` for an ask.
+    name: String,
+    ask: bool,
+    interval: Duration,
+    scope: usize,
+    at: Option<At>,
+}
+
+/// The reads of rate-driven properties in a window, with the `if` or `for` each is in: `scopes`
+/// holds each scope's parent, the window being scope 0.
+struct RateWalk<'c, 'd> {
+    config: &'c Config<'d>,
+    scopes: Vec<usize>,
+    reads: Vec<RateRead<'d>>,
+}
+
+impl RateWalk<'_, '_> {
+    /// `element` and what it holds, and the components it is of, in `scope`.
+    fn element(&mut self, index: usize, scope: usize) {
+        let Some(element) = self.config.element(index) else {
+            return;
+        };
+        let mut inner = scope;
+        if element.repeat.is_some() {
+            inner = self.scopes.len();
+            self.scopes.push(scope);
+            if let Some(model) = element.model() {
+                for used in &model.uses {
+                    self.read(used, scope, model.at);
+                }
+            }
+        }
+        for code in element.dependencies() {
+            for used in &code.uses {
+                self.read(used, inner, code.at);
+            }
+        }
+        for &child in &element.children {
+            self.element(child, inner);
+        }
+        if let Base::Component(base) = element.base
+            && let Some(base) = self.config.component(base)
+        {
+            self.element(base.root, inner);
+        }
+    }
+
+    fn read(&mut self, used: &Use, scope: usize, at: Option<At>) {
+        let Some((global, id)) = self.config.read_of(used) else {
+            return;
+        };
+        let name = used.name.as_str();
+        // a `has-…` beside an ask asks nothing of its own
+        let presence = global
+            .properties
+            .iter()
+            .enumerate()
+            .any(|(index, property)| {
+                property.name == name
+                    && property
+                        .read
+                        .is_some_and(|read| read.property.index != index)
+            });
+        if presence {
+            return;
+        }
+        let ask = global.rates.iter().any(|ask| ask.name == name);
+        let interval = if ask {
+            if used.kind == UseKind::Read {
+                return;
+            }
+            let Some(interval) = used
+                .args
+                .first()
+                .and_then(|arg| arg.literal.as_ref())
+                .and_then(Literal::duration)
+            else {
+                return;
+            };
+            if interval.is_zero() {
+                return;
+            }
+            interval.max(RateAskDef::FLOOR)
+        } else {
+            let Some(rate) = global.rates.iter().find(|rate| rate.property == id) else {
+                return;
+            };
+            rate.default
+        };
+        let label = if ask {
+            format!("{}.{name}({})", global.name, compact(interval, ""))
+        } else {
+            format!("{}.{name}", global.name)
+        };
+        self.reads.push(RateRead {
+            global: global.name,
+            property: id,
+            name: label,
+            ask,
+            interval,
+            scope,
+            at,
+        });
+    }
+}
+
+/// `3s` or `500ms` as a config writes it, `3 s` or `500 ms` with a `gap`.
+fn compact(interval: Duration, gap: &str) -> String {
+    if interval.subsec_millis() == 0 {
+        format!("{}{gap}s", interval.as_secs())
+    } else {
+        format!("{}{gap}ms", interval.as_millis())
+    }
+}
 
 pub(crate) const TRANSFORM_NOT_DRAWN: Rule = Rule {
     name: "transform-not-drawn",

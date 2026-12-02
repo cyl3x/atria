@@ -1,10 +1,5 @@
 //! The config as the rules read it: plain data, no compiler types. `tree.rs` builds it.
 
-#![expect(
-    dead_code,
-    reason = "the rule groups that move over the view read the rest"
-)]
-
 use std::collections::BTreeSet;
 use std::iter::{once, successors};
 use std::ops::Range;
@@ -111,7 +106,6 @@ pub(crate) struct Declared {
 }
 
 pub(crate) struct Element {
-    pub(crate) component: usize,
     /// `None` for a component's root.
     pub(crate) parent: Option<usize>,
     pub(crate) children: Vec<usize>,

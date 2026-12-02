@@ -8,7 +8,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     rc::Rc,
-    time::Duration,
 };
 
 use i_slint_compiler::{
@@ -149,10 +148,10 @@ pub(super) fn view<'d>(
     };
 
     // each component's elements in a row, a parent before its children
-    let mut all: Vec<(usize, Option<usize>, ElementRc)> = Vec::new();
+    let mut all: Vec<(Option<usize>, ElementRc)> = Vec::new();
     let mut ranges = Vec::new();
     let mut indexes: HashMap<usize, usize> = HashMap::new();
-    for (index, component) in components.iter().enumerate() {
+    for component in &components {
         let start = all.len();
         let mut pending = vec![(Rc::clone(&component.root_element), None)];
         while let Some((element, parent)) = pending.pop() {
@@ -166,7 +165,7 @@ pub(super) fn view<'d>(
                     .map(|child| (Rc::clone(child), Some(at))),
             );
             indexes.insert(Rc::as_ptr(&element).addr(), at);
-            all.push((index, parent, element));
+            all.push((parent, element));
         }
         ranges.push(start..all.len());
     }
@@ -193,8 +192,8 @@ pub(super) fn view<'d>(
         });
     }
     let mut elements = Vec::new();
-    for (component, parent, element) in &all {
-        elements.push(builder.element(*component, *parent, element, &components));
+    for (parent, element) in &all {
+        elements.push(builder.element(*parent, element, &components));
     }
     let windows = roots
         .iter()
@@ -334,7 +333,6 @@ impl Builder {
 
     fn element(
         &mut self,
-        component: usize,
         parent: Option<usize>,
         element: &ElementRc,
         components: &[Rc<Component>],
@@ -361,7 +359,6 @@ impl Builder {
             _ => Base::Other,
         };
         Element {
-            component,
             parent,
             children: borrowed
                 .children
@@ -699,14 +696,6 @@ impl Builder {
     }
 }
 
-/// How the config uses one `Timer`: where it restarts it, and whether anything starts it.
-pub(super) struct TimerUse {
-    pub(super) timer: ElementRc,
-    pub(super) restarts: Vec<SourceLocation>,
-    pub(super) starts: bool,
-    pub(super) stops: bool,
-}
-
 /// What an expression does to a timer: the timer and whether it starts, stops or restarts it.
 pub(super) enum TimerAction {
     Start,
@@ -758,28 +747,6 @@ pub(super) fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerAct
 pub(super) fn element_key(element: &ElementRc) -> Option<(SourcePath, usize)> {
     let at = element.borrow().debug.first()?.node.to_source_location();
     Some((at.source_file?.path().to_owned(), at.span.offset))
-}
-
-/// Whether the timer's `running` is the constant `false` in the config's source, or not written
-/// there and so true until stopped. The lowered timer has no bindings left to read.
-pub(super) fn timer_starts_stopped(timer: &ElementRc, stops: bool) -> bool {
-    let element = timer.borrow();
-    let Some(debug) = element.debug.first() else {
-        return false;
-    };
-    let written = debug.node.Binding().find_map(|binding| {
-        (binding.child_token(SyntaxKind::Identifier)?.text() == "running")
-            .then(|| binding.BindingExpression().text().to_string())
-    });
-    if let Some(value) = written {
-        return value.trim().trim_end_matches(';').trim() == "false";
-    }
-    let two_way = debug.node.TwoWayBinding().any(|binding| {
-        binding
-            .child_token(SyntaxKind::Identifier)
-            .is_some_and(|name| name.text() == "running")
-    });
-    !two_way && stops
 }
 
 /// The components `window` reaches: itself, those its elements are of, and the globals its
@@ -879,40 +846,6 @@ pub(super) fn each_expression(
     }
 }
 
-/// Calls `visit` with the expressions of `element` that a property can depend on: its bindings
-/// and functions and its states, not callback handlers, `changed` handlers or `init` code, which
-/// run once and make no read the services hear of. The model of an `if` or a `for` is left out.
-pub(super) fn each_dependency_expression(
-    element: &ElementRc,
-    mut visit: impl FnMut(&Expression, &SourceLocation),
-) {
-    each_binding(element, |binding, name, at| {
-        let is_handler = matches!(
-            element
-                .borrow()
-                .lookup_property(name, PropertyLookupMode::InternalName)
-                .property_type,
-            Type::Callback(_)
-        );
-        if !is_handler {
-            binding
-                .expression
-                .visit_recursive(&mut |inner| visit(inner, at));
-        }
-    });
-    let at = element_location(element);
-    for state in &element.borrow().states {
-        let conditions = state.condition.iter();
-        let changes = state
-            .property_changes
-            .iter()
-            .map(|(_, expression, _)| expression);
-        for expression in conditions.chain(changes) {
-            expression.visit_recursive(&mut |inner| visit(inner, &at));
-        }
-    }
-}
-
 /// [`each_expression`] without the model of the element's `if` or `for`, which is read where the
 /// element is, not inside it.
 pub(super) fn each_expression_except_model(
@@ -977,17 +910,6 @@ pub(super) fn condition_field(expression: &Expression) -> Option<String> {
             .flatten()
         }
         Expression::Struct { values, .. } => string_literal(values.get("field")?),
-        _ => None,
-    }
-}
-
-/// The value of a constant duration, through the casts the compiler puts around it.
-pub(super) fn duration_literal(expression: &Expression) -> Option<Duration> {
-    match expression {
-        Expression::NumberLiteral(millis, Unit::Ms) => {
-            Duration::try_from_secs_f64(*millis / 1000.0).ok()
-        }
-        Expression::Cast { from, .. } => duration_literal(from),
         _ => None,
     }
 }
