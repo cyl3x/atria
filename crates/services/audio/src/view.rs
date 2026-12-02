@@ -41,6 +41,10 @@ pub struct AudioDevice {
     /// PipeWire's `device.icon-name`, such as `audio-headset-bluetooth`, an icon name for
     /// `Icons.icon`; empty when PipeWire gives none or for a device that isn't read.
     pub icon_name: String,
+    /// The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address`
+    /// writes it; meaningful while `has-bluetooth-address`.
+    #[shape(has_doc = "Whether it is a Bluetooth device that is read.")]
+    pub bluetooth_address: Option<String>,
     /// The ports of its sound card that serve it, such as headphones and speakers, in PipeWire's
     /// order; the ids stay put. Empty for a device that isn't read and for a device without ports,
     /// such as a Bluetooth sink or a virtual one.
@@ -265,6 +269,7 @@ fn device(device: &Device) -> AudioDevice {
         kind: device.kind,
         bus: device.bus,
         icon_name: device.icon_name.clone(),
+        bluetooth_address: device.bluetooth_address.clone(),
         ports: device.ports.clone(),
     }
 }
@@ -316,6 +321,7 @@ mod tests {
             kind: DeviceKind::Speaker,
             bus: DeviceBus::Pci,
             icon_name: "audio-card-analog-pci".into(),
+            bluetooth_address: None,
             ports: Vec::new(),
         }
     }

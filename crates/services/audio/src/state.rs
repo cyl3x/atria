@@ -266,6 +266,9 @@ pub struct Device {
     /// `device.icon-name`, such as `audio-headset-bluetooth`; empty when PipeWire gives none or
     /// while `has_state` is false.
     pub icon_name: String,
+    /// The Bluetooth device's address, such as `AA:BB:CC:DD:EE:FF`, as `BluetoothDevice.address`
+    /// writes it; known while `has_state`, as `profile` is.
+    pub bluetooth_address: Option<String>,
     /// The routes of its card that serve it, in PipeWire's order; empty while `has_state` is
     /// false and for a device without routes.
     pub ports: Vec<Port>,
