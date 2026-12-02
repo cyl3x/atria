@@ -6,15 +6,15 @@
 //! references one of its globals. This API is unstable: 1.0 promises the Slint API, IPC,
 //! settings, lints and Nix options, not the crates.
 //!
-//! [`Shell::check`] and [`Shell::lint`] are `atria check`: the config compiled and its windows
-//! created without a display or services, and the pitfalls that compile fine ([`Lint`]).
+//! [`Shell::check`] is `atria check`: the config compiled and its windows created without a
+//! display or services, and the pitfalls that compile fine.
 //!
 //! A shell's `main` calls [`run_helper`] first and installs a log subscriber
 //! ([`logging::init`]) before [`Shell::run`].
 
 mod areas;
 mod bridge;
-mod check;
+pub mod check;
 mod commands;
 mod config;
 mod deferrals;
@@ -43,6 +43,5 @@ pub use atria_protocols::InputMethodPolicy;
 pub use atria_wayland::Renderer;
 pub use check::{Checked, Measured};
 pub use helper::run_helper;
-pub use lints::Lint;
 pub use reference::Page;
 pub use shell::{Error, Shell, ShellBuilder};

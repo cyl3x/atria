@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::{Position, Problem, document};
+use atria_core::Place;
+
+use crate::{Problem, document};
 
 /// The one top-level key of `settings.toml` that belongs to the runtime: the `Settings` global of
 /// a config never sees it, and the services read what they need under it through
@@ -34,7 +36,7 @@ pub struct Setting {
     /// The value as written; a table for a `[section]` or an inline table.
     pub value: toml::Value,
     /// Where the value starts: after the `=`, or at the `[section]` header.
-    pub position: Position,
+    pub position: Place,
 }
 
 impl Settings {
@@ -74,7 +76,7 @@ impl Settings {
 
     /// The keys under the runtime's table that the runtime doesn't read, with where the table
     /// starts: a typo there would otherwise change nothing without a word.
-    pub fn unknown_runtime_keys(&self) -> Option<(Position, Vec<&str>)> {
+    pub fn unknown_runtime_keys(&self) -> Option<(Place, Vec<&str>)> {
         let setting = self.values.get(RUNTIME_KEY)?;
         let table = setting.value.as_table()?;
         let unknown: Vec<&str> = table
@@ -103,8 +105,8 @@ mod tests {
 
     use super::*;
 
-    fn at(line: usize, column: usize) -> Position {
-        Position { line, column }
+    fn at(position: Place) -> (usize, usize) {
+        (position.line, position.column)
     }
 
     #[test]
@@ -130,22 +132,22 @@ mod tests {
 
         let terminal = settings.get("terminal").unwrap();
         assert_eq!(terminal.value, Value::String("foot".to_owned()));
-        assert_eq!(terminal.position, at(1, 12));
+        assert_eq!(at(terminal.position), (1, 12));
 
         let icons = settings.get("icons").unwrap();
         assert_eq!(icons.value, Value::try_from(["a", "b"]).unwrap());
-        assert_eq!(icons.position, at(2, 9));
+        assert_eq!(at(icons.position), (2, 9));
 
         let bar = settings.get("bar").unwrap();
         assert_eq!(bar.value.get("height"), Some(&Value::Integer(24)));
-        assert_eq!(bar.position, at(3, 7));
+        assert_eq!(at(bar.position), (3, 7));
 
         let rules = settings.get("rules").unwrap();
         assert_eq!(
             rules.value.get("firefox"),
             Some(&Value::String("web".to_owned()))
         );
-        assert_eq!(rules.position, at(5, 1));
+        assert_eq!(at(rules.position), (5, 1));
 
         assert_eq!(settings.get("missing"), None);
     }

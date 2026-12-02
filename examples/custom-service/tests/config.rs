@@ -21,11 +21,11 @@ fn the_config_needs_the_counter() {
     assert!(
         without.failed()
             && without
-                .lines
+                .diagnostics
                 .iter()
-                .any(|line| line.contains("counter.slint")),
+                .any(|diagnostic| atria::check::line(diagnostic).contains("counter.slint")),
         "{:?}",
-        without.lines
+        without.diagnostics
     );
 }
 
@@ -37,10 +37,12 @@ fn the_config_passes_with_the_counter_and_checks_again() {
         .expect("building");
     for _ in 0..2 {
         let checked = shell.check().expect("checking");
-        assert!(!checked.failed(), "{:?}", checked.lines);
+        assert!(!checked.failed(), "{:?}", checked.diagnostics);
+        let lints: Vec<_> = (checked.diagnostics.iter())
+            .filter(|diagnostic| diagnostic.code.is_some())
+            .collect();
+        assert!(lints.is_empty(), "{lints:?}");
     }
-    let lints = shell.lint().expect("linting");
-    assert_eq!(lints.len(), 0, "{lints:?}");
 }
 
 #[test]

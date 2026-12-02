@@ -11,14 +11,17 @@ use toml::Spanned;
 use toml::Value;
 use toml::de::{DeTable, DeValue, ValueDeserializer};
 
-use crate::{Position, Problem};
+use atria_core::Place;
+
+use crate::Problem;
+use crate::problem::place_at;
 
 /// A key and its value.
 #[derive(Debug)]
 pub(crate) struct Entry {
     pub(crate) key: String,
     pub(crate) value: Value,
-    pub(crate) value_position: Position,
+    pub(crate) value_position: Place,
 }
 
 /// Reads the file's top-level entries, ordered by key. A missing file has none.
@@ -57,7 +60,7 @@ fn parse<T>(
 fn problem(path: &Path, text: &str, error: &toml::de::Error) -> Problem {
     Problem {
         path: path.to_owned(),
-        position: error.span().map(|span| Position::at(text, span.start)),
+        position: error.span().map(|span| place_at(text, span)),
         message: error.message().to_owned(),
     }
 }
@@ -68,7 +71,7 @@ fn entry(
     key: Spanned<Cow<'_, str>>,
     value: Spanned<DeValue<'_>>,
 ) -> Result<Entry, Problem> {
-    let value_position = Position::at(text, value.span().start);
+    let value_position = place_at(text, value.span());
     // numbers are only range-checked here, so this is where `x = 99999999999999999999` fails
     let value = Value::deserialize(ValueDeserializer::from(value))
         .map_err(|error| problem(path, text, &error))?;

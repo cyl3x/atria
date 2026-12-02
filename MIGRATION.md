@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Shell::check` returns diagnostics, the lints included
+
+`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `atria::check::line` prints one as `atria check` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
+
 ### `NotificationServer.max-banners` defaults to 10
 
 It was 0, no limit. A config that wants every banner shown sets `max-banners: 0`; a 0 joined with a 10 from another window gives 10.

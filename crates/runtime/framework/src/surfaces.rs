@@ -10,7 +10,7 @@ use std::{
     any::Any,
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -27,7 +27,9 @@ use atria_ipc::{
     WindowStats,
 };
 
-use crate::{Position, Problem, Settings};
+use atria_core::Place;
+
+use crate::{Problem, Settings};
 
 /// What kind of surface a window is on screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -181,7 +183,7 @@ pub trait ShellWindow {
     fn set_keyboard(&self, locks: KeyLocks, modifiers: KeyModifiers, touch: Option<InputKind>);
     /// Fills the config's `Settings` global from `settings`, and says what doesn't fit, by key:
     /// where in the settings file, and why.
-    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Position>, String)>;
+    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Place>, String)>;
     /// Calls the public callback `name` with `args`: an IPC handler, or a handler a service's
     /// event calls. `None` when the window declares none of that name; otherwise what it returns,
     /// as text (empty for nothing). A window that follows no service updates while hidden takes the
@@ -592,7 +594,7 @@ pub struct Surfaces {
     /// Settings problems are the same for every window: logged for the first one after a change.
     report_settings: Cell<bool>,
     /// The settings problems last logged.
-    reported: RefCell<Vec<(Option<Position>, String)>>,
+    reported: RefCell<Vec<String>>,
     prepare: Option<Prepare>,
     started: Instant,
     entries: Vec<Entry>,
@@ -1978,18 +1980,41 @@ impl Surfaces {
     fn apply_settings(&self, window: &dyn ShellWindow) {
         let problems = window.set_settings(&self.settings);
         // a reload of the config and the settings together checks twice: say it once
-        if self.report_settings.replace(false) && *self.reported.borrow() != problems {
-            for (position, message) in &problems {
-                let problem = Problem {
-                    path: self.settings_path.clone(),
-                    position: *position,
-                    message: message.clone(),
-                };
+        if self.report_settings.replace(false)
+            && let Some(problems) = unreported(
+                &mut self.reported.borrow_mut(),
+                &self.settings_path,
+                &problems,
+            )
+        {
+            for problem in problems {
                 warn!(%problem, "setting ignored");
             }
-            *self.reported.borrow_mut() = problems;
         }
     }
+}
+
+/// The problems as logged, unless their text is what `reported` holds; then `reported` holds it.
+/// Compared as text: an edit that moves bytes but not the line and column says nothing new.
+fn unreported(
+    reported: &mut Vec<String>,
+    path: &Path,
+    problems: &[(Option<Place>, String)],
+) -> Option<Vec<Problem>> {
+    let problems: Vec<Problem> = problems
+        .iter()
+        .map(|(position, message)| Problem {
+            path: path.to_owned(),
+            position: *position,
+            message: message.clone(),
+        })
+        .collect();
+    let text: Vec<String> = problems.iter().map(ToString::to_string).collect();
+    if *reported == text {
+        return None;
+    }
+    *reported = text;
+    Some(problems)
 }
 
 impl Drop for Surfaces {
@@ -2272,6 +2297,27 @@ mod tests {
             &names(before),
             &names(after),
         )
+    }
+
+    #[test]
+    fn a_bad_value_that_moves_bytes_but_not_its_line_is_reported_once() {
+        let at = |start| {
+            Some(Place {
+                start,
+                end: start + 5,
+                line: 2,
+                column: 8,
+            })
+        };
+        let mut reported = Vec::new();
+        let path = Path::new("settings.toml");
+        let first = [(at(20), "`x` expects a number".to_owned())];
+        assert!(unreported(&mut reported, path, &first).is_some());
+        // a longer value on the line above: same line and column, other bytes
+        let moved = [(at(24), "`x` expects a number".to_owned())];
+        assert!(unreported(&mut reported, path, &moved).is_none());
+        let other = [(at(24), "`y` expects a number".to_owned())];
+        assert!(unreported(&mut reported, path, &other).is_some());
     }
 
     #[test]

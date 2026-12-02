@@ -7,7 +7,9 @@ use atria_wayland::{Anchor, Handle, Layer, LayerConfig};
 use slint::{ComponentHandle, SharedString};
 use slint_interpreter::{Compiler, ComponentInstance, Value};
 
-use crate::config::Diagnostic;
+use atria_core::Diagnostic;
+
+use crate::check::located;
 
 /// The error window's namespace, which element queries know it by; no window of the config has it.
 pub(crate) const NAMESPACE: &str = "atria-error";
@@ -100,7 +102,7 @@ impl ErrorSurface {
 
     /// Replaces the errors shown.
     pub(crate) fn update(&self, errors: &[Diagnostic]) {
-        let message: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        let message: Vec<String> = errors.iter().map(located).collect();
         let message = Value::String(SharedString::from(message.join("\n")));
         if let Err(error) = self.0.set_property("message", message) {
             tracing::error!(
