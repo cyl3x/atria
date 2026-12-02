@@ -3338,6 +3338,34 @@ fn actors_run_on_the_services_thread_until_it_stops() {
     assert_matches!(services.spawn::<Echo>(()), Err(crate::Error::ServicesGone));
 }
 
+#[test]
+fn a_wall_wait_wakes_the_services_thread_once() {
+    fn switches() -> u32 {
+        std::fs::read_to_string("/proc/thread-self/status")
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+    let thread = ServicesThread::start().unwrap();
+    let woke = thread.runtime().block_on(async {
+        thread
+            .runtime()
+            .spawn(async {
+                let before = switches();
+                crate::wall_sleep::wait_wall(Duration::from_millis(300)).await;
+                switches() - before
+            })
+            .await
+            .unwrap()
+    });
+    thread.stop();
+    assert_eq!(woke, 1);
+}
+
 #[tokio::test]
 async fn the_published_work_shows_the_params_an_item_took_in_place() {
     local(async {
