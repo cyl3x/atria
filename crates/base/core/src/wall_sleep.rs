@@ -10,7 +10,7 @@
 //! The monotonic sleep stays as the wait's upper bound: it is the whole wait if no timerfd can
 //! be had, and it is what moves under tokio's paused time in tests. On the services thread,
 //! whose runtime is never paused, an armed timerfd is the whole wait: the sleep would wake the
-//! thread twice more, as tokio's timer wheel parks only until the slot that holds a timer.
+//! thread early, as tokio's timer wheel parks only until the start of the slot that holds a timer.
 
 use std::cell::Cell;
 use std::io;
