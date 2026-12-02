@@ -2,7 +2,66 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
-## Unreleased
+## 0.2.0
+
+### Logical pixels are `length`, and `Tray` takes the window's coordinates
+
+`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
+
+| Before | After |
+|---|---|
+| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
+| `width: output.width * 1px;` | `width: output.width;` |
+| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
+| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
+| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
+| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
+
+`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
+
+### PAM's `notices` are newest first
+
+`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`, newest on top), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
+
+```slint
+// fragment: before
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
+```
+
+```slint
+// fragment: after
+property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
+```
+
+### `Lock.retry-in` and `Outputs.confirm-timeout` became moments
+
+`Lock.retry-in` was the wait left when the state was published, and a binding on it never counted down. `Lock.has-retry-end` and `Lock.retry-end` give the moment answers are taken again, and `Outputs.confirm-end` the moment the confirmation of `confirming` runs out (0 otherwise), both as seconds since the Unix epoch like `Clock.now`. The new `Clock.remaining(end)` is the time left, in whole seconds and never below 0; while a window asks it, the clock ticks on each second of `end` and stops at it. `Lock.retry-in > 0ms` is `Lock.has-retry-end`.
+
+```slint
+// fragment: before
+text: Lock.retry-in > 0ms ? @tr("try again in {} s", Math.round(Lock.retry-in / 1s)) : "";
+```
+
+```slint
+// fragment: after
+text: Lock.has-retry-end ? @tr("try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))) : "";
+```
+
+### `HyprlandSpecialWorkspace.monitor` became `output` and `shown`, `PadKey.prev` became `previous`
+
+`HyprlandSpecialWorkspace.monitor` is `output`, as every other field that names an output, and the row has `shown`, the `shown` that `Hyprland.set-special-shown` sets. `output` is still empty while the workspace is hidden. The `PadKey` variant `prev` is `previous`, as `Media` has it; a config that compares `key == PadKey.prev` or writes the name `"prev"` for the key changes it.
+
+```slint
+// fragment: before
+text: special.monitor == "" ? "hidden" : special.monitor;
+if key == PadKey.prev { }
+```
+
+```slint
+// fragment: after
+text: special.shown ? special.output : "hidden";
+if key == PadKey.previous { }
+```
 
 ### `Toplevels` and `Workspaces` became part of `Compositor` and `Capture`
 
@@ -48,22 +107,6 @@ changed modal => { Pad.set-grabbed(root.modal); }
 if root.modal: PadGrab { }
 ```
 
-### `HyprlandSpecialWorkspace.monitor` became `output` and `shown`, `PadKey.prev` became `previous`
-
-`HyprlandSpecialWorkspace.monitor` is `output`, as every other field that names an output, and the row has `shown`, the `shown` that `Hyprland.set-special-shown` sets. `output` is still empty while the workspace is hidden. The `PadKey` variant `prev` is `previous`, as `Media` has it; a config that compares `key == PadKey.prev` or writes the name `"prev"` for the key changes it.
-
-```slint
-// fragment: before
-text: special.monitor == "" ? "hidden" : special.monitor;
-if key == PadKey.prev { }
-```
-
-```slint
-// fragment: after
-text: special.shown ? special.output : "hidden";
-if key == PadKey.previous { }
-```
-
 ### `Outputs.heads` became `Outputs.outputs`, and the `Sway` output list went
 
 `Outputs.heads` is `Outputs.outputs` and `OutputHead` is `Output`; its `Lists` callbacks are `count-output`, `filter-output` and so on. `Sway.outputs`, `SwayOutput` and `SwayMode` are gone: read `Outputs` (make, model, scale, mode) and `Compositor.workspaces` (focus, the workspace shown). Turning screens on and off stays the compositor's: `Sway.run("output * power off")`.
@@ -76,20 +119,6 @@ for head in Outputs.heads: Text { text: head.id; }
 ```slint
 // fragment: after
 for output in Outputs.outputs: Text { text: output.id; }
-```
-
-### PAM's `notices` are newest first
-
-`Lock.notices`, `Greetd.notices` and `Polkit.request.notices` list the newest notice first, as the library's other logs do; they were oldest first. Nothing fails to compile and `atria check` stays quiet. Look for `notices[notices.length - 1]` (now `notices[0]`), `notices.length - n + index` (the last `n`: now `notices[index]`, newest on top), a filter whose last row is taken (now `Lists.find-pam-notice(notices, [Lists.equals("error", "true")])`), and `for notice in …` logs, which now show the newest on top. `LockMethod.message` is unchanged.
-
-```slint
-// fragment: before
-property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[Polkit.request.notices.length - 1].text : "";
-```
-
-```slint
-// fragment: after
-property <string> latest: Polkit.request.notices.length > 0 ? Polkit.request.notices[0].text : "";
 ```
 
 ### `LockNotice`, `GreetdNotice` and `PolkitNotice` became `PamNotice`
@@ -109,20 +138,6 @@ import { Lock } from "@atria/lock.slint";
 property <[int]> errors: Lists.filter-pam-notice(Lock.notices, [Lists.equals("error", "true")]);
 ```
 
-### `Lock.retry-in` and `Outputs.confirm-timeout` became moments
-
-`Lock.retry-in` was the wait left when the state was published, and a binding on it never counted down. `Lock.has-retry-end` and `Lock.retry-end` give the moment answers are taken again, and `Outputs.confirm-end` the moment the confirmation of `confirming` runs out (0 otherwise), both as seconds since the Unix epoch like `Clock.now`. The new `Clock.remaining(end)` is the time left, in whole seconds and never below 0; while a window asks it, the clock ticks on each second of `end` and stops at it. `Lock.retry-in > 0ms` is `Lock.has-retry-end`.
-
-```slint
-// fragment: before
-text: Lock.retry-in > 0ms ? @tr("try again in {} s", Math.round(Lock.retry-in / 1s)) : "";
-```
-
-```slint
-// fragment: after
-text: Lock.has-retry-end ? @tr("try again in {}", Strings.duration(Clock.remaining(Lock.retry-end))) : "";
-```
-
 ### `Network.secret-requests` became `secret-request` and `queued-secret-requests`
 
 The secret requests of NetworkManager queue as Polkit's and Pinentry's do. `Network.secret-requests` (a list) is gone: `Network.has-secret-request` and `Network.secret-request` are the oldest request that waits, and `Network.queued-secret-requests` is how many wait behind it. The oldest is shown first. When the shown request is answered or cancelled, the next moves up. `answer-secret-request` and `cancel-secret-request` are unchanged. Replace `secret-requests.length > 0` with `has-secret-request` and `secret-requests[0]` with `secret-request`.
@@ -138,21 +153,6 @@ text: Network.secret-requests[0].connection.name;
 shown-while: Network.has-secret-request;
 text: Network.secret-request.connection.name;
 ```
-
-### Logical pixels are `length`, and `Tray` takes the window's coordinates
-
-`Output` (`x`, `y`, `width`, `height`), `CompositorWindow` and `CompositorWorkspace` (`x`, `y`, `width`, `height`), `SwayWindow` (same), `Outputs.set-position(id, x, y)` and `Tray.activate`, `secondary-activate` and `context-menu` (`x`, `y`) are `length`, as `Screen` is. Physical pixels (`OutputMode`, `CaptureRegion`, `Capture.still-width`) stay `int`. The compiler names every site.
-
-| Before | After |
-|---|---|
-| `x: window.x * root.scale * 1px;` | `x: window.x * root.scale;` |
-| `width: output.width * 1px;` | `width: output.width;` |
-| `text: "" + output.width;` | `text: "" + output.width / 1px;` |
-| `window.x / max(workspace.width, 1)` | `window.x / max(workspace.width, 1px)` |
-| `Outputs.set-position(id, 100, 0)` | `Outputs.set-position(id, 100px, 0px)` |
-| `Tray.activate(id, self.absolute-position.x / 1px, self.absolute-position.y / 1px)` | `Tray.activate(id, self.absolute-position.x, self.absolute-position.y)` |
-
-`Tray`'s `x` and `y` are a point of the calling window, as `absolute-position` gives it; the runtime adds the window's place on its output (a layer window's anchors and margins, centered along an axis it isn't anchored to; any other window counts from the output's top left) and the output's place in the layout. The runtime knows neither where the compositor puts a normal window nor another window's exclusive zone, so a point from those is off by that; a call from a `PopupWindow` is also off by the popup's place in its window, since `absolute-position` stops at popups. A tray that passed `0, 0` passes `0px, 0px`.
 
 ### `AudioProfiles` became part of `Audio`
 
