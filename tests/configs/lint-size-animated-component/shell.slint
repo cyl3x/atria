@@ -13,6 +13,7 @@ component Drawer inherits VerticalLayout {
         width: 20px;
         animate width { duration: 100ms; }
     }
+    Rectangle { property <length> w: 30px; animate w { duration: 100ms; } width: self.w; }
 }
 
 export component Covered inherits LayerWindow {
