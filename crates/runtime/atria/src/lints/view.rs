@@ -123,6 +123,8 @@ pub(crate) struct Element {
     /// the model.
     pub(crate) codes: Vec<Code>,
     pub(crate) animations: Vec<Animate>,
+    /// The private properties it declares, callbacks and functions apart.
+    pub(crate) private: Vec<String>,
     /// A builtin `Timer`.
     pub(crate) timer: Option<TimerState>,
 }
@@ -154,7 +156,7 @@ pub(crate) struct Code {
     pub(crate) uses: Vec<Use>,
     pub(crate) assigns: Vec<Assign>,
     pub(crate) timers: Vec<TimerCall>,
-    /// The properties of the view's elements it reads.
+    /// The properties of the view's elements it reads, and those a binding is linked to.
     pub(crate) refs: Vec<Ref>,
 }
 
@@ -163,6 +165,14 @@ pub(crate) struct Ref {
     /// An index into `Config::elements`.
     pub(crate) element: usize,
     pub(crate) name: String,
+    /// A `<=>` to it, not a read.
+    pub(crate) linked: bool,
+}
+
+impl Ref {
+    pub(crate) fn names(&self, element: usize, name: &str) -> bool {
+        self.element == element && self.name == name
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

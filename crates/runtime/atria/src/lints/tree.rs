@@ -15,7 +15,7 @@ use i_slint_compiler::{
     builtin_functions::BuiltinFunction,
     diagnostics::{SourceFile, SourceLocation, Spanned},
     element_type::{ElementType, PropertyLookupMode},
-    expression_tree::{BindingExpression, Callable, Expression},
+    expression_tree::{BindingExpression, Callable, Expression, TwoWayBinding},
     expression_types::Unit,
     langtype::{StructName, Type},
     namedreference::NamedReference,
@@ -423,6 +423,18 @@ impl Builder {
             at,
             codes,
             animations,
+            private: borrowed
+                .property_declarations
+                .iter()
+                .filter(|(_, declaration)| {
+                    declaration.visibility == PropertyVisibility::Private
+                        && !matches!(
+                            declaration.property_type,
+                            Type::Callback(_) | Type::Function(_)
+                        )
+                })
+                .map(|(name, _)| name.to_string())
+                .collect(),
             timer: is_timer(element).then(|| TimerState {
                 always: timer_runs_always(element),
                 stops_itself: stops_itself(element),
@@ -466,7 +478,18 @@ impl Builder {
                 ),
                 _ => (None, false),
             };
-            codes.push(self.expression(kind, name.to_owned(), at, expression, (literal, two_way)));
+            let mut code =
+                self.expression(kind, name.to_owned(), at, expression, (literal, two_way));
+            if let Some(binding) = binding {
+                for link in &binding.two_way_bindings {
+                    if let TwoWayBinding::Property { property, .. } = link
+                        && let Some(reference) = self.reference_to(property, true)
+                    {
+                        code.refs.push(reference);
+                    }
+                }
+            }
+            codes.push(code);
         });
         for transition in &handle.borrow().transitions {
             for (target, location, animation) in &transition.property_animations {
@@ -502,12 +525,9 @@ impl Builder {
         let mut refs = Vec::new();
         expression.visit_recursive(&mut |inner| {
             if let Expression::PropertyReference(target) = inner
-                && let Some(&element) = self.indexes.get(&Rc::as_ptr(&target.element()).addr())
+                && let Some(reference) = self.reference_to(target, false)
             {
-                refs.push(Ref {
-                    element,
-                    name: target.name().to_string(),
-                });
+                refs.push(reference);
             }
             if let Some(target) = reference(inner)
                 && let Some(global) = library_global(target)
@@ -534,6 +554,16 @@ impl Builder {
             timers,
             refs,
         }
+    }
+
+    /// `target` as a property of one of the view's elements.
+    fn reference_to(&self, target: &NamedReference, linked: bool) -> Option<Ref> {
+        let element = *self.indexes.get(&Rc::as_ptr(&target.element()).addr())?;
+        Some(Ref {
+            element,
+            name: target.name().to_string(),
+            linked,
+        })
     }
 
     fn used(
