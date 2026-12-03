@@ -298,6 +298,11 @@ fn literal(expression: &Expression) -> Option<Literal> {
         Expression::NumberLiteral(value, _) => Some(Literal::Number(*value)),
         Expression::StringLiteral(text) => Some(Literal::String(text.to_string())),
         Expression::Cast { from, .. } => literal(from),
+        Expression::UnaryOp { sub, op: '-' } => match literal(sub)? {
+            Literal::Number(value) => Some(Literal::Number(-value)),
+            Literal::Millis(value) => Some(Literal::Millis(-value)),
+            Literal::Bool(_) | Literal::String(_) => None,
+        },
         _ => None,
     }
 }

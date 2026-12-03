@@ -126,6 +126,7 @@ pub(crate) const RULES: &[Rule] = &[
     demand::ACTIVITY_MISSING,
     demand::ACTIVITY_OUTSIDE_LOGIC,
     demand::QUERY_IN_HANDLER,
+    demand::ACTION_ARGUMENT_REFUSED,
     events::EVENT_UNKNOWN,
     events::EVENT_SIGNATURE,
     windows::SHOWN_WHILE_STARTS_SHOWN,
@@ -769,7 +770,7 @@ mod tests {
     fn literals_an_action_refuses_are_flagged() {
         assert_eq!(
             found("action-argument-refused"),
-            ["action-argument-refused 13:31"]
+            ["action-argument-refused 13:27"]
         );
         let text = printed("action-argument-refused");
         assert!(

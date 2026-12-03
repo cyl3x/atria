@@ -10,6 +10,8 @@ use atria_core::Place;
 use atria_core::definition::{GlobalDef, PropertyId};
 use atria_core::runtime::Tables;
 
+use crate::services::convert::from_slint;
+
 pub(crate) struct Config<'d> {
     /// Every service's globals.
     pub(crate) globals: Vec<&'d GlobalDef>,
@@ -195,6 +197,16 @@ impl Literal {
             Self::Millis(millis) => Duration::try_from_secs_f64(*millis / 1000.0).ok(),
             _ => None,
         }
+    }
+
+    /// The value the bridge hands a definition for this constant as a call's argument.
+    pub(crate) fn bridged(&self) -> Option<atria_core::definition::Value> {
+        use slint_interpreter::Value;
+        from_slint(&match self {
+            Self::Bool(value) => Value::Bool(*value),
+            Self::Number(value) | Self::Millis(value) => Value::Number(*value),
+            Self::String(text) => Value::String(text.as_str().into()),
+        })
     }
 
     pub(crate) fn text(&self) -> Option<&str> {
