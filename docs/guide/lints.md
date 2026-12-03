@@ -109,7 +109,7 @@ warning[action-argument-refused]: `Notifications.dismiss` refuses these argument
   --> shell.slint:13:27
    |
 13 |             Notifications.dismiss(-1);
-   |                           ^^^^^^^ `dismiss` takes argument 1 (`notification-id`) as `int`, not…
+   |                           ^^^^^^^ `dismiss` argument 1 (`notification-id`) is a number, not a valid `int`
    |
    = help: pass what `Notifications.dismiss` takes; its page in the library reference lists it
 ```

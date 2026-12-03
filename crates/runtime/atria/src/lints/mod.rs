@@ -777,6 +777,16 @@ mod tests {
             text.contains("`Notifications.dismiss` refuses these arguments"),
             "{text}"
         );
+        let lints = all_in(&fixtures().join("lint-action-argument-refused"));
+        let label = lints
+            .iter()
+            .find(|lint| lint.code == Some("action-argument-refused"))
+            .and_then(|lint| lint.labels.first())
+            .map(|label| label.text.as_str());
+        assert_eq!(
+            label,
+            Some("`dismiss` argument 1 (`notification-id`) is a number, not a valid `int`")
+        );
     }
 
     #[test]

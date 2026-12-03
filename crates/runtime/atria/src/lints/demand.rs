@@ -145,7 +145,7 @@ pub(crate) const ACTION_ARGUMENT_REFUSED: Rule = Rule {
 };
 
 /// The longest parser error the label shows whole.
-const SHOWN: usize = 60;
+const SHOWN: usize = 80;
 
 /// A call of an action whose arguments are all literals that its definition's `parse` refuses.
 /// `parse` fails only on the arguments; the activation token is stored, never checked. An action
