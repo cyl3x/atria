@@ -4,7 +4,7 @@
 
 import { LayerWindow } from "@atria/lib.slint";
 import { Clock } from "@atria/clock.slint";
-import { Network } from "@atria/network.slint";
+import { Network, NetworkTraffic } from "@atria/network.slint";
 
 export component Asks inherits LayerWindow {
     property <float> received: Network.traffic("wlan0").rx-bytes-per-second;
@@ -20,5 +20,27 @@ export component Asks inherits LayerWindow {
     }
     changed shown => {
         root.waiting = Network.traffic("lo").rx-bytes-per-second > 0;
+    }
+}
+
+// through a property: `busy` follows a query and only the handler reads it. `drawn` is shown,
+// `watched` has a `changed` handler, `linked` is read through `<=>`, and `asked` is public
+export component Indirect inherits LayerWindow {
+    property <NetworkTraffic> traffic: Network.traffic("wlan1");
+    property <bool> busy: root.traffic.rx-bytes-per-second > 0;
+    property <NetworkTraffic> drawn: Network.traffic("wlan2");
+    property <NetworkTraffic> watched: Network.traffic("wlan3");
+    property <NetworkTraffic> linked: Network.traffic("wlan4");
+    in property <NetworkTraffic> asked: Network.traffic("wlan5");
+    property <bool> waiting;
+    Text { text: root.drawn.rx-bytes-per-second; }
+    changed watched => { }
+    Rectangle { property <NetworkTraffic> copy <=> root.linked; }
+    TouchArea {
+        clicked => {
+            root.waiting = root.busy || root.drawn.rx-bytes-per-second > 0
+                || root.watched.rx-bytes-per-second > 0 || root.linked.rx-bytes-per-second > 0
+                || root.asked.rx-bytes-per-second > 0;
+        }
     }
 }

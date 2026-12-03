@@ -556,7 +556,11 @@ mod tests {
     fn a_query_in_a_handler_is_flagged() {
         assert_eq!(
             found("query-in-handler"),
-            ["query-in-handler 15:34", "query-in-handler 22:32"]
+            [
+                "query-in-handler 15:34",
+                "query-in-handler 22:32",
+                "query-in-handler 30:27"
+            ]
         );
     }
 
