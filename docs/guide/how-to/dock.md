@@ -22,6 +22,9 @@ component DockItem inherits Rectangle {
 
     width: 48px;
     height: 48px;
+    // read here as well as in `clicked`, so the entry is looked up before the first click
+    accessible-role: button;
+    accessible-label: root.entry.name != "" ? root.entry.name : root.app-id;
     Image { source: Icons.app-icon(root.app-id, 32px); width: 32px; height: 32px; }
     if root.windows.length > 0: Rectangle {
         y: parent.height - 4px;
