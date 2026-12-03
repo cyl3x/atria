@@ -1,9 +1,11 @@
 //! Tests of the bridge's windows: the settings conversion, the IPC handlers, and the requests a
 //! window's code makes of the runtime.
 
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
+use atria_core::Place;
 use atria_framework::{Settings, ShellWindow};
 use atria_ipc::{ErrorCode, Handler, Parameter, Refusal};
 use i_slint_core::properties::ChangeTracker;
@@ -91,6 +93,15 @@ fn settings(text: &str) -> Settings {
     Settings::load(&path).unwrap()
 }
 
+/// What `window` finds wrong in `settings`, as (position, message).
+fn apply(window: &dyn ShellWindow, settings: &Settings) -> Vec<(Option<Place>, String)> {
+    window
+        .set_settings(settings, Path::new("settings.toml"))
+        .into_iter()
+        .map(|problem| (problem.primary.and_then(|span| span.place), problem.message))
+        .collect()
+}
+
 mod settings {
     use super::*;
 
@@ -135,9 +146,12 @@ mod settings {
             "#,
         );
         assert_eq!(window.placement().linger, Duration::from_millis(300));
-        let problems = window.set_settings(&settings(
-            "linger = 150\nhide-after = 2000\nper-output = true\non-request = true\nkeys = true\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "linger = 150\nhide-after = 2000\nper-output = true\non-request = true\nkeys = true\n",
+            ),
+        );
         assert_eq!(problems, []);
         let placement = window.placement();
         assert_eq!(placement.linger, Duration::from_millis(150));
@@ -158,9 +172,12 @@ mod settings {
     #[test]
     fn settings_fill_the_configs_settings_global() {
         let window = window(CONFIG);
-        let problems = window.set_settings(&settings(
-            "title = \"set\"\ncount = 3\nhighlight = \"#010203\"\ndensity = \"comfortable\"\nitems = [\"a\", \"b\"]\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "title = \"set\"\ncount = 3\nhighlight = \"#010203\"\ndensity = \"comfortable\"\nitems = [\"a\", \"b\"]\n",
+            ),
+        );
         assert_eq!(problems, []);
         assert_eq!(
             window.instance().get_property("shown").unwrap(),
@@ -175,9 +192,10 @@ mod settings {
     #[test]
     fn wrong_and_unknown_settings_are_reported_where_they_are() {
         let window = window(CONFIG);
-        let problems = window.set_settings(&settings(
-            "title = \"fine\"\ncount = \"three\"\ncolour = \"#ffffff\"\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("title = \"fine\"\ncount = \"three\"\ncolour = \"#ffffff\"\n"),
+        );
         let found: Vec<_> = problems
             .iter()
             .map(|(position, message)| (position.map(|position| position.line), message.as_str()))
@@ -194,41 +212,41 @@ mod settings {
     #[test]
     fn the_settings_global_never_sees_the_runtimes_key() {
         let window = window(CONFIG);
-        let problems = window.set_settings(&settings(
-            "title = \"fine\"\n[atria.lock.methods.password]\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("title = \"fine\"\n[atria.lock.methods.password]\n"),
+        );
         assert_eq!(problems, []);
     }
 
     #[test]
     fn an_unknown_key_under_atria_is_reported_with_the_known_ones() {
         let window = window(CONFIG);
-        let problems = window.set_settings(&settings("[atria.lok.methods]\n"));
+        let problems = apply(&window, &settings("[atria.lok.methods]\n"));
         let found: Vec<_> = problems
             .iter()
             .map(|(_, message)| message.as_str())
             .collect();
-        assert_eq!(
-            found,
-            ["`atria.lok` is not a runtime setting: the runtime reads lock"]
-        );
+        assert_eq!(found, ["`atria.lok` is not a runtime setting"]);
         assert!(problems[0].0.is_some());
+        let problems = window.set_settings(&settings("[atria.lok.methods]\n"), Path::new("s.toml"));
+        assert_eq!(problems[0].notes, ["the runtime reads lock"]);
     }
 
     #[test]
     fn an_old_lock_methods_table_is_reported_as_moved() {
         let window = window(CONFIG);
-        let problems = window.set_settings(&settings("[lock.methods.password]\n"));
+        let problems = apply(&window, &settings("[lock.methods.password]\n"));
         let found: Vec<_> = problems
             .iter()
             .map(|(position, message)| (position.map(|position| position.line), message.as_str()))
             .collect();
+        assert_eq!(found, [(Some(1), "`lock.methods` belongs under `[atria]`")]);
+        let problems =
+            window.set_settings(&settings("[lock.methods.password]\n"), Path::new("s.toml"));
         assert_eq!(
-            found,
-            [(
-                Some(1),
-                "`[lock.methods]` moved to `[atria.lock.methods]`: the runtime's settings live under `[atria]`"
-            )]
+            problems[0].help.as_deref(),
+            Some("move it to `[atria.lock.methods]`")
         );
     }
 
@@ -245,9 +263,10 @@ mod settings {
                     "export struct Theme { accent: color, radius: float }\n export global Settings",
                 ),
         );
-        let problems = window.set_settings(&settings(
-            "title = \"set\"\n[theme]\naccent = \"#010203\"\nradius = 4\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("title = \"set\"\n[theme]\naccent = \"#010203\"\nradius = 4\n"),
+        );
         assert_eq!(problems, []);
         let Value::Struct(theme) = global(&window, "theme") else {
             panic!("not a struct");
@@ -289,9 +308,12 @@ mod settings {
     #[test]
     fn a_theme_table_fills_the_example_shells_theme_values_field_by_field() {
         let window = shown(THEMED);
-        let problems = window.set_settings(&settings(
-            "[theme]\naccent = \"#010203\"\nfont-size = 11\nradius = 4.5\nanimation-duration = 200\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "[theme]\naccent = \"#010203\"\nfont-size = 11\nradius = 4.5\nanimation-duration = 200\n",
+            ),
+        );
         assert_eq!(problems, []);
         assert_eq!(
             theme_field(&window, "accent"),
@@ -318,9 +340,12 @@ mod settings {
     #[test]
     fn a_table_with_a_wrong_field_applies_the_others_and_names_the_field() {
         let window = shown(THEMED);
-        let problems = window.set_settings(&settings(
-            "[theme]\nacent = \"#010203\"\nradius = \"round\"\nspacing = 2\nfont-size = 12\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "[theme]\nacent = \"#010203\"\nradius = \"round\"\nspacing = 2\nfont-size = 12\n",
+            ),
+        );
         let found: Vec<_> = problems
             .iter()
             .map(|(position, message)| (position.map(|position| position.line), message.as_str()))
@@ -328,7 +353,7 @@ mod settings {
         assert_eq!(
             found,
             [
-                (Some(1), "`theme.acent`: `theme` has no field `acent`"),
+                (Some(1), "`theme` has no field `acent`"),
                 (Some(1), "`theme.radius` expects a number"),
             ]
         );
@@ -340,9 +365,10 @@ mod settings {
     #[test]
     fn an_array_with_a_wrong_row_applies_none_of_it() {
         let window = shown(CONFIG);
-        let problems = window.set_settings(&settings(
-            "[[rules]]\napp-id = \"foot\"\n[[rules]]\nbogus = 1\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("[[rules]]\napp-id = \"foot\"\n[[rules]]\nbogus = 1\n"),
+        );
         let messages: Vec<_> = problems
             .iter()
             .map(|(_, message)| message.as_str())
@@ -371,7 +397,10 @@ mod settings {
     #[test]
     fn a_value_outside_an_enumeration_is_reported_and_keeps_the_default() {
         let window = shown(CONFIG);
-        let problems = window.set_settings(&settings("density = \"bogus\"\nalign = \"middle\"\n"));
+        let problems = apply(
+            &window,
+            &settings("density = \"bogus\"\nalign = \"middle\"\n"),
+        );
         let messages: Vec<_> = problems
             .iter()
             .map(|(_, message)| message.as_str())
@@ -392,9 +421,12 @@ mod settings {
     #[test]
     fn tables_fill_an_array_of_structs_that_starts_empty() {
         let window = shown(CONFIG);
-        let problems = window.set_settings(&settings(
-            "[[rules]]\napp_id = \"foot\"\nglyph = \"t\"\n[[rules]]\napp-id = \"firefox\"\nsize = 2\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "[[rules]]\napp_id = \"foot\"\nglyph = \"t\"\n[[rules]]\napp-id = \"firefox\"\nsize = 2\n",
+            ),
+        );
         assert_eq!(problems, []);
         let Value::Model(rules) = global(&window, "rules") else {
             panic!("not a model");
@@ -433,14 +465,11 @@ mod settings {
     fn a_key_removed_from_the_file_goes_back_to_its_default() {
         let window = shown(CONFIG);
         assert_eq!(
-            window.set_settings(&settings("title = \"set\"\ncount = 3\n")),
+            apply(&window, &settings("title = \"set\"\ncount = 3\n")),
             []
         );
         assert_eq!(global(&window, "title"), Value::String("set".into()));
-        assert_eq!(
-            window.set_settings(&settings("count = \"three\"\n")).len(),
-            1
-        );
+        assert_eq!(apply(&window, &settings("count = \"three\"\n")).len(), 1);
         assert_eq!(global(&window, "title"), Value::String("default".into()));
         assert_eq!(global(&window, "count"), Value::Number(1.0));
     }
@@ -476,9 +505,10 @@ mod settings {
     #[test]
     fn a_table_fills_the_exported_global_of_its_name() {
         let window = themed();
-        let problems = window.set_settings(&settings(
-            "[theme]\nbackground = \"#010203\"\n[bar-layout]\nheight = 30\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("[theme]\nbackground = \"#010203\"\n[bar-layout]\nheight = 30\n"),
+        );
         assert_eq!(problems, []);
         assert_eq!(of(&window, "BarLayout", "height"), Value::Number(30.0));
         assert_eq!(
@@ -497,7 +527,7 @@ mod settings {
                     "export struct Pair { a: int }\n export global Settings",
                 ),
         );
-        let problems = window.set_settings(&settings("[theme]\na = 5\n"));
+        let problems = apply(&window, &settings("[theme]\na = 5\n"));
         assert_eq!(problems, []);
         let Value::Struct(theme) = of(&window, "Settings", "theme") else {
             panic!("not a struct");
@@ -512,9 +542,10 @@ mod settings {
     #[test]
     fn a_table_fills_a_global_property_by_property() {
         let window = themed();
-        let problems = window.set_settings(&settings(
-            "[theme]\nbackground = \"#010203\"\nfamily = \"Serif\"\nradius = 6\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("[theme]\nbackground = \"#010203\"\nfamily = \"Serif\"\nradius = 6\n"),
+        );
         assert_eq!(problems, []);
         assert_eq!(
             of(&window, "Theme", "background"),
@@ -531,9 +562,12 @@ mod settings {
     #[test]
     fn the_runtimes_globals_are_skipped_and_logged() {
         let window = themed();
-        let problems = window.set_settings(&settings(
-            "[shell]\nx = 1\n[state]\ncount = 4\n[saved]\nkept = 4\n[feed]\nscript = \"x\"\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings(
+                "[shell]\nx = 1\n[state]\ncount = 4\n[saved]\nkept = 4\n[feed]\nscript = \"x\"\n",
+            ),
+        );
         assert_eq!(problems.len(), 4, "{problems:?}");
         assert!(problems.iter().all(|(position, _)| position.is_some()));
         assert_eq!(of(&window, "State", "count"), Value::Number(0.0));
@@ -544,12 +578,16 @@ mod settings {
     #[test]
     fn an_out_property_and_an_unknown_key_are_skipped_and_logged() {
         let window = themed();
-        let problems = window.set_settings(&settings(
-            "[theme]\nderived = 9\nbogus = 1\nfamily = \"x\"\n",
-        ));
+        let problems = apply(
+            &window,
+            &settings("[theme]\nderived = 9\nbogus = 1\nfamily = \"x\"\n"),
+        );
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].1.contains("no property `bogus`"));
-        assert!(problems[1].1.contains("`Theme.derived`"));
+        assert_eq!(problems[0].1, "`theme.bogus` names no property of `Theme`");
+        assert!(
+            problems[1].1.contains("fills `Theme.derived`"),
+            "{problems:?}"
+        );
         assert_eq!(of(&window, "Theme", "derived"), Value::Number(3.0));
         assert_eq!(of(&window, "Theme", "family"), Value::String("x".into()));
     }
@@ -558,7 +596,7 @@ mod settings {
     fn lengths_and_durations_take_numbers_and_units() {
         let window = themed();
         let fill = |text: &str| {
-            let problems = window.set_settings(&settings(text));
+            let problems = apply(&window, &settings(text));
             assert_eq!(problems, [], "{text}");
         };
         fill("[theme]\nradius = 9\n");
@@ -573,8 +611,10 @@ mod settings {
         assert_eq!(of(&window, "Theme", "fade"), Value::Number(1500.0));
         fill("[theme]\nfade = \"90ms\"\n");
         assert_eq!(of(&window, "Theme", "fade"), Value::Number(90.0));
-        let problems =
-            window.set_settings(&settings("[theme]\nfade = \"soon\"\nradius = \"9em\"\n"));
+        let problems = apply(
+            &window,
+            &settings("[theme]\nfade = \"soon\"\nradius = \"9em\"\n"),
+        );
         assert_eq!(problems.len(), 2, "{problems:?}");
     }
 
@@ -582,28 +622,59 @@ mod settings {
     fn a_key_removed_from_a_table_goes_back_to_the_globals_default() {
         let window = themed();
         assert_eq!(
-            window.set_settings(&settings("[theme]\nfamily = \"Serif\"\nfade = 5\n")),
+            apply(
+                &window,
+                &settings("[theme]\nfamily = \"Serif\"\nfade = 5\n")
+            ),
             []
         );
         assert_eq!(
             of(&window, "Theme", "family"),
             Value::String("Serif".into())
         );
-        assert_eq!(window.set_settings(&settings("[theme]\nfade = 7\n")), []);
+        assert_eq!(apply(&window, &settings("[theme]\nfade = 7\n")), []);
         assert_eq!(of(&window, "Theme", "family"), Value::String("Sans".into()));
         assert_eq!(of(&window, "Theme", "fade"), Value::Number(7.0));
-        assert_eq!(window.set_settings(&settings("")), []);
+        assert_eq!(apply(&window, &settings("")), []);
         assert_eq!(of(&window, "Theme", "fade"), Value::Number(120.0));
     }
 
     #[test]
     fn a_table_naming_a_global_that_is_not_exported_says_so() {
         let window = themed();
-        let problems = window.set_settings(&settings("[bar]\nheight = 3\n"));
+        let problems = apply(&window, &settings("[bar]\nheight = 3\n"));
         assert_eq!(problems.len(), 1);
-        assert!(
-            problems[0].1.contains("exports no global `Bar`"),
-            "{problems:?}"
+        assert_eq!(problems[0].1, "the table `bar` fills nothing");
+        let found = window.set_settings(&settings("[bar]\nheight = 3\n"), Path::new("s.toml"));
+        assert_eq!(
+            found[0].notes,
+            ["`Settings` has no property `bar`, and shell.slint exports no global `Bar`"]
+        );
+        assert_eq!(
+            found[0].help.as_deref(),
+            Some("export a global `Bar` from shell.slint, or declare `bar` in `Settings`")
+        );
+    }
+
+    #[test]
+    fn a_table_without_a_settings_global_and_a_plain_value_say_what_to_export() {
+        let window = window(
+            "import { LayerWindow } from \"@atria/lib.slint\";\nexport component Shown inherits LayerWindow {}\n",
+        );
+        let found = window.set_settings(&settings("a = 1\n[bar]\nx = 1\n"), Path::new("s.toml"));
+        let [plain, table] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert_eq!(plain.message, "shell.slint exports no `Settings` global");
+        assert_eq!(
+            plain.help.as_deref(),
+            Some("export a `Settings` global from shell.slint")
+        );
+        assert_eq!(table.message, "the table `bar` fills nothing");
+        assert_eq!(table.notes, ["shell.slint exports no global `Bar`"]);
+        assert_eq!(
+            table.help.as_deref(),
+            Some("export a global `Bar` from shell.slint")
         );
     }
 
@@ -612,7 +683,7 @@ mod settings {
         let window = window(
             "import { LayerWindow } from \"@atria/lib.slint\";\nexport component Shown inherits LayerWindow {}\n",
         );
-        let problems = window.set_settings(&settings("a = 1\nb = 2\n"));
+        let problems = apply(&window, &settings("a = 1\nb = 2\n"));
         assert_eq!(problems.len(), 1);
     }
 
@@ -628,9 +699,9 @@ mod settings {
             export component Shown inherits LayerWindow {}
             "#,
         );
-        assert_eq!(window.set_settings(&settings("base = 5\n")), []);
+        assert_eq!(apply(&window, &settings("base = 5\n")), []);
         assert_eq!(global(&window, "twice"), Value::Number(10.0));
-        assert_eq!(window.set_settings(&settings("")), []);
+        assert_eq!(apply(&window, &settings("")), []);
         assert_eq!(
             global(&window, "base"),
             Value::Number(2.0),

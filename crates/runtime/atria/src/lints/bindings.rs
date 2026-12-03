@@ -20,18 +20,17 @@ fn bound_assigned(config: &Config<'_>, out: &mut Sink<'_>) {
                 else {
                     continue;
                 };
-                let bound = removed
-                    .at
-                    .map(|at| format!(" at line {}", at.place.line))
-                    .unwrap_or_default();
-                out.warning(assign.at, format!(
-                        "assigning `{}` removes its binding{bound}, which stops it following what it \
-                         depends on",
-                        assign.name
-                    )).help("keep the changing value in a property of its own, or bind with `<=>`; a \
-                     binding meant to hold only until the first assignment is fine: silence it \
-                     with `// atria: allow(bound-assigned)` here or on the declaration"
-                        .to_owned()).declared(removed.at);
+                out.warning(
+                    assign.at,
+                    format!("assigning `{}` removes its binding", assign.name),
+                )
+                .label(removed.at, "the binding it removes")
+                .note(format!(
+                    "`{}` then stops following what the binding depends on",
+                    assign.name
+                ))
+                .help("keep the changing value in a property of its own, or bind with `<=>`")
+                .declared(removed.at);
             }
         }
     }
@@ -70,12 +69,17 @@ fn list_field_unknown(config: &Config<'_>, out: &mut Sink<'_>) {
                     if !row.fields.contains(&field.replace('_', "-")) {
                         out.warning(
                             used.at,
-                            format!(
-                                "`{field}` is not a field of `{}`, so this matches nothing",
-                                row.name
-                            ),
+                            format!("`{field}` is not a field of `{}`", row.name),
                         )
-                        .help(format!("the fields are {}", row.fields.join(", ")));
+                        .label(used.at, "matches nothing")
+                        .help(format!(
+                            "use one of {}",
+                            row.fields
+                                .iter()
+                                .map(|field| format!("`{field}`"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
                     }
                 }
             }

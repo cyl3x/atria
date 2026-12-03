@@ -153,7 +153,10 @@ fn problems(
     config.add_compile_heap(&before_compile, &after_trim);
     found.extend(findings(registry, dir, &library, &compiled));
     if let Err(source) = install_headless() {
-        found.push(Diagnostic::error(format!("setting up the check: {source}")));
+        found.push(
+            Diagnostic::error("the check can't set up its headless platform")
+                .note(source.to_string()),
+        );
         return (found, None);
     }
     let services = Services::inert(Rc::clone(registry), Commands::new().0);
@@ -176,10 +179,13 @@ fn problems(
         let window = match kind.build() {
             Ok(window) => window,
             Err(source) => {
-                found.push(Diagnostic::error(format!(
-                    "window {}: {source}",
-                    atria_framework::WindowKind::name(&kind)
-                )));
+                found.push(
+                    Diagnostic::error(format!(
+                        "window `{}` can't be created",
+                        atria_framework::WindowKind::name(&kind)
+                    ))
+                    .note(source.to_string()),
+                );
                 continue;
             }
         };
@@ -203,18 +209,7 @@ fn problems(
         }
         // the Settings global is the config's, the same in every window: one is enough
         if let Some(settings) = settings.take() {
-            found.extend(
-                window
-                    .set_settings(&settings)
-                    .into_iter()
-                    .map(|(position, message)| {
-                        from_problem(&Problem {
-                            path: settings_path.clone(),
-                            position,
-                            message,
-                        })
-                    }),
-            );
+            found.extend(window.set_settings(&settings, &settings_path));
         }
     }
     (
@@ -226,13 +221,14 @@ fn problems(
 /// What is wrong with the `atria.lock` table, which the running shell logs as it falls back.
 fn lock_problem(settings: &Settings, path: &Path) -> Option<Diagnostic> {
     let reason = atria_lock::methods::from_settings(settings.runtime("lock")).err()?;
-    Some(from_problem(&Problem {
-        path: path.to_path_buf(),
-        position: None,
-        message: format!(
-            "the `atria.lock` table isn't valid: {reason}; the lock has the password method only"
-        ),
-    }))
+    Some(
+        Diagnostic::error(format!("the `atria.lock` table isn't valid: {reason}"))
+            .at(Span {
+                path: path.to_path_buf(),
+                place: None,
+            })
+            .note("the lock falls back to the password method"),
+    )
 }
 
 /// What is wrong with the script globals `first`, a window of the config, declares.
@@ -245,11 +241,7 @@ fn script_problems(registry: &Registry, first: Option<&ComponentDefinition>) -> 
         .copied()
         .chain(registry.tables().globals().map(|(global, _)| global))
         .collect();
-    crate::services::scripts::declare(first, &library)
-        .problems
-        .into_iter()
-        .map(Diagnostic::error)
-        .collect()
+    crate::services::scripts::declare(first, &library).problems
 }
 
 /// The compile's warnings, the errors of the components no window uses, and the scripts' problems.

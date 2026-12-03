@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
+use atria_core::Diagnostic;
 use atria_framework::ShellWindow as _;
 use i_slint_core::properties::ChangeTracker;
 use slint::Model as _;
@@ -909,7 +910,7 @@ fn a_windows_wants_in_the_stats_are_named_under_the_script_global() {
     assert_eq!(window.costs().demand, ["Weather.summary"]);
 }
 
-fn problems_of(source: &str) -> Vec<String> {
+fn problems_of(source: &str) -> Vec<Diagnostic> {
     let library = Rc::new(Library::new([]));
     let compiled =
         config::compile_source(source, &library).unwrap_or_else(|errors| panic!("{errors:?}"));
@@ -925,71 +926,81 @@ fn config_with(global: &str) -> String {
 
 #[test]
 fn declarations_the_runtime_cant_serve_are_problems_at_load() {
-    let cases: [(&str, &str); 12] = [
+    let cases: [(&str, &str, &str); 12] = [
         (
             "out property <string> script: \"x\";",
-            "`script` must be a `[string]`",
+            "`Bad.script` is `string`, not `[string]`",
+            "declare it as `out property <[string]> script`",
         ),
         (
             "out property <[string]> script: [\"x\"]; out property <int> script-interval: 3;",
-            "`script-interval` must be a `duration`",
+            "`Bad.script-interval` is `int`, not `duration`",
+            "declare it as a `duration`",
         ),
         (
             "out property <[string]> script: [\"x\"]; pure callback ask(string) -> image;",
-            "`ask` returns an `image`: a script answers with JSON",
+            "`Bad.ask` returns an `image`",
+            "return a `string` path and pass it to `Images.contain` or `Images.cover`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <image> icon;",
-            "`icon` is an `image`: a script prints a path, so declare a `string` and pass it to `Images.contain` or `Images.cover`",
+            "`Bad.icon` is an `image`",
+            "declare a `string` and pass it to `Images.contain` or `Images.cover`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <string> script-extra;",
-            "`script-extra` is reserved",
+            "`Bad.script-extra` starts with the reserved `script`",
+            "rename the property",
         ),
         (
             "out property <duration> script-interval: 1s;",
-            "no `out property <[string]> script`",
+            "`Bad` has `script…` properties but no `script`",
+            "declare `out property <[string]> script`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in-out property <bool> wants-forecast;",
-            "`wants-forecast` is a wish: script globals have no wishes: read a property, ask a pure callback, or ask `<property>-every(interval)`",
+            "`Bad.wants-forecast` is a wish",
+            "read a property, ask a pure callback, or ask `<property>-every(interval)`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <string> name; pure callback name-every(int) -> string;",
-            "`name-every` must be `pure callback name-every(duration) -> string`",
+            "`Bad.name-every` has the wrong signature",
+            "declare `pure callback name-every(duration) -> string`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <string> name; pure callback name-every(duration) -> int;",
-            "`name-every` must be `pure callback name-every(duration) -> string`",
+            "`Bad.name-every` has the wrong signature",
+            "declare `pure callback name-every(duration) -> string`",
         ),
         (
             "out property <[string]> script: [\"x\"]; pure callback nothing-every(duration) -> string;",
-            "`nothing-every` asks the rate of `nothing`, which is no `in` or `in-out` property",
+            "`Bad.nothing-every` asks the rate of `nothing`, which the script doesn't fill",
+            "declare `nothing` as an `in` property",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <string> unavailable-reason;",
-            "`unavailable-reason` is removed: declare `in property <ServiceAvailability> availability`",
+            "`Bad.unavailable-reason` is not a script property",
+            "declare `in property <ServiceAvailability> availability`",
         ),
         (
             "out property <[string]> script: [\"x\"]; in property <string> availability;",
-            "`availability` must be a `ServiceAvailability`",
+            "`Bad.availability` is not a `ServiceAvailability`",
+            "declare it as the `ServiceAvailability` of `@atria/lib.slint`",
         ),
     ];
-    for (global, expected) in cases {
+    for (global, message, help) in cases {
         let problems = problems_of(&config_with(global));
-        assert!(
-            problems.iter().any(|problem| problem.contains(expected)),
-            "{global}: {problems:?}"
-        );
-        assert!(
-            problems.iter().all(|problem| problem.contains("`Bad`")),
-            "{problems:?}"
-        );
+        let [problem] = problems.as_slice() else {
+            panic!("{global}: {problems:?}");
+        };
+        assert_eq!(problem.message, message, "{global}");
+        assert_eq!(problem.help.as_deref(), Some(help), "{global}");
+        assert_eq!(problem.primary, None);
     }
     let fine = config_with(
         "out property <[string]> script: [\"x\"]; out property <duration> script-interval: 1s; callback go(string); in property <bool> available; in property <ServiceAvailability> availability; in property <string> name; pure callback lookup(string) -> string; in property <int> level; pure callback level-every(duration) -> int;",
     );
-    assert_eq!(problems_of(&fine), Vec::<String>::new());
+    assert_eq!(problems_of(&fine), Vec::<Diagnostic>::new());
 }
 
 #[test]

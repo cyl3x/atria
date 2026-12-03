@@ -8,7 +8,7 @@ use std::{fmt::Write as _, path::Path, rc::Rc};
 
 use atria_core::definition::{Definition, GlobalDef};
 use atria_core::runtime::Tables;
-use atria_core::{Diagnostic, Severity, Span};
+use atria_core::{Diagnostic, Label, Severity, Span};
 
 use view::{At, Config, File};
 
@@ -44,13 +44,13 @@ pub(crate) struct Sink<'a> {
 impl Sink<'_> {
     /// A warning at `at`, recorded when the statement ends: the rule adds its help and anchors
     /// first.
-    pub(crate) fn warning(&mut self, at: Option<At>, message: String) -> Warning<'_> {
+    pub(crate) fn warning(&mut self, at: Option<At>, message: impl Into<String>) -> Warning<'_> {
         Warning {
             found: &mut *self.found,
             finding: Finding {
                 rule: self.rule,
                 at,
-                message,
+                message: message.into(),
                 ..Finding::default()
             },
         }
@@ -64,8 +64,23 @@ pub(crate) struct Warning<'a> {
 }
 
 impl Warning<'_> {
-    pub(crate) fn help(mut self, help: String) -> Self {
-        self.finding.help = help;
+    pub(crate) fn help(mut self, help: impl Into<String>) -> Self {
+        self.finding.help = help.into();
+        self
+    }
+
+    /// Why it matters.
+    pub(crate) fn note(mut self, note: impl Into<String>) -> Self {
+        self.finding.notes.push(note.into());
+        self
+    }
+
+    /// What the place `at` is; a label at the finding's own place labels it. Skipped without a
+    /// place.
+    pub(crate) fn label(mut self, at: Option<At>, text: impl Into<String>) -> Self {
+        if let Some(at) = at {
+            self.finding.labels.push((at, text.into()));
+        }
         self
     }
 
@@ -192,6 +207,8 @@ struct Finding {
     at: Option<At>,
     declaration: Option<At>,
     message: String,
+    labels: Vec<(At, String)>,
+    notes: Vec<String>,
     help: String,
 }
 
@@ -215,8 +232,20 @@ fn diagnostic(files: &[File], finding: Finding) -> Option<Diagnostic> {
             path: file.path.clone(),
             place: Some(at.place),
         }),
-        labels: Vec::new(),
-        notes: Vec::new(),
+        labels: finding
+            .labels
+            .into_iter()
+            .filter_map(|(at, text)| {
+                Some(Label {
+                    span: Span {
+                        path: files.get(at.file)?.path.clone(),
+                        place: Some(at.place),
+                    },
+                    text,
+                })
+            })
+            .collect(),
+        notes: finding.notes,
         help: Some(finding.help),
     })
 }
@@ -353,7 +382,7 @@ mod tests {
         let source = std::fs::read_to_string(dir.join("shell.slint")).unwrap();
         let lints = all_in(&dir);
         let timers: Vec<_> = (lints.iter())
-            .filter(|lint| lint.message.starts_with("this `Timer`"))
+            .filter(|lint| lint.message.starts_with("a `Timer`"))
             .collect();
         assert_ne!(timers, Vec::<&Diagnostic>::new());
         for lint in timers {
@@ -398,6 +427,41 @@ mod tests {
         }
     }
 
+    /// The text outside backticks.
+    fn outside_code(text: &str) -> String {
+        text.split('`').step_by(2).collect()
+    }
+
+    #[test]
+    fn every_finding_follows_the_wording_rule() {
+        for rule in RULES.iter().map(|rule| rule.name) {
+            for lint in all_in(&fixtures().join(format!("lint-{rule}"))) {
+                let message = &lint.message;
+                let prose = outside_code(message);
+                assert!(message.chars().count() <= 80, "{rule}: {message}");
+                assert!(
+                    !message.starts_with(char::is_uppercase),
+                    "{rule}: {message}"
+                );
+                assert!(!message.ends_with('.'), "{rule}: {message}");
+                for separator in [": ", "; ", ". "] {
+                    assert!(!prose.contains(separator), "{rule}: {message}");
+                }
+                for banned in ["--", "ATRIA_", "allow("] {
+                    assert!(!message.contains(banned), "{rule}: {message}");
+                }
+                for text in lint
+                    .notes
+                    .iter()
+                    .chain(lint.labels.iter().map(|label| &label.text))
+                {
+                    assert!(!text.ends_with('.'), "{rule}: {text}");
+                }
+                assert!(lint.help.is_some(), "{rule}: {message}");
+            }
+        }
+    }
+
     #[test]
     fn every_rule_has_its_own_name() {
         let names: std::collections::BTreeSet<_> = RULES.iter().map(|rule| rule.name).collect();
@@ -430,7 +494,7 @@ mod tests {
         assert_eq!(found("activity-missing"), ["activity-missing 10:18"]);
         let text = printed("activity-missing");
         assert!(
-            text.contains("no window places `NetworkSecretAgent`"),
+            text.contains("stays empty without a `NetworkSecretAgent`"),
             "{text}"
         );
         assert!(
@@ -476,7 +540,7 @@ mod tests {
             ["event-unknown 8:5", "event-unknown 9:5"]
         );
         let text = printed("event-unknown");
-        assert!(text.contains("did you mean `power-battery-low`?"), "{text}");
+        assert!(text.contains("spell it `power-battery-low`"), "{text}");
         assert!(!text.contains("power-countdown"), "{text}");
     }
 
@@ -534,9 +598,7 @@ mod tests {
         );
         let text = printed("transform-not-drawn");
         assert!(
-            text.contains(
-                "`transform-scale` is not drawn by the software renderer this check assumes"
-            ),
+            text.contains("`transform-scale` is not drawn by the software renderer"),
             "{text}"
         );
     }
@@ -549,9 +611,7 @@ mod tests {
         );
         let text = printed("backdrop-blur-not-drawn");
         assert!(
-            text.contains(
-                "`backdrop-blur` is not drawn by the software renderer this check assumes"
-            ),
+            text.contains("`backdrop-blur` is not drawn by the software renderer"),
             "{text}"
         );
         assert!(text.contains("help: "), "{text}");
@@ -608,13 +668,7 @@ mod tests {
         );
         let printed = printed("rate-overridden");
         assert!(
-            printed.contains(
-                "System.memory-every(3s) has no effect: `System.memory` at shell.slint:11 asks every 2 s in the same window, and the shortest interval wins"
-            ),
-            "{printed}"
-        );
-        assert!(
-            printed.contains("`System.memory-every(2s)` at shell.slint:17"),
+            printed.contains("`System.memory-every(3s)` has no effect"),
             "{printed}"
         );
     }
@@ -641,7 +695,7 @@ mod tests {
             text.contains("`di` is not a field of `NetworkDevice`"),
             "{text}"
         );
-        assert!(text.contains("help: the fields are "), "{text}");
+        assert!(text.contains("help: use one of `"), "{text}");
     }
 
     #[test]

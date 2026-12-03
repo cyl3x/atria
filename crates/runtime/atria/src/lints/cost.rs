@@ -42,23 +42,22 @@ fn timer_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
                     && timer.always
                     && !timer.stops_itself
                 {
-                    out.warning(element.at, format!(
-                            "this `Timer` runs while window `{name}` is hidden, and wakes the shell \
-                             each interval"
-                        )).help("bind `running` to `Surface.shown`".to_owned());
+                    out.warning(
+                        element.at,
+                        format!("a `Timer` runs while window `{name}` is hidden"),
+                    )
+                    .label(element.at, "wakes the shell each interval")
+                    .help("bind `running` to `Surface.shown`");
                 }
                 for animate in element.animations.iter().filter(|animate| animate.endless) {
                     out.warning(
                         animate.at,
-                        format!(
-                            "this animation never ends, and keeps the shell drawing while \
-                             window `{name}` is hidden"
-                        ),
+                        format!("an endless animation runs while window `{name}` is hidden"),
                     )
+                    .label(animate.at, "keeps the shell drawing")
                     .help(
                         "bind `iteration-count` to `Surface.visible ? -1 : 1`, or start it \
-                         from `Surface.visible`"
-                            .to_owned(),
+                         from `Surface.visible`",
                     );
                 }
             }
@@ -104,13 +103,9 @@ fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
             continue;
         }
         for at in calls.restarts {
-            out.warning(
-                at,
-                "`restart()` does nothing on a timer that isn't running, and nothing starts \
-                 this one"
-                    .to_owned(),
-            )
-            .help("`if t.running { t.restart(); } else { t.start(); }`".to_owned());
+            out.warning(at, "`restart()` is called on a timer that nothing starts")
+                .note("`restart()` does nothing on a timer that isn't running")
+                .help("call `start()` when the timer isn't running");
         }
     }
 }
@@ -148,7 +143,7 @@ fn size_animated(config: &Config<'_>, out: &mut Sink<'_>) {
                         animate.property
                     ),
                 )
-                .help("animate `x`, `y`, `opacity` or a scale instead".to_owned())
+                .help("animate `x`, `y`, `opacity` or a scale instead")
                 .declared(component.declaration);
             }
         }
@@ -188,7 +183,7 @@ fn for_long(config: &Config<'_>, out: &mut Sink<'_>) {
                         used.global, used.name
                     ),
                 )
-                .help("show it in a `ListView`, which builds only the visible rows".to_owned());
+                .help("show it in a `ListView`, which builds only the visible rows");
             }
         }
     }
@@ -224,10 +219,9 @@ fn measure_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
         if constant("opacity", Literal::is_zero) || constant("visible", Literal::is_false) {
             out.warning(
                 element.at,
-                "the element holds its parent at least as large as itself although it is invisible"
-                    .to_owned(),
+                "an invisible element holds its parent at least as large as itself",
             )
-            .help("give it `x: 0;` if it only measures; delete it otherwise".to_owned());
+            .help("give it `x: 0;` if it only measures, or delete it");
         }
     }
 }
@@ -277,20 +271,16 @@ fn rate_overridden(config: &Config<'_>, out: &mut Sink<'_>) {
             let Some(shorter) = shorter else {
                 continue;
             };
-            let line = shorter.at.map_or(0, |at| at.place.line);
-            let file = shorter
-                .at
-                .and_then(|at| config.files.get(at.file))
-                .and_then(|file| file.path.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.warning(ask.at, format!(
-                    "{} has no effect: `{}` at {file}:{line} asks every {} in the same window, and the shortest interval wins",
-                    ask.name,
-                    shorter.name,
-                    compact(shorter.interval, " "),
-                )).help("ask the same interval everywhere, or move the faster read under the `if` that needs it"
-                    .to_owned());
+            out.warning(ask.at, format!("`{}` has no effect", ask.name))
+                .label(
+                    shorter.at,
+                    format!("asks every {}", compact(shorter.interval, " ")),
+                )
+                .note("a window follows a property at the shortest interval it asks")
+                .help(
+                    "ask the same interval everywhere, or move the faster read under the `if` that \
+                     needs it",
+                );
         }
     }
 }
@@ -415,6 +405,9 @@ fn compact(interval: Duration, gap: &str) -> String {
     }
 }
 
+/// Why `--renderer gpu` makes the check skip the rules that name it.
+const SOFTWARE_RENDERER: &str = "the check assumes the software renderer, the default; `--renderer gpu` or `ATRIA_RENDERER=gpu` skips this lint";
+
 pub(crate) const TRANSFORM_NOT_DRAWN: Rule = Rule {
     name: "transform-not-drawn",
     group: Group::Cost,
@@ -436,10 +429,16 @@ fn transform_not_drawn(config: &Config<'_>, out: &mut Sink<'_>) {
                     | "transform-scale-y"
             )
         }) {
-            out.warning(binding.at, format!(
-                    "`{}` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint",
-                    binding.name
-                )).help("animate the size, the position or the opacity instead, or draw the shape with a `Path`".to_owned());
+            out.warning(
+                binding.at,
+                format!("`{}` is not drawn by the software renderer", binding.name),
+            )
+            .label(binding.at, "draws untransformed")
+            .note(SOFTWARE_RENDERER)
+            .help(
+                "animate the size, the position or the opacity instead, or draw the shape with a \
+                 `Path`",
+            );
         }
     }
 }
@@ -459,7 +458,14 @@ fn backdrop_blur_not_drawn(config: &Config<'_>, out: &mut Sink<'_>) {
             .bindings()
             .filter(|binding| binding.name == "backdrop-blur")
         {
-            out.warning(binding.at, "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned()).help("draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant".to_owned());
+            out.warning(
+                binding.at,
+                "`backdrop-blur` is not drawn by the software renderer",
+            )
+            .label(binding.at, "draws without the blur")
+            .note(SOFTWARE_RENDERER)
+            .note("the GPU renderer blurs only what the same window drew under it")
+            .help("draw a translucent `background` without the blur");
         }
     }
 }

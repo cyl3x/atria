@@ -104,28 +104,34 @@ fn span_of(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Option<Spa
 
 fn from_slint(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Diagnostic {
     let message = diagnostic.message();
-    Diagnostic {
-        severity: if diagnostic.level() == DiagnosticLevel::Error {
-            Severity::Error
-        } else {
-            Severity::Warning
-        },
-        code: None,
-        labels: Vec::new(),
-        notes: Vec::new(),
-        primary: span_of(diagnostic, dir),
-        // Slint says only that a name can't be overridden; a window's own properties
-        // (`icon`, `title`, `background`, ...) are the usual cause
-        message: if message.starts_with("Cannot override property ") {
-            format!(
-                "{message}: the base already has a property of that name (a window's own property \
-                 such as `icon` or `title` is one); rename yours"
+    let found = if diagnostic.level() == DiagnosticLevel::Error {
+        Diagnostic::error(message)
+    } else {
+        Diagnostic::warning(message)
+    };
+    let found = match span_of(diagnostic, dir) {
+        Some(span) => found.at(span),
+        None => found,
+    };
+    // Slint says only that a name can't be overridden; a window's own properties (`icon`,
+    // `title`, `background`, ...) are the usual cause
+    if message.starts_with("Cannot override property ") {
+        return found
+            .note(
+                "the base already has a property of that name, such as a window's `icon` or \
+                 `title`",
             )
-        } else {
-            message.to_owned()
-        },
-        help: None,
+            .help("rename the property");
     }
+    let library_file = message
+        .strip_prefix("Error reading requested import \"/@atria/")
+        .and_then(|rest| rest.split_once('"'));
+    if let Some((file, _)) = library_file {
+        return found
+            .note(format!("this binary's library has no `@atria/{file}`"))
+            .help("check the config with the shell that registers its service, or fix the name");
+    }
+    found
 }
 
 /// Compiles the config in `dir` against `library`.
@@ -165,13 +171,16 @@ pub(crate) fn compile_exports(
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let entry = dir.join(ENTRY);
     if !entry.is_file() {
-        return Err(vec![Diagnostic {
-            primary: Some(Span {
-                path: entry,
-                place: None,
-            }),
-            ..Diagnostic::error("no such file: a config's entry point is shell.slint")
-        }]);
+        return Err(vec![
+            Diagnostic::error(format!("`{ENTRY}` is missing"))
+                .at(Span {
+                    path: entry,
+                    place: None,
+                })
+                .help(format!(
+                    "pass the directory that holds `{ENTRY}` to `--config`"
+                )),
+        ]);
     }
     let imports = library_imports(dir, library);
     let reexports = exports::reexports(dir);
@@ -452,9 +461,15 @@ fn collect(result: &CompilationResult, dir: &Path) -> Result<Compiled, Vec<Diagn
             .global_properties_and_callbacks("Settings")
             .is_some_and(|mut properties| properties.any(|(name, _)| name == RUNTIME_KEY))
     {
-        return Err(vec![Diagnostic::error(format!(
-            "`Settings` has a property `{RUNTIME_KEY}`, which is reserved: settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
-        ))]);
+        return Err(vec![
+            Diagnostic::error(format!(
+                "`Settings` has the reserved property `{RUNTIME_KEY}`"
+            ))
+            .note(format!(
+                "settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
+            ))
+            .help("rename the property"),
+        ]);
     }
     Ok(Compiled {
         windows,
@@ -955,10 +970,10 @@ mod tests {
         )
         .err()
         .unwrap();
-        let message = &errors[0].message;
+        assert!(errors[0].message.contains("'icon'"), "{errors:?}");
         assert!(
-            message.contains("'icon'") && message.contains("a window's own property"),
-            "{message}"
+            errors[0].notes[0].contains("a window's `icon`"),
+            "{errors:?}"
         );
     }
 
@@ -1280,6 +1295,52 @@ mod tests {
     }
 
     #[test]
+    fn a_property_a_window_has_gets_the_help_to_rename_it() {
+        let (_dir, found) = compile_in(
+            "import { LayerWindow } from \"@atria/lib.slint\";\n\
+             export component Panel inherits LayerWindow { in property <string> title; }\n",
+        );
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(
+            error.message.starts_with("Cannot override property "),
+            "{error:?}"
+        );
+        assert_eq!(error.help.as_deref(), Some("rename the property"));
+        assert_eq!(
+            error.notes,
+            ["the base already has a property of that name, such as a window's `icon` or `title`"]
+        );
+    }
+
+    #[test]
+    fn an_import_the_library_lacks_says_which_library_file() {
+        let (_dir, found) = compile_in(
+            "import { Nope } from \"@atria/nope.slint\";\n\
+             import { LayerWindow } from \"@atria/lib.slint\";\n\
+             export component Panel inherits LayerWindow { }\n",
+        );
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(
+            error
+                .message
+                .starts_with("Error reading requested import \"/@atria/nope.slint\""),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.notes,
+            ["this binary's library has no `@atria/nope.slint`"]
+        );
+        assert_eq!(
+            error.help.as_deref(),
+            Some("check the config with the shell that registers its service, or fix the name")
+        );
+    }
+
+    #[test]
     fn an_invalid_span_has_no_place() {
         use i_slint_compiler::diagnostics::{SourceFileInner, SourceLocation};
         let file = std::sync::Arc::new(SourceFileInner::default());
@@ -1306,13 +1367,16 @@ mod tests {
         let [conflict] = compiled.warnings.as_slice() else {
             panic!("{:?}", compiled.warnings);
         };
-        let text = conflict.short(Path::new(""));
-        assert!(
-            text.contains("bar.slint:") && text.contains("other.slint:1"),
-            "{text}"
-        );
-        let place = conflict.primary.as_ref().unwrap().place.unwrap();
-        assert!(place.line > 0 && place.end > place.start, "{text}");
+        let primary = conflict.primary.as_ref().unwrap();
+        let place = primary.place.unwrap();
+        assert!(place.line > 0 && place.end > place.start, "{conflict:?}");
+        let [label] = conflict.labels.as_slice() else {
+            panic!("{conflict:?}");
+        };
+        let mut files = [&primary.path, &label.span.path].map(|path| path.file_name().unwrap());
+        files.sort();
+        assert_eq!(files, ["bar.slint", "other.slint"]);
+        assert_eq!(label.text, "also declared here");
     }
 
     #[test]

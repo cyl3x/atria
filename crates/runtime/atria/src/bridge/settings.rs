@@ -52,7 +52,7 @@ pub(crate) fn from_toml(
             let field_path = format!("{path}.{key}");
             let Some((name, field)) = fields.fields.iter().find(|(name, _)| same_name(name, key))
             else {
-                problems.push(format!("`{field_path}`: `{path}` has no field `{key}`"));
+                problems.push(format!("`{path}` has no field `{key}`"));
                 continue;
             };
             let base = result

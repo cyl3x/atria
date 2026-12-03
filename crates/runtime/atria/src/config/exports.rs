@@ -171,26 +171,29 @@ fn exported_components(document: &syntax_nodes::Document) -> Vec<Declared> {
 }
 
 fn conflict(name: &str, declarations: &[(&File, Declared)]) -> Diagnostic {
-    let place = |(file, declared): &(&File, Declared)| {
-        format!(
-            "{}:{}",
-            file.path.display(),
-            declared.place.map_or(0, |place| place.line)
-        )
+    let found = Diagnostic::warning(format!(
+        "the global `{name}` is declared in more than one file"
+    ));
+    let Some(((first_file, first), others)) = declarations.split_first() else {
+        return found;
     };
-    let Some((first_file, first)) = declarations.first() else {
-        return Diagnostic::warning(format!("the global `{name}` is declared twice"));
-    };
-    let others: Vec<_> = declarations.iter().skip(1).map(place).collect();
-    Diagnostic::warning(format!(
-        "the global `{name}` is also declared at {}: neither is re-exported to the runtime \
-         (a script can't fill it), so rename one or export one of them from shell.slint",
-        others.join(", ")
-    ))
-    .at(Span {
+    let found = found.at(Span {
         path: first_file.path.clone(),
         place: first.place,
-    })
+    });
+    others
+        .iter()
+        .fold(found, |found, (file, declared)| {
+            found.label(
+                Span {
+                    path: file.path.clone(),
+                    place: declared.place,
+                },
+                "also declared here",
+            )
+        })
+        .note("neither is re-exported to the runtime, so a script can't fill it")
+        .help("rename one, or export one of them from shell.slint")
 }
 
 /// The files `shell.slint` reaches, itself first, each once.

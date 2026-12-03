@@ -495,4 +495,32 @@ mod tests {
         assert_eq!(span["byte_start"], Value::Null);
         assert_eq!(span["is_primary"], true);
     }
+
+    #[test]
+    fn json_of_a_checked_lint_fixture_has_both_reads_its_note_and_its_help() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/configs/lint-rate-overridden");
+        let checked = crate::Shell::builder()
+            .config_dir(&dir)
+            .build()
+            .unwrap()
+            .check()
+            .unwrap();
+        let document: Value = serde_json::from_str(&json(&checked)).unwrap();
+        let first = &document["diagnostics"][0];
+        assert_eq!(first["code"], "rate-overridden");
+        assert_eq!(first["url"], format!("{LINTS_GUIDE}#rate-overridden"));
+        assert_eq!(first["message"], "`System.memory-every(3s)` has no effect");
+        let spans = first["spans"].as_array().unwrap();
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0]["is_primary"], true);
+        assert_eq!(spans[1]["label"], "asks every 2 s");
+        let levels: Vec<&Value> = first["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|child| &child["level"])
+            .collect();
+        assert_eq!(levels, ["note", "help"]);
+    }
 }
