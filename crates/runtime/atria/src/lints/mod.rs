@@ -57,6 +57,7 @@ impl Sink<'_> {
     }
 }
 
+/// A finding being built, recorded when it is dropped: at the end of the statement that made it.
 pub(crate) struct Warning<'a> {
     found: &'a mut Vec<Finding>,
     finding: Finding,
