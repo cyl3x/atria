@@ -46,7 +46,7 @@ fn activity_missing(config: &Config<'_>, out: &mut Sink<'_>) {
                 out.warning(
                     code.at,
                     format!(
-                        "`{}.{}` stays empty: no window places `{activity}`",
+                        "`{}.{}` stays empty without a `{activity}`",
                         used.global, used.name
                     ),
                 )
@@ -81,8 +81,7 @@ fn activity_outside_logic(config: &Config<'_>, out: &mut Sink<'_>) {
                 out.warning(
                     element.at,
                     format!(
-                        "`{name}` acts only while window `{}` is shown: a server or an agent \
-                         belongs in a `Logic` window",
+                        "`{name}` acts only while window `{}` is shown",
                         config.window_name(window)
                     ),
                 )
@@ -122,15 +121,14 @@ fn query_in_handler(config: &Config<'_>, out: &mut Sink<'_>) {
                 let (global, name) = (&used.global, &used.name);
                 out.warning(
                     used.at,
-                    format!(
-                        "`{global}.{name}` is a query, whose answer arrives later: in a handler it \
-                         gives the pending value, and the service hears nothing of it after the \
-                         handler returns"
-                    ),
+                    format!("`{global}.{name}` is a query called in a handler"),
+                )
+                .note(
+                    "a query answers later: in a handler it gives the pending value, and the \
+                     service stops hearing of it when the handler returns",
                 )
                 .help(format!(
-                    "read a query in a binding: bind `{global}.{}(…)` to a property and read the \
-                         property in the handler",
+                    "bind `{global}.{}(…)` to a property and read the property in the handler",
                     query.name
                 ));
             }

@@ -242,12 +242,28 @@ enum Action {
                     compiled, and what creating each window cost on the software renderer"
         )]
         stats: bool,
+        #[arg(long, help = "Exit 1 on any warning, as on an error")]
+        deny_warnings: bool,
         #[arg(
             long,
-            help = "Exit 1 when the config has lints (pitfalls that compile fine, printed as \
-                    warnings on stderr), as when it has errors"
+            value_enum,
+            default_value = "human",
+            help = "How to print what the check finds: human with the source lines, short one \
+                    line each, json one document on stdout",
+            long_help = "How to print what the check finds: human with the source lines, short one \
+                    line each, json one document on stdout.\n\n\
+                    The json is {\"version\": 1, \"diagnostics\": [...], \"stats\": ...}. \
+                    `version` changes when a key is renamed, removed or changes type. A diagnostic \
+                    has `level` (error or warning), `code` and `url` (a lint's rule and its page in \
+                    the guide; null for anything else), `message`, `spans` and `children`. A span \
+                    has an absolute `file_name`, `byte_start`, `byte_end`, `line_start`, \
+                    `column_start`, `line_end` and `column_end` (null for a whole file), \
+                    `is_primary` (the primary span comes first) and `label`. A child has `level` \
+                    (note or help) and `message`. `stats` is null without --stats; its fields \
+                    follow `atria msg stats --json` and change without a version bump. Paths in \
+                    human and short are relative to the config directory."
         )]
-        deny_warnings: bool,
+        format: check_cli::Format,
         #[command(flatten)]
         renderer: RendererOption,
     },
@@ -632,6 +648,7 @@ fn main() -> ExitCode {
             config,
             stats,
             deny_warnings,
+            format,
             renderer,
         }) => {
             let renderer = match renderer.get(&matches) {
@@ -643,6 +660,7 @@ fn main() -> ExitCode {
                 config,
                 stats,
                 deny_warnings,
+                format,
             );
         }
         Some(Action::Report { config, renderer }) => {

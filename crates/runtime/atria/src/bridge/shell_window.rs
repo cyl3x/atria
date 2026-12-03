@@ -2,9 +2,10 @@
 //! handlers over the component instance.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::rc::Rc;
 
-use atria_core::Place;
+use atria_core::{Diagnostic, Span};
 use atria_framework::{Costs, Placement, Settings, ShellWindow, WindowRole};
 use atria_ipc::{ErrorCode, Handler, Refusal};
 use atria_wayland::{InputKind, KeyLocks, KeyModifiers, Output};
@@ -207,24 +208,28 @@ impl ShellWindow for Window {
         }
     }
 
-    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Place>, String)> {
+    fn set_settings(&self, settings: &Settings, path: &Path) -> Vec<Diagnostic> {
         let exported: Vec<String> = self.instance.definition().globals().collect();
         let settings_exported = exported.iter().any(|global| global == "Settings");
-        let mut problems = Vec::new();
+        let mut problems = unknown_runtime_keys(settings, path);
         let mut set = BTreeSet::new();
         let mut filled = BTreeSet::new();
         let mut reported_missing = false;
-        problems.extend(unknown_runtime_keys(settings));
         for (key, setting) in settings.iter() {
-            let position = Some(setting.position);
+            let at = |problem: Diagnostic| {
+                problem.at(Span {
+                    path: path.to_owned(),
+                    place: Some(setting.position),
+                })
+            };
             // never the config's: the runtime's lock settings moved under `atria`
             if key == "lock"
                 && matches!(&setting.value, toml::Value::Table(table) if table.contains_key("methods"))
             {
-                problems.push((
-                    position,
-                    "`[lock.methods]` moved to `[atria.lock.methods]`: the runtime's settings live under `[atria]`".into(),
-                ));
+                problems.push(at(Diagnostic::error(
+                    "`lock.methods` belongs under `[atria]`",
+                )
+                .help("move it to `[atria.lock.methods]`")));
                 continue;
             }
             let property = self
@@ -238,28 +243,22 @@ impl ShellWindow for Window {
                 };
                 let named = pascal_case(key);
                 let global = exported.iter().find(|global| same_name(global, &named));
-                let message = match (table, global) {
-                    (Some(table), Some(global)) => {
-                        let messages = self.fill_global(global, key, table, &mut filled);
-                        problems.extend(messages.into_iter().map(|message| (position, message)));
-                        continue;
-                    }
-                    (Some(_), None) if settings_exported => format!(
-                        "`Settings` has no property `{key}`, and the config exports no global `{named}` for the table to fill: shell.slint must export a global that a table fills"
-                    ),
-                    (Some(_), None) => format!(
-                        "the config exports no global `{named}` for the table `{key}` to fill: shell.slint must export the global a table fills, and `Settings` for plain values"
-                    ),
-                    (None, _) if settings_exported => {
-                        format!("`Settings` has no property `{key}`")
-                    }
-                    (None, _) if reported_missing => continue,
-                    (None, _) => {
-                        reported_missing = true;
-                        "the config exports no `Settings` global for these values".into()
-                    }
-                };
-                problems.push((position, message));
+                if let (Some(table), Some(global)) = (table, global) {
+                    let found = self.fill_global(global, key, table, &mut filled);
+                    problems.extend(found.into_iter().map(at));
+                    continue;
+                }
+                let is_table = table.is_some();
+                problems.extend(
+                    without_property(
+                        key,
+                        &named,
+                        is_table,
+                        settings_exported,
+                        &mut reported_missing,
+                    )
+                    .map(at),
+                );
                 continue;
             };
             let mut messages = Vec::new();
@@ -282,7 +281,11 @@ impl ShellWindow for Window {
                     Err(error) => messages.push(format!("`{key}`: {error}")),
                 }
             }
-            problems.extend(messages.into_iter().map(|message| (position, message)));
+            problems.extend(
+                messages
+                    .into_iter()
+                    .map(|message| at(Diagnostic::error(message))),
+            );
         }
         // what an earlier file set and this one doesn't goes back to its value from before any
         // file; a property no file set keeps its binding, which a write would end
@@ -356,17 +359,50 @@ impl ShellWindow for Window {
     }
 }
 
+/// What is wrong with the setting `key` when no property of `Settings` and no table's global
+/// takes it; `None` for the second value without a `Settings` global, which the first said.
+fn without_property(
+    key: &str,
+    named: &str,
+    is_table: bool,
+    settings_exported: bool,
+    reported_missing: &mut bool,
+) -> Option<Diagnostic> {
+    Some(match (is_table, settings_exported) {
+        (true, true) => Diagnostic::error(format!("the table `{key}` fills nothing"))
+            .note(format!(
+                "`Settings` has no property `{key}`, and shell.slint exports no global `{named}`"
+            ))
+            .help(format!(
+                "export a global `{named}` from shell.slint, or declare `{key}` in `Settings`"
+            )),
+        (true, false) => Diagnostic::error(format!("the table `{key}` fills nothing"))
+            .note(format!("shell.slint exports no global `{named}`"))
+            .help(format!("export a global `{named}` from shell.slint")),
+        (false, true) => Diagnostic::error(format!("`Settings` has no property `{key}`")),
+        (false, false) if *reported_missing => return None,
+        (false, false) => {
+            *reported_missing = true;
+            Diagnostic::error("shell.slint exports no `Settings` global")
+                .help("export a `Settings` global from shell.slint")
+        }
+    })
+}
+
 /// One problem for each key under `[atria]` that the runtime doesn't read.
-fn unknown_runtime_keys(settings: &Settings) -> Vec<(Option<Place>, String)> {
+fn unknown_runtime_keys(settings: &Settings, path: &Path) -> Vec<Diagnostic> {
     let Some((position, keys)) = settings.unknown_runtime_keys() else {
         return Vec::new();
     };
     let known = atria_framework::RUNTIME_TABLES.join(", ");
     keys.into_iter()
         .map(|key| {
-            let message =
-                format!("`atria.{key}` is not a runtime setting: the runtime reads {known}");
-            (Some(position), message)
+            Diagnostic::error(format!("`atria.{key}` is not a runtime setting"))
+                .at(Span {
+                    path: path.to_owned(),
+                    place: Some(position),
+                })
+                .note(format!("the runtime reads {known}"))
         })
         .collect()
 }

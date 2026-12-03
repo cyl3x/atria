@@ -27,9 +27,9 @@ use atria_ipc::{
     WindowStats,
 };
 
-use atria_core::Place;
+use atria_core::{Diagnostic, Severity};
 
-use crate::{Problem, Settings};
+use crate::Settings;
 
 /// What kind of surface a window is on screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -181,9 +181,9 @@ pub trait ShellWindow {
     /// are held, and whether the user types by touch (and into which kind of field), for the
     /// config's `Keyboard`.
     fn set_keyboard(&self, locks: KeyLocks, modifiers: KeyModifiers, touch: Option<InputKind>);
-    /// Fills the config's `Settings` global from `settings`, and says what doesn't fit, by key:
-    /// where in the settings file, and why.
-    fn set_settings(&self, settings: &Settings) -> Vec<(Option<Place>, String)>;
+    /// Fills the config's `Settings` global from `settings`, the file at `path`, and says what
+    /// doesn't fit, by key: where in the file, and why.
+    fn set_settings(&self, settings: &Settings, path: &Path) -> Vec<Diagnostic>;
     /// Calls the public callback `name` with `args`: an IPC handler, or a handler a service's
     /// event calls. `None` when the window declares none of that name; otherwise what it returns,
     /// as text (empty for nothing). A window that follows no service updates while hidden takes the
@@ -1978,43 +1978,37 @@ impl Surfaces {
     }
 
     fn apply_settings(&self, window: &dyn ShellWindow) {
-        let problems = window.set_settings(&self.settings);
+        let problems = window.set_settings(&self.settings, &self.settings_path);
+        let dir = self.settings_path.parent().unwrap_or(Path::new(""));
         // a reload of the config and the settings together checks twice: say it once
         if self.report_settings.replace(false)
-            && let Some(problems) = unreported(
-                &mut self.reported.borrow_mut(),
-                &self.settings_path,
-                &problems,
-            )
+            && unreported(&mut self.reported.borrow_mut(), dir, &problems)
         {
             for problem in problems {
-                warn!(%problem, "setting ignored");
+                // the file is still used: what doesn't fit is ignored
+                let ignored = Diagnostic {
+                    severity: Severity::Warning,
+                    ..problem
+                };
+                warn!(
+                    problem = %ignored.short(dir),
+                    help = ignored.help.as_deref(),
+                    "setting ignored"
+                );
             }
         }
     }
 }
 
-/// The problems as logged, unless their text is what `reported` holds; then `reported` holds it.
-/// Compared as text: an edit that moves bytes but not the line and column says nothing new.
-fn unreported(
-    reported: &mut Vec<String>,
-    path: &Path,
-    problems: &[(Option<Place>, String)],
-) -> Option<Vec<Problem>> {
-    let problems: Vec<Problem> = problems
-        .iter()
-        .map(|(position, message)| Problem {
-            path: path.to_owned(),
-            position: *position,
-            message: message.clone(),
-        })
-        .collect();
-    let text: Vec<String> = problems.iter().map(ToString::to_string).collect();
+/// Whether the problems differ from what `reported` holds, which then holds them. Compared as
+/// the one-line text: an edit that moves bytes but not the line and column says nothing new.
+fn unreported(reported: &mut Vec<String>, dir: &Path, problems: &[Diagnostic]) -> bool {
+    let text: Vec<String> = problems.iter().map(|problem| problem.short(dir)).collect();
     if *reported == text {
-        return None;
+        return false;
     }
     *reported = text;
-    Some(problems)
+    true
 }
 
 impl Drop for Surfaces {
@@ -2301,23 +2295,29 @@ mod tests {
 
     #[test]
     fn a_bad_value_that_moves_bytes_but_not_its_line_is_reported_once() {
-        let at = |start| {
-            Some(Place {
-                start,
-                end: start + 5,
-                line: 2,
-                column: 8,
+        let problem = |start, message: &str| {
+            Diagnostic::error(message).at(atria_core::Span {
+                path: "/c/settings.toml".into(),
+                place: Some(atria_core::Place {
+                    start,
+                    end: start + 5,
+                    line: 2,
+                    column: 8,
+                    end_line: 2,
+                    end_column: 13,
+                }),
             })
         };
         let mut reported = Vec::new();
-        let path = Path::new("settings.toml");
-        let first = [(at(20), "`x` expects a number".to_owned())];
-        assert!(unreported(&mut reported, path, &first).is_some());
+        let dir = Path::new("/c");
+        let first = [problem(20, "`x` expects a number")];
+        assert!(unreported(&mut reported, dir, &first));
         // a longer value on the line above: same line and column, other bytes
-        let moved = [(at(24), "`x` expects a number".to_owned())];
-        assert!(unreported(&mut reported, path, &moved).is_none());
-        let other = [(at(24), "`y` expects a number".to_owned())];
-        assert!(unreported(&mut reported, path, &other).is_some());
+        let moved = [problem(24, "`x` expects a number")];
+        assert!(!unreported(&mut reported, dir, &moved));
+        let other = [problem(24, "`y` expects a number")];
+        assert!(unreported(&mut reported, dir, &other));
+        assert_eq!(reported, ["settings.toml:2:8: error: `y` expects a number"]);
     }
 
     #[test]

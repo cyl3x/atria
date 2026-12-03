@@ -134,7 +134,10 @@ pub(crate) fn run(command: &MsgCommand) -> ExitCode {
         }),
         MsgCommand::Why { json, .. } => match answer.why {
             Some(why) if *json => Some(serde_json::to_string(&why).unwrap_or_default()),
-            Some(why) => Some(crate::stats_text::render_why(&why, crate::layout::styled())),
+            Some(why) => Some(crate::stats_text::render_why(
+                &why,
+                crate::layout::styled(&std::io::stdout()),
+            )),
             None => return report(&Failure::new(REFUSED, "the shell answered without a why")),
         },
         MsgCommand::Elements { json, .. } => Some(if *json {
@@ -336,11 +339,12 @@ fn stats(request: &Request, json: bool, watch: bool, sample: Option<Duration>) -
             Ok(stats) => stats,
             Err(code) => return code,
         };
-        let text = crate::audit::Rates::between(&before, &after).audit(crate::layout::styled());
+        let text = crate::audit::Rates::between(&before, &after)
+            .audit(crate::layout::styled(&std::io::stdout()));
         return print(std::io::stdout(), text, ExitCode::SUCCESS);
     }
     let redraw = watch && !json && std::io::stdout().is_terminal();
-    let styled = crate::layout::styled();
+    let styled = crate::layout::styled(&std::io::stdout());
     let mut previous: Option<ipc::Stats> = None;
     loop {
         let stats = match ask(request) {

@@ -31,8 +31,8 @@ fn click_area_handler_replaced(config: &Config<'_>, out: &mut Sink<'_>) {
 struct Replaced {
     component: &'static str,
     handler: &'static str,
-    /// What a handler of the config takes away.
-    loses: &'static str,
+    /// What the component's own handler does, which a handler of the config takes away.
+    note: &'static str,
     help: &'static str,
 }
 
@@ -40,25 +40,25 @@ const REPLACED: &[Replaced] = &[
     Replaced {
         component: "SecretField",
         handler: "accepted",
-        loses: "calls `submitted` and clears the text: the secret stays in the field",
+        note: "the field's own handler calls `submitted` and clears the text: without it the secret stays in the field",
         help: "handle `submitted(secret)` for Return, and `field.clear()` after sending by a button",
     },
     Replaced {
         component: "SecretField",
         handler: "edited",
-        loses: "calls `typed` and restarts `clear-after`: the text is never cleared by time",
+        note: "the field's own handler calls `typed` and restarts `clear-after`: without it the text is never cleared by time",
         help: "handle `typed()` for an edit",
     },
     Replaced {
         component: "ClickArea",
         handler: "pointer-event",
-        loses: "calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`",
+        note: "the area's own handler calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`",
         help: "use `clicked-with`, `pressed-with`, `released-with` and `held`, or a `TouchArea` to handle `pointer-event` yourself",
     },
     Replaced {
         component: "ClickArea",
         handler: "scroll-event",
-        loses: "calls `stepped`",
+        note: "the area's own handler calls `stepped`",
         help: "use `stepped(steps)`, or a `TouchArea` to handle `scroll-event` yourself",
     },
 ];
@@ -81,11 +81,12 @@ fn replaced_handlers(config: &Config<'_>, out: &mut Sink<'_>, component: &str) {
                 out.warning(
                     handler.at,
                     format!(
-                        "this `{}` handler replaces the one of `{}`, which {}",
-                        replaced.handler, replaced.component, replaced.loses
+                        "`{}` replaces `{}`'s own handler",
+                        replaced.handler, replaced.component
                     ),
                 )
-                .help(replaced.help.to_owned());
+                .note(replaced.note)
+                .help(replaced.help);
             }
         }
     }

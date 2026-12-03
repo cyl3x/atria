@@ -44,7 +44,7 @@ require("lspconfig").slint_lsp.setup({
 })
 ```
 
-Helix, Emacs, Zed and others set the same command line in their language server settings. To check a config outside the editor, use `atria check`, which knows the library and your settings.
+Helix, Emacs, Zed and others set the same command line in their language server settings. To check a config outside the editor, use `atria check`, which knows the library and your settings; `atria check --format short` prints the form a quickfix list or a problem matcher reads, with paths relative to the config directory: run it from there.
 
 ## The version that matches
 

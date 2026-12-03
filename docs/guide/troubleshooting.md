@@ -31,14 +31,15 @@ Run `atria check` to see them all, with file, line and column. It also compiles 
 
 | Message | Cause |
 |---|---|
-| `shell.slint:1:22: No exported type called 'Audi' found in "@atria/audio.slint"` | a misspelt import: look the name up in the [library reference](reference/library/README.md) |
-| `shell.slint:2:57: Cannot access id 'Audio'` | a global used but not imported |
-| `shell.slint:7:5: Unknown property colour` | a property that does not exist on that element (the reference page of the window or component lists them) |
+| `No exported type called 'Audi' found in "@atria/audio.slint"` | a misspelt import: look the name up in the [library reference](reference/library/README.md) |
+| `Cannot access id 'Audio'` | a global used but not imported |
+| `Unknown property colour in LayerWindow` | a property that does not exist on that element (the reference page of the window or component lists them) |
 | `... is part of a binding loop (root.a -> root.b -> root.a)` | two bindings read each other ([performance](performance.md#binding-loops)) |
 | `Cannot access id`, `A global component cannot have animations`, `The property is not changed as part of this transition`, `Cannot convert string to AccessibleRole` | a Slint rule of a shell's config: [Slint traps in a shell](slint-for-shells.md#slint-traps-in-a-shell) |
-| `settings.toml:2:10: ... has no property colour` | a key in `settings.toml` that the global it fills does not declare |
-| `settings.toml:1:9: count expects a whole number` | a value of the wrong type ([settings reference](reference/settings.md)) |
-| `no such file: a config's entry point is shell.slint` | `--config` points at a directory without `shell.slint` |
+| `` `Settings` has no property `colour` `` | a plain key in `settings.toml` that `Settings` does not declare |
+| `` `theme.colour` names no property of `Theme` `` | a field of a table that the global it fills does not declare |
+| `` `count` expects a whole number `` | a value of the wrong type ([settings reference](reference/settings.md)) |
+| `` `shell.slint` is missing `` | `--config` points at a directory without `shell.slint` |
 
 A bad `settings.toml` does not stop the shell: the running shell logs the problem and keeps the default for that key, or the last good file on a reload. `atria check` reports the same problems as errors so a build fails early.
 

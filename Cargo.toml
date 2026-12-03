@@ -120,6 +120,8 @@ serde_json = "1"
 # without "color": plain help output, and no anstream
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "env"] }
 clap_complete = { version = "4.5", default-features = false }
+# the compiler-style output of `atria check`
+annotate-snippets = "0.12.17"
 # never rt-multi-thread: services share one current_thread runtime
 # the features every member's code and tests share, so tokio and what builds on it compile once per
 # selection; the one a dev-dependency adds is test-util (docs/guidelines/coding.md)

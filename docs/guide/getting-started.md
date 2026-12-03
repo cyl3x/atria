@@ -61,11 +61,15 @@ Put a typo in `shell.slint`, such as `anchor:` for `anchors:`, and save. The bar
 atria check
 ```
 
-```
-error: /home/you/.config/atria/shell.slint:8:5: Unknown property anchor in LayerWindow. Did you mean 'anchors'?
+```text
+error: Unknown property anchor in LayerWindow. Did you mean 'anchors'?
+ --> shell.slint:8:5
+  |
+8 |     anchor: { top: true, left: true, right: true };
+  |     ^^^^^^
 ```
 
-Fix the typo. Every problem is printed as `error: path:line:column: message`, and the exit code is 0 when there are none. The check compiles the config as the shell does and creates every window once, without a display or a service, so an editor or a build can run it on every save. It also prints [lints](lints.md): pitfalls that compile but cost wakeups or do something other than meant. `--deny-warnings` makes a lint exit 1.
+Fix the typo. Every problem prints with its file, line and column and the line it is on; `--format short` prints one line each. The exit code is 0 when there are none. The check compiles the config as the shell does and creates every window once, without a display or a service, so an editor or a build can run it on every save. It also prints [lints](lints.md): pitfalls that compile but cost wakeups or do something other than meant. `--deny-warnings` makes any warning exit 1.
 
 The log is the first place to look when something is wrong: the terminal of `atria --hot`, which prints to stderr. `RUST_LOG=atria=debug` prints a line per event from the services. A service that shows nothing may be unavailable rather than broken ([troubleshooting](troubleshooting.md)).
 

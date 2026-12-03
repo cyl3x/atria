@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use atria_core::{Diagnostic, Place, Severity, Span};
+use atria_core::{Diagnostic, Label, Place, Severity, Span};
 use atria_framework::RUNTIME_KEY;
 use atria_ipc::CompiledSize;
-use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, Spanned};
+use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, SourceFile, Spanned};
 use i_slint_compiler::parser::{self, SyntaxKind, syntax_nodes};
 use i_slint_compiler::project_file::{Overrides, ProjectFileData, SlintEdition};
 use i_slint_compiler::source_path::SourcePath;
@@ -47,73 +47,98 @@ pub(crate) struct Compiled {
     pub(crate) size: CompiledSize,
 }
 
-/// An error without a place.
-pub(crate) fn error(message: String) -> Diagnostic {
-    Diagnostic {
-        severity: Severity::Error,
-        code: None,
-        message,
-        primary: None,
-        help: None,
+/// Where the bytes `start..end` of `file` are. Columns count characters, found from the start of
+/// their line only: the view makes a place for every binding. The end leaves out trailing space,
+/// which the compiler's span of an element name has.
+pub(crate) fn place_in(file: &SourceFile, start: usize, end: usize) -> Place {
+    let end = file
+        .source()
+        .and_then(|source| source.get(start..end))
+        .map(str::trim_end)
+        .filter(|covered| !covered.is_empty())
+        .map_or(end, |covered| start + covered.len());
+    let (line, column) = char_position(file, start);
+    let (end_line, end_column) = char_position(file, end);
+    Place {
+        start,
+        end,
+        line,
+        column,
+        end_line,
+        end_column,
     }
 }
 
-/// A warning without a place.
-pub(crate) fn warning(message: String) -> Diagnostic {
-    Diagnostic {
-        severity: Severity::Warning,
-        ..error(message)
-    }
+fn char_position(file: &SourceFile, offset: usize) -> (usize, usize) {
+    let (line, byte_column) = file.line_column(offset, ByteFormat::Utf8);
+    let line_start = offset.saturating_sub(byte_column.saturating_sub(1));
+    let characters = file
+        .source()
+        .and_then(|source| source.get(line_start..offset))
+        .map(|before| before.chars().count() + 1);
+    (line, characters.unwrap_or(byte_column))
 }
 
-/// Where `at` is in its file; `None` for a source without one. Columns count bytes.
+/// Where `at` is in its file; `None` for a source without one and for an invalid span.
 pub(crate) fn place(at: &impl Spanned) -> Option<Place> {
     let file = at.source_file()?;
     let span = at.span();
-    // TODO(check C4): an invalid span has no place; it prints as `:0:0:` today
     if !span.is_valid() {
-        return Some(Place {
-            start: 0,
-            end: 0,
-            line: 0,
-            column: 0,
+        return None;
+    }
+    Some(place_in(
+        file,
+        span.offset,
+        span.offset.saturating_add(span.length),
+    ))
+}
+
+/// Where `diagnostic` is. The generated root has no text of its own: a finding on it is about
+/// the config's `shell.slint`, whole.
+fn span_of(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Option<Span> {
+    let path = diagnostic.source_file()?;
+    if path == dir.join(ROOT_FILE) {
+        return Some(Span {
+            path: dir.join(ENTRY),
+            place: None,
         });
     }
-    let (line, column) = file.line_column(span.offset, ByteFormat::Utf8);
-    Some(Place {
-        start: span.offset,
-        end: span.offset.saturating_add(span.length),
-        line,
-        column,
+    Some(Span {
+        path: path.to_owned(),
+        place: place(diagnostic),
     })
 }
 
-// TODO(check C4): a warning on the generated root points at `__atria_root.slint:1:1`
-fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
+fn from_slint(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Diagnostic {
     let message = diagnostic.message();
-    Diagnostic {
-        severity: if diagnostic.level() == DiagnosticLevel::Error {
-            Severity::Error
-        } else {
-            Severity::Warning
-        },
-        code: None,
-        primary: diagnostic.source_file().map(|path| Span {
-            path: path.to_owned(),
-            place: place(diagnostic),
-        }),
-        // Slint says only that a name can't be overridden; a window's own properties
-        // (`icon`, `title`, `background`, ...) are the usual cause
-        message: if message.starts_with("Cannot override property ") {
-            format!(
-                "{message}: the base already has a property of that name (a window's own property \
-                 such as `icon` or `title` is one); rename yours"
+    let found = if diagnostic.level() == DiagnosticLevel::Error {
+        Diagnostic::error(message)
+    } else {
+        Diagnostic::warning(message)
+    };
+    let found = match span_of(diagnostic, dir) {
+        Some(span) => found.at(span),
+        None => found,
+    };
+    // Slint says only that a name can't be overridden; a window's own properties (`icon`,
+    // `title`, `background`, ...) are the usual cause
+    if message.starts_with("Cannot override property ") {
+        return found
+            .note(
+                "the base already has a property of that name, such as a window's `icon` or \
+                 `title`",
             )
-        } else {
-            message.to_owned()
-        },
-        help: None,
+            .help("rename the property");
     }
+    let library_file = message
+        .strip_prefix("Error reading requested import \"/@atria/")
+        .and_then(|rest| rest.split_once('"'));
+    if let Some((file, _)) = library_file {
+        return found
+            .note(format!("this binary's library has no `@atria/{file}`"))
+            .help("check the config with the shell that registers its service, or fix the name");
+    }
+    found
 }
 
 /// Compiles the config in `dir` against `library`.
@@ -153,19 +178,17 @@ pub(crate) fn compile_exports(
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let entry = dir.join(ENTRY);
     if !entry.is_file() {
-        return Err(vec![Diagnostic {
-            primary: Some(Span {
-                path: entry,
-                // TODO(check C4): a missing file has no place
-                place: Some(Place {
-                    start: 0,
-                    end: 0,
-                    line: 0,
-                    column: 0,
-                }),
-            }),
-            ..error("no such file: a config's entry point is shell.slint".into())
-        }]);
+        return Err(vec![
+            Diagnostic::error(format!("`{ENTRY}` is missing"))
+                .at(Span {
+                    path: entry,
+                    place: None,
+                })
+                .note(format!("the config directory is {}", dir.display()))
+                .help(format!(
+                    "pass the directory that holds `{ENTRY}` to `--config`"
+                )),
+        ]);
     }
     let imports = library_imports(dir, library);
     let reexports = exports::reexports(dir);
@@ -180,7 +203,7 @@ pub(crate) fn compile_exports(
     ));
     let elapsed = started.elapsed();
     tracing::info!(config = %dir.display(), elapsed_ms = elapsed.as_millis(), "config compiled");
-    collect(&result).map(|mut compiled| {
+    collect(&result, dir).map(|mut compiled| {
         compiled.warnings.extend(reexports.conflicts);
         compiled.elapsed = elapsed;
         compiled
@@ -209,9 +232,10 @@ pub(crate) fn compile_source(
     source: &str,
     library: &Rc<Library>,
 ) -> Result<Compiled, Vec<Diagnostic>> {
-    let directory = tempfile::tempdir().map_err(|source| vec![error(source.to_string())])?;
+    let directory =
+        tempfile::tempdir().map_err(|source| vec![Diagnostic::error(source.to_string())])?;
     let entry = directory.path().join(ENTRY);
-    std::fs::write(&entry, source).map_err(|source| vec![error(source.to_string())])?;
+    std::fs::write(&entry, source).map_err(|source| vec![Diagnostic::error(source.to_string())])?;
     compile(directory.path(), library)
 }
 
@@ -407,14 +431,37 @@ fn absolute_imports(source: &str, files: &[String]) -> String {
     absolute
 }
 
-fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
-    // an info is a suggestion; only an error or a warning is a problem of the config
-    let (errors, warnings): (Vec<_>, Vec<_>) = result
-        .diagnostics()
-        .filter(|diagnostic| diagnostic.level() != DiagnosticLevel::Info)
-        .partition(|diagnostic| diagnostic.level() == DiagnosticLevel::Error);
+fn collect(result: &CompilationResult, dir: &Path) -> Result<Compiled, Vec<Diagnostic>> {
+    let mut found: Vec<Diagnostic> = Vec::new();
+    let mut noted = false;
+    for diagnostic in result.diagnostics() {
+        match diagnostic.level() {
+            DiagnosticLevel::Error | DiagnosticLevel::Warning => {
+                found.push(from_slint(&diagnostic, dir));
+                noted = true;
+            }
+            // an info is a suggestion, not a problem of the config; its notes go with it
+            DiagnosticLevel::Info => noted = false,
+            // a note explains the error or warning before it
+            DiagnosticLevel::Note => {
+                if let Some(last) = found.last_mut().filter(|_| noted) {
+                    match span_of(&diagnostic, dir).filter(|span| span.place.is_some()) {
+                        Some(span) => last.labels.push(Label {
+                            span,
+                            text: diagnostic.message().to_owned(),
+                        }),
+                        None => last.notes.push(diagnostic.message().to_owned()),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let (errors, warnings): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|found| found.severity == Severity::Error);
     if !errors.is_empty() {
-        return Err(errors.iter().map(from_slint).collect());
+        return Err(errors);
     }
     let windows: Vec<ComponentDefinition> = result.components().collect();
     if let Some(window) = windows.first()
@@ -422,13 +469,19 @@ fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
             .global_properties_and_callbacks("Settings")
             .is_some_and(|mut properties| properties.any(|(name, _)| name == RUNTIME_KEY))
     {
-        return Err(vec![error(format!(
-            "`Settings` has a property `{RUNTIME_KEY}`, which is reserved: settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
-        ))]);
+        return Err(vec![
+            Diagnostic::error(format!(
+                "`Settings` has the reserved property `{RUNTIME_KEY}`"
+            ))
+            .note(format!(
+                "settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
+            ))
+            .help("rename the property"),
+        ]);
     }
     Ok(Compiled {
         windows,
-        warnings: warnings.iter().map(from_slint).collect(),
+        warnings,
         elapsed: Duration::ZERO,
         size: result
             .compilation_unit(i_slint_core::InternalToken)
@@ -728,7 +781,6 @@ fn slint_files(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check::located;
 
     #[test]
     fn a_library_import_is_read_with_slints_parser() {
@@ -766,7 +818,10 @@ mod tests {
         let errors = compile(directory.path(), &Rc::new(Library::new([])))
             .err()
             .unwrap();
-        assert!(located(&errors[0]).contains("shell.slint"), "{errors:?}");
+        assert!(
+            errors[0].short(Path::new("")).contains("shell.slint"),
+            "{errors:?}"
+        );
     }
 
     fn library() -> Rc<Library> {
@@ -893,6 +948,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].message.contains("`atria`"), "{errors:?}");
         assert!(errors[0].message.contains("reserved"), "{errors:?}");
+        crate::check::assert_worded(&errors[0]);
         let fine = format!(
             "{WINDOW}export global Settings {{ in property <string> lock; }}\nexport component Bar inherits LayerWindow {{}}\n"
         );
@@ -910,7 +966,7 @@ mod tests {
         .err()
         .unwrap();
         let error = &errors[0];
-        assert!(located(error).contains(":3:5: "), "{error:?}");
+        assert!(error.short(Path::new("")).contains(":3:5: "), "{error:?}");
     }
 
     #[test]
@@ -923,10 +979,10 @@ mod tests {
         )
         .err()
         .unwrap();
-        let message = &errors[0].message;
+        assert!(errors[0].message.contains("'icon'"), "{errors:?}");
         assert!(
-            message.contains("'icon'") && message.contains("a window's own property"),
-            "{message}"
+            errors[0].notes[0].contains("a window's `icon`"),
+            "{errors:?}"
         );
     }
 
@@ -1171,15 +1227,142 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_span_is_the_start_of_the_file() {
+    fn columns_count_characters_and_the_span_is_the_token() {
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                      export component Panel inherits LayerWindow { // ä ö\n\
+                      colour: red; }\n";
+        let errors = compile_source(source, &library()).err().unwrap();
+        let place = errors[0].primary.as_ref().unwrap().place.unwrap();
+        assert_eq!(source.get(place.start..place.end), Some("colour"));
+        assert_eq!((place.line, place.column), (3, 1));
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                      export component Panel inherits LayerWindow { /* ä */ colour: red; }\n";
+        let errors = compile_source(source, &library()).err().unwrap();
+        let place = errors[0].primary.as_ref().unwrap().place.unwrap();
+        assert_eq!(source.get(place.start..place.end), Some("colour"));
+        // the head is 46 characters; "/* ä */ " is eight characters and nine bytes
+        assert_eq!(place.column, 55);
+        assert_eq!((place.end_line, place.end_column), (2, place.column + 6));
+    }
+
+    fn compile_in(source: &str) -> (tempfile::TempDir, Vec<Diagnostic>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(ENTRY), source).unwrap();
+        let found = compile(dir.path(), &library()).err().unwrap();
+        (dir, found)
+    }
+
+    #[test]
+    fn a_finding_on_the_generated_root_points_at_shell_slint_without_a_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(ENTRY), "export component Card { }\n").unwrap();
+        let found = compile(dir.path(), &library()).unwrap().warnings;
+        let [warning] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(warning.message.contains("Card"), "{warning:?}");
+        assert_eq!(
+            warning.primary,
+            Some(Span {
+                path: dir.path().join(ENTRY),
+                place: None
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_shell_slint_has_no_place_and_names_the_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = compile(dir.path(), &library()).err().unwrap();
+        assert_eq!(
+            found[0].notes,
+            [format!("the config directory is {}", dir.path().display())]
+        );
+        crate::check::assert_worded(&found[0]);
+        assert_eq!(
+            found[0].primary,
+            Some(Span {
+                path: dir.path().join(ENTRY),
+                place: None
+            })
+        );
+    }
+
+    #[test]
+    fn slints_note_is_a_label_at_its_place() {
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+            export component Panel inherits LayerWindow {\n\
+            Rectangle {\n\
+            states [ a when true: { in { animate * { duration: 1s; } animate * { duration: 2s; } } } ]\n\
+            }\n\
+            }\n";
+        let (_dir, found) = compile_in(source);
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(error.message.contains("animate *"), "{error:?}");
+        let [label] = error.labels.as_slice() else {
+            panic!("{error:?}");
+        };
+        assert_eq!(label.text, "The first 'animate *' is here");
+        assert!(label.span.place.is_some(), "{label:?}");
+    }
+
+    #[test]
+    fn a_property_a_window_has_gets_the_help_to_rename_it() {
+        let (_dir, found) = compile_in(
+            "import { LayerWindow } from \"@atria/lib.slint\";\n\
+             export component Panel inherits LayerWindow { in property <string> title; }\n",
+        );
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(
+            error.message.starts_with("Cannot override property "),
+            "{error:?}"
+        );
+        assert_eq!(error.help.as_deref(), Some("rename the property"));
+        assert_eq!(
+            error.notes,
+            ["the base already has a property of that name, such as a window's `icon` or `title`"]
+        );
+    }
+
+    #[test]
+    fn an_import_the_library_lacks_says_which_library_file() {
+        let (_dir, found) = compile_in(
+            "import { Nope } from \"@atria/nope.slint\";\n\
+             import { LayerWindow } from \"@atria/lib.slint\";\n\
+             export component Panel inherits LayerWindow { }\n",
+        );
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(
+            error
+                .message
+                .starts_with("Error reading requested import \"/@atria/nope.slint\""),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.notes,
+            ["this binary's library has no `@atria/nope.slint`"]
+        );
+        assert_eq!(
+            error.help.as_deref(),
+            Some("check the config with the shell that registers its service, or fix the name")
+        );
+    }
+
+    #[test]
+    fn an_invalid_span_has_no_place() {
         use i_slint_compiler::diagnostics::{SourceFileInner, SourceLocation};
         let file = std::sync::Arc::new(SourceFileInner::default());
         let at = SourceLocation {
             source_file: Some(file),
             span: i_slint_compiler::diagnostics::Span::default(),
         };
-        let place = place(&at).unwrap();
-        assert_eq!((place.start, place.end, place.line), (0, 0, 0));
+        assert_eq!(place(&at), None);
     }
 
     #[test]
@@ -1198,13 +1381,17 @@ mod tests {
         let [conflict] = compiled.warnings.as_slice() else {
             panic!("{:?}", compiled.warnings);
         };
-        let text = located(conflict);
-        assert!(
-            text.contains("bar.slint:") && text.contains("other.slint:1"),
-            "{text}"
-        );
-        let place = conflict.primary.as_ref().unwrap().place.unwrap();
-        assert!(place.line > 0 && place.end > place.start, "{text}");
+        let primary = conflict.primary.as_ref().unwrap();
+        let place = primary.place.unwrap();
+        assert!(place.line > 0 && place.end > place.start, "{conflict:?}");
+        let [label] = conflict.labels.as_slice() else {
+            panic!("{conflict:?}");
+        };
+        let mut files = [&primary.path, &label.span.path].map(|path| path.file_name().unwrap());
+        files.sort();
+        assert_eq!(files, ["bar.slint", "other.slint"]);
+        assert_eq!(label.text, "also declared here");
+        crate::check::assert_worded(conflict);
     }
 
     #[test]

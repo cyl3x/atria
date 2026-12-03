@@ -19,6 +19,7 @@ pub(crate) mod program;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::pin::{Pin, pin};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant};
 use atria_core::actor::{Demand, SnapshotOf};
 use atria_core::definition::{PropertyId, RateAskDef};
 use atria_core::runtime::{Mailbox, ServiceHandle};
-use atria_core::{Availability, UnavailableReason};
+use atria_core::{Availability, Diagnostic, UnavailableReason};
 use atria_ipc as ipc;
 use i_slint_compiler::{
     langtype::{Function, Type},
@@ -110,9 +111,9 @@ impl std::fmt::Debug for Fillable {
 pub(crate) struct Declared {
     /// The script globals that can run.
     pub(crate) scripts: Vec<Declaration>,
-    /// One line each, naming the global and the property; a global with a problem isn't in
-    /// [`scripts`](Self::scripts).
-    pub(crate) problems: Vec<String>,
+    /// Errors without a place, naming the global and the property; a global with a problem isn't
+    /// in [`scripts`](Self::scripts).
+    pub(crate) problems: Vec<Diagnostic>,
 }
 
 /// The script globals among `definition`'s globals, other than the library's (`library`) and the
@@ -145,10 +146,40 @@ pub(crate) fn reserved(name: &str) -> bool {
     name.replace('_', "-").starts_with("script")
 }
 
+/// What is wrong with a property that is named or typed as a script global can't have, if
+/// anything.
+fn misdeclared(
+    property: &str,
+    ty: &Type,
+    problem: &dyn Fn(&str) -> Diagnostic,
+) -> Option<Diagnostic> {
+    if reserved(property) {
+        Some(
+            problem("starts with the reserved `script`")
+                .note("names starting with `script` belong to `script` and `script-interval`")
+                .help("rename the property"),
+        )
+    } else if property.starts_with("wants-") {
+        Some(
+            problem("is a wish")
+                .note("a script global has no wishes")
+                .help("read a property, ask a pure callback, or ask `<property>-every(interval)`"),
+        )
+    } else if matches!(ty, Type::Image) {
+        Some(
+            problem("is an `image`")
+                .note("a script prints a path")
+                .help("declare a `string` and pass it to `Images.contain` or `Images.cover`"),
+        )
+    } else {
+        None
+    }
+}
+
 fn declaration(
     global: &str,
     properties: &[(String, (Type, PropertyVisibility))],
-    problems: &mut Vec<String>,
+    problems: &mut Vec<Diagnostic>,
 ) -> Option<Declaration> {
     let found = problems.len();
     let mut declaration = Declaration {
@@ -164,7 +195,7 @@ fn declaration(
     let mut rates = Vec::new();
     for (property, (ty, visibility)) in properties {
         let property = property.replace('_', "-");
-        let problem = |message: &str| format!("script global `{global}`: `{property}` {message}");
+        let problem = |message: &str| Diagnostic::error(format!("`{global}.{property}` {message}"));
         match ty {
             Type::Callback(function) => {
                 if property.ends_with("-every") {
@@ -172,9 +203,11 @@ fn declaration(
                 } else if function.return_type == Type::Void {
                     declaration.callbacks.push(property.clone());
                 } else if matches!(function.return_type, Type::Image) {
-                    problems.push(problem(
-                        "returns an `image`: a script answers with JSON, so return a `string` path and pass it to `Images.contain` or `Images.cover`",
-                    ));
+                    problems.push(
+                        problem("returns an `image`")
+                            .note("a script answers with JSON")
+                            .help("return a `string` path and pass it to `Images.contain` or `Images.cover`"),
+                    );
                 } else {
                     declaration.queries.push(AskDecl {
                         name: leak(&property),
@@ -192,24 +225,20 @@ fn declaration(
         if property == "script" {
             has_script = true;
             if *ty != Type::Array(Arc::new(Type::String)) {
-                problems.push(problem(&format!("must be a `[string]`, not `{ty}`")));
+                problems.push(
+                    problem(&format!("is `{ty}`, not `[string]`"))
+                        .help("declare it as `out property <[string]> script`"),
+                );
             }
         } else if property == "script-interval" {
             if *ty != Type::Duration {
-                problems.push(problem(&format!("must be a `duration`, not `{ty}`")));
+                problems.push(
+                    problem(&format!("is `{ty}`, not `duration`"))
+                        .help("declare it as a `duration`"),
+                );
             }
-        } else if reserved(&property) {
-            problems.push(problem(
-                "is reserved: names starting with `script` belong to `script` and `script-interval`",
-            ));
-        } else if property.starts_with("wants-") {
-            problems.push(problem(
-                "is a wish: script globals have no wishes: read a property, ask a pure callback, or ask `<property>-every(interval)`",
-            ));
-        } else if matches!(ty, Type::Image) {
-            problems.push(problem(
-                "is an `image`: a script prints a path, so declare a `string` and pass it to `Images.contain` or `Images.cover`",
-            ));
+        } else if let Some(found) = misdeclared(&property, ty, &problem) {
+            problems.push(found);
         } else if matches!(
             visibility,
             PropertyVisibility::Input | PropertyVisibility::InOut
@@ -221,12 +250,14 @@ fn declaration(
                 {
                     declaration.availability = Some(leak(&property));
                 }
-                ("availability", _) => problems.push(problem(
-                    "must be a `ServiceAvailability`, imported from `@atria/lib.slint`",
-                )),
-                ("unavailable-reason", _) => problems.push(problem(
-                    "is removed: declare `in property <ServiceAvailability> availability`",
-                )),
+                ("availability", _) => problems.push(
+                    problem("is not a `ServiceAvailability`")
+                        .help("declare it as the `ServiceAvailability` of `@atria/lib.slint`"),
+                ),
+                ("unavailable-reason", _) => problems.push(
+                    problem("is not a script property")
+                        .help("declare `in property <ServiceAvailability> availability`"),
+                ),
                 _ => declaration.fillable.push(Fillable {
                     property: leak(&property),
                     ty: ty.clone(),
@@ -235,9 +266,12 @@ fn declaration(
         }
     }
     if !has_script {
-        problems.push(format!(
-            "script global `{global}` declares properties named `script…` but no `out property <[string]> script`"
-        ));
+        problems.push(
+            Diagnostic::error(format!(
+                "`{global}` has `script…` properties but no `script`"
+            ))
+            .help("declare `out property <[string]> script`"),
+        );
     }
     declare_rates(global, rates, &mut declaration, problems);
     (problems.len() == found).then_some(declaration)
@@ -249,24 +283,27 @@ fn declare_rates(
     global: &str,
     rates: Vec<(String, Arc<Function>)>,
     declaration: &mut Declaration,
-    problems: &mut Vec<String>,
+    problems: &mut Vec<Diagnostic>,
 ) {
     for (name, function) in rates {
-        let problem = |message: &str| format!("script global `{global}`: `{name}` {message}");
+        let problem = |message: &str| Diagnostic::error(format!("`{global}.{name}` {message}"));
         let property = name.strip_suffix("-every").unwrap_or(&name);
         let Some(fillable) = declaration
             .fillable
             .iter()
             .find(|fillable| fillable.property == property)
         else {
-            problems.push(problem(&format!(
-                "asks the rate of `{property}`, which is no `in` or `in-out` property the script fills"
-            )));
+            problems.push(
+                problem(&format!(
+                    "asks the rate of `{property}`, which the script doesn't fill"
+                ))
+                .help(format!("declare `{property}` as an `in` property")),
+            );
             continue;
         };
         if function.args != [Type::Duration] || function.return_type != fillable.ty {
-            problems.push(problem(&format!(
-                "must be `pure callback {name}(duration) -> {}`",
+            problems.push(problem("has the wrong signature").help(format!(
+                "declare `pure callback {name}(duration) -> {}`",
                 fillable.ty
             )));
             continue;
@@ -356,7 +393,11 @@ impl Scripts {
             .map(|definition| declare(definition, library))
             .unwrap_or_default();
         for problem in &declared.problems {
-            error!(%problem, "config error");
+            error!(
+                problem = %problem.short(Path::new("")),
+                help = problem.help.as_deref(),
+                "config error"
+            );
         }
         let mut old = self.bindings.take();
         let bindings: Vec<Rc<Binding>> = declared

@@ -19,6 +19,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use atria_core::Diagnostic;
 use atria_framework::{Placement, ShellWindow, WindowKind, WindowRole};
 use atria_ipc::{ErrorCode, Handler, Refusal, Response};
 use atria_wayland::Output;
@@ -126,7 +127,7 @@ impl Kind {
         // the library's windows fill Placement in their init; others leave its namespace empty
         let placement = read_placement(&instance).ok_or_else(|| {
             PlatformError::Other(format!(
-                "{} doesn't inherit LayerWindow, NormalWindow, LockWindow or Logic from @atria",
+                "`{}` inherits none of `LayerWindow`, `NormalWindow`, `LockWindow` and `Logic`",
                 self.definition.name()
             ))
         })?;
@@ -980,7 +981,7 @@ impl Window {
         key: &str,
         table: &toml::Table,
         filled: &mut BTreeSet<(String, String)>,
-    ) -> Vec<String> {
+    ) -> Vec<Diagnostic> {
         let properties: Vec<_> = self
             .instance
             .definition()
@@ -994,9 +995,13 @@ impl Window {
                 .iter()
                 .any(|(name, _)| crate::services::scripts::reserved(name));
         if runtime_filled {
-            return vec![format!(
-                "the table `{key}` names `{global}`, which the runtime or a script fills: settings fill only the config's own globals"
-            )];
+            return vec![
+                Diagnostic::error(format!(
+                    "the table `{key}` names `{global}`, which the runtime or a script fills"
+                ))
+                .note("settings fill only the config's own globals")
+                .help("rename the table after a global of the config's own"),
+            ];
         }
         let mut problems = Vec::new();
         for (field, value) in table {
@@ -1005,18 +1010,21 @@ impl Window {
                 .find(|(name, _)| same_name(name, field))
                 .filter(|(_, (ty, _))| !matches!(ty, Type::Callback(_) | Type::Function(_)))
             else {
-                problems.push(format!(
-                    "`{key}.{field}`: `{global}` has no property `{field}`"
-                ));
+                problems.push(Diagnostic::error(format!(
+                    "`{key}.{field}` names no property of `{global}`"
+                )));
                 continue;
             };
             if !matches!(
                 visibility,
                 PropertyVisibility::Input | PropertyVisibility::InOut
             ) {
-                problems.push(format!(
-                    "`{key}.{field}`: `{global}.{name}` is not an `in` property, so settings can't fill it"
-                ));
+                problems.push(
+                    Diagnostic::error(format!(
+                        "`{key}.{field}` fills `{global}.{name}`, which is not an `in` property"
+                    ))
+                    .help(format!("declare `{name}` as `in` or `in-out`")),
+                );
                 continue;
             }
             let remembered = self
@@ -1030,7 +1038,10 @@ impl Window {
                 continue;
             };
             let path = format!("{key}.{field}");
-            let Some(converted) = from_toml(value, ty, &default, &path, &mut problems) else {
+            let mut messages = Vec::new();
+            let converted = from_toml(value, ty, &default, &path, &mut messages);
+            problems.extend(messages.into_iter().map(Diagnostic::error));
+            let Some(converted) = converted else {
                 continue;
             };
             match self.instance.set_global_property(global, name, converted) {
@@ -1041,7 +1052,7 @@ impl Window {
                         .or_insert(default);
                     filled.insert((global.to_owned(), name.clone()));
                 }
-                Err(error) => problems.push(format!("`{path}`: {error}")),
+                Err(error) => problems.push(Diagnostic::error(format!("`{path}`: {error}"))),
             }
         }
         problems

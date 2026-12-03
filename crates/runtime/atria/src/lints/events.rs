@@ -99,12 +99,12 @@ fn event_callback(
             out.warning(
                 declared.at,
                 format!(
-                    "`{name}` is an event of `{global}`, but takes ({}) where the event passes \
-                     ({}): the event isn't delivered to it",
+                    "`{name}` takes ({}) where `{global}` passes ({})",
                     declared.args.join(", "),
                     types.join(", ")
                 ),
             )
+            .note(format!("`{global}` never delivers the event to it"))
             .help(format!(
                 "declare it as `callback {name}({});`",
                 event.arguments.join(", ")
@@ -126,13 +126,10 @@ fn event_callback(
     };
     out.warning(
         declared.at,
-        format!(
-            "`{name}` is spelled like an event of `{global}` but is none of its events, so no \
-             service calls it"
-        ),
+        format!("`{name}` is not an event of `{global}`"),
     )
     .help(format!(
-        "did you mean `{nearest}`? A callback of the config's own needs a name further \
-             from the events of `{global}`"
+        "spell it `{nearest}`, or name a callback of the config's own further from `{global}`'s \
+         events"
     ));
 }

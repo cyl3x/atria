@@ -70,7 +70,11 @@ fn gather(shell: ShellBuilder, config: Option<PathBuf>, renderer: Renderer) -> F
         Renderer::Gpu => "gpu",
     };
     let config = match crate::check_cli::check(shell, config, false) {
-        Ok(checked) => checked.diagnostics.iter().map(atria::check::line).collect(),
+        Ok(checked) => checked
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.short(&checked.dir))
+            .collect(),
         Err(reason) => vec![reason],
     };
     let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());

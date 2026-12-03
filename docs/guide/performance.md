@@ -123,7 +123,13 @@ Animate `x`, `y`, `opacity` and colours. Animating `width` or `height` runs the 
 A repeated child that sizes itself from its parent while the parent sizes itself from its children is a binding loop, and so is `a: b + 1px; b: a + 1px;`. Slint refuses these at compile time, and `atria check` reports them with the loop spelled out:
 
 ```text
-error: shell.slint:5:26: The binding for the property 'b' is part of a binding loop (root.a -> root.b -> root.a)
+error: The binding for the property 'a' is part of a binding loop (root.a -> root.b -> root.a)
+ --> shell.slint:4:26
+  |
+4 |     property <length> a: root.b + 1px;
+  |                          ^^^^^^^^^^^^^
+5 |     property <length> b: root.a + 1px;
+  |                          ------------- 'b' is part of the binding loop reported for 'a' at line 4
 ```
 
 Break the loop by deciding which side owns the size: give the child a fixed or `preferred` size, or size the parent from a number the child does not read.
