@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `bound-assigned` finds a property a component assigns itself
+
+A `CheckBox`, `Switch`, `Slider` or a component of the config's own that assigns its own `in-out` property in a handler, bound by its instance to a value that follows other properties (`checked: root.store;`), now warns, which fails `--deny-warnings`: the first click removes the binding. Bind with `<=>` (`checked <=> root.store;`) and drop the handler that copied the value back.
+
 ### `allow-unused` warns about a stale allow
 
 A `// atria: allow(<rule>)` that names no rule, or silences nothing where it sits, is now a warning, which fails `--deny-warnings`. Remove the allow.
