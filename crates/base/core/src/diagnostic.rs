@@ -11,6 +11,17 @@ pub enum Severity {
     Warning,
 }
 
+impl Severity {
+    /// `error` or `warning`, as every renderer names it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
+
 /// A file, and a place in it when the finding has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Span {
@@ -125,10 +136,7 @@ impl Diagnostic {
     /// `severity: message` without a file. Labels, notes and help are left out.
     #[must_use]
     pub fn short(&self, base: &Path) -> String {
-        let severity = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
+        let severity = self.severity.as_str();
         let kind = match self.code {
             Some(code) => format!("{severity}[{code}]"),
             None => severity.to_owned(),

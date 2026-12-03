@@ -98,6 +98,7 @@ fn apply(window: &dyn ShellWindow, settings: &Settings) -> Vec<(Option<Place>, S
     window
         .set_settings(settings, Path::new("settings.toml"))
         .into_iter()
+        .inspect(crate::check::assert_worded)
         .map(|problem| (problem.primary.and_then(|span| span.place), problem.message))
         .collect()
 }

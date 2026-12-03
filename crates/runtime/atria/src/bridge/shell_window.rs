@@ -249,8 +249,16 @@ impl ShellWindow for Window {
                     continue;
                 }
                 let is_table = table.is_some();
-                let missing = (settings_exported, &mut reported_missing);
-                problems.extend(without_property(key, &named, is_table, missing).map(at));
+                problems.extend(
+                    without_property(
+                        key,
+                        &named,
+                        is_table,
+                        settings_exported,
+                        &mut reported_missing,
+                    )
+                    .map(at),
+                );
                 continue;
             };
             let mut messages = Vec::new();
@@ -357,7 +365,8 @@ fn without_property(
     key: &str,
     named: &str,
     is_table: bool,
-    (settings_exported, reported_missing): (bool, &mut bool),
+    settings_exported: bool,
+    reported_missing: &mut bool,
 ) -> Option<Diagnostic> {
     Some(match (is_table, settings_exported) {
         (true, true) => Diagnostic::error(format!("the table `{key}` fills nothing"))

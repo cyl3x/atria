@@ -5,7 +5,7 @@ use std::fmt;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use atria_core::Place;
+use atria_core::{Diagnostic, Place, Span};
 
 /// Something wrong in a file the shell reads, such as a syntax error or a value of the wrong type.
 ///
@@ -32,6 +32,16 @@ impl fmt::Display for Problem {
             ),
             None => write!(f, "{}: {}", self.path.display(), self.message),
         }
+    }
+}
+
+impl From<&Problem> for Diagnostic {
+    /// The problem as an error at its place.
+    fn from(problem: &Problem) -> Self {
+        Diagnostic::error(problem.message.clone()).at(Span {
+            path: problem.path.clone(),
+            place: problem.position,
+        })
     }
 }
 
@@ -83,6 +93,19 @@ mod tests {
         assert_eq!(
             problem.to_string(),
             "/home/user/.config/atria/settings.toml:3:14: `accent` expects a colour"
+        );
+    }
+
+    #[test]
+    fn a_problem_is_an_error_at_its_place() {
+        let problem = Problem {
+            path: PathBuf::from("/c/settings.toml"),
+            position: Some(place_at("a = 1\nb = ?\n", 10..11)),
+            message: "bad".to_owned(),
+        };
+        assert_eq!(
+            Diagnostic::from(&problem).short(std::path::Path::new("/c")),
+            "settings.toml:2:5: error: bad"
         );
     }
 

@@ -48,8 +48,15 @@ pub(crate) struct Compiled {
 }
 
 /// Where the bytes `start..end` of `file` are. Columns count characters, found from the start of
-/// their line only: the view makes a place for every binding.
+/// their line only: the view makes a place for every binding. The end leaves out trailing space,
+/// which the compiler's span of an element name has.
 pub(crate) fn place_in(file: &SourceFile, start: usize, end: usize) -> Place {
+    let end = file
+        .source()
+        .and_then(|source| source.get(start..end))
+        .map(str::trim_end)
+        .filter(|covered| !covered.is_empty())
+        .map_or(end, |covered| start + covered.len());
     let (line, column) = char_position(file, start);
     let (end_line, end_column) = char_position(file, end);
     Place {
@@ -177,6 +184,7 @@ pub(crate) fn compile_exports(
                     path: entry,
                     place: None,
                 })
+                .note(format!("the config directory is {}", dir.display()))
                 .help(format!(
                     "pass the directory that holds `{ENTRY}` to `--config`"
                 )),
@@ -940,6 +948,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].message.contains("`atria`"), "{errors:?}");
         assert!(errors[0].message.contains("reserved"), "{errors:?}");
+        crate::check::assert_worded(&errors[0]);
         let fine = format!(
             "{WINDOW}export global Settings {{ in property <string> lock; }}\nexport component Bar inherits LayerWindow {{}}\n"
         );
@@ -1262,9 +1271,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_shell_slint_has_no_place() {
+    fn a_missing_shell_slint_has_no_place_and_names_the_directory() {
         let dir = tempfile::tempdir().unwrap();
         let found = compile(dir.path(), &library()).err().unwrap();
+        assert_eq!(
+            found[0].notes,
+            [format!("the config directory is {}", dir.path().display())]
+        );
+        crate::check::assert_worded(&found[0]);
         assert_eq!(
             found[0].primary,
             Some(Span {
@@ -1377,6 +1391,7 @@ mod tests {
         files.sort();
         assert_eq!(files, ["bar.slint", "other.slint"]);
         assert_eq!(label.text, "also declared here");
+        crate::check::assert_worded(conflict);
     }
 
     #[test]

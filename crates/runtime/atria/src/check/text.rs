@@ -68,20 +68,14 @@ pub fn human(diagnostics: &[Diagnostic], base: &Path, styled: bool) -> String {
     blocks.join("\n\n")
 }
 
-/// The text of `span`'s file and its byte range, when the file is there and the bytes are a
-/// range of it. The range leaves out trailing space: the compiler's span of an element name
-/// has the space after it.
+/// The text of `span`'s file and its byte range, when the file is there and still has them
+/// where the check saw them: a file edited since holds other text at those bytes.
 fn snippet_source<'a>(span: &Span, sources: &'a Sources) -> Option<(&'a str, Range<usize>)> {
     let place = span.place?;
     let text = sources.get(&span.path)?.as_deref()?;
-    let covered = text.get(place.start..place.end)?;
-    let trimmed = covered.trim_end();
-    let end = if trimmed.is_empty() {
-        place.end
-    } else {
-        place.start + trimmed.len()
-    };
-    Some((text, place.start..end))
+    text.get(place.start..place.end)?;
+    let lines_before = text.get(..place.start)?.matches('\n').count();
+    (lines_before + 1 == place.line).then_some((text, place.start..place.end))
 }
 
 fn group<'a>(diagnostic: &'a Diagnostic, base: &Path, sources: &'a Sources) -> Group<'a> {
@@ -95,61 +89,46 @@ fn group<'a>(diagnostic: &'a Diagnostic, base: &Path, sources: &'a Sources) -> G
     }
     let mut group = Group::with_title(title);
     let mut notes: Vec<String> = diagnostic.notes.clone();
-    let mut others: Vec<&Label> = Vec::new();
-    if let Some(primary) = &diagnostic.primary {
-        let rel = relative(&primary.path, base);
-        let own = diagnostic
+    let primary = diagnostic.primary.as_ref();
+    let own = primary.and_then(|primary| {
+        diagnostic
             .labels
             .iter()
             .find(|label| label.span == *primary)
-            .map(|label| label.text.clone());
-        match (snippet_source(primary, sources), primary.place) {
-            (Some((text, range)), _) => {
-                let mut annotation = AnnotationKind::Primary.span(range);
-                if let Some(text) = own {
-                    annotation = annotation.label(text);
+    });
+    let mut others: Vec<&Label> = diagnostic
+        .labels
+        .iter()
+        .filter(|label| Some(&label.span) != primary)
+        .collect();
+    if let Some(primary) = primary {
+        let rel = relative(&primary.path, base);
+        if let Some((text, range)) = snippet_source(primary, sources) {
+            let mut annotation = AnnotationKind::Primary.span(range);
+            if let Some(own) = own {
+                annotation = annotation.label(own.text.as_str());
+            }
+            let mut snippet = Snippet::source(text).path(rel).annotation(annotation);
+            others.retain(|label| match snippet_source(&label.span, sources) {
+                Some((_, range)) if label.span.path == primary.path => {
+                    snippet = snippet.clone().annotation(
+                        AnnotationKind::Context
+                            .span(range)
+                            .label(label.text.as_str()),
+                    );
+                    false
                 }
-                let mut snippet = Snippet::source(text)
-                    .path(rel.clone())
-                    .annotation(annotation);
-                for label in &diagnostic.labels {
-                    if label.span == *primary {
-                        continue;
-                    }
-                    match snippet_source(&label.span, sources) {
-                        Some((_, other)) if label.span.path == primary.path => {
-                            snippet = snippet.annotation(
-                                AnnotationKind::Context
-                                    .span(other)
-                                    .label(label.text.as_str()),
-                            );
-                        }
-                        _ => others.push(label),
-                    }
-                }
-                group = group.element(snippet);
-            }
-            (None, Some(place)) => {
-                group = group.element(Origin::path(rel).line(place.line).char_column(place.column));
-                others.extend(
-                    diagnostic
-                        .labels
-                        .iter()
-                        .filter(|label| label.span != *primary),
-                );
-            }
-            (None, None) => {
-                group = group.element(Origin::path(rel));
-                others.extend(
-                    diagnostic
-                        .labels
-                        .iter()
-                        .filter(|label| label.span != *primary),
-                );
-            }
+                _ => true,
+            });
+            group = group.element(snippet);
+        } else {
+            let origin = Origin::path(rel);
+            group = group.element(match primary.place {
+                Some(place) => origin.line(place.line).char_column(place.column),
+                None => origin,
+            });
+            notes.extend(own.map(|own| own.text.clone()));
         }
-    } else {
-        others.extend(&diagnostic.labels);
     }
     for label in others {
         match snippet_source(&label.span, sources) {
@@ -209,10 +188,7 @@ pub fn json(checked: &Checked) -> String {
 }
 
 fn diagnostic_json(diagnostic: &Diagnostic) -> Value {
-    let level = match diagnostic.severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-    };
+    let level = diagnostic.severity.as_str();
     let primary_label = |span: &Span| {
         diagnostic
             .labels
@@ -386,15 +362,18 @@ mod tests {
     }
 
     #[test]
-    fn a_span_does_not_underline_the_space_after_it() {
+    fn a_file_edited_since_the_check_draws_no_line() {
         let (dir, path) = file();
-        let mut at = span(&path, SOURCE, "Timer");
-        at.place = at.place.map(|place| Place {
-            end: place.end + 1,
-            ..place
-        });
-        let text = human(&[Diagnostic::error("msg").at(at)], dir.path(), false);
-        assert!(text.ends_with("     ^^^^^"), "{text}");
+        let timer = span(&path, SOURCE, "Timer");
+        let lint = Diagnostic::warning("msg")
+            .at(timer.clone())
+            .label(timer, "its label");
+        // a line less before the span: the same bytes are another line now
+        std::fs::write(&path, SOURCE.replacen("first\n", "", 1)).unwrap();
+        let text = human(&[lint], dir.path(), false);
+        assert!(text.contains("--> shell.slint:2:5"), "{text}");
+        assert!(!text.contains("| "), "{text}");
+        assert!(text.contains("= note: its label"), "{text}");
     }
 
     #[test]
@@ -434,78 +413,23 @@ mod tests {
     }
 
     #[test]
-    fn json_has_the_spans_children_and_url_of_a_lint() {
-        let (_dir, path) = file();
-        let timer = span(&path, SOURCE, "Timer");
-        let lint = Diagnostic {
-            code: Some("rate-overridden"),
-            ..Diagnostic::warning("`System.memory-every(3s)` has no effect")
-                .at(timer.clone())
-                .label(timer, "this one")
-                .label(span(&path, SOURCE, "third"), "asks every 2 s")
-                .note("the shortest interval wins")
-                .help("ask the same interval everywhere")
-        };
-        let checked = Checked {
-            dir: path.parent().unwrap().to_owned(),
-            diagnostics: vec![lint, Diagnostic::error("no file")],
-            measured: None,
-        };
-        let document: Value = serde_json::from_str(&json(&checked)).unwrap();
-        assert_eq!(document["version"], 1);
-        assert_eq!(document["stats"], Value::Null);
-        let [lint, error] = document["diagnostics"].as_array().unwrap().as_slice() else {
-            panic!("{document}");
-        };
-        assert_eq!(lint["level"], "warning");
-        assert_eq!(lint["code"], "rate-overridden");
-        assert_eq!(lint["url"], format!("{LINTS_GUIDE}#rate-overridden"));
-        let spans = lint["spans"].as_array().unwrap();
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0]["is_primary"], true);
-        assert_eq!(spans[0]["label"], "this one");
-        assert_eq!(spans[0]["line_start"], 2);
-        assert_eq!(spans[0]["column_start"], 5);
-        assert_eq!(spans[0]["column_end"], 10);
-        assert_eq!(spans[1]["is_primary"], false);
-        assert_eq!(spans[1]["label"], "asks every 2 s");
-        assert_eq!(
-            lint["children"],
-            json!([
-                { "level": "note", "message": "the shortest interval wins" },
-                { "level": "help", "message": "ask the same interval everywhere" },
-            ])
-        );
-        assert_eq!(error["code"], Value::Null);
-        assert_eq!(error["url"], Value::Null);
-        assert_eq!(error["spans"], json!([]));
-    }
-
-    #[test]
-    fn json_has_null_positions_for_a_whole_file() {
-        let (_dir, path) = file();
-        let checked = Checked {
-            dir: path.parent().unwrap().to_owned(),
-            diagnostics: vec![Diagnostic::error("msg").at(Span { path, place: None })],
-            measured: None,
-        };
-        let document: Value = serde_json::from_str(&json(&checked)).unwrap();
-        let span = &document["diagnostics"][0]["spans"][0];
-        assert_eq!(span["line_start"], Value::Null);
-        assert_eq!(span["byte_start"], Value::Null);
-        assert_eq!(span["is_primary"], true);
-    }
-
-    #[test]
     fn json_of_a_checked_lint_fixture_has_both_reads_its_note_and_its_help() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/configs/lint-rate-overridden");
-        let checked = crate::Shell::builder()
+        let mut checked = crate::Shell::builder()
             .config_dir(&dir)
             .build()
             .unwrap()
             .check()
             .unwrap();
+        let whole = Span {
+            path: dir.join("shell.slint"),
+            place: None,
+        };
+        checked.diagnostics.push(Diagnostic::error("no file"));
+        checked
+            .diagnostics
+            .push(Diagnostic::error("whole file").at(whole));
         let document: Value = serde_json::from_str(&json(&checked)).unwrap();
         let first = &document["diagnostics"][0];
         assert_eq!(first["code"], "rate-overridden");
@@ -522,5 +446,62 @@ mod tests {
             .map(|child| &child["level"])
             .collect();
         assert_eq!(levels, ["note", "help"]);
+        assert_eq!(document["stats"], Value::Null);
+        assert_eq!(document["version"], 1);
+        let [.., fileless, whole] = document["diagnostics"].as_array().unwrap().as_slice() else {
+            panic!("{document}");
+        };
+        assert_eq!(fileless["code"], Value::Null);
+        assert_eq!(fileless["url"], Value::Null);
+        assert_eq!(fileless["spans"], json!([]));
+        let span = &whole["spans"][0];
+        assert_eq!(span["is_primary"], true);
+        assert_eq!(span["line_start"], Value::Null);
+        assert_eq!(span["byte_start"], Value::Null);
+    }
+
+    mod hostile {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        const PIECES: [&str; 6] = ["a", "ä", "\t", " ", "\n", "\r\n"];
+
+        proptest! {
+            #[test]
+            fn human_returns_for_any_text_and_any_spans(
+                pieces in proptest::collection::vec(0..PIECES.len() + 1, 0..40),
+                spans in proptest::collection::vec((0_usize..60, 0_usize..60, any::<bool>()), 1..5),
+            ) {
+                let text: String = pieces
+                    .iter()
+                    .map(|&piece| PIECES.get(piece).map_or("x".repeat(300), |text| (*text).to_owned()))
+                    .collect();
+                let dir = tempfile::tempdir().unwrap();
+                let first = dir.path().join("shell.slint");
+                let second = dir.path().join("other.slint");
+                std::fs::write(&first, &text).unwrap();
+                std::fs::write(&second, &text).unwrap();
+                let place = |start: usize, end: usize| Place {
+                    start,
+                    end,
+                    line: text.get(..start).map_or(1, |before| before.matches('\n').count() + 1),
+                    column: 1,
+                    end_line: 1,
+                    end_column: 1,
+                };
+                let at = |path: &Path, start: usize, end: usize| Span {
+                    path: path.to_owned(),
+                    place: Some(place(start, end)),
+                };
+                let mut diagnostic = Diagnostic::warning("msg").at(at(&first, 0, 1));
+                for (start, end, other) in spans {
+                    let path = if other { &second } else { &first };
+                    diagnostic = diagnostic.label(at(path, start, end), "label");
+                }
+                let printed = human(&[diagnostic], dir.path(), false);
+                prop_assert!(printed.contains("-->"), "{printed}");
+            }
+        }
     }
 }

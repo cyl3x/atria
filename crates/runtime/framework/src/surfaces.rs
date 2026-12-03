@@ -27,7 +27,7 @@ use atria_ipc::{
     WindowStats,
 };
 
-use atria_core::Diagnostic;
+use atria_core::{Diagnostic, Severity};
 
 use crate::Settings;
 
@@ -1979,35 +1979,36 @@ impl Surfaces {
 
     fn apply_settings(&self, window: &dyn ShellWindow) {
         let problems = window.set_settings(&self.settings, &self.settings_path);
+        let dir = self.settings_path.parent().unwrap_or(Path::new(""));
         // a reload of the config and the settings together checks twice: say it once
         if self.report_settings.replace(false)
-            && let Some(problems) = unreported(
-                &mut self.reported.borrow_mut(),
-                self.settings_path.parent().unwrap_or(Path::new("")),
-                &problems,
-            )
+            && unreported(&mut self.reported.borrow_mut(), dir, &problems)
         {
             for problem in problems {
-                warn!(%problem, "setting ignored");
+                // the file is still used: what doesn't fit is ignored
+                let ignored = Diagnostic {
+                    severity: Severity::Warning,
+                    ..problem
+                };
+                warn!(
+                    problem = %ignored.short(dir),
+                    help = ignored.help.as_deref(),
+                    "setting ignored"
+                );
             }
         }
     }
 }
 
-/// The problems as logged, relative to `dir`, unless their text is what `reported` holds; then
-/// `reported` holds it. Compared as text: an edit that moves bytes but not the line and column
-/// says nothing new.
-fn unreported(
-    reported: &mut Vec<String>,
-    dir: &Path,
-    problems: &[Diagnostic],
-) -> Option<Vec<String>> {
+/// Whether the problems differ from what `reported` holds, which then holds them. Compared as
+/// the one-line text: an edit that moves bytes but not the line and column says nothing new.
+fn unreported(reported: &mut Vec<String>, dir: &Path, problems: &[Diagnostic]) -> bool {
     let text: Vec<String> = problems.iter().map(|problem| problem.short(dir)).collect();
     if *reported == text {
-        return None;
+        return false;
     }
-    reported.clone_from(&text);
-    Some(text)
+    *reported = text;
+    true
 }
 
 impl Drop for Surfaces {
@@ -2310,17 +2311,13 @@ mod tests {
         let mut reported = Vec::new();
         let dir = Path::new("/c");
         let first = [problem(20, "`x` expects a number")];
-        assert!(unreported(&mut reported, dir, &first).is_some());
+        assert!(unreported(&mut reported, dir, &first));
         // a longer value on the line above: same line and column, other bytes
         let moved = [problem(24, "`x` expects a number")];
-        assert!(unreported(&mut reported, dir, &moved).is_none());
+        assert!(!unreported(&mut reported, dir, &moved));
         let other = [problem(24, "`y` expects a number")];
-        assert_eq!(
-            unreported(&mut reported, dir, &other),
-            Some(vec![
-                "settings.toml:2:8: error: `y` expects a number".to_owned()
-            ])
-        );
+        assert!(unreported(&mut reported, dir, &other));
+        assert_eq!(reported, ["settings.toml:2:8: error: `y` expects a number"]);
     }
 
     #[test]

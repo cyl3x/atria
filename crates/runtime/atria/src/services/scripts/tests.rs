@@ -993,6 +993,7 @@ fn declarations_the_runtime_cant_serve_are_problems_at_load() {
         let [problem] = problems.as_slice() else {
             panic!("{global}: {problems:?}");
         };
+        crate::check::assert_worded(problem);
         assert_eq!(problem.message, message, "{global}");
         assert_eq!(problem.help.as_deref(), Some(help), "{global}");
         assert_eq!(problem.primary, None);

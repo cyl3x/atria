@@ -387,9 +387,7 @@ mod tests {
         assert_ne!(timers, Vec::<&Diagnostic>::new());
         for lint in timers {
             let place = lint.primary.as_ref().unwrap().place.unwrap();
-            // the element's span is its qualified name and the space after it
-            let text = source.get(place.start..place.end);
-            assert_eq!(text.map(str::trim_end), Some("Timer"));
+            assert_eq!(source.get(place.start..place.end), Some("Timer"));
         }
     }
 
@@ -402,6 +400,10 @@ mod tests {
                 .filter(|lint| lint.code != Some(rule))
                 .collect();
             assert!(others.is_empty(), "lint-{rule} also shows {others:?}");
+            for lint in &lints {
+                crate::check::assert_worded(lint);
+                assert!(lint.help.is_some(), "{rule}: {}", lint.message);
+            }
         }
     }
 
@@ -427,47 +429,13 @@ mod tests {
         }
     }
 
-    /// The text outside backticks.
-    fn outside_code(text: &str) -> String {
-        text.split('`').step_by(2).collect()
-    }
-
-    #[test]
-    fn every_finding_follows_the_wording_rule() {
-        for rule in RULES.iter().map(|rule| rule.name) {
-            for lint in all_in(&fixtures().join(format!("lint-{rule}"))) {
-                let message = &lint.message;
-                let prose = outside_code(message);
-                assert!(message.chars().count() <= 80, "{rule}: {message}");
-                assert!(
-                    !message.starts_with(char::is_uppercase),
-                    "{rule}: {message}"
-                );
-                assert!(!message.ends_with('.'), "{rule}: {message}");
-                for separator in [": ", "; ", ". "] {
-                    assert!(!prose.contains(separator), "{rule}: {message}");
-                }
-                for banned in ["--", "ATRIA_", "allow("] {
-                    assert!(!message.contains(banned), "{rule}: {message}");
-                }
-                for text in lint
-                    .notes
-                    .iter()
-                    .chain(lint.labels.iter().map(|label| &label.text))
-                {
-                    assert!(!text.ends_with('.'), "{rule}: {text}");
-                }
-                assert!(lint.help.is_some(), "{rule}: {message}");
-            }
-        }
-    }
-
     /// What `atria check` prints for `tests/configs/lint-<rule>`, without colour.
     #[cfg(feature = "cli")]
     fn human_of(rule: &str) -> String {
-        let dir = fixtures().join(format!("lint-{rule}"));
-        let base = dir.canonicalize().unwrap();
-        crate::check::text::human(&all_in(&dir), &base, false)
+        let checked = shell(&fixtures().join(format!("lint-{rule}")))
+            .check()
+            .unwrap();
+        crate::check::text::human(&checked.diagnostics, &checked.dir, false)
     }
 
     #[cfg(feature = "cli")]

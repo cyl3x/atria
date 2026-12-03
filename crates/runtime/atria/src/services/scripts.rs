@@ -19,6 +19,7 @@ pub(crate) mod program;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::pin::{Pin, pin};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -392,7 +393,11 @@ impl Scripts {
             .map(|definition| declare(definition, library))
             .unwrap_or_default();
         for problem in &declared.problems {
-            error!(problem = %problem.message, "config error");
+            error!(
+                problem = %problem.short(Path::new("")),
+                help = problem.help.as_deref(),
+                "config error"
+            );
         }
         let mut old = self.bindings.take();
         let bindings: Vec<Rc<Binding>> = declared

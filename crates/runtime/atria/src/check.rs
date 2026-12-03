@@ -5,11 +5,11 @@
 //! after the compile, what was compiled, and what creating each window kind once cost on the
 //! software renderer.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use atria_core::{Diagnostic, Severity, Span};
-use atria_framework::{Problem, Settings, ShellWindow as _};
+use atria_framework::{Settings, ShellWindow as _};
 use atria_ipc::{Config, Instances, WindowStats};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
@@ -62,7 +62,7 @@ pub struct Measured {
 /// What [`Shell::check`](crate::Shell::check) found.
 #[derive(Debug)]
 pub struct Checked {
-    /// The directory checked: the form of a path printed for a diagnostic is relative to it.
+    /// The directory checked, absolute and without `.` and `..`: a path is printed relative to it.
     pub dir: PathBuf,
     /// What is wrong, then the lints. Only errors fail the check.
     pub diagnostics: Vec<Diagnostic>,
@@ -90,29 +90,12 @@ pub(crate) enum Numbers {
 /// Checks the config in `dir` against `registry`'s services, with its numbers when `numbers`
 /// says so.
 pub(crate) fn run(registry: &Rc<Registry>, dir: &Path, numbers: Numbers) -> Checked {
-    let dir = absolute(dir);
-    let (diagnostics, measured) = problems(registry, &dir, numbers);
+    let (diagnostics, measured) = problems(registry, dir, numbers);
     Checked {
-        dir,
+        dir: dir.to_path_buf(),
         diagnostics,
         measured,
     }
-}
-
-/// `dir` as the compiler names the files under it: absolute, without `.` and `..`.
-fn absolute(dir: &Path) -> PathBuf {
-    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let mut clean = PathBuf::new();
-    for component in dir.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                clean.pop();
-            }
-            other => clean.push(other),
-        }
-    }
-    clean
 }
 
 /// What is wrong with the config in `dir`, and its warnings; only the errors fail
@@ -127,7 +110,7 @@ fn problems(
     let settings = Settings::load(&settings_path);
     match &settings {
         Ok(settings) => found.extend(lock_problem(settings, &settings_path)),
-        Err(problem) => found.push(from_problem(problem)),
+        Err(problem) => found.push(Diagnostic::from(problem)),
     }
     let library = Rc::new(Library::new(registry.definitions()));
     let before_compile = stats::mark();
@@ -257,22 +240,50 @@ fn findings(
     found
 }
 
-fn from_problem(problem: &Problem) -> Diagnostic {
-    Diagnostic::error(problem.message.clone()).at(Span {
-        path: problem.path.clone(),
-        place: problem.position,
-    })
+/// Fails unless `diagnostic` follows the wording rule: a message of one lower-case clause
+/// of at most 80 characters, with no full stop, no separator outside backticks and no check
+/// setting; labels and notes with no full stop. Not for the text of another component.
+#[cfg(test)]
+pub(crate) fn assert_worded(diagnostic: &Diagnostic) {
+    let message = &diagnostic.message;
+    let prose: String = message.split('`').step_by(2).collect();
+    assert!(message.chars().count() <= 80, "{message}");
+    assert!(!message.starts_with(char::is_uppercase), "{message}");
+    assert!(!message.ends_with('.'), "{message}");
+    for separator in [": ", "; ", ". "] {
+        assert!(!prose.contains(separator), "{message}");
+    }
+    for banned in ["--", "ATRIA_", "allow("] {
+        assert!(!message.contains(banned), "{message}");
+    }
+    let labels = diagnostic.labels.iter().map(|label| &label.text);
+    for text in diagnostic.notes.iter().chain(labels) {
+        assert!(!text.ends_with('.'), "{message}: {text}");
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
-    fn the_checked_directory_has_no_dots() {
+    fn a_config_directory_with_dots_is_checked_by_its_clean_path() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("shell.slint"),
+            "export component Card { }\n",
+        )
+        .unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let checked = crate::Shell::builder()
+            .config_dir(dir.path().join("sub/../."))
+            .build()
+            .unwrap()
+            .check()
+            .unwrap();
+        assert_eq!(checked.dir, dir.path());
+        let warning = checked.diagnostics.first().unwrap();
         assert_eq!(
-            absolute(Path::new("/a/b/../c/./d")),
-            PathBuf::from("/a/c/d")
+            warning.short(&checked.dir),
+            format!("shell.slint: warning: {}", warning.message)
         );
     }
 }
