@@ -85,8 +85,6 @@ export component NotificationList inherits LayerWindow {
                     Action { text: "notify"; clicked => { Notifications.notify("From the config", "posted without D-Bus", "dialog-information", NotificationUrgency.normal); } }
                     Action { text: "notify critical"; clicked => { Notifications.notify("Critical from the config", "never expires", "dialog-warning", NotificationUrgency.critical); } }
                 }
-                // a few notifications in a test config: a plain `for` is enough
-                // atria: allow(for-long)
                 for notification in Notifications.banners: Text {
                     accessible-id: "banner-row";
                     text: (notification.leaving ? "[leaving] " : "[showing] ") + notification.summary;

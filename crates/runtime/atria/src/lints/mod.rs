@@ -2,9 +2,9 @@
 //! found in the compiler's object tree of the config (`config::resolved`) against what the
 //! services' definitions declare. They are warnings and never run at the shell's start. A comment
 //! `// atria: allow(<rule>)` on the line of a finding or the line before silences that rule
-//! there. The rules' names are public interface.
+//! there; one that silences nothing is a finding itself. The rules' names are public interface.
 
-use std::{fmt::Write as _, path::Path, rc::Rc};
+use std::{collections::BTreeSet, fmt::Write as _, path::Path, rc::Rc};
 
 use atria_core::definition::{Definition, GlobalDef};
 use atria_core::runtime::Tables;
@@ -15,6 +15,7 @@ use view::{At, Config, File};
 use crate::config;
 use crate::library::Library;
 
+mod allows;
 mod bindings;
 mod cost;
 mod demand;
@@ -141,6 +142,7 @@ pub(crate) const RULES: &[Rule] = &[
     cost::BACKDROP_BLUR_NOT_DRAWN,
     bindings::BOUND_ASSIGNED,
     bindings::LIST_FIELD_UNKNOWN,
+    allows::ALLOW_UNUSED,
     library_elements::SECRET_FIELD_HANDLER_REPLACED,
     library_elements::CLICK_AREA_HANDLER_REPLACED,
 ];
@@ -191,10 +193,26 @@ pub(crate) fn run<'a>(
         };
         (rule.run)(&config, &mut sink);
     }
+    let mut used = Used::new();
     let mut found: Vec<Diagnostic> = found
         .into_iter()
-        .filter_map(|finding| diagnostic(&config.files, finding))
+        .filter_map(|finding| diagnostic(&config.files, finding, &mut used))
         .collect();
+    let mut stale = Vec::new();
+    allows::unused(
+        &config,
+        &used,
+        gpu,
+        &mut Sink {
+            rule: allows::ALLOW_UNUSED.name,
+            found: &mut stale,
+        },
+    );
+    found.extend(
+        stale
+            .into_iter()
+            .filter_map(|finding| diagnostic(&config.files, finding, &mut Used::new())),
+    );
     found.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
     found.dedup_by(|a, b| sort_key(a) == sort_key(b));
     found
@@ -212,16 +230,22 @@ struct Finding {
     help: String,
 }
 
-/// `None` without a place, outside the config's files, or when allowed.
-fn diagnostic(files: &[File], finding: Finding) -> Option<Diagnostic> {
+/// The allow comments that silenced a finding, as (file, line, rule).
+type Used = BTreeSet<(usize, usize, &'static str)>;
+
+/// `None` without a place, outside the config's files, or when allowed; the allows that silence
+/// it go into `used`.
+fn diagnostic(files: &[File], finding: Finding, used: &mut Used) -> Option<Diagnostic> {
     let at = finding.at?;
     let file = files.get(at.file)?;
-    if !file.config
-        || allowed(files, at, finding.rule)
-        || finding
-            .declaration
-            .is_some_and(|declaration| allowed(files, declaration, finding.rule))
-    {
+    if !file.config {
+        return None;
+    }
+    let by_place = allowed(files, at, finding.rule, used);
+    let by_declaration = finding
+        .declaration
+        .is_some_and(|declaration| allowed(files, declaration, finding.rule, used));
+    if by_place || by_declaration {
         return None;
     }
     Some(Diagnostic {
@@ -263,41 +287,44 @@ fn sort_key(lint: &Diagnostic) -> impl Ord + '_ {
     )
 }
 
-/// Whether a comment on the line of `at` or the line before allows `rule`.
-fn allowed(files: &[File], at: At, rule: &str) -> bool {
+/// Whether a comment on the line of `at` or the line before allows `rule`; each that does goes
+/// into `used`.
+fn allowed(files: &[File], at: At, rule: &'static str, used: &mut Used) -> bool {
     let Some(file) = files.get(at.file) else {
         return false;
     };
-    let lines: Vec<&str> = file.text.lines().collect();
-    let this = at
-        .place
-        .line
-        .checked_sub(1)
-        .and_then(|line| lines.get(line));
-    let before = at
-        .place
-        .line
-        .checked_sub(2)
-        .and_then(|line| lines.get(line));
-    [before, this]
-        .into_iter()
-        .flatten()
-        .any(|line| allows(line, rule))
+    let mut allowed = false;
+    for number in [at.place.line.saturating_sub(1), at.place.line] {
+        let allows_it = number
+            .checked_sub(1)
+            .and_then(|index| file.text.lines().nth(index))
+            .and_then(allow_comment)
+            .is_some_and(|comment| comment.names.split(',').any(|name| name.trim() == rule));
+        if allows_it {
+            used.insert((at.file, number, rule));
+            allowed = true;
+        }
+    }
+    allowed
 }
 
-/// Whether `line` holds `// atria: allow(…)` naming `rule`.
-fn allows(line: &str, rule: &str) -> bool {
+/// `// atria: allow(…)` in a line.
+struct AllowComment<'a> {
+    /// The byte after `allow(`.
+    names_at: usize,
+    /// What the parentheses hold.
+    names: &'a str,
+}
+
+fn allow_comment(line: &str) -> Option<AllowComment<'_>> {
     const MARKER: &str = "atria: allow(";
-    let Some((_, after)) = line.split_once("//") else {
-        return false;
-    };
-    let Some((_, after)) = after.split_once(MARKER) else {
-        return false;
-    };
-    let Some((names, _)) = after.split_once(')') else {
-        return false;
-    };
-    names.split(',').any(|name| name.trim() == rule)
+    let comment = line.find("//")? + "//".len();
+    let names_at = comment + line.get(comment..)?.find(MARKER)? + MARKER.len();
+    let rest = line.get(names_at..)?;
+    Some(AllowComment {
+        names_at,
+        names: rest.get(..rest.find(')')?)?,
+    })
 }
 
 #[cfg(test)]
@@ -306,11 +333,14 @@ mod tests {
 
     #[test]
     fn an_allow_comment_names_its_rules() {
-        assert!(allows("    // atria: allow(for-long)", "for-long"));
-        assert!(allows("x: 1; // atria: allow(a, for-long)", "for-long"));
-        assert!(!allows("// atria: allow(for-long)", "activity-missing"));
-        assert!(!allows("// allow(for-long)", "for-long"));
-        assert!(!allows("atria: allow(for-long)", "for-long"));
+        let names = |line| allow_comment(line).map(|comment| comment.names);
+        assert_eq!(names("    // atria: allow(for-long)"), Some("for-long"));
+        assert_eq!(
+            names("x: 1; // atria: allow(a, for-long)"),
+            Some("a, for-long")
+        );
+        assert_eq!(names("// allow(for-long)"), None);
+        assert_eq!(names("atria: allow(for-long)"), None);
     }
 
     use std::path::PathBuf;
@@ -468,7 +498,7 @@ mod tests {
 
     #[test]
     fn every_rule_has_its_own_name() {
-        let names: std::collections::BTreeSet<_> = RULES.iter().map(|rule| rule.name).collect();
+        let names: BTreeSet<_> = RULES.iter().map(|rule| rule.name).collect();
         assert_eq!(names.len(), RULES.len());
     }
 

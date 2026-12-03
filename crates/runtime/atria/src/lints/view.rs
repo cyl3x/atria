@@ -93,6 +93,8 @@ pub(crate) struct Component {
     pub(crate) elements: Range<usize>,
     /// The `component` keyword of its declaration, where an allow covers everything inside.
     pub(crate) declaration: Option<At>,
+    /// The whole declaration, the comments before it included.
+    pub(crate) extent: Option<At>,
     /// The public callbacks its root declares.
     pub(crate) callbacks: Vec<Callback>,
 }
