@@ -98,7 +98,7 @@ title = "Work"
 
 That matters for service values. Most std widgets assign their own property when used: a `Switch` or `CheckBox` toggles `checked`, and a `Slider` sets `value`. Bind `checked: Network.wireless-enabled` and the first click replaces the binding, so the switch stops following the service ([overwritten bindings](https://docs.slint.dev/docs/slint/reference/language/evaluation-and-purity/#overwritten-bindings)). Write the click instead: show the service value, and call the service's action from `clicked`. The service answers with the new value, and the binding shows it. [`ClickArea`](reference/library/ClickArea.md) is a `TouchArea` made for this.
 
-A binding runs when something reads it. A property bound to a query that only a handler reads is first evaluated in that handler, which gets the pending value. Read the property where the window shows it as well, and the query starts when the window shows. The run dialog binds `failed`, which asks `Exec.result`, in its caption (`examples/gnotria/run-dialog.slint`), and the timer that reads it later sees the real result. This is the indirect case of [`query-in-handler`](lints.md#query-in-handler).
+A binding runs when something reads it. A property bound to a query that only a handler reads is first evaluated in that handler, which gets the pending value. Read the property where the window shows it as well, and the query starts when the window shows. The run dialog binds `failed`, which asks `Exec.result`, in its caption (`examples/gnotria/run-dialog.slint`), and the timer that reads it later sees the real result. [`query-in-handler`](lints.md#query-in-handler) reports it.
 
 ## Callbacks, `pure` callbacks and functions
 

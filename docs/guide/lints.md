@@ -98,6 +98,19 @@ property <NetworkTraffic> traffic: Network.traffic("wlan0");
 clicked => { debug(root.traffic.rx-bytes-per-second); }
 ```
 
+A property bound to a query, directly or through other properties, runs when something reads it. When only handlers read it, the first handler gets the pending value, and the lint reports the property. A read in a binding, a condition, through `<=>`, or a `changed` handler on the property keeps it evaluated; a public property is not reported.
+
+```text
+warning[query-in-handler]: `busy` follows a query and only handlers read it
+  --> shell.slint:30:27
+   |
+30 |     property <bool> busy: root.traffic.rx-bytes-per-second > 0;
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a binding runs when something reads it, so the first handler gets the query's pending value
+   = help: show `busy` in the window as well, or handle `changed busy`
+```
+
 Fix: bind the query to a property and read the property in the handler, as above.
 
 ### `action-argument-refused`
