@@ -604,7 +604,15 @@ mod tests {
 
     #[test]
     fn an_assignment_removes_a_binding_that_follows_other_properties() {
-        assert_eq!(found("bound-assigned"), ["bound-assigned 14:13"]);
+        assert_eq!(
+            found("bound-assigned"),
+            [
+                "bound-assigned 15:13",
+                "bound-assigned 51:29",
+                "bound-assigned 52:25",
+                "bound-assigned 53:22"
+            ]
+        );
     }
 
     #[test]

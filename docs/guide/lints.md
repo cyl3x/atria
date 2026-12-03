@@ -399,23 +399,34 @@ Fix: a translucent `background` alone, or `--renderer gpu` ([performance](perfor
 
 ### `bound-assigned`
 
-Assigning a property removes its binding, so it stops following what it depends on. The lint reports an assignment to a property whose binding depends on other properties. A property with a constant start value is fine to assign.
+Assigning a property removes its binding, so it stops following what it depends on. The lint reports an assignment to a property whose binding depends on other properties, and a binding of an `in-out` property that its component assigns itself: a `CheckBox` toggles `checked`, a `Slider` sets `value`, a component of the config writes `root.open = false` ([binding and assignment](slint-for-shells.md#binding-and-assignment)). A property with a constant start value is fine to assign.
 
 ```text
 warning[bound-assigned]: assigning `mirrored` removes its binding
-  --> shell.slint:14:13
+  --> shell.slint:15:13
    |
-10 |     property <int> mirrored: root.source + 1;
+11 |     property <int> mirrored: root.source + 1;
    |                              ---------------- the binding it removes
 ...
-14 |             root.mirrored = 3;
+15 |             root.mirrored = 3;
    |             ^^^^^^^^^^^^^^^^^
    |
    = note: `mirrored` then stops following what the binding depends on
    = help: keep the changing value in a property of its own, or bind with `<=>`
 ```
 
-Fix: keep the changing value in a property of its own, or bind with `<=>`. A binding meant to hold only until the first assignment is fine: silence it. This is the trap of Slint's `Switch` and `Slider` too ([binding and assignment](slint-for-shells.md#binding-and-assignment)).
+```text
+warning[bound-assigned]: `CheckBox` assigns `checked` itself, which removes this binding
+  --> shell.slint:51:29
+   |
+51 |         CheckBox { checked: root.source; }
+   |                             ^^^^^^^^^^^^
+   |
+   = note: `checked` then stops following what the binding depends on
+   = help: bind with `<=>`, or show the value with an `in` property and act in a handler
+```
+
+Fix: keep the changing value in a property of its own, or bind with `<=>`. A binding meant to hold only until the first assignment is fine: silence it. For a component's own assignment, bind with `<=>`, or show the value through an `in` property and act in a handler. An instance whose `enabled` is `false`, and an assignment under an `if` on a property the instance leaves `false` (a `Button` that isn't `checkable`), are not reported.
 
 ### `list-field-unknown`
 

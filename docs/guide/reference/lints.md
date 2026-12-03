@@ -22,7 +22,7 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`rate-overridden`](../lints.md#rate-overridden) | Cost | A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval. |
 | [`transform-not-drawn`](../lints.md#transform-not-drawn) | Cost | `transform-rotation` or `transform-scale` is bound, and the software renderer, the default, does not draw it. |
 | [`backdrop-blur-not-drawn`](../lints.md#backdrop-blur-not-drawn) | Cost | `backdrop-blur` is bound, and the software renderer, the default, does not draw it. |
-| [`bound-assigned`](../lints.md#bound-assigned) | Bindings and lists | An assignment removes the binding of a property that depends on others. |
+| [`bound-assigned`](../lints.md#bound-assigned) | Bindings and lists | An assignment, the config's or a component's to its own property, removes the binding of a property that depends on others. |
 | [`list-field-unknown`](../lints.md#list-field-unknown) | Bindings and lists | A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing. |
 | [`list-pattern-invalid`](../lints.md#list-pattern-invalid) | Bindings and lists | A literal pattern of a `Lists.matches` condition that is not a regular expression matches nothing. |
 | [`allow-unused`](../lints.md#allow-unused) | Bindings and lists | An `allow` comment names no rule, or silences nothing. |

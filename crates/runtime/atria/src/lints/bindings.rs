@@ -7,14 +7,45 @@ use crate::services::lists::compile_pattern;
 pub(crate) const BOUND_ASSIGNED: Rule = Rule {
     name: "bound-assigned",
     group: Group::Bindings,
-    summary: "An assignment removes the binding of a property that depends on others.",
+    summary: "An assignment, the config's or a component's to its own property, removes the binding of a property that depends on others.",
     software_renderer: false,
     run: bound_assigned,
 };
 
-/// An assignment that removes a binding that depends on other properties.
+/// An assignment that removes a binding that depends on other properties: the config's own, or
+/// that of a component to a property its instance binds (a `CheckBox` toggling `checked`). An
+/// instance whose `enabled` is the constant `false` runs no handler, and is skipped.
 fn bound_assigned(config: &Config<'_>, out: &mut Sink<'_>) {
-    for element in &config.elements {
+    for (index, element) in config.elements.iter().enumerate() {
+        let disabled = config
+            .chain(index)
+            .find_map(|each| config.element(each)?.binding("enabled"))
+            .and_then(|code| code.literal.as_ref())
+            .is_some_and(Literal::is_false);
+        for code in element
+            .codes
+            .iter()
+            .filter(|code| code.follows && !disabled)
+        {
+            let Some(component) = config
+                .bases(index)
+                .find(|base| config.assigns_itself(base, index, &code.name))
+            else {
+                continue;
+            };
+            out.warning(
+                code.at,
+                format!(
+                    "`{}` assigns `{}` itself, which removes this binding",
+                    component.name, code.name
+                ),
+            )
+            .note(format!(
+                "`{}` then stops following what the binding depends on",
+                code.name
+            ))
+            .help("bind with `<=>`, or show the value with an `in` property and act in a handler");
+        }
         for code in &element.codes {
             for assign in &code.assigns {
                 let Some(removed) = assign.removes.as_ref().filter(|removed| removed.follows)

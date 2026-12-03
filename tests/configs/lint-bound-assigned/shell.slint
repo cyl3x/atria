@@ -4,6 +4,7 @@
 // declaration covers both assignments to it.
 
 import { LayerWindow } from "@atria/lib.slint";
+import { Button, CheckBox, Slider } from "std-widgets.slint";
 
 export component Assigns inherits LayerWindow {
     in property <int> source;
@@ -28,5 +29,32 @@ export component Assigns inherits LayerWindow {
     }
     TouchArea {
         clicked => { root.held = 2; }
+    }
+}
+
+// a component's own assignment: `CheckBox` toggles `checked`, `Slider` sets `value` through its
+// `<=>` to its base, `Toggle` assigns `on`. A `<=>`, a constant, a disabled box, a `Button` that
+// isn't `checkable` and a `Tap` whose handler the instance replaces are fine
+component Toggle inherits Rectangle {
+    in-out property <bool> on;
+    TouchArea { clicked => { root.on = !root.on; } }
+}
+component Tap inherits TouchArea {
+    in-out property <bool> on;
+    clicked => { root.on = !root.on; }
+}
+export component Widgets inherits LayerWindow {
+    in property <bool> source;
+    in property <float> level;
+    property <bool> own;
+    VerticalLayout {
+        CheckBox { checked: root.source; }
+        Slider { value: root.level; }
+        Toggle { on: root.source; }
+        CheckBox { checked <=> root.own; }
+        CheckBox { checked: true; }
+        CheckBox { enabled: false; checked: root.source; }
+        Button { checked: root.source; }
+        Tap { on: root.source; clicked => { } }
     }
 }
