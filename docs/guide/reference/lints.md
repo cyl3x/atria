@@ -7,6 +7,7 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`activity-missing`](../lints.md#activity-missing) | Demand | A list that is filled only while a window places an element stays empty: no window places it. |
 | [`activity-outside-logic`](../lints.md#activity-outside-logic) | Demand | A server or an agent is placed in a window that is not a `Logic` window and stops when that window hides. |
 | [`query-in-handler`](../lints.md#query-in-handler) | Demand | A query is made in a handler, which runs once and never receives the answer. |
+| [`action-argument-refused`](../lints.md#action-argument-refused) | Demand | An action is called with literal arguments its definition refuses, so the call does nothing. |
 | [`event-unknown`](../lints.md#event-unknown) | Events | A callback is spelled almost like an event of a global but is none of its events, so no service calls it. |
 | [`event-signature`](../lints.md#event-signature) | Events | An event is declared with other argument types than the service passes. |
 | [`shown-while-starts-shown`](../lints.md#shown-while-starts-shown) | Windows | `shown-while` on a window that starts shown does nothing. |

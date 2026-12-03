@@ -34,7 +34,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 
 `atria check` reports an allow that silences nothing, or names no rule, as `allow-unused`.
 
-- [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`
+- [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`, `action-argument-refused`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
 - [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
@@ -99,6 +99,22 @@ clicked => { debug(root.traffic.rx-bytes-per-second); }
 ```
 
 Fix: bind the query to a property and read the property in the handler, as above.
+
+### `action-argument-refused`
+
+An action called with literals that its definition refuses does nothing: the running shell logs it once. A literal can have the argument's type and still be one the action doesn't take, such as a negative id. A call with an argument known only at run time is not checked.
+
+```text
+warning[action-argument-refused]: `Notifications.dismiss` refuses these arguments
+  --> shell.slint:13:27
+   |
+13 |             Notifications.dismiss(-1);
+   |                           ^^^^^^^ `dismiss` takes argument 1 (`notification-id`) as `int`, not…
+   |
+   = help: pass what `Notifications.dismiss` takes; its page in the library reference lists it
+```
+
+Fix: pass a value the action takes, as its page in the library reference lists it.
 
 ## Events
 
