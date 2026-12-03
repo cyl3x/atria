@@ -660,6 +660,39 @@ mod tests {
     }
 
     #[test]
+    fn an_allow_that_names_no_rule_or_silences_nothing_is_flagged() {
+        assert_eq!(
+            found("allow-unused"),
+            [
+                "allow-unused 17:21",
+                "allow-unused 19:15",
+                "allow-unused 27:15"
+            ]
+        );
+        let text = printed("allow-unused");
+        assert!(text.contains("`no-such-rule` names no rule"), "{text}");
+        assert!(
+            text.contains("the allow of `for-long` silences nothing"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_allow_of_a_rule_the_gpu_renderer_skips_is_not_flagged_there() {
+        let dir = fixtures().join("lint-allow-unused");
+        let lints = |gpu| {
+            shell(&dir)
+                .lint_for(gpu)
+                .unwrap()
+                .iter()
+                .filter(|lint| lint.code == Some("allow-unused"))
+                .count()
+        };
+        assert_eq!(lints(false), 3);
+        assert_eq!(lints(true), 2);
+    }
+
+    #[test]
     fn a_for_over_a_long_list_outside_a_list_view_is_hinted() {
         assert_eq!(found("for-long"), ["for-long 10:35"]);
     }
