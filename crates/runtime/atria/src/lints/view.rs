@@ -154,6 +154,15 @@ pub(crate) struct Code {
     pub(crate) uses: Vec<Use>,
     pub(crate) assigns: Vec<Assign>,
     pub(crate) timers: Vec<TimerCall>,
+    /// The properties of the view's elements it reads.
+    pub(crate) refs: Vec<Ref>,
+}
+
+/// A property of one of the view's elements.
+pub(crate) struct Ref {
+    /// An index into `Config::elements`.
+    pub(crate) element: usize,
+    pub(crate) name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,8 +276,10 @@ pub(crate) struct Removed {
 pub(crate) struct Animate {
     pub(crate) property: String,
     pub(crate) at: Option<At>,
-    /// The `animate` statement that names `property`, for `width` and `height`.
+    /// The `animate` statement that names `property`.
     pub(crate) statement: Option<At>,
+    /// The element's own property, not a transition's `animate frame.y` of another element.
+    pub(crate) own: bool,
     pub(crate) endless: bool,
 }
 

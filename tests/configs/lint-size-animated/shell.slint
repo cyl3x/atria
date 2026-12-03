@@ -41,3 +41,29 @@ export component Sized inherits LayerWindow {
         }
     }
 }
+
+// `animate w` with `width: self.w` animates the width as well, as does `width: root.grow` with
+// `animate grow`; outside any layout, or read by `opacity` only, it is quiet
+export component Followed inherits LayerWindow {
+    in property <bool> wide;
+    property <length> grow: root.wide ? 40px : 0px;
+    animate grow { duration: 100ms; }
+    HorizontalLayout {
+        Rectangle {
+            property <length> w: root.wide ? 80px : 20px;
+            animate w { duration: 100ms; }
+            width: self.w;
+        }
+        Rectangle { width: root.grow; }
+        Rectangle {
+            property <float> shade: root.wide ? 1 : 0;
+            animate shade { duration: 100ms; }
+            opacity: self.shade;
+        }
+    }
+    Rectangle {
+        property <length> bar: root.wide ? 80px : 20px;
+        animate bar { duration: 100ms; }
+        width: self.bar;
+    }
+}

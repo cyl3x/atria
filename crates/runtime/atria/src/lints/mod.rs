@@ -610,7 +610,9 @@ mod tests {
             [
                 "size-animated 10:13",
                 "size-animated 20:9",
-                "size-animated 34:13"
+                "size-animated 34:13",
+                "size-animated 50:5",
+                "size-animated 54:13"
             ]
         );
     }

@@ -16,7 +16,7 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`lock-transparent`](../lints.md#lock-transparent) | Windows | A lock window's `background` is not opaque, so the lock shows no desktop. |
 | [`timer-while-hidden`](../lints.md#timer-while-hidden) | Cost | A `Timer` or an endless animation keeps running while its window is hidden. |
 | [`timer-restarted-while-stopped`](../lints.md#timer-restarted-while-stopped) | Cost | `restart()` on a timer that nothing starts does nothing. |
-| [`size-animated`](../lints.md#size-animated) | Cost | `width` or `height` of an element in a layout is animated, so the layout runs again every frame. |
+| [`size-animated`](../lints.md#size-animated) | Cost | `width` or `height` of an element in a layout is animated, directly or through a property it follows, so the layout runs again every frame. |
 | [`for-long`](../lints.md#for-long) | Cost | A plain `for` builds a row for every entry of a list that can grow long, outside a `ListView`. |
 | [`measure-while-hidden`](../lints.md#measure-while-hidden) | Cost | An invisible element kept only to measure it holds its parent at least as large as itself. |
 | [`rate-overridden`](../lints.md#rate-overridden) | Cost | A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval. |

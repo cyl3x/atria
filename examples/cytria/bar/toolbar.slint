@@ -118,6 +118,8 @@ export component Toolbar inherits ThemedWindow {
     }
 
     property <length> grown: root.up ? root.radius : 0;
+    // the disc grows out of the corner, and the caption layout it holds moves with it
+    // atria: allow(size-animated)
     animate grown {
         duration: root.up ? Motion.grow : Motion.fold;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
