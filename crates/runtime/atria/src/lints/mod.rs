@@ -777,7 +777,13 @@ mod tests {
             text.contains("the pattern `(foot` doesn't compile"),
             "{text}"
         );
-        assert!(text.contains("matches nothing"), "{text}");
+        let lints = all_in(&fixtures().join("lint-list-pattern-invalid"));
+        let lint = lints
+            .iter()
+            .find(|lint| lint.code == Some("list-pattern-invalid"))
+            .unwrap();
+        assert_eq!(lint.notes, ["found open group without closing ')'"]);
+        assert_eq!(lint.labels.len(), 1);
     }
 
     #[test]
