@@ -30,7 +30,7 @@ use atria_core::runtime::Tables;
 
 use super::view::{
     Animate, Arg, Assign, At, Base, Callback, Code, CodeKind, Component as ViewComponent, Config,
-    Element, File, Literal, Pattern, Reached, Removed, Repeat, Row, Showing, Timer, TimerCall,
+    Element, File, Literal, Pattern, Reached, Ref, Removed, Repeat, Row, Showing, Timer, TimerCall,
     TimerKind, TimerState, Use, UseKind, Window, WindowKind,
 };
 use crate::config::{self, Resolved};
@@ -443,22 +443,19 @@ impl Builder {
             if let Some(binding) = binding
                 && let Some(PropertyAnimation::Static(animation)) = &binding.animation
             {
-                let statement = matches!(name, "width" | "height")
-                    .then(|| {
-                        let statements = handle
-                            .borrow()
-                            .debug
-                            .iter()
-                            .flat_map(|debug| debug.node.PropertyAnimation())
-                            .collect();
-                        animate_statement(statements, name)
-                    })
-                    .flatten()
+                let statements = handle
+                    .borrow()
+                    .debug
+                    .iter()
+                    .flat_map(|debug| debug.node.PropertyAnimation())
+                    .collect();
+                let statement = animate_statement(statements, name)
                     .and_then(|statement| self.places.at(&statement));
                 animations.push(Animate {
                     property: name.to_owned(),
                     at,
                     statement,
+                    own: true,
                     endless: animation_is_endless(animation),
                 });
             }
@@ -474,14 +471,14 @@ impl Builder {
         for transition in &handle.borrow().transitions {
             for (target, location, animation) in &transition.property_animations {
                 let name = target.name();
-                let statement = matches!(name.as_str(), "width" | "height")
-                    .then(|| animate_statement(transition.node.PropertyAnimation().collect(), name))
-                    .flatten()
-                    .and_then(|statement| self.places.at(&statement));
+                let statement =
+                    animate_statement(transition.node.PropertyAnimation().collect(), name)
+                        .and_then(|statement| self.places.at(&statement));
                 animations.push(Animate {
                     property: name.to_string(),
                     at: self.places.at(location),
                     statement,
+                    own: Rc::ptr_eq(&target.element(), handle),
                     endless: animation_is_endless(animation),
                 });
             }
@@ -502,7 +499,16 @@ impl Builder {
         let mut uses = Vec::new();
         let mut assigns = Vec::new();
         let mut timers = Vec::new();
+        let mut refs = Vec::new();
         expression.visit_recursive(&mut |inner| {
+            if let Expression::PropertyReference(target) = inner
+                && let Some(&element) = self.indexes.get(&Rc::as_ptr(&target.element()).addr())
+            {
+                refs.push(Ref {
+                    element,
+                    name: target.name().to_string(),
+                });
+            }
             if let Some(target) = reference(inner)
                 && let Some(global) = library_global(target)
             {
@@ -526,6 +532,7 @@ impl Builder {
             uses,
             assigns,
             timers,
+            refs,
         }
     }
 

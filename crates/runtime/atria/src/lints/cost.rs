@@ -113,28 +113,26 @@ fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
 pub(crate) const SIZE_ANIMATED: Rule = Rule {
     name: "size-animated",
     group: Group::Cost,
-    summary: "`width` or `height` of an element in a layout is animated, so the layout runs again every frame.",
+    summary: "`width` or `height` of an element in a layout is animated, directly or through a property it follows, so the layout runs again every frame.",
     software_renderer: false,
     run: size_animated,
 };
 
 /// `animate width` and `animate height` run the layout every frame, of an element in a layout or
-/// one that holds a layout; a plain rectangle outside any layout has none to run. The finding
-/// sits at the `animate` statement, where the author made the choice and an allow comment goes.
+/// one that holds a layout; a plain rectangle outside any layout has none to run. So does a
+/// `width` or `height` bound to a property of its own `animate` (one hop). The finding sits at the
+/// `animate` statement, where the author made the choice and an allow comment goes.
 fn size_animated(config: &Config<'_>, out: &mut Sink<'_>) {
     for component in &config.components {
         for index in component.elements.clone() {
             let Some(element) = config.element(index) else {
                 continue;
             };
-            let mut sizes = element
-                .animations
-                .iter()
-                .filter(|animate| matches!(animate.property.as_str(), "width" | "height"))
-                .peekable();
-            if sizes.peek().is_none() || !config.reaches_layout(index) {
+            if !config.reaches_layout(index) {
                 continue;
             }
+            let sizes = (element.animations.iter())
+                .filter(|animate| matches!(animate.property.as_str(), "width" | "height"));
             for animate in sizes {
                 out.warning(
                     animate.statement.or(animate.at),
@@ -145,6 +143,28 @@ fn size_animated(config: &Config<'_>, out: &mut Sink<'_>) {
                 )
                 .help("animate `x`, `y`, `opacity` or a scale instead")
                 .declared(component.declaration);
+            }
+            for size in ["width", "height"] {
+                let Some(binding) = element.binding(size) else {
+                    continue;
+                };
+                for read in &binding.refs {
+                    let animated = (config.element(read.element).into_iter())
+                        .flat_map(|target| &target.animations)
+                        .filter(|animate| animate.own && animate.property == read.name);
+                    for animate in animated {
+                        out.warning(
+                            animate.statement.or(animate.at),
+                            format!(
+                                "animating `{}` runs the layout again every frame",
+                                animate.property
+                            ),
+                        )
+                        .help("animate `x`, `y`, `opacity` or a scale instead")
+                        .label(binding.at, format!("`{size}` follows it"))
+                        .declared(component.declaration);
+                    }
+                }
             }
         }
     }
