@@ -35,17 +35,31 @@ impl fmt::Display for Problem {
     }
 }
 
-/// The place of the bytes `span` in `text`, columns in characters; a start past the end or inside
-/// a character counts as the end of the text.
+/// The place of the bytes `span` in `text`; a start past the end or inside a character counts as
+/// the end of the text.
 pub(crate) fn place_at(text: &str, span: Range<usize>) -> Place {
-    let before = text.get(..span.start).unwrap_or(text);
-    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let (start, line, column) = position(text, span.start);
+    let (end, end_line, end_column) = position(text, span.end.max(start));
     Place {
-        start: before.len(),
-        end: span.end.min(text.len()).max(before.len()),
-        line: before.matches('\n').count() + 1,
-        column: before.get(line_start..).unwrap_or_default().chars().count() + 1,
+        start,
+        end,
+        line,
+        column,
+        end_line,
+        end_column,
     }
+}
+
+/// The offset, line and column of the byte `offset`; one past the end or inside a character
+/// counts as the end of the text.
+fn position(text: &str, offset: usize) -> (usize, usize, usize) {
+    let before = text.get(..offset).unwrap_or(text);
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    (
+        before.len(),
+        before.matches('\n').count() + 1,
+        before.get(line_start..).unwrap_or_default().chars().count() + 1,
+    )
 }
 
 #[cfg(test)]
@@ -61,6 +75,8 @@ mod tests {
                 column: 14,
                 start: 20,
                 end: 27,
+                end_line: 3,
+                end_column: 21,
             }),
             message: "`accent` expects a colour".to_owned(),
         };
@@ -92,7 +108,9 @@ mod tests {
                 line: 1,
                 column: 1,
                 start: 0,
-                end: 1
+                end: 1,
+                end_line: 1,
+                end_column: 2
             }
         );
         assert_eq!(
@@ -101,7 +119,9 @@ mod tests {
                 line: 1,
                 column: 5,
                 start: 4,
-                end: 5
+                end: 5,
+                end_line: 1,
+                end_column: 6
             }
         );
         // "ä" is two bytes but one column
@@ -111,7 +131,9 @@ mod tests {
                 line: 2,
                 column: 4,
                 start: 10,
-                end: 11
+                end: 11,
+                end_line: 2,
+                end_column: 5
             }
         );
         assert_eq!(
@@ -120,7 +142,9 @@ mod tests {
                 line: 3,
                 column: 1,
                 start: 14,
-                end: 14
+                end: 14,
+                end_line: 3,
+                end_column: 1
             }
         );
     }

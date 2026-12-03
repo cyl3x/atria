@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use atria_core::{Diagnostic, Place, Severity, Span};
 use atria_framework::RUNTIME_KEY;
 use atria_ipc::CompiledSize;
-use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, Spanned};
+use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, SourceFile, Spanned};
 use i_slint_compiler::parser::{self, SyntaxKind, syntax_nodes};
 use i_slint_compiler::project_file::{Overrides, ProjectFileData, SlintEdition};
 use i_slint_compiler::source_path::SourcePath;
@@ -47,45 +47,43 @@ pub(crate) struct Compiled {
     pub(crate) size: CompiledSize,
 }
 
-/// An error without a place.
-pub(crate) fn error(message: String) -> Diagnostic {
-    Diagnostic {
-        severity: Severity::Error,
-        code: None,
-        message,
-        primary: None,
-        help: None,
+/// Where the bytes `start..end` of `file` are. Columns count characters, found from the start of
+/// their line only: the view makes a place for every binding.
+pub(crate) fn place_in(file: &SourceFile, start: usize, end: usize) -> Place {
+    let (line, column) = char_position(file, start);
+    let (end_line, end_column) = char_position(file, end);
+    Place {
+        start,
+        end,
+        line,
+        column,
+        end_line,
+        end_column,
     }
 }
 
-/// A warning without a place.
-pub(crate) fn warning(message: String) -> Diagnostic {
-    Diagnostic {
-        severity: Severity::Warning,
-        ..error(message)
-    }
+fn char_position(file: &SourceFile, offset: usize) -> (usize, usize) {
+    let (line, byte_column) = file.line_column(offset, ByteFormat::Utf8);
+    let line_start = offset.saturating_sub(byte_column.saturating_sub(1));
+    let characters = file
+        .source()
+        .and_then(|source| source.get(line_start..offset))
+        .map(|before| before.chars().count() + 1);
+    (line, characters.unwrap_or(byte_column))
 }
 
-/// Where `at` is in its file; `None` for a source without one. Columns count bytes.
+/// Where `at` is in its file; `None` for a source without one and for an invalid span.
 pub(crate) fn place(at: &impl Spanned) -> Option<Place> {
     let file = at.source_file()?;
     let span = at.span();
-    // TODO(check C4): an invalid span has no place; it prints as `:0:0:` today
     if !span.is_valid() {
-        return Some(Place {
-            start: 0,
-            end: 0,
-            line: 0,
-            column: 0,
-        });
+        return None;
     }
-    let (line, column) = file.line_column(span.offset, ByteFormat::Utf8);
-    Some(Place {
-        start: span.offset,
-        end: span.offset.saturating_add(span.length),
-        line,
-        column,
-    })
+    Some(place_in(
+        file,
+        span.offset,
+        span.offset.saturating_add(span.length),
+    ))
 }
 
 // TODO(check C4): a warning on the generated root points at `__atria_root.slint:1:1`
@@ -98,6 +96,8 @@ fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
             Severity::Warning
         },
         code: None,
+        labels: Vec::new(),
+        notes: Vec::new(),
         primary: diagnostic.source_file().map(|path| Span {
             path: path.to_owned(),
             place: place(diagnostic),
@@ -162,9 +162,11 @@ pub(crate) fn compile_exports(
                     end: 0,
                     line: 0,
                     column: 0,
+                    end_line: 0,
+                    end_column: 0,
                 }),
             }),
-            ..error("no such file: a config's entry point is shell.slint".into())
+            ..Diagnostic::error("no such file: a config's entry point is shell.slint")
         }]);
     }
     let imports = library_imports(dir, library);
@@ -209,9 +211,10 @@ pub(crate) fn compile_source(
     source: &str,
     library: &Rc<Library>,
 ) -> Result<Compiled, Vec<Diagnostic>> {
-    let directory = tempfile::tempdir().map_err(|source| vec![error(source.to_string())])?;
+    let directory =
+        tempfile::tempdir().map_err(|source| vec![Diagnostic::error(source.to_string())])?;
     let entry = directory.path().join(ENTRY);
-    std::fs::write(&entry, source).map_err(|source| vec![error(source.to_string())])?;
+    std::fs::write(&entry, source).map_err(|source| vec![Diagnostic::error(source.to_string())])?;
     compile(directory.path(), library)
 }
 
@@ -422,7 +425,7 @@ fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
             .global_properties_and_callbacks("Settings")
             .is_some_and(|mut properties| properties.any(|(name, _)| name == RUNTIME_KEY))
     {
-        return Err(vec![error(format!(
+        return Err(vec![Diagnostic::error(format!(
             "`Settings` has a property `{RUNTIME_KEY}`, which is reserved: settings.toml's `[{RUNTIME_KEY}]` table is the runtime's"
         ))]);
     }
@@ -728,7 +731,6 @@ fn slint_files(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check::located;
 
     #[test]
     fn a_library_import_is_read_with_slints_parser() {
@@ -766,7 +768,10 @@ mod tests {
         let errors = compile(directory.path(), &Rc::new(Library::new([])))
             .err()
             .unwrap();
-        assert!(located(&errors[0]).contains("shell.slint"), "{errors:?}");
+        assert!(
+            errors[0].short(Path::new("")).contains("shell.slint"),
+            "{errors:?}"
+        );
     }
 
     fn library() -> Rc<Library> {
@@ -910,7 +915,7 @@ mod tests {
         .err()
         .unwrap();
         let error = &errors[0];
-        assert!(located(error).contains(":3:5: "), "{error:?}");
+        assert!(error.short(Path::new("")).contains(":3:5: "), "{error:?}");
     }
 
     #[test]
@@ -1171,15 +1176,33 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_span_is_the_start_of_the_file() {
+    fn columns_count_characters_and_the_span_is_the_token() {
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                      export component Panel inherits LayerWindow { // ä ö\n\
+                      colour: red; }\n";
+        let errors = compile_source(source, &library()).err().unwrap();
+        let place = errors[0].primary.as_ref().unwrap().place.unwrap();
+        assert_eq!(source.get(place.start..place.end), Some("colour"));
+        assert_eq!((place.line, place.column), (3, 1));
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                      export component Panel inherits LayerWindow { /* ä */ colour: red; }\n";
+        let errors = compile_source(source, &library()).err().unwrap();
+        let place = errors[0].primary.as_ref().unwrap().place.unwrap();
+        assert_eq!(source.get(place.start..place.end), Some("colour"));
+        // the head is 46 characters; "/* ä */ " is eight characters and nine bytes
+        assert_eq!(place.column, 55);
+        assert_eq!((place.end_line, place.end_column), (2, place.column + 6));
+    }
+
+    #[test]
+    fn an_invalid_span_has_no_place() {
         use i_slint_compiler::diagnostics::{SourceFileInner, SourceLocation};
         let file = std::sync::Arc::new(SourceFileInner::default());
         let at = SourceLocation {
             source_file: Some(file),
             span: i_slint_compiler::diagnostics::Span::default(),
         };
-        let place = place(&at).unwrap();
-        assert_eq!((place.start, place.end, place.line), (0, 0, 0));
+        assert_eq!(place(&at), None);
     }
 
     #[test]
@@ -1198,7 +1221,7 @@ mod tests {
         let [conflict] = compiled.warnings.as_slice() else {
             panic!("{:?}", compiled.warnings);
         };
-        let text = located(conflict);
+        let text = conflict.short(Path::new(""));
         assert!(
             text.contains("bar.slint:") && text.contains("other.slint:1"),
             "{text}"

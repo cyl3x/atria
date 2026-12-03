@@ -13,7 +13,7 @@ use std::{
 
 use i_slint_compiler::{
     builtin_functions::BuiltinFunction,
-    diagnostics::{ByteFormat, SourceFile, SourceLocation, Spanned},
+    diagnostics::{SourceFile, SourceLocation, Spanned},
     element_type::{ElementType, PropertyLookupMode},
     expression_tree::{BindingExpression, Callable, Expression},
     expression_types::Unit,
@@ -25,7 +25,6 @@ use i_slint_compiler::{
     source_path::SourcePath,
 };
 
-use atria_core::Place;
 use atria_core::definition::GlobalDef;
 use atria_core::runtime::Tables;
 
@@ -69,15 +68,9 @@ impl Places {
 
     /// A place of no extent, at byte `offset` of `file`.
     fn at_offset(&mut self, file: &SourceFile, offset: usize) -> Option<At> {
-        let (line, column) = file.line_column(offset, ByteFormat::Utf8);
         Some(At {
             file: self.file(file)?,
-            place: Place {
-                start: offset,
-                end: offset,
-                line,
-                column,
-            },
+            place: config::place_in(file, offset, offset),
         })
     }
 

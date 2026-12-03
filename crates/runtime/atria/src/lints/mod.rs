@@ -215,6 +215,8 @@ fn diagnostic(files: &[File], finding: Finding) -> Option<Diagnostic> {
             path: file.path.clone(),
             place: Some(at.place),
         }),
+        labels: Vec::new(),
+        notes: Vec::new(),
         help: Some(finding.help),
     })
 }

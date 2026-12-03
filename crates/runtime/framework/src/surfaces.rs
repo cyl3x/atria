@@ -2307,6 +2307,8 @@ mod tests {
                 end: start + 5,
                 line: 2,
                 column: 8,
+                end_line: 2,
+                end_column: 13,
             })
         };
         let mut reported = Vec::new();

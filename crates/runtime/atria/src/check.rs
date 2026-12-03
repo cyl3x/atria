@@ -130,7 +130,7 @@ fn problems(
     config.add_compile_heap(&before_compile, &after_trim);
     found.extend(findings(registry, dir, &library, &compiled));
     if let Err(source) = install_headless() {
-        found.push(config::error(format!("setting up the check: {source}")));
+        found.push(Diagnostic::error(format!("setting up the check: {source}")));
         return (found, None);
     }
     let services = Services::inert(Rc::clone(registry), Commands::new().0);
@@ -153,7 +153,7 @@ fn problems(
         let window = match kind.build() {
             Ok(window) => window,
             Err(source) => {
-                found.push(config::error(format!(
+                found.push(Diagnostic::error(format!(
                     "window {}: {source}",
                     atria_framework::WindowKind::name(&kind)
                 )));
@@ -225,7 +225,7 @@ fn script_problems(registry: &Registry, first: Option<&ComponentDefinition>) -> 
     crate::services::scripts::declare(first, &library)
         .problems
         .into_iter()
-        .map(config::error)
+        .map(Diagnostic::error)
         .collect()
 }
 
@@ -243,13 +243,10 @@ fn findings(
 }
 
 fn from_problem(problem: &Problem) -> Diagnostic {
-    Diagnostic {
-        primary: Some(Span {
-            path: problem.path.clone(),
-            place: problem.position,
-        }),
-        ..config::error(problem.message.clone())
-    }
+    Diagnostic::error(problem.message.clone()).at(Span {
+        path: problem.path.clone(),
+        place: problem.position,
+    })
 }
 
 /// `path:line:column: `, `path: ` or nothing, by what the diagnostic knows of its place.
@@ -303,6 +300,8 @@ mod tests {
             code: None,
             message: "msg".into(),
             primary,
+            labels: Vec::new(),
+            notes: Vec::new(),
             help: None,
         }
     }
@@ -319,6 +318,8 @@ mod tests {
         end: 9,
         line: 2,
         column: 5,
+        end_line: 2,
+        end_column: 10,
     };
 
     #[test]
