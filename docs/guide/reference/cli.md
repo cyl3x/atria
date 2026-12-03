@@ -40,7 +40,7 @@ Commands:
   msg          Send a command to the shell running on $WAYLAND_DISPLAY
   check        Check a config without running it: it compiles, its settings fit, it has a window
   report       Print the facts for a bug report as Markdown: versions, session, config check, the running shell's state and recent warnings. Review it before sharing
-  docs         Write the generated reference pages (the `@atria` library, the command line) as Markdown, or the library's `.slint` files for an editor
+  docs         Write the generated reference pages (the `@atria` library, the command line, the lints) as Markdown, or the library's `.slint` files for an editor
   completions  Print a completion script for a shell (static: subcommands and options, not handler names)
   help         Print this message or the help of the given subcommand(s)
 
@@ -481,7 +481,7 @@ Options:
 ### `atria docs`
 
 ```text
-Write the generated reference pages (the `@atria` library, the command line) as Markdown, or the library's `.slint` files for an editor
+Write the generated reference pages (the `@atria` library, the command line, the lints) as Markdown, or the library's `.slint` files for an editor
 
 Usage: atria docs [OPTIONS]
 

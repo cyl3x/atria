@@ -264,7 +264,7 @@ enum Action {
         #[command(flatten)]
         renderer: RendererOption,
     },
-    /// Write the generated reference pages (the `@atria` library, the command line) as Markdown,
+    /// Write the generated reference pages (the `@atria` library, the command line, the lints) as Markdown,
     /// or the library's `.slint` files for an editor
     Docs {
         /// The directory to write the pages into, created when missing

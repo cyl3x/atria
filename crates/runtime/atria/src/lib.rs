@@ -45,3 +45,8 @@ pub use check::{Checked, Measured};
 pub use helper::run_helper;
 pub use reference::Page;
 pub use shell::{Error, Shell, ShellBuilder};
+
+/// The page of `atria check`'s lints, for `atria docs`.
+pub fn lint_reference() -> Page {
+    lints::reference_page()
+}
