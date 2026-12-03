@@ -766,6 +766,19 @@ mod tests {
     }
 
     #[test]
+    fn literals_an_action_refuses_are_flagged() {
+        assert_eq!(
+            found("action-argument-refused"),
+            ["action-argument-refused 13:31"]
+        );
+        let text = printed("action-argument-refused");
+        assert!(
+            text.contains("`Notifications.dismiss` refuses these arguments"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_reveal_edge_on_a_window_with_no_edge_is_flagged() {
         assert_eq!(
             found("reveal-edge-without-edge"),

@@ -1,0 +1,19 @@
+// The lint `action-argument-refused`: literals the action's definition refuses, here a negative
+// id, do nothing at run time. Accepted literals, an argument known only at run time and the
+// silenced call are fine.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Notifications } from "@atria/notifications.slint";
+
+export component Dismiss inherits LayerWindow {
+    in property <int> chosen;
+    TouchArea {
+        clicked => {
+            Notifications.dismiss(3);
+            Notifications.dismiss(-1);
+            Notifications.dismiss(root.chosen);
+            // atria: allow(action-argument-refused)
+            Notifications.dismiss(2.5);
+        }
+    }
+}
