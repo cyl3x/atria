@@ -40,6 +40,8 @@ component WorkspaceDots inherits HorizontalLayout {
             border-radius: Theme.pill;
             background: Theme.bar-text;
             opacity: parent.shown || Compositor.workspaces[index].urgent ? 1 : 0.5;
+            // the shown dot stretches, and its neighbours move over
+            // atria: allow(size-animated)
             animate width, height, opacity { duration: Theme.dots / 2; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
         }
         TouchArea {
