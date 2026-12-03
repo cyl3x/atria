@@ -32,11 +32,13 @@ Several names go in one comma-separated list, `allow(for-long, size-animated)`. 
 
 An allow also works on a declaration that holds the findings: on a property for `bound-assigned`, where it covers every assignment to it, and on a component for `size-animated`, where it covers every animated size inside it.
 
+`atria check` reports an allow that silences nothing, or names no rule, as `allow-unused`.
+
 - [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
 - [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
-- [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`
+- [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`, `allow-unused`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 
 ## Demand
@@ -387,6 +389,32 @@ warning[list-field-unknown]: `di` is not a field of `NetworkDevice`
 ```
 
 Fix: spell the field as the row's reference page does ([lists](lists.md)).
+
+### `allow-unused`
+
+An `allow` comment that names no rule is a typo or a removed rule; one that silences nothing is stale. A rule that did not run cannot be judged: `atria check --renderer gpu` skips the rules about what the software renderer leaves out, and a comment in code no window reaches is not read.
+
+```text
+warning[allow-unused]: `no-such-rule` names no rule
+  --> shell.slint:17:21
+   |
+17 |     // atria: allow(no-such-rule)
+   |                     ^^^^^^^^^^^^ unknown rule
+   |
+   = help: remove it, or spell a rule from the lints page of `atria docs`
+```
+
+```text
+warning[allow-unused]: the allow of `for-long` silences nothing
+  --> shell.slint:19:15
+   |
+19 |     // atria: allow(for-long)
+   |               ^^^^^^^^^^^^^^^
+   |
+   = help: remove it
+```
+
+Fix: remove the comment, or spell the rule as the [lints reference](reference/lints.md) does. `allow(allow-unused)` on the line or the line before silences the finding like any other.
 
 ## Library elements
 
