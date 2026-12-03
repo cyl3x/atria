@@ -24,8 +24,8 @@ pub(crate) struct Config<'d> {
     pub(crate) timers: Vec<Timer>,
     /// The activities some window places.
     pub(crate) placed: BTreeSet<&'static str>,
-    /// The watched or rate-driven properties a `Logic` window reads, which stay followed while
-    /// every other window is hidden.
+    /// The watched or rate-driven properties a `Logic` window reads or keeps read through a
+    /// function call, which stay followed while every other window is hidden.
     pub(crate) followed: Vec<(&'d str, PropertyId)>,
 }
 
@@ -461,6 +461,23 @@ impl<'d> Config<'d> {
         Some((global, id))
     }
 
+    /// The properties a call of `used` keeps read, as its definition declares.
+    fn function_reads(&self, used: &Use) -> impl Iterator<Item = (&'d GlobalDef, PropertyId)> {
+        let global = self.global(&used.global);
+        let function = global.and_then(|global| {
+            global
+                .functions
+                .iter()
+                .find(|function| function.name == used.name)
+        });
+        global.into_iter().flat_map(move |global| {
+            function
+                .into_iter()
+                .flat_map(|function| function.reads)
+                .map(move |&id| (global, id))
+        })
+    }
+
     /// Fills `Window::kind`, `placed` and `followed` from the rest.
     pub(crate) fn index(&mut self) {
         let kinds: Vec<WindowKind> = self
@@ -497,7 +514,12 @@ impl<'d> Config<'d> {
             .flat_map(|reached| self.elements_of(reached.component))
             .flat_map(|element| &element.codes)
             .flat_map(|code| &code.uses)
-            .filter_map(|used| self.read_of(used).map(|(global, id)| (global.name, id)))
+            .flat_map(|used| {
+                self.read_of(used)
+                    .into_iter()
+                    .chain(self.function_reads(used))
+            })
+            .map(|(global, id)| (global.name, id))
             .collect();
     }
 }

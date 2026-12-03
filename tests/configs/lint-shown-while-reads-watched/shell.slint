@@ -1,9 +1,11 @@
 // The lint `shown-while-reads-watched`: a hidden window's `shown-while` doesn't count as a read, so
 // `Bluetooth.discovering` is not kept current for `Unfollowed`, and its condition cannot change. `Followed`
-// reads `Bluetooth.devices`, which `Keeper`, a `Logic` window, reads too.
+// reads `Bluetooth.devices`, which `Keeper`, a `Logic` window, reads too. `Mapped` reads
+// `Compositor.windows`, which `Mapper` keeps current by calling `Compositor.windows-of`.
 
 import { LayerWindow, Logic } from "@atria/lib.slint";
 import { Bluetooth } from "@atria/bluetooth.slint";
+import { Compositor } from "@atria/compositor.slint";
 
 export component Keeper inherits Logic {
     Text { text: Bluetooth.devices.length; }
@@ -17,4 +19,13 @@ export component Followed inherits LayerWindow {
 export component Unfollowed inherits LayerWindow {
     starts-hidden: true;
     shown-while: Bluetooth.discovering;
+}
+
+export component Mapper inherits Logic {
+    Text { text: Compositor.windows-of("1").length; }
+}
+
+export component Mapped inherits LayerWindow {
+    starts-hidden: true;
+    shown-while: Compositor.windows.length > 0;
 }

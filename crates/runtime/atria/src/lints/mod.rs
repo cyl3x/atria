@@ -850,7 +850,7 @@ mod tests {
     fn a_shown_while_that_reads_a_watched_property_no_logic_window_reads_is_flagged() {
         assert_eq!(
             found("shown-while-reads-watched"),
-            ["shown-while-reads-watched 19:18"]
+            ["shown-while-reads-watched 21:18"]
         );
     }
 

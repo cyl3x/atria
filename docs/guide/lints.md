@@ -178,9 +178,9 @@ A hidden window does not count, so its `shown-while` is not a read: a property t
 
 ```text
 warning[shown-while-reads-watched]: `shown-while` of window `Unfollowed` cannot change
-  --> shell.slint:19:18
+  --> shell.slint:21:18
    |
-19 |     shown-while: Bluetooth.discovering;
+21 |     shown-while: Bluetooth.discovering;
    |                  ^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: no counting window keeps `Bluetooth.discovering` current while `Unfollowed` is hidden
