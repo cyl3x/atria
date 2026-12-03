@@ -21,7 +21,7 @@ use i_slint_compiler::{
     namedreference::NamedReference,
     native_class::PropertyVisibility,
     object_tree::{Component, ElementRc, PropertyAnimation},
-    parser::{SyntaxKind, syntax_nodes},
+    parser::{SyntaxKind, SyntaxNode, syntax_nodes},
     source_path::SourcePath,
 };
 
@@ -95,24 +95,44 @@ impl Places {
         Some(index)
     }
 
-    /// The `component` keyword of the declaration the component's root is written in: a comment
-    /// there silences a rule for everything inside the component.
-    fn declaration(&mut self, root: &ElementRc) -> Option<At> {
+    /// The `component` declaration the component's root is written in.
+    fn node(root: &ElementRc) -> Option<SyntaxNode> {
         let borrowed = root.borrow();
         let debug = borrowed.debug.first()?;
         let mut node = Some((*debug.node).clone());
         while let Some(each) = node {
             if each.kind() == SyntaxKind::Component {
-                // the keyword's line: the node's own start may include the comments before it
-                let start = each.child_token(SyntaxKind::Identifier).map_or_else(
-                    || each.text_range().start(),
-                    |keyword| keyword.text_range().start(),
-                );
-                return self.at_offset(&each.source_file, usize::from(start));
+                return Some(each);
             }
             node = each.parent();
         }
         None
+    }
+
+    /// The `component` keyword of the declaration: a comment there silences a rule for everything
+    /// inside the component.
+    fn declaration(&mut self, root: &ElementRc) -> Option<At> {
+        let node = Self::node(root)?;
+        // the keyword's line: the node's own start may include the comments before it
+        let start = node.child_token(SyntaxKind::Identifier).map_or_else(
+            || node.text_range().start(),
+            |keyword| keyword.text_range().start(),
+        );
+        self.at_offset(&node.source_file, usize::from(start))
+    }
+
+    /// The whole declaration, comments before it included.
+    fn extent(&mut self, root: &ElementRc) -> Option<At> {
+        let node = Self::node(root)?;
+        let range = node.text_range();
+        Some(At {
+            file: self.file(&node.source_file)?,
+            place: config::place_in(
+                &node.source_file,
+                usize::from(range.start()),
+                usize::from(range.end()),
+            ),
+        })
     }
 }
 
@@ -155,12 +175,13 @@ pub(super) fn view<'d>(
     let mut view_components = Vec::new();
     for (component, range) in components.iter().zip(ranges) {
         let library = is_library(component);
-        let (callbacks, declaration) = if library {
-            (Vec::new(), None)
+        let (callbacks, declaration, extent) = if library {
+            (Vec::new(), None, None)
         } else {
             (
                 builder.callbacks(component),
                 builder.places.declaration(&component.root_element),
+                builder.places.extent(&component.root_element),
             )
         };
         view_components.push(ViewComponent {
@@ -168,6 +189,7 @@ pub(super) fn view<'d>(
             library,
             elements: range,
             declaration,
+            extent,
             callbacks,
         });
     }

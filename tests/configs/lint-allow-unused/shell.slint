@@ -1,0 +1,32 @@
+// The lint `allow-unused`: an allow comment that names no rule, or silences nothing. `held` is
+// assigned under an allow that silences a real finding, the allow of `transform-not-drawn` sits
+// on an element that turns nothing (reported only when the software renderer draws), `Spare` is
+// no window's and its allows are not read, and the allow of `allow-unused` silences the one
+// below it.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+component Spare inherits Rectangle {
+    // atria: allow(for-long)
+    Rectangle { }
+}
+
+export component Allows inherits LayerWindow {
+    in property <int> source;
+    property <int> held: root.source;
+    // atria: allow(no-such-rule)
+    Rectangle { }
+    // atria: allow(for-long)
+    Rectangle { }
+    TouchArea {
+        clicked => {
+            // atria: allow(bound-assigned)
+            root.held = 1;
+        }
+    }
+    // atria: allow(transform-not-drawn)
+    Rectangle { }
+    // atria: allow(allow-unused)
+    // atria: allow(size-animated)
+    Rectangle { }
+}

@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `allow-unused` warns about a stale allow
+
+A `// atria: allow(<rule>)` that names no rule, or silences nothing where it sits, is now a warning, which fails `--deny-warnings`. Remove the allow.
+
 ### `Shell::check` returns diagnostics, the lints included
 
 `Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `Diagnostic::short(dir)` prints one as the line `atria check --format short` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.

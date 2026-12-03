@@ -23,5 +23,6 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`backdrop-blur-not-drawn`](../lints.md#backdrop-blur-not-drawn) | Cost | `backdrop-blur` is bound, and the software renderer, the default, does not draw it. |
 | [`bound-assigned`](../lints.md#bound-assigned) | Bindings and lists | An assignment removes the binding of a property that depends on others. |
 | [`list-field-unknown`](../lints.md#list-field-unknown) | Bindings and lists | A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing. |
+| [`allow-unused`](../lints.md#allow-unused) | Bindings and lists | An `allow` comment names no rule, or silences nothing. |
 | [`secret-field-handler-replaced`](../lints.md#secret-field-handler-replaced) | Library elements | An `accepted` or `edited` handler on a `SecretField` replaces its clearing, and the secret stays in the field. |
 | [`click-area-handler-replaced`](../lints.md#click-area-handler-replaced) | Library elements | A `pointer-event` or `scroll-event` handler on a `ClickArea` replaces what makes its callbacks work. |
