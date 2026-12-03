@@ -200,7 +200,7 @@ pub enum ArgumentError {
         /// How many came.
         got: usize,
     },
-    /// An argument isn't of the declared type.
+    /// An argument isn't a value of the declared type: another kind, or one the type can't hold.
     Type {
         /// The callback, as Slint names it.
         callback: &'static str,
@@ -237,7 +237,7 @@ impl fmt::Display for ArgumentError {
                 got,
             } => write!(
                 f,
-                "`{callback}` takes argument {position} (`{argument}`) as `{expected}`, not {got}"
+                "`{callback}` argument {position} (`{argument}`) is {got}, not a valid `{expected}`"
             ),
         }
     }

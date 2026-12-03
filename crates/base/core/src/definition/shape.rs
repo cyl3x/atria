@@ -438,7 +438,7 @@ mod tests {
                 .map(|error| error.to_string());
         assert_eq!(
             error.as_deref(),
-            Some("`set` takes argument 1 (`x`) as `float`, not a number that isn't finite")
+            Some("`set` argument 1 (`x`) is a number that isn't finite, not a valid `float`")
         );
     }
 
