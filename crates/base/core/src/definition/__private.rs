@@ -173,13 +173,24 @@ mod tests {
     }
 
     #[test]
+    fn a_number_out_of_range_is_not_called_a_number_that_is_not() {
+        let error = argument::<u32>("dismiss", 1, "id", &Value::Number(-1.0))
+            .err()
+            .map(|error| error.to_string());
+        assert_eq!(
+            error.as_deref(),
+            Some("`dismiss` argument 1 (`id`) is a number, not a valid `int`")
+        );
+    }
+
+    #[test]
     fn an_argument_of_another_type_names_the_types_not_the_value() {
         let error = argument::<u32>("set-level", 2, "level", &Value::from("hunter2"))
             .err()
             .map(|error| error.to_string());
         assert_eq!(
             error.as_deref(),
-            Some("`set-level` takes argument 2 (`level`) as `int`, not a string")
+            Some("`set-level` argument 2 (`level`) is a string, not a valid `int`")
         );
         assert_eq!(
             arity("rescan", 0, 2).to_string(),

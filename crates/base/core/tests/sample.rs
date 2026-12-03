@@ -307,7 +307,7 @@ fn parsers_refuse_wrong_arity_and_types_with_a_message() {
     );
     assert_eq!(
         message(set_level.parse(&[Value::from("a"), Value::from("loud")], None)).as_deref(),
-        Some("`set-level` takes argument 2 (`level`) as `SampleLevel`, not a string")
+        Some("`set-level` argument 2 (`level`) is a string, not a valid `SampleLevel`")
     );
     assert!(
         set_level
@@ -327,7 +327,7 @@ fn parsers_refuse_wrong_arity_and_types_with_a_message() {
             .err()
             .map(|error| error.to_string())
             .as_deref(),
-        Some("`lookup` takes argument 1 (`text`) as `string`, not a number")
+        Some("`lookup` argument 1 (`text`) is a number, not a valid `string`")
     );
     assert_eq!(
         global.rates[0]
@@ -407,7 +407,7 @@ fn the_demand_joins_reads_asks_and_activities() {
     assert_eq!(
         refused,
         [
-            "`load-every` takes argument 1 (`interval`) as `duration`, not a string",
+            "`load-every` argument 1 (`interval`) is a string, not a valid `duration`",
             "`activity-sample-hold` takes 4 arguments, not 1",
         ]
     );
@@ -793,7 +793,7 @@ fn a_function_is_answered_at_once_with_the_globals_context() {
             .err()
             .map(|error| error.to_string())
             .as_deref(),
-        Some("`level-name` takes argument 1 (`level`) as `SampleLevel`, not a string")
+        Some("`level-name` argument 1 (`level`) is a string, not a valid `SampleLevel`")
     );
     // the contexts are the global's, made once and shared by its calls: the view's images,
     // `level-name`'s names and `search`'s `()`

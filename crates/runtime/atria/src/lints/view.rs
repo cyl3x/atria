@@ -228,6 +228,8 @@ pub(crate) struct Arg {
     /// The signature's name for it, empty past the signature.
     pub(crate) name: String,
     pub(crate) literal: Option<Literal>,
+    /// The literal as the bridge passes it to a definition; `action-argument-refused` reads it.
+    pub(crate) value: Option<atria_core::definition::Value>,
     /// The literal fields the conditions inside name; with a row only.
     pub(crate) fields: Vec<String>,
     /// The literal patterns of the `Lists.matches` conditions inside; with a row only.

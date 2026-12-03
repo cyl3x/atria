@@ -126,6 +126,7 @@ pub(crate) const RULES: &[Rule] = &[
     demand::ACTIVITY_MISSING,
     demand::ACTIVITY_OUTSIDE_LOGIC,
     demand::QUERY_IN_HANDLER,
+    demand::ACTION_ARGUMENT_REFUSED,
     events::EVENT_UNKNOWN,
     events::EVENT_SIGNATURE,
     windows::SHOWN_WHILE_STARTS_SHOWN,
@@ -764,6 +765,29 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("help: use one of `"), "{text}");
+    }
+
+    #[test]
+    fn literals_an_action_refuses_are_flagged() {
+        assert_eq!(
+            found("action-argument-refused"),
+            ["action-argument-refused 13:27"]
+        );
+        let text = printed("action-argument-refused");
+        assert!(
+            text.contains("`Notifications.dismiss` refuses these arguments"),
+            "{text}"
+        );
+        let lints = all_in(&fixtures().join("lint-action-argument-refused"));
+        let label = lints
+            .iter()
+            .find(|lint| lint.code == Some("action-argument-refused"))
+            .and_then(|lint| lint.labels.first())
+            .map(|label| label.text.as_str());
+        assert_eq!(
+            label,
+            Some("`dismiss` argument 1 (`notification-id`) is a number, not a valid `int`")
+        );
     }
 
     #[test]

@@ -135,3 +135,59 @@ fn query_in_handler(config: &Config<'_>, out: &mut Sink<'_>) {
         }
     }
 }
+
+pub(crate) const ACTION_ARGUMENT_REFUSED: Rule = Rule {
+    name: "action-argument-refused",
+    group: Group::Demand,
+    summary: "An action is called with literal arguments its definition refuses, so the call does nothing.",
+    software_renderer: false,
+    run: action_argument_refused,
+};
+
+/// The longest parser error the label shows whole.
+const SHOWN: usize = 80;
+
+/// A call of an action whose arguments are all literals that its definition's `parse` refuses.
+/// `parse` fails only on the arguments; the activation token is stored, never checked. An action
+/// with a window point is skipped: the window moves the point before `parse` sees it.
+fn action_argument_refused(config: &Config<'_>, out: &mut Sink<'_>) {
+    for element in &config.elements {
+        for code in &element.codes {
+            for used in code
+                .uses
+                .iter()
+                .filter(|used| used.kind == UseKind::Callback)
+            {
+                let Some(Declared::Action(action)) = config
+                    .global(&used.global)
+                    .and_then(|definition| definition.callable(&used.name))
+                else {
+                    continue;
+                };
+                let values: Option<Vec<_>> =
+                    used.args.iter().map(|arg| arg.value.clone()).collect();
+                let Some(values) = values.filter(|_| !action.window_point) else {
+                    continue;
+                };
+                let Err(error) = action.parse(&values, None) else {
+                    continue;
+                };
+                let error = error.to_string();
+                let first = error.lines().next().unwrap_or_default();
+                let mut label: String = first.chars().take(SHOWN).collect();
+                if first.chars().count() > SHOWN {
+                    label.push('…');
+                }
+                let (global, name) = (&used.global, &used.name);
+                out.warning(
+                    used.at,
+                    format!("`{global}.{name}` refuses these arguments"),
+                )
+                .label(used.at, label)
+                .help(format!(
+                    "pass what `{global}.{name}` takes; its page in the library reference lists it"
+                ));
+            }
+        }
+    }
+}

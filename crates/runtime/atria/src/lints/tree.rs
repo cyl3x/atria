@@ -298,8 +298,23 @@ fn literal(expression: &Expression) -> Option<Literal> {
         Expression::NumberLiteral(value, _) => Some(Literal::Number(*value)),
         Expression::StringLiteral(text) => Some(Literal::String(text.to_string())),
         Expression::Cast { from, .. } => literal(from),
+        Expression::UnaryOp { sub, op: '-' } => match literal(sub)? {
+            Literal::Number(value) => Some(Literal::Number(-value)),
+            Literal::Millis(value) => Some(Literal::Millis(-value)),
+            Literal::Bool(_) | Literal::String(_) => None,
+        },
         _ => None,
     }
+}
+
+/// The value the bridge passes a definition for the constant `literal`, converted as it is.
+fn bridged(literal: &Literal) -> Option<atria_core::definition::Value> {
+    use slint_interpreter::Value;
+    crate::services::convert::from_slint(&match literal {
+        Literal::Bool(value) => Value::Bool(*value),
+        Literal::Number(value) | Literal::Millis(value) => Value::Number(*value),
+        Literal::String(text) => Value::String(text.as_str().into()),
+    })
 }
 
 /// The assignment `expression` is, with its node, and the property it assigns.
@@ -578,6 +593,7 @@ impl Builder {
                 }
                 Arg {
                     literal: literal(argument),
+                    value: literal(argument).and_then(|literal| bridged(&literal)),
                     name,
                     fields,
                     patterns: patterns
