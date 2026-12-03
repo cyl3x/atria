@@ -135,8 +135,7 @@ component Passphrase inherits VerticalLayout {
     }
     if Pinentry.request.store-offered: CheckBox {
         text: @tr("Save in password manager");
-        checked: root.store;
-        toggled => { root.store = self.checked; }
+        checked <=> root.store;
     }
     Buttons { ok => { root.submit(); } }
 }
