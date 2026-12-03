@@ -402,7 +402,7 @@ warning[list-pattern-invalid]: the pattern `(foot` doesn't compile
    |                                                                          ^^^^^^^ matches nothing
    |
    = note: found open group without closing ')'
-   = help: fix the regular expression; `Lists.matches` takes the syntax of the regex crate
+   = help: fix the regular expression
 ```
 
 Fix: write a pattern the regex crate accepts; a literal parenthesis is `"\\("` in a Slint string.

@@ -117,15 +117,10 @@ fn list_pattern_invalid(config: &Config<'_>, out: &mut Sink<'_>) {
                 if pattern.text.chars().count() > QUOTED {
                     shown.push('…');
                 }
-                out.warning(
-                    pattern.at,
-                    format!("the pattern `{shown}` doesn't compile"),
-                )
-                .label(pattern.at, "matches nothing")
-                .note(error.to_string().lines().next().unwrap_or_default())
-                .help(
-                    "fix the regular expression; `Lists.matches` takes the syntax of the regex crate",
-                );
+                out.warning(pattern.at, format!("the pattern `{shown}` doesn't compile"))
+                    .label(pattern.at, "matches nothing")
+                    .note(error.to_string().lines().next().unwrap_or_default())
+                    .help("fix the regular expression");
             }
         }
     }
