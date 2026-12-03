@@ -36,7 +36,8 @@ Run `atria check` to see them all, with file, line and column. It also compiles 
 | `Unknown property colour in LayerWindow` | a property that does not exist on that element (the reference page of the window or component lists them) |
 | `... is part of a binding loop (root.a -> root.b -> root.a)` | two bindings read each other ([performance](performance.md#binding-loops)) |
 | `Cannot access id`, `A global component cannot have animations`, `The property is not changed as part of this transition`, `Cannot convert string to AccessibleRole` | a Slint rule of a shell's config: [Slint traps in a shell](slint-for-shells.md#slint-traps-in-a-shell) |
-| `` `Settings` has no property `colour` `` | a key in `settings.toml` that the global it fills does not declare |
+| `` `Settings` has no property `colour` `` | a plain key in `settings.toml` that `Settings` does not declare |
+| `` `theme.colour` names no property of `Theme` `` | a field of a table that the global it fills does not declare |
 | `` `count` expects a whole number `` | a value of the wrong type ([settings reference](reference/settings.md)) |
 | `` `shell.slint` is missing `` | `--config` points at a directory without `shell.slint` |
 
