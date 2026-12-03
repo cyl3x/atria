@@ -242,12 +242,16 @@ enum Action {
                     compiled, and what creating each window cost on the software renderer"
         )]
         stats: bool,
+        #[arg(long, help = "Exit 1 on any warning, as on an error")]
+        deny_warnings: bool,
         #[arg(
             long,
-            help = "Exit 1 when the config has lints (pitfalls that compile fine, printed as \
-                    warnings on stderr), as when it has errors"
+            value_enum,
+            default_value = "human",
+            help = "How to print what the check finds: human with the source lines, short one \
+                    line each, json one document on stdout"
         )]
-        deny_warnings: bool,
+        format: check_cli::Format,
         #[command(flatten)]
         renderer: RendererOption,
     },
@@ -632,6 +636,7 @@ fn main() -> ExitCode {
             config,
             stats,
             deny_warnings,
+            format,
             renderer,
         }) => {
             let renderer = match renderer.get(&matches) {
@@ -643,6 +648,7 @@ fn main() -> ExitCode {
                 config,
                 stats,
                 deny_warnings,
+                format,
             );
         }
         Some(Action::Report { config, renderer }) => {

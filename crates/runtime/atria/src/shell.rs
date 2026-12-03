@@ -1643,11 +1643,15 @@ impl Runtime {
         config_stats.add_compile_heap(&before_compile, &after_trim);
         self.config_stats = config_stats;
         for warning in &compiled.warnings {
-            warn!(warning = %check::located(warning), "config warning");
+            warn!(warning = %warning.short(&self.paths.config), "config warning");
         }
         self.deferred = split.map(|split| Deferred {
             exports: split.deferred,
-            warned: compiled.warnings.iter().map(check::located).collect(),
+            warned: compiled
+                .warnings
+                .iter()
+                .map(|warning| warning.short(&self.paths.config))
+                .collect(),
         });
         let reloading = self.loaded;
         self.services.load(&compiled.windows);
@@ -1692,7 +1696,7 @@ impl Runtime {
                 config_stats.add_compile_heap(&before_compile, &stats::mark());
                 config_stats.size = config::add_sizes(config_stats.size, compiled.size);
                 for warning in &compiled.warnings {
-                    let warning = check::located(warning);
+                    let warning = warning.short(&self.paths.config);
                     if !deferred.warned.contains(&warning) {
                         warn!(%warning, "config warning");
                     }
@@ -1715,16 +1719,20 @@ impl Runtime {
     /// Logs a config's errors and, before any version has loaded, shows them. Returns the first.
     fn report(&mut self, errors: &[Diagnostic]) -> String {
         for diagnostic in errors {
-            error!(diagnostic = %check::located(diagnostic), "config error");
+            error!(diagnostic = %diagnostic.short(&self.paths.config), "config error");
         }
         if self.loaded {
             warn!("the config doesn't compile: the previous version keeps running");
         } else if let Some(surface) = &self.error {
-            surface.update(errors);
+            surface.update(errors, &self.paths.config);
         } else {
-            self.error = ErrorSurface::show(&self.platform, errors, self.hot_reload);
+            self.error =
+                ErrorSurface::show(&self.platform, errors, &self.paths.config, self.hot_reload);
         }
-        let first = errors.first().map(check::located).unwrap_or_default();
+        let first = errors
+            .first()
+            .map(|first| first.short(&self.paths.config))
+            .unwrap_or_default();
         format!("the config doesn't compile: {first}")
     }
 

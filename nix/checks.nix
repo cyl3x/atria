@@ -963,7 +963,8 @@ in
   config-check = pkgs.runCommand "atria-config-check"
     { failure = pkgs.testers.testBuildFailure (home { configDir = ../tests/configs/broken; }).config.xdg.configFile.atria.source; }
     ''
-      grep -F "shell.slint:7:5: Unknown property colour" $failure/testBuildFailure.log
+      grep -F "error: Unknown property colour in LayerWindow" $failure/testBuildFailure.log
+      grep -F -- "--> shell.slint:7:5" $failure/testBuildFailure.log
       grep -F "has problems (atria check" $failure/testBuildFailure.log
       touch $out
     '';

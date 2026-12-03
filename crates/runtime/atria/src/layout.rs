@@ -14,10 +14,10 @@ const HEADER: &str = "\x1b[1m";
 const NOTE: &str = "\x1b[2m";
 const RESET: &str = "\x1b[0m";
 
-/// Whether stdout gets styles: a terminal, and `NO_COLOR` unset or empty (<https://no-color.org>).
-pub(crate) fn styled() -> bool {
-    std::io::stdout().is_terminal()
-        && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+/// Whether `stream` gets styles: a terminal, and `NO_COLOR` unset or empty
+/// (<https://no-color.org>).
+pub(crate) fn styled(stream: &impl IsTerminal) -> bool {
+    stream.is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
 /// Microseconds as `us`, `ms` or `s`, rounded to one decimal.

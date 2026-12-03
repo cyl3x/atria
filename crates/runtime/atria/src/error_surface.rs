@@ -1,15 +1,13 @@
 //! The window shown when the config fails to load at startup: its errors instead of nothing. It's
 //! built in and imports nothing, so a broken config or library can't break it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use atria_wayland::{Anchor, Handle, Layer, LayerConfig};
 use slint::{ComponentHandle, SharedString};
 use slint_interpreter::{Compiler, ComponentInstance, Value};
 
 use atria_core::Diagnostic;
-
-use crate::check::located;
 
 /// The error window's namespace, which element queries know it by; no window of the config has it.
 pub(crate) const NAMESPACE: &str = "atria-error";
@@ -35,7 +33,12 @@ pub(crate) struct ErrorSurface(ComponentInstance);
 impl ErrorSurface {
     /// Shows `errors` along the top of the screen, with how the fix gets loaded: a save under
     /// `hot_reload`, `atria msg reload` otherwise. `None`, logged, when even this window fails.
-    pub(crate) fn show(platform: &Handle, errors: &[Diagnostic], hot_reload: bool) -> Option<Self> {
+    pub(crate) fn show(
+        platform: &Handle,
+        errors: &[Diagnostic],
+        dir: &Path,
+        hot_reload: bool,
+    ) -> Option<Self> {
         let result = spin_on::spin_on(
             Compiler::default().build_from_source(SOURCE.into(), PathBuf::from("error.slint")),
         );
@@ -84,7 +87,7 @@ impl ErrorSurface {
             );
         }
         let surface = Self(instance);
-        surface.update(errors);
+        surface.update(errors, dir);
         if let Err(error) = surface.0.show() {
             tracing::error!(
                 error = &error as &dyn std::error::Error,
@@ -100,10 +103,10 @@ impl ErrorSurface {
         &self.0
     }
 
-    /// Replaces the errors shown.
-    pub(crate) fn update(&self, errors: &[Diagnostic]) {
-        let message: Vec<String> = errors.iter().map(located).collect();
-        let message = Value::String(SharedString::from(message.join("\n")));
+    /// Replaces the errors shown, each as one line with its path relative to `dir`, and the help
+    /// on a line of its own.
+    pub(crate) fn update(&self, errors: &[Diagnostic], dir: &Path) {
+        let message = Value::String(SharedString::from(lines(errors, dir)));
         if let Err(error) = self.0.set_property("message", message) {
             tracing::error!(
                 error = &error as &dyn std::error::Error,
@@ -111,6 +114,17 @@ impl ErrorSurface {
             );
         }
     }
+}
+
+fn lines(errors: &[Diagnostic], dir: &Path) -> String {
+    let mut text = Vec::new();
+    for error in errors {
+        text.push(error.short(dir));
+        if let Some(help) = &error.help {
+            text.push(format!("help: {help}"));
+        }
+    }
+    text.join("\n")
 }
 
 impl Drop for ErrorSurface {
@@ -121,5 +135,24 @@ impl Drop for ErrorSurface {
                 "hiding the error window"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_is_a_line_with_its_help_below() {
+        let error = Diagnostic::error("msg")
+            .at(atria_core::Span {
+                path: "/c/shell.slint".into(),
+                place: None,
+            })
+            .help("fix it");
+        assert_eq!(
+            lines(&[error, Diagnostic::error("other")], Path::new("/c")),
+            "shell.slint: error: msg\nhelp: fix it\nerror: other"
+        );
     }
 }

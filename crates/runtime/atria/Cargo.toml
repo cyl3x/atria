@@ -46,6 +46,7 @@ atria-sway.workspace = true
 atria-system.workspace = true
 atria-tray.workspace = true
 atria-wayland.workspace = true
+annotate-snippets = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 clap_complete = { workspace = true, optional = true }
 # Slint's element search, for the end-to-end tests' element queries (`ATRIA_TEST_MODE=1`)
@@ -83,7 +84,7 @@ zbus.workspace = true
 [features]
 default = ["cli"]
 # the binary's command line; a library user leaves it out
-cli = ["dep:clap", "dep:clap_complete"]
+cli = ["dep:clap", "dep:clap_complete", "dep:annotate-snippets"]
 
 [lib]
 name = "atria"

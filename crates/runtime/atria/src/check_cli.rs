@@ -1,12 +1,15 @@
 //! `atria check`: [`atria::Shell::check`] on a config, printed. The problems and the lints go to
 //! stderr (the lints are not logged: a build that fails on logged warnings must not fail on them)
-//! and, with `--stats`, the config's numbers to stdout.
+//! and, with `--stats`, the config's numbers to stdout. As `--format json`, one document on
+//! stdout holds both.
 //!
 //! Exit codes, as `atria msg`'s: see [`EXIT_CODES`].
 
 use std::{io::Write, path::PathBuf, process::ExitCode};
 
+use atria::check::text;
 use atria::{Checked, Measured, ShellBuilder};
+use atria_core::Severity;
 
 use crate::stats_text;
 
@@ -14,8 +17,19 @@ use crate::stats_text;
 pub(crate) const EXIT_CODES: &str = "\
 Exit codes:
   0  no problems
-  1  the config has problems, printed on stderr; with --deny-warnings, lints too
+  1  the config has problems, printed on stderr; with --deny-warnings, warnings too
   2  wrong command line, or no --config while neither XDG_CONFIG_HOME nor HOME is set";
+
+/// How `atria check` prints what it finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Format {
+    /// The source lines, as a compiler shows them.
+    Human,
+    /// One line each.
+    Short,
+    /// One document on stdout.
+    Json,
+}
 
 /// Exit code: the config has problems.
 const PROBLEMS: u8 = 1;
@@ -45,13 +59,14 @@ pub(crate) fn check(
         .map_err(|error| format!("error: {error}"))
 }
 
-/// Checks the config in `dir` and prints its problems and lints on stderr, and with `with_stats`
-/// its numbers on stdout. With `deny_warnings`, a lint fails the check as a problem does.
+/// Checks the config in `dir` and prints its problems and lints in `format`, and with
+/// `with_stats` its numbers. With `deny_warnings`, any warning fails the check as a problem does.
 pub(crate) fn run(
     shell: ShellBuilder,
     dir: Option<PathBuf>,
     with_stats: bool,
     deny_warnings: bool,
+    format: Format,
 ) -> ExitCode {
     let checked = match check(shell, dir, with_stats) {
         Ok(found) => found,
@@ -61,18 +76,36 @@ pub(crate) fn run(
         && checked
             .diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code.is_some());
+            .any(|diagnostic| diagnostic.severity == Severity::Warning);
     let code = if checked.failed() || denied {
         PROBLEMS
     } else {
         0
     };
-    let printed: Vec<String> = checked.diagnostics.iter().map(atria::check::line).collect();
+    if format == Format::Json {
+        let mut stdout = std::io::stdout().lock();
+        // a closed stdout has nobody left to tell
+        let _closed = writeln!(stdout, "{}", text::json(&checked));
+        return ExitCode::from(code);
+    }
+    let printed = if format == Format::Short {
+        checked
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.short(&checked.dir))
+            .collect()
+    } else if checked.diagnostics.is_empty() {
+        Vec::new()
+    } else {
+        let styled = crate::layout::styled(&std::io::stderr());
+        vec![text::human(&checked.diagnostics, &checked.dir, styled)]
+    };
     let reported = report(&printed, code);
     if let Some(Measured { config, windows }) = checked.measured {
         let mut stdout = std::io::stdout().lock();
+        let styled = crate::layout::styled(&std::io::stdout());
         // a closed stdout has nobody left to tell
-        let rendered = stats_text::render_check(&config, &windows, crate::layout::styled());
+        let rendered = stats_text::render_check(&config, &windows, styled);
         let _closed = writeln!(stdout, "{rendered}");
     }
     reported
@@ -107,10 +140,34 @@ mod tests {
                 Some(fixture("lint-size-animated")),
                 false,
                 deny,
+                Format::Human,
             )
         };
         assert_eq!(check(false), ExitCode::SUCCESS);
         assert_eq!(check(true), ExitCode::from(PROBLEMS));
+    }
+
+    #[test]
+    fn a_slint_warning_fails_the_check_only_under_deny_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+                     export component Panel inherits LayerWindow {\n\
+                     Rectangle { padding-left: 4px; }\n\
+                     }\n";
+        std::fs::write(dir.path().join("shell.slint"), shell).unwrap();
+        let check = |deny, format| {
+            run(
+                atria::Shell::builder(),
+                Some(dir.path().into()),
+                false,
+                deny,
+                format,
+            )
+        };
+        for format in [Format::Human, Format::Short, Format::Json] {
+            assert_eq!(check(false, format), ExitCode::SUCCESS);
+            assert_eq!(check(true, format), ExitCode::from(PROBLEMS));
+        }
     }
 
     #[test]
@@ -122,6 +179,7 @@ mod tests {
             Some(dir.path().into()),
             true,
             false,
+            Format::Human,
         );
         assert_eq!(code, ExitCode::from(PROBLEMS));
     }
@@ -145,6 +203,7 @@ mod tests {
                 Some(dir.path().into()),
                 false,
                 false,
+                Format::Human,
             )
         };
         let broken = with_unused(
@@ -165,6 +224,7 @@ mod tests {
                 Some(dir.path().into()),
                 false,
                 false,
+                Format::Human,
             )
         };
         std::fs::write(&settings, "[atria.lock]\nmethods = 5\n").unwrap();

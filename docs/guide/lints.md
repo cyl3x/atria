@@ -7,7 +7,7 @@ shell.slint:12:5: warning[timer-while-hidden]: this `Timer` runs while window `P
   help: bind `running` to `Surface.shown`
 ```
 
-Lints never fail the check by themselves. `atria check --deny-warnings` makes any lint exit 1, for a build or a CI job that needs a clean config. The running shell never runs them: the check compiles the config once more to read its tree, which is why `check` takes a moment longer. Only the config's own files are read, never the `@atria` library or `std-widgets.slint`. The reference lists every lint in one table ([lints reference](reference/lints.md)).
+Lints never fail the check by themselves. `atria check --deny-warnings` makes any warning exit 1, for a build or a CI job that needs a clean config. The running shell never runs them: the check compiles the config once more to read its tree, which is why `check` takes a moment longer. Only the config's own files are read, never the `@atria` library or `std-widgets.slint`. The reference lists every lint in one table ([lints reference](reference/lints.md)).
 
 To silence a rule where it is meant, write a comment on the line of the finding or the line before it:
 

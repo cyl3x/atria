@@ -23,7 +23,7 @@ fn the_config_needs_the_counter() {
             && without
                 .diagnostics
                 .iter()
-                .any(|diagnostic| atria::check::line(diagnostic).contains("counter.slint")),
+                .any(|diagnostic| diagnostic.message.contains("counter.slint")),
         "{:?}",
         without.diagnostics
     );

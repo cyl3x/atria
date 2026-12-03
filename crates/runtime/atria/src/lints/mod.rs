@@ -339,7 +339,10 @@ mod tests {
         all_in(&fixtures().join(format!("lint-{rule}")))
             .iter()
             .filter(|lint| lint.code == Some(rule))
-            .map(crate::check::line)
+            .map(|lint| {
+                let help = lint.help.as_deref().unwrap_or_default();
+                format!("{}\nhelp: {help}", lint.short(Path::new("")))
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }

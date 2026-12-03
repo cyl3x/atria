@@ -75,7 +75,7 @@ export component Bar inherits LayerWindow {
             for entry in Tray.menu(root.menu-item).entries: Rectangle {
                 if entry.kind == TrayMenuEntryKind.separator: Rectangle { height: 1px; background: gray; }
                 if entry.kind == TrayMenuEntryKind.standard: Text {
-                    padding-left: entry.depth * 12px;
+                    x: entry.depth * 12px;
                     text: entry.label + (entry.submenu-offered ? " >" : "");
                     color: entry.enabled ? white : gray;
                     TouchArea {
