@@ -444,6 +444,11 @@ fn contains_words(text: &str, words: &[String]) -> bool {
     words.iter().all(|word| text.contains(word.as_str()))
 }
 
+/// The one place a `matches` pattern is compiled, for the running shell and `atria check`.
+pub(crate) fn compile_pattern(pattern: &str) -> Result<Regex, regex_lite::Error> {
+    Regex::new(pattern)
+}
+
 /// The most patterns kept compiled; past it the oldest is dropped.
 const PATTERNS: usize = 64;
 
@@ -462,7 +467,7 @@ impl Patterns {
             return regex.clone();
         }
         self.compilations += 1;
-        let regex = match Regex::new(pattern) {
+        let regex = match compile_pattern(pattern) {
             Ok(regex) => Some(Rc::new(regex)),
             Err(error) => {
                 tracing::warn!(
@@ -1300,6 +1305,12 @@ mod tests {
             .unwrap();
         assert_eq!(get("with"), ["b", "a", "b"]);
         assert_eq!(get("without"), ["a"]);
+    }
+
+    #[test]
+    fn a_pattern_compiles_as_the_regex_crate_reads_it() {
+        assert!(compile_pattern("^wl.*$").is_ok());
+        assert!(compile_pattern("(foot").is_err());
     }
 
     #[test]
