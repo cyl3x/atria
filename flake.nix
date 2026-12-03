@@ -413,7 +413,7 @@
           # as the package, so the registry test finds a real file
           ATRIA_XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
           buildPhaseCargoCommand = ''
-            cargoWithProfile test --locked -p atria --lib --bins --test reference -- --ignored the_committed the_crate_diagram the_environment_page the_guide_and_the_reference
+            cargoWithProfile test --locked -p atria --lib --bins --test reference -- --ignored the_committed the_crate_diagram the_environment_page the_guide_and_the_reference the_guide_samples
             cargoWithProfile test --locked -p atria-ipc --lib -- --ignored the_reference_page
             python3 -I tools/check-docs.py --atria ${atria}/bin/atria
           '';

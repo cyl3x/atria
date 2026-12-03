@@ -462,6 +462,42 @@ mod tests {
         }
     }
 
+    /// What `atria check` prints for `tests/configs/lint-<rule>`, without colour.
+    #[cfg(feature = "cli")]
+    fn human_of(rule: &str) -> String {
+        let dir = fixtures().join(format!("lint-{rule}"));
+        let base = dir.canonicalize().unwrap();
+        crate::check::text::human(&all_in(&dir), &base, false)
+    }
+
+    #[cfg(feature = "cli")]
+    #[test]
+    #[ignore = "needs docs/guide"]
+    fn the_guide_samples_print_as_atria_check_does() {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide");
+        let guide = std::fs::read_to_string(docs.join("lints.md")).unwrap();
+        let blocks: Vec<&str> = guide
+            .split("```text\n")
+            .skip(1)
+            .filter_map(|rest| rest.split_once("```").map(|(block, _)| block.trim_end()))
+            .collect();
+        for rule in RULES.iter().map(|rule| rule.name) {
+            let printed = human_of(rule);
+            let marker = format!("warning[{rule}]");
+            let samples: Vec<_> = blocks
+                .iter()
+                .filter(|block| block.contains(&marker))
+                .collect();
+            assert!(!samples.is_empty(), "lints.md has no sample of {rule}");
+            for sample in samples {
+                assert!(
+                    printed.contains(*sample),
+                    "{rule}: the sample\n{sample}\nis not in\n{printed}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn every_rule_has_its_own_name() {
         let names: std::collections::BTreeSet<_> = RULES.iter().map(|rule| rule.name).collect();

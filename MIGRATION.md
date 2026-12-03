@@ -6,7 +6,13 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ### `Shell::check` returns diagnostics, the lints included
 
-`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `atria::check::line` prints one as `atria check` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
+`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `Diagnostic::short(dir)` prints one as the line `atria check --format short` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
+
+### `atria check` prints like a compiler
+
+The default output shows the source line of each finding, with the rule as a code for a lint, a note for why and a help for the fix; the one-line form is `--format short`, and `--format json` prints one document on stdout for tools. A tool that reads the old lines runs `atria check --format short`, which puts the severity after the place for every finding (`shell.slint:7:5: error: …`) and counts columns in characters, in every source. `--deny-warnings` fails on any warning, Slint's and the re-export conflict included, not only a lint's. Messages are reworded: a script that matches one by text changes with it.
+
+For Rust: `Checked.dir` is the directory checked; `Diagnostic` has `labels` and `notes`, and builders `Diagnostic::error` and `warning`; `Place` has `end_line` and `end_column`; `ShellWindow::set_settings` takes the settings path and returns `Vec<Diagnostic>`.
 
 ### `NotificationServer.max-banners` defaults to 10
 

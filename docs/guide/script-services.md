@@ -81,7 +81,7 @@ A global that declares `available` (a `bool`) or `availability` (a `ServiceAvail
 
 - a `script` that is not a `[string]`, a `script-interval` that is not a `duration`, a property named `script…` and no `script`;
 - a callback or property of type `image`: print a path and pass it to `Images.contain` or `Images.cover`;
-- an `unavailable-reason` (declare `in property <ServiceAvailability> availability` instead), or an `availability` of another type;
+- an `unavailable-reason`, which is not a script property (declare `in property <ServiceAvailability> availability` instead), or an `availability` of another type;
 - a `<property>-every` that has no such `in` or `in-out` property, or whose signature differs from `pure callback <property>-every(interval: duration) -> T`;
 
 ## The limits

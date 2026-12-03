@@ -2,9 +2,14 @@
 
 `atria check` reads a config for pitfalls that compile and run, but cost wakeups or do something other than meant. Each is a warning with file, line and column on stderr, in the compiler's shape:
 
-```
-shell.slint:12:5: warning[timer-while-hidden]: this `Timer` runs while window `Panel` is hidden, and wakes the shell each interval
-  help: bind `running` to `Surface.shown`
+```text
+warning[timer-while-hidden]: a `Timer` runs while window `Hidden` is hidden
+ --> shell.slint:9:5
+  |
+9 |     Timer { interval: 1s; }
+  |     ^^^^^ wakes the shell each interval
+  |
+  = help: bind `running` to `Surface.shown`
 ```
 
 Lints never fail the check by themselves. `atria check --deny-warnings` makes any warning exit 1, for a build or a CI job that needs a clean config. The running shell never runs them: the check compiles the config once more to read its tree, which is why `check` takes a moment longer. Only the config's own files are read, never the `@atria` library or `std-widgets.slint`. The reference lists every lint in one table ([lints reference](reference/lints.md)).
@@ -42,9 +47,14 @@ What a counting window reads, queries and places is what services work for ([con
 
 A property that is filled only while a window places an element stays empty in a config that places none. The lint names the property and the element:
 
-```
-warning[activity-missing]: `Network.has-secret-request` stays empty: no window places `NetworkSecretAgent`
-  help: place `NetworkSecretAgent {}` in a `Logic` window
+```text
+warning[activity-missing]: `Network.has-secret-request` stays empty without a `NetworkSecretAgent`
+  --> shell.slint:10:18
+   |
+10 |     shown-while: Network.has-secret-request;
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: place `NetworkSecretAgent {}` in a `Logic` window
 ```
 
 Fix: place the element where the help says: in a `Logic` window for a server or an agent, in the window that shows it for any other element. A config that runs another agent or server for that job does not place it, and silences the lint where it reads the list.
@@ -53,9 +63,14 @@ Fix: place the element where the help says: in a `Logic` window for a server or 
 
 A server or an agent (the [elements for a `Logic` window](reference/library/README.md#elements-for-a-logic-window)) acts only while its window counts, and an `if` in a hidden layer window does not update. Placed in a layer window, it stops when that window hides.
 
-```
-warning[activity-outside-logic]: `NetworkSecretAgent` acts only while window `Dialog` is shown: a server or an agent belongs in a `Logic` window
-  help: move `NetworkSecretAgent {}` into a window that inherits `Logic`
+```text
+warning[activity-outside-logic]: `NetworkSecretAgent` acts only while window `Dialog` is shown
+  --> shell.slint:12:5
+   |
+12 |     NetworkSecretAgent { }
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+   = help: move `NetworkSecretAgent {}` into a window that inherits `Logic`
 ```
 
 Fix: a window that inherits `Logic` holds the element; the dialog reads the requests ([`Logic` windows](concepts.md#logic-windows)).
@@ -63,6 +78,17 @@ Fix: a window that inherits `Logic` holds the element; the dialog reads the requ
 ### `query-in-handler`
 
 A query is a pure callback whose answer arrives later. Called in a handler it returns the pending value, and the service hears nothing of it after the handler returns.
+
+```text
+warning[query-in-handler]: `Network.traffic` is a query called in a handler
+  --> shell.slint:15:34
+   |
+15 |             root.shown = Network.traffic("wlan0").rx-bytes-per-second;
+   |                                  ^^^^^^^
+   |
+   = note: a query answers later: in a handler it gives the pending value, and the service stops hearing of it when the handler returns
+   = help: bind `Network.traffic(…)` to a property and read the property in the handler
+```
 
 ```slint
 // fragment: the query in a binding
@@ -80,9 +106,14 @@ An event is a callback of a window named `<global>-<event>` ([concepts](concepts
 
 A callback starts with a global's prefix (such as `power-`) and is spelled almost like one of its events, but is none of them, so no service calls it. The help names the event it is close to. A name that only starts with the prefix (`power-countdown`) is the config's own and is left alone.
 
-```
-warning[event-unknown]: `power-battery-lw` is spelled like an event of `Power` but is none of its events, so no service calls it
-  help: did you mean `power-battery-low`? A callback of the config's own needs a name further from the events of `Power`
+```text
+warning[event-unknown]: `power-battery-lw` is not an event of `Power`
+ --> shell.slint:8:5
+  |
+8 |     callback power-battery-lw(level: float);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: spell it `power-battery-low`, or name a callback of the config's own further from `Power`'s events
 ```
 
 Fix: spell the event as the global's page does, or rename a callback of your own so that it isn't one letter off an event.
@@ -91,9 +122,15 @@ Fix: spell the event as the global's page does, or rename a callback of your own
 
 An event is declared with other argument types than the service passes, so it is not delivered.
 
-```
-warning[event-signature]: `power-battery-low` is an event of `Power`, but takes (string) where the event passes (float): the event isn't delivered to it
-  help: declare it as `callback power-battery-low(level: float);`
+```text
+warning[event-signature]: `power-battery-low` takes (string) where `Power` passes (float)
+ --> shell.slint:7:5
+  |
+7 |     callback power-battery-low(level: string);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `Power` never delivers the event to it
+  = help: declare it as `callback power-battery-low(level: float);`
 ```
 
 Fix: declare it as the help says.
@@ -104,15 +141,32 @@ Fix: declare it as the help says.
 
 The runtime follows `shown-while` only for a window that starts hidden. On a window that starts shown it does nothing.
 
+```text
+warning[shown-while-starts-shown]: `shown-while` does nothing on window `Inherits`, which starts shown
+  --> shell.slint:18:18
+   |
+18 |     shown-while: Flag.on;
+   |                  ^^^^^^^^
+   |
+   = note: the runtime follows `shown-while` only for a window that starts hidden
+   = help: add `starts-hidden: true;` to the window
+```
+
 Fix: add `starts-hidden: true;` to the window, in its own body.
 
 ### `shown-while-reads-watched`
 
 A hidden window does not count, so its `shown-while` is not a read: a property that is watched or rate-driven (`Bluetooth.discovering`, `System.cpu`) is kept current only while a counting window reads it, and a condition built on it cannot change while the window is hidden. The lint names the property:
 
-```
-warning[shown-while-reads-watched]: `shown-while` of window `Pairing` reads `Bluetooth.discovering`, which no counting window keeps current while it is hidden: the condition cannot change
-  help: read `Bluetooth.discovering` in a `Logic` window, or in a window that is shown
+```text
+warning[shown-while-reads-watched]: `shown-while` of window `Unfollowed` cannot change
+  --> shell.slint:19:18
+   |
+19 |     shown-while: Bluetooth.discovering;
+   |                  ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no counting window keeps `Bluetooth.discovering` current while `Unfollowed` is hidden
+   = help: read `Bluetooth.discovering` in a `Logic` window, or in a window that is shown
 ```
 
 Fix: read the property in a `Logic` window (`Text { text: Bluetooth.discovering; }` is enough), or in a bar that is shown. A config where some `Logic` window already reads it is not reported.
@@ -121,11 +175,33 @@ Fix: read the property in a `Logic` window (`Text { text: Bluetooth.discovering;
 
 `reveal-edge` shows a hidden window when the pointer reaches the edge it is anchored to. A window anchored to none, to two opposite sides only, or to a corner has no edge, and the property does nothing.
 
+```text
+warning[reveal-edge-without-edge]: `reveal-edge` does nothing on window `Corner`
+  --> shell.slint:22:18
+   |
+22 |     reveal-edge: 2px;
+   |                  ^^^^
+   |
+   = note: its anchors give it no edge
+   = help: anchor the window to one side, such as `bottom: true` with `left` and `right` to stretch along it
+```
+
 Fix: anchor the window to one side (`bottom: true`, with `left` and `right` to stretch along it).
 
 ### `lock-transparent`
 
 A lock window's `background` must be opaque: the compositor shows only its own colour behind a lock, so a transparent lock window shows no desktop.
+
+```text
+warning[lock-transparent]: the `background` of lock window `Faded` is not opaque
+  --> shell.slint:13:17
+   |
+13 |     background: #20202080;
+   |                 ^^^^^^^^^^
+   |
+   = note: the compositor shows only its own colour behind a lock
+   = help: use an opaque `background`
+```
 
 Fix: an opaque `background`. The default, black, is opaque.
 
@@ -134,6 +210,16 @@ Fix: an opaque `background`. The default, black, is opaque.
 ### `timer-while-hidden`
 
 A `Timer` that always runs, and an animation that never ends, keep waking the shell while a window that can hide is hidden.
+
+```text
+warning[timer-while-hidden]: a `Timer` runs while window `Hidden` is hidden
+ --> shell.slint:9:5
+  |
+9 |     Timer { interval: 1s; }
+  |     ^^^^^ wakes the shell each interval
+  |
+  = help: bind `running` to `Surface.shown`
+```
 
 ```slint
 // fragment: gated by the window
@@ -147,11 +233,32 @@ Fix: bind `running` to `Surface.shown`, and `iteration-count` to `Surface.visibl
 
 `restart()` does nothing on a timer that is not running, and the lint finds one that nothing starts.
 
+```text
+warning[timer-restarted-while-stopped]: `restart()` is called on a timer that nothing starts
+  --> shell.slint:40:19
+   |
+40 |             never.restart();
+   |                   ^^^^^^^
+   |
+   = note: `restart()` does nothing on a timer that isn't running
+   = help: call `start()` when the timer isn't running
+```
+
 Fix: `if t.running { t.restart(); } else { t.start(); }`.
 
 ### `size-animated`
 
 Animating `width` or `height` of an element in a layout, or of one that holds a layout, runs the layout again on every frame and redraws what depends on the size, a shadow among it. A plain rectangle outside any layout, such as a level bar's fill, is not reported.
+
+```text
+warning[size-animated]: animating `width` runs the layout again every frame
+  --> shell.slint:10:13
+   |
+10 |             animate width { duration: 100ms; }
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: animate `x`, `y`, `opacity` or a scale instead
+```
 
 Fix: animate `x`, `y`, `opacity` or a scale instead.
 
@@ -159,11 +266,31 @@ Fix: animate `x`, `y`, `opacity` or a scale instead.
 
 A plain `for` builds a row for every entry, shown or not. The lint reports a `for` over a list that can grow long (notification history, the application list, the clipboard history) outside a `ListView`.
 
+```text
+warning[for-long]: `for` builds a row for every entry of `Sample.items`, shown or not
+  --> shell.slint:10:35
+   |
+10 |         for item in Sample.items: Text { text: item.name; }
+   |                                   ^^^^
+   |
+   = help: show it in a `ListView`, which builds only the visible rows
+```
+
 Fix: show it in a `ListView`, which builds only the visible rows. A short list (workspaces, a handful of devices) stays a `for`.
 
 ### `measure-while-hidden`
 
 An invisible element with no `x` or `y` in a parent that is not a layout holds its parent at least as large as itself, though nothing shows it. A `Text { opacity: 0; }` kept only to read its `preferred-width` is the usual case.
+
+```text
+warning[measure-while-hidden]: an invisible element holds its parent at least as large as itself
+  --> shell.slint:11:13
+   |
+11 |     full := Text { opacity: 0; text: root.text; }
+   |             ^^^^
+   |
+   = help: give it `x: 0;` if it only measures, or delete it
+```
 
 Fix: give it `x: 0;` if it only measures, which takes it out of the parent's size and keeps its `preferred-width`; delete it otherwise.
 
@@ -171,8 +298,17 @@ Fix: give it `x: 0;` if it only measures, which takes it out of the parent's siz
 
 A window follows a rate-driven property at the shortest interval any of its bindings asks, and a plain read asks the property's default. An `-every(interval)` ask is reported when another read of the property in the same window, at the ask's `if` or `for` or outside it, asks a shorter one: that read exists whenever the ask does, so the ask changes nothing and the window samples faster than written.
 
-```
-warning[rate-overridden]: System.memory-every(3s) has no effect: `System.memory` at bar.slint:413 asks every 2 s in the same window, and the shortest interval wins
+```text
+warning[rate-overridden]: `System.memory-every(3s)` has no effect
+  --> shell.slint:12:40
+   |
+11 |     Text { text: "" + System.memory.total; }
+   |                  ------------------------- asks every 2 s
+12 |     if System.has-memory: Text { text: "" + System.memory-every(3s).total; }
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a window follows a property at the shortest interval it asks
+   = help: ask the same interval everywhere, or move the faster read under the `if` that needs it
 ```
 
 A shorter read under an `if` that the ask is not under, or in another window, does not override it. A bare read is never reported, and an interval that is not a constant is skipped.
@@ -183,9 +319,15 @@ Fix: ask the same interval everywhere, or move the faster read under the `if` th
 
 The software renderer, the default, does not draw `transform-rotation` or `transform-scale`: the element draws untransformed. `atria check --renderer gpu` (or `ATRIA_RENDERER=gpu`) skips this lint. Otherwise the lint reports every binding of either, and of `transform-scale-x` and `transform-scale-y`. A `transform-origin` alone is not reported.
 
-```
-warning[transform-not-drawn]: `transform-scale` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint
-  help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
+```text
+warning[transform-not-drawn]: `transform-rotation` is not drawn by the software renderer
+ --> shell.slint:8:29
+  |
+8 |         transform-rotation: 45deg;
+  |                             ^^^^^^ draws untransformed
+  |
+  = note: the check assumes the software renderer, the default; `--renderer gpu` or `ATRIA_RENDERER=gpu` skips this lint
+  = help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
 ```
 
 Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform runs the shell and the check with `--renderer gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
@@ -194,9 +336,16 @@ Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with
 
 The software renderer, the default, does not draw `backdrop-blur`: the rectangle draws without the blur. Only the GPU renderer does, and it blurs what the same window drew under the rectangle, never another window's content. `atria check --renderer gpu` (or `ATRIA_RENDERER=gpu`) skips this lint. Otherwise the lint reports every binding of `backdrop-blur`.
 
-```
-warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint
-  help: draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant
+```text
+warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software renderer
+ --> shell.slint:8:24
+  |
+8 |         backdrop-blur: 8px;
+  |                        ^^^^ draws without the blur
+  |
+  = note: the check assumes the software renderer, the default; `--renderer gpu` or `ATRIA_RENDERER=gpu` skips this lint
+  = note: the GPU renderer blurs only what the same window drew under it
+  = help: draw a translucent `background` without the blur
 ```
 
 Fix: a translucent `background` alone, or `--renderer gpu` ([performance](performance.md#the-renderer)) with the lint allowed where the blur is meant.
@@ -207,11 +356,35 @@ Fix: a translucent `background` alone, or `--renderer gpu` ([performance](perfor
 
 Assigning a property removes its binding, so it stops following what it depends on. The lint reports an assignment to a property whose binding depends on other properties. A property with a constant start value is fine to assign.
 
+```text
+warning[bound-assigned]: assigning `mirrored` removes its binding
+  --> shell.slint:14:13
+   |
+10 |     property <int> mirrored: root.source + 1;
+   |                              ---------------- the binding it removes
+...
+14 |             root.mirrored = 3;
+   |             ^^^^^^^^^^^^^^^^^
+   |
+   = note: `mirrored` then stops following what the binding depends on
+   = help: keep the changing value in a property of its own, or bind with `<=>`
+```
+
 Fix: keep the changing value in a property of its own, or bind with `<=>`. A binding meant to hold only until the first assignment is fine: silence it. This is the trap of Slint's `Switch` and `Slider` too ([binding and assignment](slint-for-shells.md#binding-and-assignment)).
 
 ### `list-field-unknown`
 
 A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing. The help lists the fields. A name built at run time is not checked at check time: the running shell logs it once.
+
+```text
+warning[list-field-unknown]: `di` is not a field of `NetworkDevice`
+  --> shell.slint:11:28
+   |
+11 |         for index in Lists.filter-network-device(Network.devices, [Lists.equals("di", "wlan0")]): Text { text: "typo"; }
+   |                            ^^^^^^^^^^^^^^^^^^^^^ matches nothing
+   |
+   = help: use one of `access-point`, `connection`, `dns`, `has-access-point`, `has-connection`, `has-link-speed`, `hw-address`, `id`, `ipv4`, `ipv4-gateway`, `ipv6`, `ipv6-gateway`, `kind`, `link-speed`, `state`
+```
 
 Fix: spell the field as the row's reference page does ([lists](lists.md)).
 
@@ -221,9 +394,15 @@ Fix: spell the field as the row's reference page does ([lists](lists.md)).
 
 A `SecretField` clears itself through its own `accepted` and `edited` handlers: `accepted` calls `submitted(secret)` and clears the text, `edited` calls `typed()` and restarts `clear-after`. A handler written there replaces them, and the secret stays in the field, on a lock screen too.
 
-```
-warning[secret-field-handler-replaced]: this `accepted` handler replaces the one of `SecretField`, which calls `submitted` and clears the text: the secret stays in the field
-  help: handle `submitted(secret)` for Return, and `field.clear()` after sending by a button
+```text
+warning[secret-field-handler-replaced]: `accepted` replaces `SecretField`'s own handler
+  --> shell.slint:11:9
+   |
+11 |         accepted => { }
+   |         ^^^^^^^^^^^^^^^
+   |
+   = note: the field's own handler calls `submitted` and clears the text: without it the secret stays in the field
+   = help: handle `submitted(secret)` for Return, and `field.clear()` after sending by a button
 ```
 
 Fix: use `submitted(secret)` for Return and `typed()` for an edit.
@@ -232,9 +411,15 @@ Fix: use `submitted(secret)` for Return and `typed()` for an edit.
 
 A `ClickArea` makes its callbacks (`clicked-with`, `pressed-with`, `released-with`, `held`, `clicked`, `stepped`) in its own `pointer-event` and `scroll-event` handlers. A handler written there replaces them, and the callbacks are never called.
 
-```
-warning[click-area-handler-replaced]: this `pointer-event` handler replaces the one of `ClickArea`, which calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`
-  help: use `clicked-with`, `pressed-with`, `released-with` and `held`, or a `TouchArea` to handle `pointer-event` yourself
+```text
+warning[click-area-handler-replaced]: `pointer-event` replaces `ClickArea`'s own handler
+  --> shell.slint:12:9
+   |
+12 |         pointer-event(event) => { }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: the area's own handler calls `clicked-with`, `pressed-with`, `released-with`, `held` and `clicked`
+   = help: use `clicked-with`, `pressed-with`, `released-with` and `held`, or a `TouchArea` to handle `pointer-event` yourself
 ```
 
 Fix: use the callbacks, or a `TouchArea` where the handler is the point.
