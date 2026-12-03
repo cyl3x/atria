@@ -38,7 +38,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
 - [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
-- [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`, `allow-unused`
+- [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`, `list-pattern-invalid`, `allow-unused`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 
 ## Demand
@@ -389,6 +389,23 @@ warning[list-field-unknown]: `di` is not a field of `NetworkDevice`
 ```
 
 Fix: spell the field as the row's reference page does ([lists](lists.md)).
+
+### `list-pattern-invalid`
+
+A literal pattern of a `Lists.matches` condition that is not a regular expression of the regex crate matches nothing. A pattern built at run time is not checked at check time: the running shell logs it once.
+
+```text
+warning[list-pattern-invalid]: the pattern `(foot` doesn't compile
+  --> shell.slint:11:74
+   |
+11 |         for index in Lists.filter-network-device(Network.devices, [Lists.matches("id", "(foot")]): Text { text: "bad"; }
+   |                                                                          ^^^^^^^ matches nothing
+   |
+   = note: found open group without closing ')'
+   = help: fix the regular expression
+```
+
+Fix: write a pattern the regex crate accepts; a literal parenthesis is `"\\("` in a Slint string.
 
 ### `allow-unused`
 

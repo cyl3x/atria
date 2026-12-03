@@ -142,6 +142,7 @@ pub(crate) const RULES: &[Rule] = &[
     cost::BACKDROP_BLUR_NOT_DRAWN,
     bindings::BOUND_ASSIGNED,
     bindings::LIST_FIELD_UNKNOWN,
+    bindings::LIST_PATTERN_INVALID,
     allows::ALLOW_UNUSED,
     library_elements::SECRET_FIELD_HANDLER_REPLACED,
     library_elements::CLICK_AREA_HANDLER_REPLACED,
@@ -763,6 +764,26 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("help: use one of `"), "{text}");
+    }
+
+    #[test]
+    fn a_literal_pattern_that_does_not_compile_is_flagged() {
+        assert_eq!(
+            found("list-pattern-invalid"),
+            ["list-pattern-invalid 11:74"]
+        );
+        let text = printed("list-pattern-invalid");
+        assert!(
+            text.contains("the pattern `(foot` doesn't compile"),
+            "{text}"
+        );
+        let lints = all_in(&fixtures().join("lint-list-pattern-invalid"));
+        let lint = lints
+            .iter()
+            .find(|lint| lint.code == Some("list-pattern-invalid"))
+            .unwrap();
+        assert_eq!(lint.notes, ["found open group without closing ')'"]);
+        assert_eq!(lint.labels.len(), 1);
     }
 
     #[test]
