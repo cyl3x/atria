@@ -307,6 +307,16 @@ fn literal(expression: &Expression) -> Option<Literal> {
     }
 }
 
+/// The value the bridge passes a definition for the constant `literal`, converted as it is.
+fn bridged(literal: &Literal) -> Option<atria_core::definition::Value> {
+    use slint_interpreter::Value;
+    crate::services::convert::from_slint(&match literal {
+        Literal::Bool(value) => Value::Bool(*value),
+        Literal::Number(value) | Literal::Millis(value) => Value::Number(*value),
+        Literal::String(text) => Value::String(text.as_str().into()),
+    })
+}
+
 /// The assignment `expression` is, with its node, and the property it assigns.
 fn assignment(expression: &Expression) -> Option<(NamedReference, Option<SourceLocation>)> {
     let Expression::SelfAssignment { lhs, node, .. } = expression else {
@@ -581,6 +591,7 @@ impl Builder {
                 }
                 Arg {
                     literal: literal(argument),
+                    value: literal(argument).and_then(|literal| bridged(&literal)),
                     name,
                     fields,
                 }

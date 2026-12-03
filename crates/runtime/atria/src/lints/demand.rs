@@ -2,7 +2,7 @@
 
 use atria_core::definition::Callable as Declared;
 
-use super::view::{Config, Literal, UseKind, WindowKind};
+use super::view::{Config, UseKind, WindowKind};
 use super::{Group, Rule, Sink};
 
 pub(crate) const ACTIVITY_MISSING: Rule = Rule {
@@ -164,11 +164,8 @@ fn action_argument_refused(config: &Config<'_>, out: &mut Sink<'_>) {
                 else {
                     continue;
                 };
-                let values: Option<Vec<_>> = used
-                    .args
-                    .iter()
-                    .map(|arg| arg.literal.as_ref().and_then(Literal::bridged))
-                    .collect();
+                let values: Option<Vec<_>> =
+                    used.args.iter().map(|arg| arg.value.clone()).collect();
                 let Some(values) = values.filter(|_| !action.window_point) else {
                     continue;
                 };

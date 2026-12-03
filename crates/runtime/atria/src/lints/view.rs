@@ -10,8 +10,6 @@ use atria_core::Place;
 use atria_core::definition::{GlobalDef, PropertyId};
 use atria_core::runtime::Tables;
 
-use crate::services::convert::from_slint;
-
 pub(crate) struct Config<'d> {
     /// Every service's globals.
     pub(crate) globals: Vec<&'d GlobalDef>,
@@ -199,16 +197,6 @@ impl Literal {
         }
     }
 
-    /// The value the bridge hands a definition for this constant as a call's argument.
-    pub(crate) fn bridged(&self) -> Option<atria_core::definition::Value> {
-        use slint_interpreter::Value;
-        from_slint(&match self {
-            Self::Bool(value) => Value::Bool(*value),
-            Self::Number(value) | Self::Millis(value) => Value::Number(*value),
-            Self::String(text) => Value::String(text.as_str().into()),
-        })
-    }
-
     pub(crate) fn text(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
@@ -240,6 +228,8 @@ pub(crate) struct Arg {
     /// The signature's name for it, empty past the signature.
     pub(crate) name: String,
     pub(crate) literal: Option<Literal>,
+    /// The literal as the bridge passes it to a definition; `action-argument-refused` reads it.
+    pub(crate) value: Option<atria_core::definition::Value>,
     /// The literal fields the conditions inside name; with a row only.
     pub(crate) fields: Vec<String>,
 }
