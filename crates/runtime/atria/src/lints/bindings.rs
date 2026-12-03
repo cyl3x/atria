@@ -2,6 +2,7 @@
 
 use super::view::{Config, Literal};
 use super::{Group, Rule, Sink};
+use crate::services::lists::compile_pattern;
 
 pub(crate) const BOUND_ASSIGNED: Rule = Rule {
     name: "bound-assigned",
@@ -82,6 +83,44 @@ fn list_field_unknown(config: &Config<'_>, out: &mut Sink<'_>) {
                         ));
                     }
                 }
+            }
+        }
+    }
+}
+
+pub(crate) const LIST_PATTERN_INVALID: Rule = Rule {
+    name: "list-pattern-invalid",
+    group: Group::Bindings,
+    summary: "A literal pattern of a `Lists.matches` condition that is not a regular expression matches nothing.",
+    software_renderer: false,
+    run: list_pattern_invalid,
+};
+
+/// The longest pattern the message quotes whole.
+const QUOTED: usize = 30;
+
+/// A literal pattern of a `Lists.matches` condition that the service's compile refuses: it would
+/// match nothing. A pattern built at run time is skipped.
+fn list_pattern_invalid(config: &Config<'_>, out: &mut Sink<'_>) {
+    for element in &config.elements {
+        for code in &element.codes {
+            for pattern in code
+                .uses
+                .iter()
+                .flat_map(|used| &used.args)
+                .flat_map(|arg| &arg.patterns)
+            {
+                let Err(error) = compile_pattern(&pattern.text) else {
+                    continue;
+                };
+                let mut shown: String = pattern.text.chars().take(QUOTED).collect();
+                if pattern.text.chars().count() > QUOTED {
+                    shown.push('…');
+                }
+                out.warning(pattern.at, format!("the pattern `{shown}` doesn't compile"))
+                    .label(pattern.at, "matches nothing")
+                    .note(error.to_string().lines().next().unwrap_or_default())
+                    .help("fix the regular expression");
             }
         }
     }

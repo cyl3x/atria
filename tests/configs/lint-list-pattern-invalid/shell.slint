@@ -1,0 +1,16 @@
+// The lint `list-pattern-invalid`: a literal pattern that doesn't compile matches nothing. A
+// pattern that compiles, one built at run time and the silenced call are fine.
+
+import { LayerWindow, Lists } from "@atria/lib.slint";
+import { Network } from "@atria/network.slint";
+
+export component Patterns inherits LayerWindow {
+    in property <string> chosen;
+    VerticalLayout {
+        for index in Lists.filter-network-device(Network.devices, [Lists.matches("id", "^wl")]): Text { text: "ok"; }
+        for index in Lists.filter-network-device(Network.devices, [Lists.matches("id", "(foot")]): Text { text: "bad"; }
+        for index in Lists.filter-network-device(Network.devices, [Lists.matches("id", root.chosen)]): Text { text: "run time"; }
+        // atria: allow(list-pattern-invalid)
+        for index in Lists.filter-network-device(Network.devices, [Lists.matches("id", "[a-")]): Text { text: "silenced"; }
+    }
+}
