@@ -268,12 +268,26 @@ Fix: `if t.running { t.restart(); } else { t.start(); }`.
 
 Animating `width` or `height` of an element in a layout, or of one that holds a layout, runs the layout again on every frame and redraws what depends on the size, a shadow among it. A plain rectangle outside any layout, such as a level bar's fill, is not reported.
 
+A size that follows a property with an `animate` of its own (`animate w` with `width: self.w`) animates as well: the lint reports that `animate` statement.
+
 ```text
 warning[size-animated]: animating `width` runs the layout again every frame
   --> shell.slint:10:13
    |
 10 |             animate width { duration: 100ms; }
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: animate `x`, `y`, `opacity` or a scale instead
+```
+
+```text
+warning[size-animated]: animating `w` runs the layout again every frame
+  --> shell.slint:54:13
+   |
+54 |             animate w { duration: 100ms; }
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+55 |             width: self.w;
+   |                    ------- `width` follows it
    |
    = help: animate `x`, `y`, `opacity` or a scale instead
 ```
