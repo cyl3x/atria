@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use atria_core::{Diagnostic, Place, Severity, Span};
+use atria_core::{Diagnostic, Label, Place, Severity, Span};
 use atria_framework::RUNTIME_KEY;
 use atria_ipc::CompiledSize;
 use i_slint_compiler::diagnostics::{BuildDiagnostics, ByteFormat, SourceFile, Spanned};
@@ -86,8 +86,23 @@ pub(crate) fn place(at: &impl Spanned) -> Option<Place> {
     ))
 }
 
-// TODO(check C4): a warning on the generated root points at `__atria_root.slint:1:1`
-fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
+/// Where `diagnostic` is. The generated root has no text of its own: a finding on it is about
+/// the config's `shell.slint`, whole.
+fn span_of(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Option<Span> {
+    let path = diagnostic.source_file()?;
+    if path == dir.join(ROOT_FILE) {
+        return Some(Span {
+            path: dir.join(ENTRY),
+            place: None,
+        });
+    }
+    Some(Span {
+        path: path.to_owned(),
+        place: place(diagnostic),
+    })
+}
+
+fn from_slint(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Diagnostic {
     let message = diagnostic.message();
     Diagnostic {
         severity: if diagnostic.level() == DiagnosticLevel::Error {
@@ -98,10 +113,7 @@ fn from_slint(diagnostic: &slint_interpreter::Diagnostic) -> Diagnostic {
         code: None,
         labels: Vec::new(),
         notes: Vec::new(),
-        primary: diagnostic.source_file().map(|path| Span {
-            path: path.to_owned(),
-            place: place(diagnostic),
-        }),
+        primary: span_of(diagnostic, dir),
         // Slint says only that a name can't be overridden; a window's own properties
         // (`icon`, `title`, `background`, ...) are the usual cause
         message: if message.starts_with("Cannot override property ") {
@@ -156,15 +168,7 @@ pub(crate) fn compile_exports(
         return Err(vec![Diagnostic {
             primary: Some(Span {
                 path: entry,
-                // TODO(check C4): a missing file has no place
-                place: Some(Place {
-                    start: 0,
-                    end: 0,
-                    line: 0,
-                    column: 0,
-                    end_line: 0,
-                    end_column: 0,
-                }),
+                place: None,
             }),
             ..Diagnostic::error("no such file: a config's entry point is shell.slint")
         }]);
@@ -182,7 +186,7 @@ pub(crate) fn compile_exports(
     ));
     let elapsed = started.elapsed();
     tracing::info!(config = %dir.display(), elapsed_ms = elapsed.as_millis(), "config compiled");
-    collect(&result).map(|mut compiled| {
+    collect(&result, dir).map(|mut compiled| {
         compiled.warnings.extend(reexports.conflicts);
         compiled.elapsed = elapsed;
         compiled
@@ -410,14 +414,37 @@ fn absolute_imports(source: &str, files: &[String]) -> String {
     absolute
 }
 
-fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
-    // an info is a suggestion; only an error or a warning is a problem of the config
-    let (errors, warnings): (Vec<_>, Vec<_>) = result
-        .diagnostics()
-        .filter(|diagnostic| diagnostic.level() != DiagnosticLevel::Info)
-        .partition(|diagnostic| diagnostic.level() == DiagnosticLevel::Error);
+fn collect(result: &CompilationResult, dir: &Path) -> Result<Compiled, Vec<Diagnostic>> {
+    let mut found: Vec<Diagnostic> = Vec::new();
+    let mut noted = false;
+    for diagnostic in result.diagnostics() {
+        match diagnostic.level() {
+            DiagnosticLevel::Error | DiagnosticLevel::Warning => {
+                found.push(from_slint(&diagnostic, dir));
+                noted = true;
+            }
+            // an info is a suggestion, not a problem of the config; its notes go with it
+            DiagnosticLevel::Info => noted = false,
+            // a note explains the error or warning before it
+            DiagnosticLevel::Note => {
+                if let Some(last) = found.last_mut().filter(|_| noted) {
+                    match span_of(&diagnostic, dir).filter(|span| span.place.is_some()) {
+                        Some(span) => last.labels.push(Label {
+                            span,
+                            text: diagnostic.message().to_owned(),
+                        }),
+                        None => last.notes.push(diagnostic.message().to_owned()),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let (errors, warnings): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|found| found.severity == Severity::Error);
     if !errors.is_empty() {
-        return Err(errors.iter().map(from_slint).collect());
+        return Err(errors);
     }
     let windows: Vec<ComponentDefinition> = result.components().collect();
     if let Some(window) = windows.first()
@@ -431,7 +458,7 @@ fn collect(result: &CompilationResult) -> Result<Compiled, Vec<Diagnostic>> {
     }
     Ok(Compiled {
         windows,
-        warnings: warnings.iter().map(from_slint).collect(),
+        warnings,
         elapsed: Duration::ZERO,
         size: result
             .compilation_unit(i_slint_core::InternalToken)
@@ -1192,6 +1219,64 @@ mod tests {
         // the head is 46 characters; "/* ä */ " is eight characters and nine bytes
         assert_eq!(place.column, 55);
         assert_eq!((place.end_line, place.end_column), (2, place.column + 6));
+    }
+
+    fn compile_in(source: &str) -> (tempfile::TempDir, Vec<Diagnostic>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(ENTRY), source).unwrap();
+        let found = compile(dir.path(), &library()).err().unwrap();
+        (dir, found)
+    }
+
+    #[test]
+    fn a_finding_on_the_generated_root_points_at_shell_slint_without_a_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(ENTRY), "export component Card { }\n").unwrap();
+        let found = compile(dir.path(), &library()).unwrap().warnings;
+        let [warning] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(warning.message.contains("Card"), "{warning:?}");
+        assert_eq!(
+            warning.primary,
+            Some(Span {
+                path: dir.path().join(ENTRY),
+                place: None
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_shell_slint_has_no_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = compile(dir.path(), &library()).err().unwrap();
+        assert_eq!(
+            found[0].primary,
+            Some(Span {
+                path: dir.path().join(ENTRY),
+                place: None
+            })
+        );
+    }
+
+    #[test]
+    fn slints_note_is_a_label_at_its_place() {
+        let source = "import { LayerWindow } from \"@atria/lib.slint\";\n\
+            export component Panel inherits LayerWindow {\n\
+            Rectangle {\n\
+            states [ a when true: { in { animate * { duration: 1s; } animate * { duration: 2s; } } } ]\n\
+            }\n\
+            }\n";
+        let (_dir, found) = compile_in(source);
+        let [error] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(error.message.contains("animate *"), "{error:?}");
+        let [label] = error.labels.as_slice() else {
+            panic!("{error:?}");
+        };
+        assert_eq!(label.text, "The first 'animate *' is here");
+        assert!(label.span.place.is_some(), "{label:?}");
     }
 
     #[test]
