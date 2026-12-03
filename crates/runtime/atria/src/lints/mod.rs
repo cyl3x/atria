@@ -766,6 +766,17 @@ mod tests {
     }
 
     #[test]
+    fn a_literal_pattern_that_does_not_compile_is_flagged() {
+        assert_eq!(
+            found("list-pattern-invalid"),
+            ["list-pattern-invalid 11:79"]
+        );
+        let text = printed("list-pattern-invalid");
+        assert!(text.contains("the pattern `(foot` doesn't compile"), "{text}");
+        assert!(text.contains("matches nothing"), "{text}");
+    }
+
+    #[test]
     fn a_reveal_edge_on_a_window_with_no_edge_is_flagged() {
         assert_eq!(
             found("reveal-edge-without-edge"),
