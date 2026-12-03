@@ -30,8 +30,8 @@ use atria_core::runtime::Tables;
 
 use super::view::{
     Animate, Arg, Assign, At, Base, Callback, Code, CodeKind, Component as ViewComponent, Config,
-    Element, File, Literal, Reached, Removed, Repeat, Row, Showing, Timer, TimerCall, TimerKind,
-    TimerState, Use, UseKind, Window, WindowKind,
+    Element, File, Literal, Pattern, Reached, Removed, Repeat, Row, Showing, Timer, TimerCall,
+    TimerKind, TimerState, Use, UseKind, Window, WindowKind,
 };
 use crate::config::{self, Resolved};
 
@@ -569,15 +569,24 @@ impl Builder {
                     .and_then(|signature| signature.arg_names.get(index))
                     .map_or_else(String::new, ToString::to_string);
                 let mut fields = Vec::new();
+                let mut patterns = Vec::new();
                 if row.is_some() && name == "conditions" {
                     argument.visit_recursive(&mut |inner| {
                         fields.extend(condition_field(inner));
+                        patterns.extend(condition_pattern(inner));
                     });
                 }
                 Arg {
                     literal: literal(argument),
                     name,
                     fields,
+                    patterns: patterns
+                        .into_iter()
+                        .map(|(text, location)| Pattern {
+                            text,
+                            at: self.place_or(location.as_ref(), code_at),
+                        })
+                        .collect(),
                 }
             })
             .collect();
@@ -846,6 +855,23 @@ fn condition_field(expression: &Expression) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The literal pattern of a `Lists.matches(…)` call, with the call's place.
+fn condition_pattern(expression: &Expression) -> Option<(String, Option<SourceLocation>)> {
+    let Expression::FunctionCall {
+        function: Callable::Function(target),
+        arguments,
+        source_location,
+    } = expression
+    else {
+        return None;
+    };
+    if target.name() != "matches" || library_global(target).as_deref() != Some("Lists") {
+        return None;
+    }
+    let pattern = literal(arguments.get(1)?)?.text()?.to_owned();
+    Some((pattern, source_location.clone()))
 }
 
 /// The property or callback an expression reads or calls.

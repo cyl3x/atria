@@ -230,6 +230,14 @@ pub(crate) struct Arg {
     pub(crate) literal: Option<Literal>,
     /// The literal fields the conditions inside name; with a row only.
     pub(crate) fields: Vec<String>,
+    /// The literal patterns of the `Lists.matches` conditions inside; with a row only.
+    pub(crate) patterns: Vec<Pattern>,
+}
+
+pub(crate) struct Pattern {
+    pub(crate) text: String,
+    /// The `Lists.matches` call.
+    pub(crate) at: Option<At>,
 }
 
 pub(crate) struct Row {
