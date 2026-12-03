@@ -84,8 +84,8 @@ fn replaced_handlers(config: &Config<'_>, out: &mut Sink<'_>, component: &str) {
                         "this `{}` handler replaces the one of `{}`, which {}",
                         replaced.handler, replaced.component, replaced.loses
                     ),
-                    replaced.help.to_owned(),
-                );
+                )
+                .help(replaced.help.to_owned());
             }
         }
     }

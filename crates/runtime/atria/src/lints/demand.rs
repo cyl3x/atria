@@ -2,7 +2,7 @@
 
 use atria_core::definition::Callable as Declared;
 
-use super::view::{Config, Kind, UseKind};
+use super::view::{Config, UseKind, WindowKind};
 use super::{Group, Rule, Sink};
 
 pub(crate) const ACTIVITY_MISSING: Rule = Rule {
@@ -17,7 +17,7 @@ pub(crate) const ACTIVITY_MISSING: Rule = Rule {
 /// element: the property stays empty.
 fn activity_missing(config: &Config<'_>, out: &mut Sink<'_>) {
     for element in &config.elements {
-        for code in element.codes() {
+        for code in &element.codes {
             for used in code.uses.iter().filter(|used| used.kind == UseKind::Read) {
                 let Some(activity) = config
                     .global(&used.global)
@@ -49,8 +49,8 @@ fn activity_missing(config: &Config<'_>, out: &mut Sink<'_>) {
                         "`{}.{}` stays empty: no window places `{activity}`",
                         used.global, used.name
                     ),
-                    place,
-                );
+                )
+                .help(place);
             }
         }
     }
@@ -71,7 +71,7 @@ fn activity_outside_logic(config: &Config<'_>, out: &mut Sink<'_>) {
     for window in config
         .windows
         .iter()
-        .filter(|window| window.kind != Kind::Logic)
+        .filter(|window| window.kind != WindowKind::Logic)
     {
         for reached in &window.reached {
             for element in config.elements_of(reached.component) {
@@ -85,8 +85,10 @@ fn activity_outside_logic(config: &Config<'_>, out: &mut Sink<'_>) {
                          belongs in a `Logic` window",
                         config.window_name(window)
                     ),
-                    format!("move `{name} {{}}` into a window that inherits `Logic`"),
-                );
+                )
+                .help(format!(
+                    "move `{name} {{}}` into a window that inherits `Logic`"
+                ));
             }
         }
     }
@@ -119,18 +121,18 @@ fn query_in_handler(config: &Config<'_>, out: &mut Sink<'_>) {
                 };
                 let (global, name) = (&used.global, &used.name);
                 out.warning(
-                    used.at.or(code.at),
+                    used.at,
                     format!(
                         "`{global}.{name}` is a query, whose answer arrives later: in a handler it \
                          gives the pending value, and the service hears nothing of it after the \
                          handler returns"
                     ),
-                    format!(
-                        "read a query in a binding: bind `{global}.{}(…)` to a property and read the \
+                )
+                .help(format!(
+                    "read a query in a binding: bind `{global}.{}(…)` to a property and read the \
                          property in the handler",
-                        query.name
-                    ),
-                );
+                    query.name
+                ));
             }
         }
     }

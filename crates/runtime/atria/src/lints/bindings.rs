@@ -14,7 +14,7 @@ pub(crate) const BOUND_ASSIGNED: Rule = Rule {
 /// An assignment that removes a binding that depends on other properties.
 fn bound_assigned(config: &Config<'_>, out: &mut Sink<'_>) {
     for element in &config.elements {
-        for code in element.codes() {
+        for code in &element.codes {
             for assign in &code.assigns {
                 let Some(removed) = assign.removes.as_ref().filter(|removed| removed.follows)
                 else {
@@ -24,19 +24,14 @@ fn bound_assigned(config: &Config<'_>, out: &mut Sink<'_>) {
                     .at
                     .map(|at| format!(" at line {}", at.place.line))
                     .unwrap_or_default();
-                out.warning_declared(
-                    assign.at.or(code.at),
-                    removed.at,
-                    format!(
+                out.warning(assign.at, format!(
                         "assigning `{}` removes its binding{bound}, which stops it following what it \
                          depends on",
                         assign.name
-                    ),
-                    "keep the changing value in a property of its own, or bind with `<=>`; a \
+                    )).help("keep the changing value in a property of its own, or bind with `<=>`; a \
                      binding meant to hold only until the first assignment is fine: silence it \
                      with `// atria: allow(bound-assigned)` here or on the declaration"
-                        .to_owned(),
-                );
+                        .to_owned()).declared(removed.at);
             }
         }
     }
@@ -54,7 +49,7 @@ pub(crate) const LIST_FIELD_UNKNOWN: Rule = Rule {
 /// doesn't have: it would match nothing. A name built at run time is skipped.
 fn list_field_unknown(config: &Config<'_>, out: &mut Sink<'_>) {
     for element in &config.elements {
-        for code in element.codes() {
+        for code in &element.codes {
             for (used, row) in code
                 .uses
                 .iter()
@@ -74,13 +69,13 @@ fn list_field_unknown(config: &Config<'_>, out: &mut Sink<'_>) {
                 for field in named {
                     if !row.fields.contains(&field.replace('_', "-")) {
                         out.warning(
-                            used.at.or(code.at),
+                            used.at,
                             format!(
                                 "`{field}` is not a field of `{}`, so this matches nothing",
                                 row.name
                             ),
-                            format!("the fields are {}", row.fields.join(", ")),
-                        );
+                        )
+                        .help(format!("the fields are {}", row.fields.join(", ")));
                     }
                 }
             }

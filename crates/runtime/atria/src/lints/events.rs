@@ -2,7 +2,7 @@
 
 use std::iter::once;
 
-use super::view::{Config, Declared};
+use super::view::{Callback, Config};
 use super::{Group, Rule, Sink};
 use crate::services::nearest;
 
@@ -61,15 +61,9 @@ fn events(config: &Config<'_>, out: &mut Sink<'_>, signature: bool) {
         .map(|global| (global.event_prefix(), global.name))
         .collect();
     for window in &config.windows {
-        let Some(root) = config
-            .component(window.component)
-            .map(|component| component.root)
-        else {
-            continue;
-        };
         let components = once(config.component(window.component))
             .flatten()
-            .chain(config.bases(root))
+            .chain(config.bases(window.root))
             .filter(|component| !component.library);
         for component in components {
             for declared in &component.callbacks {
@@ -90,7 +84,7 @@ fn events(config: &Config<'_>, out: &mut Sink<'_>, signature: bool) {
 fn event_callback(
     out: &mut Sink<'_>,
     signature: bool,
-    declared: &Declared,
+    declared: &Callback,
     (prefix, global): (&str, &str),
     events: &[Event],
 ) {
@@ -110,11 +104,11 @@ fn event_callback(
                     declared.args.join(", "),
                     types.join(", ")
                 ),
-                format!(
-                    "declare it as `callback {name}({});`",
-                    event.arguments.join(", ")
-                ),
-            );
+            )
+            .help(format!(
+                "declare it as `callback {name}({});`",
+                event.arguments.join(", ")
+            ));
         }
         return;
     }
@@ -136,9 +130,9 @@ fn event_callback(
             "`{name}` is spelled like an event of `{global}` but is none of its events, so no \
              service calls it"
         ),
-        format!(
-            "did you mean `{nearest}`? A callback of the config's own needs a name further \
+    )
+    .help(format!(
+        "did you mean `{nearest}`? A callback of the config's own needs a name further \
              from the events of `{global}`"
-        ),
-    );
+    ));
 }

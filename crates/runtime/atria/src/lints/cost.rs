@@ -42,14 +42,10 @@ fn timer_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
                     && timer.always
                     && !timer.stops_itself
                 {
-                    out.warning(
-                        element.at,
-                        format!(
+                    out.warning(element.at, format!(
                             "this `Timer` runs while window `{name}` is hidden, and wakes the shell \
                              each interval"
-                        ),
-                        "bind `running` to `Surface.shown`".to_owned(),
-                    );
+                        )).help("bind `running` to `Surface.shown`".to_owned());
                 }
                 for animate in element.animations.iter().filter(|animate| animate.endless) {
                     out.warning(
@@ -58,6 +54,8 @@ fn timer_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
                             "this animation never ends, and keeps the shell drawing while \
                              window `{name}` is hidden"
                         ),
+                    )
+                    .help(
                         "bind `iteration-count` to `Surface.visible ? -1 : 1`, or start it \
                          from `Surface.visible`"
                             .to_owned(),
@@ -87,7 +85,7 @@ fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
     }
     let mut calls: Vec<Calls> = config.timers.iter().map(|_| Calls::default()).collect();
     for element in &config.elements {
-        for code in element.codes() {
+        for code in &element.codes {
             for call in &code.timers {
                 let Some(timer) = calls.get_mut(call.timer) else {
                     continue;
@@ -95,7 +93,7 @@ fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
                 match call.kind {
                     TimerKind::Start => timer.starts = true,
                     TimerKind::Stop => timer.stops = true,
-                    TimerKind::Restart => timer.restarts.push(call.at.or(code.at)),
+                    TimerKind::Restart => timer.restarts.push(call.at),
                 }
             }
         }
@@ -111,8 +109,8 @@ fn timer_restarted_while_stopped(config: &Config<'_>, out: &mut Sink<'_>) {
                 "`restart()` does nothing on a timer that isn't running, and nothing starts \
                  this one"
                     .to_owned(),
-                "`if t.running { t.restart(); } else { t.start(); }`".to_owned(),
-            );
+            )
+            .help("`if t.running { t.restart(); } else { t.start(); }`".to_owned());
         }
     }
 }
@@ -129,25 +127,30 @@ pub(crate) const SIZE_ANIMATED: Rule = Rule {
 /// one that holds a layout; a plain rectangle outside any layout has none to run. The finding
 /// sits at the `animate` statement, where the author made the choice and an allow comment goes.
 fn size_animated(config: &Config<'_>, out: &mut Sink<'_>) {
-    for (index, element) in config.elements.iter().enumerate() {
-        let sizes: Vec<_> = element
-            .animations
-            .iter()
-            .filter(|animate| matches!(animate.property.as_str(), "width" | "height"))
-            .collect();
-        if sizes.is_empty() || !config.reaches_layout(index) {
-            continue;
-        }
-        for animate in sizes {
-            out.warning_declared(
-                animate.statement.or(animate.at),
-                element.declaration,
-                format!(
-                    "animating `{}` runs the layout again every frame",
-                    animate.property
-                ),
-                "animate `x`, `y`, `opacity` or a scale instead".to_owned(),
-            );
+    for component in &config.components {
+        for index in component.elements.clone() {
+            let Some(element) = config.element(index) else {
+                continue;
+            };
+            let mut sizes = element
+                .animations
+                .iter()
+                .filter(|animate| matches!(animate.property.as_str(), "width" | "height"))
+                .peekable();
+            if sizes.peek().is_none() || !config.reaches_layout(index) {
+                continue;
+            }
+            for animate in sizes {
+                out.warning(
+                    animate.statement.or(animate.at),
+                    format!(
+                        "animating `{}` runs the layout again every frame",
+                        animate.property
+                    ),
+                )
+                .help("animate `x`, `y`, `opacity` or a scale instead".to_owned())
+                .declared(component.declaration);
+            }
         }
     }
 }
@@ -184,8 +187,8 @@ fn for_long(config: &Config<'_>, out: &mut Sink<'_>) {
                         "`for` builds a row for every entry of `{}.{}`, shown or not",
                         used.global, used.name
                     ),
-                    "show it in a `ListView`, which builds only the visible rows".to_owned(),
-                );
+                )
+                .help("show it in a `ListView`, which builds only the visible rows".to_owned());
             }
         }
     }
@@ -223,8 +226,8 @@ fn measure_while_hidden(config: &Config<'_>, out: &mut Sink<'_>) {
                 element.at,
                 "the element holds its parent at least as large as itself although it is invisible"
                     .to_owned(),
-                "give it `x: 0;` if it only measures; delete it otherwise".to_owned(),
-            );
+            )
+            .help("give it `x: 0;` if it only measures; delete it otherwise".to_owned());
         }
     }
 }
@@ -242,18 +245,12 @@ pub(crate) const RATE_OVERRIDDEN: Rule = Rule {
 /// shortest interval asked, so the ask changes nothing.
 fn rate_overridden(config: &Config<'_>, out: &mut Sink<'_>) {
     for window in &config.windows {
-        let Some(root) = config
-            .component(window.component)
-            .map(|component| component.root)
-        else {
-            continue;
-        };
         let mut walk = RateWalk {
             config,
             scopes: vec![0],
             reads: Vec::new(),
         };
-        walk.element(root, 0);
+        walk.element(window.root, 0);
         let RateWalk { scopes, reads, .. } = walk;
         let encloses = |outer: usize, inner: usize| {
             let mut scope = inner;
@@ -283,21 +280,17 @@ fn rate_overridden(config: &Config<'_>, out: &mut Sink<'_>) {
             let line = shorter.at.map_or(0, |at| at.place.line);
             let file = shorter
                 .at
-                .and_then(|at| config.files.files.get(at.file))
+                .and_then(|at| config.files.get(at.file))
                 .and_then(|file| file.path.file_name())
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            out.warning(
-                ask.at,
-                format!(
+            out.warning(ask.at, format!(
                     "{} has no effect: `{}` at {file}:{line} asks every {} in the same window, and the shortest interval wins",
                     ask.name,
                     shorter.name,
                     compact(shorter.interval, " "),
-                ),
-                "ask the same interval everywhere, or move the faster read under the `if` that needs it"
-                    .to_owned(),
-            );
+                )).help("ask the same interval everywhere, or move the faster read under the `if` that needs it"
+                    .to_owned());
         }
     }
 }
@@ -350,7 +343,7 @@ impl RateWalk<'_, '_> {
         if let Base::Component(base) = element.base
             && let Some(base) = self.config.component(base)
         {
-            self.element(base.root, inner);
+            self.element(base.root(), inner);
         }
     }
 
@@ -443,14 +436,10 @@ fn transform_not_drawn(config: &Config<'_>, out: &mut Sink<'_>) {
                     | "transform-scale-y"
             )
         }) {
-            out.warning(
-                binding.at,
-                format!(
+            out.warning(binding.at, format!(
                     "`{}` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the element draws untransformed. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it draws, and the check skips this lint",
                     binding.name
-                ),
-                "animate the size, the position or the opacity instead, or draw the shape with a `Path`".to_owned(),
-            );
+                )).help("animate the size, the position or the opacity instead, or draw the shape with a `Path`".to_owned());
         }
     }
 }
@@ -470,11 +459,7 @@ fn backdrop_blur_not_drawn(config: &Config<'_>, out: &mut Sink<'_>) {
             .bindings()
             .filter(|binding| binding.name == "backdrop-blur")
         {
-            out.warning(
-                binding.at,
-                "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned(),
-                "draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant".to_owned(),
-            );
+            out.warning(binding.at, "`backdrop-blur` is not drawn by the software renderer this check assumes (`--renderer` is not `gpu`): the rectangle draws without the blur. With `--renderer gpu` (`ATRIA_RENDERER=gpu`) it blurs only what its own window drew under it, and the check skips this lint".to_owned()).help("draw a translucent `background` without the blur, or check with `--renderer gpu` (`ATRIA_RENDERER=gpu`) and allow the lint where the blur is meant".to_owned());
         }
     }
 }

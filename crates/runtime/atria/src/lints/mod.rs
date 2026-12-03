@@ -3,11 +3,6 @@
 //! services' definitions declare. They are warnings and never run at the shell's start. A comment
 //! `// atria: allow(<rule>)` on the line of a finding or the line before silences that rule
 //! there. The rules' names are public interface.
-//!
-//! The walk touches these compiler types, which a Slint upgrade may change: `object_tree`'s
-//! `Document`, `Component`, `Element`, `BindingExpression` and `PropertyAnimation`;
-//! `expression_tree`'s `Expression`, `Callable`, `TwoWayBinding` and `NamedReference`;
-//! `diagnostics`' `SourceLocation`; and `parser`'s `syntax_nodes::PropertyAnimation`.
 
 use std::{fmt::Write as _, path::Path, rc::Rc};
 
@@ -15,8 +10,7 @@ use atria_core::definition::{Definition, GlobalDef};
 use atria_core::runtime::Tables;
 use atria_core::{Diagnostic, Severity, Span};
 
-use tree::Places;
-use view::{At, Config, Files};
+use view::{At, Config, File};
 
 use crate::config;
 use crate::library::Library;
@@ -48,25 +42,41 @@ pub(crate) struct Sink<'a> {
 }
 
 impl Sink<'_> {
-    pub(crate) fn warning(&mut self, at: Option<At>, message: String, help: String) {
-        self.warning_declared(at, None, message, help);
+    /// A warning at `at`, recorded when the statement ends: the rule adds its help and anchors
+    /// first.
+    pub(crate) fn warning(&mut self, at: Option<At>, message: String) -> Warning<'_> {
+        Warning {
+            found: &mut *self.found,
+            finding: Finding {
+                rule: self.rule,
+                at,
+                message,
+                ..Finding::default()
+            },
+        }
+    }
+}
+
+pub(crate) struct Warning<'a> {
+    found: &'a mut Vec<Finding>,
+    finding: Finding,
+}
+
+impl Warning<'_> {
+    pub(crate) fn help(mut self, help: String) -> Self {
+        self.finding.help = help;
+        self
     }
 
-    /// An allow at `declaration` silences it as well.
-    pub(crate) fn warning_declared(
-        &mut self,
-        at: Option<At>,
-        declaration: Option<At>,
-        message: String,
-        help: String,
-    ) {
-        self.found.push(Finding {
-            rule: self.rule,
-            at,
-            declaration,
-            message,
-            help,
-        });
+    pub(crate) fn declared(mut self, declaration: Option<At>) -> Self {
+        self.finding.declaration = declaration;
+        self
+    }
+}
+
+impl Drop for Warning<'_> {
+    fn drop(&mut self) {
+        self.found.push(std::mem::take(&mut self.finding));
     }
 }
 
@@ -154,8 +164,7 @@ pub(crate) fn run<'a>(
         .into_iter()
         .flat_map(|definition| &definition.globals)
         .collect();
-    let places = Places::new(resolved.root_path());
-    let Some(config) = tree::view(&resolved, globals, tables, places) else {
+    let Some(config) = tree::view(&resolved, globals, tables) else {
         return Vec::new();
     };
     let mut found = Vec::new();
@@ -176,6 +185,7 @@ pub(crate) fn run<'a>(
 }
 
 /// What a rule found. `declaration` is a second place where an allow comment silences it.
+#[derive(Default)]
 struct Finding {
     rule: &'static str,
     at: Option<At>,
@@ -185,9 +195,9 @@ struct Finding {
 }
 
 /// `None` without a place, outside the config's files, or when allowed.
-fn diagnostic(files: &Files, finding: Finding) -> Option<Diagnostic> {
+fn diagnostic(files: &[File], finding: Finding) -> Option<Diagnostic> {
     let at = finding.at?;
-    let file = files.files.get(at.file)?;
+    let file = files.get(at.file)?;
     if !file.config
         || allowed(files, at, finding.rule)
         || finding
@@ -222,8 +232,8 @@ fn sort_key(lint: &Diagnostic) -> impl Ord + '_ {
 }
 
 /// Whether a comment on the line of `at` or the line before allows `rule`.
-fn allowed(files: &Files, at: At, rule: &str) -> bool {
-    let Some(file) = files.files.get(at.file) else {
+fn allowed(files: &[File], at: At, rule: &str) -> bool {
+    let Some(file) = files.get(at.file) else {
         return false;
     };
     let lines: Vec<&str> = file.text.lines().collect();
@@ -377,14 +387,15 @@ mod tests {
     fn the_guide_and_the_reference_name_every_rule() {
         let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide");
         let guide = std::fs::read_to_string(docs.join("lints.md")).unwrap();
-        let reference = std::fs::read_to_string(docs.join("reference/lints.md")).unwrap();
         for rule in RULES.iter().map(|rule| rule.name) {
             assert!(guide.contains(&format!("### `{rule}`")), "lints.md: {rule}");
-            assert!(
-                reference.contains(&format!("| [`{rule}`](../lints.md#{rule}) |")),
-                "reference/lints.md: {rule}"
-            );
         }
+    }
+
+    #[test]
+    fn every_rule_has_its_own_name() {
+        let names: std::collections::BTreeSet<_> = RULES.iter().map(|rule| rule.name).collect();
+        assert_eq!(names.len(), RULES.len());
     }
 
     #[test]

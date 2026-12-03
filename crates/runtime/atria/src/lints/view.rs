@@ -14,7 +14,7 @@ pub(crate) struct Config<'d> {
     /// Every service's globals.
     pub(crate) globals: Vec<&'d GlobalDef>,
     pub(crate) tables: &'d Tables,
-    pub(crate) files: Files,
+    pub(crate) files: Vec<File>,
     pub(crate) windows: Vec<Window>,
     /// Every component a window reaches, once, in the order they are first reached.
     pub(crate) components: Vec<Component>,
@@ -30,14 +30,10 @@ pub(crate) struct Config<'d> {
 }
 
 /// A place in one of the config's files, which `Files` indexes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub(crate) struct At {
     pub(crate) file: usize,
     pub(crate) place: Place,
-}
-
-pub(crate) struct Files {
-    pub(crate) files: Vec<File>,
 }
 
 pub(crate) struct File {
@@ -50,7 +46,9 @@ pub(crate) struct File {
 
 pub(crate) struct Window {
     pub(crate) component: usize,
-    pub(crate) kind: Kind,
+    /// The root element of the component.
+    pub(crate) root: usize,
+    pub(crate) kind: WindowKind,
     pub(crate) showing: Showing,
     /// The first `anchors` binding up the chain when it is a literal; every side false when
     /// unbound; `None` when it is computed.
@@ -60,7 +58,7 @@ pub(crate) struct Window {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub(crate) enum WindowKind {
     /// The library's `Logic`: it counts without a frame, and is the only place for servers and
     /// agents.
     Logic,
@@ -91,14 +89,21 @@ pub(crate) struct Component {
     pub(crate) name: String,
     /// Declared in the library, not in the config.
     pub(crate) library: bool,
-    pub(crate) root: usize,
-    /// Its elements in `Config::elements`.
+    /// Its elements in `Config::elements`, the root first.
     pub(crate) elements: Range<usize>,
+    /// The `component` keyword of its declaration, where an allow covers everything inside.
+    pub(crate) declaration: Option<At>,
     /// The public callbacks its root declares.
-    pub(crate) callbacks: Vec<Declared>,
+    pub(crate) callbacks: Vec<Callback>,
 }
 
-pub(crate) struct Declared {
+impl Component {
+    pub(crate) fn root(&self) -> usize {
+        self.elements.start
+    }
+}
+
+pub(crate) struct Callback {
     pub(crate) name: String,
     /// The types of the arguments.
     pub(crate) args: Vec<String>,
@@ -112,12 +117,9 @@ pub(crate) struct Element {
     pub(crate) base: Base,
     pub(crate) repeat: Option<Repeat>,
     pub(crate) at: Option<At>,
-    /// The `component` keyword of the declaration the element is written in, where an allow
-    /// covers everything inside; set on an element whose size is animated.
-    pub(crate) declaration: Option<At>,
     /// The bindings in the tree's order, then `changed` handlers, states, `init` (on a root) and
     /// the model.
-    pub(crate) code: Vec<Code>,
+    pub(crate) codes: Vec<Code>,
     pub(crate) animations: Vec<Animate>,
     /// A builtin `Timer`.
     pub(crate) timer: Option<TimerState>,
@@ -164,7 +166,6 @@ pub(crate) enum CodeKind {
 }
 
 /// A constant, through the casts the compiler puts around it.
-#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Literal {
     Bool(bool),
     Number(f64),
@@ -289,12 +290,8 @@ pub(crate) enum TimerKind {
 }
 
 impl Element {
-    pub(crate) fn codes(&self) -> impl Iterator<Item = &Code> {
-        self.code.iter()
-    }
-
     fn of_kinds<'a>(&'a self, kinds: &'a [CodeKind]) -> impl Iterator<Item = &'a Code> {
-        self.code.iter().filter(|code| kinds.contains(&code.kind))
+        self.codes.iter().filter(|code| kinds.contains(&code.kind))
     }
 
     /// The code that runs once when something happens.
@@ -360,25 +357,19 @@ impl<'d> Config<'d> {
     /// The components `element` inherits: its base, then that component's base.
     pub(crate) fn bases(&self, element: usize) -> impl Iterator<Item = &Component> {
         successors(self.base_of(element), |component| {
-            self.base_of(self.component(*component)?.root)
+            self.base_of(self.component(*component)?.root())
         })
         .filter_map(|component| self.component(component))
     }
 
     /// `element`, then the root of each component it inherits.
     pub(crate) fn chain(&self, element: usize) -> impl Iterator<Item = usize> {
-        once(element).chain(
-            successors(self.base_of(element), |component| {
-                self.base_of(self.component(*component)?.root)
-            })
-            .filter_map(|component| self.component(component).map(|component| component.root)),
-        )
+        once(element).chain(self.bases(element).map(Component::root))
     }
 
     /// The first binding of `name` in the window's root or the components it inherits.
     pub(crate) fn window_binding(&self, window: &Window, name: &str) -> Option<&Code> {
-        let root = self.component(window.component)?.root;
-        self.chain(root)
+        self.chain(window.root)
             .find_map(|element| self.element(element)?.binding(name))
     }
 
@@ -397,7 +388,7 @@ impl<'d> Config<'d> {
             ),
             Some(Base::Component(component)) => self
                 .component(*component)
-                .is_some_and(|component| self.is_layout(component.root)),
+                .is_some_and(|component| self.is_layout(component.root())),
             _ => false,
         }
     }
@@ -460,23 +451,21 @@ impl<'d> Config<'d> {
 
     /// Fills `Window::kind`, `placed` and `followed` from the rest.
     pub(crate) fn index(&mut self) {
-        let kinds: Vec<Kind> = self
+        let kinds: Vec<WindowKind> = self
             .windows
             .iter()
             .map(|window| {
-                let Some(root) = self.component(window.component).map(|c| c.root) else {
-                    return Kind::Other;
-                };
+                let root = window.root;
                 let inherits = |name: &str| {
                     self.bases(root)
                         .any(|base| base.library && base.name == name)
                 };
                 if inherits("Logic") {
-                    Kind::Logic
+                    WindowKind::Logic
                 } else if inherits("LockWindow") {
-                    Kind::Lock
+                    WindowKind::Lock
                 } else {
-                    Kind::Other
+                    WindowKind::Other
                 }
             })
             .collect();
@@ -491,10 +480,10 @@ impl<'d> Config<'d> {
         self.followed = self
             .windows
             .iter()
-            .filter(|window| window.kind == Kind::Logic)
+            .filter(|window| window.kind == WindowKind::Logic)
             .flat_map(|window| &window.reached)
             .flat_map(|reached| self.elements_of(reached.component))
-            .flat_map(Element::codes)
+            .flat_map(|element| &element.codes)
             .flat_map(|code| &code.uses)
             .filter_map(|used| self.read_of(used).map(|(global, id)| (global.name, id)))
             .collect();

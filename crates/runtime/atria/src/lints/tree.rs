@@ -7,6 +7,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Range,
     rc::Rc,
 };
 
@@ -29,37 +30,36 @@ use atria_core::definition::GlobalDef;
 use atria_core::runtime::Tables;
 
 use super::view::{
-    Animate, Arg, Assign, At, Base, Code, CodeKind, Component as ViewComponent, Config, Declared,
-    Element, File, Files, Kind, Literal, Reached, Removed, Repeat, Row, Showing, Timer, TimerCall,
-    TimerKind, TimerState, Use, UseKind, Window,
+    Animate, Arg, Assign, At, Base, Callback, Code, CodeKind, Component as ViewComponent, Config,
+    Element, File, Literal, Reached, Removed, Repeat, Row, Showing, Timer, TimerCall, TimerKind,
+    TimerState, Use, UseKind, Window, WindowKind,
 };
 use crate::config::{self, Resolved};
 
-/// A component reached from a window, and whether it sits under an `if` or a `for` over a
-/// condition at some use: what it holds may not exist.
-pub(super) struct Reach {
-    pub(super) component: Rc<Component>,
-    pub(super) conditional: bool,
+/// [`Reached`] before the components have indexes.
+struct Reach {
+    component: Rc<Component>,
+    conditional: bool,
 }
 
 /// The files the places point into, indexed in the order they are first met.
-pub(super) struct Places {
+struct Places {
     root: SourcePath,
-    pub(super) files: Files,
+    files: Vec<File>,
     paths: Vec<SourcePath>,
 }
 
 impl Places {
-    pub(super) fn new(root: &SourcePath) -> Self {
+    fn new(root: &SourcePath) -> Self {
         Self {
             root: root.clone(),
-            files: Files { files: Vec::new() },
+            files: Vec::new(),
             paths: Vec::new(),
         }
     }
 
     /// `None` without a file or a native path.
-    pub(super) fn at(&mut self, location: &SourceLocation) -> Option<At> {
+    fn at(&mut self, location: &SourceLocation) -> Option<At> {
         let file = self.file(location.source_file.as_ref()?)?;
         Some(At {
             file,
@@ -68,7 +68,7 @@ impl Places {
     }
 
     /// A place of no extent, at byte `offset` of `file`.
-    pub(super) fn at_offset(&mut self, file: &SourceFile, offset: usize) -> Option<At> {
+    fn at_offset(&mut self, file: &SourceFile, offset: usize) -> Option<At> {
         let (line, column) = file.line_column(offset, ByteFormat::Utf8);
         Some(At {
             file: self.file(file)?,
@@ -88,8 +88,9 @@ impl Places {
         }
         let native = path.as_native_path()?;
         let config = config::is_config_file(path) && *path != self.root;
+        let index = self.paths.len();
         self.paths.push(path.clone());
-        self.files.files.push(File {
+        self.files.push(File {
             path: native.to_owned(),
             config,
             text: if config {
@@ -98,13 +99,13 @@ impl Places {
                 String::new()
             },
         });
-        Some(self.paths.len() - 1)
+        Some(index)
     }
 
-    /// The `component` keyword of the declaration `element` is written in: a comment there
-    /// silences a rule for everything inside the component.
-    pub(super) fn declaration(&mut self, element: &ElementRc) -> Option<At> {
-        let borrowed = element.borrow();
+    /// The `component` keyword of the declaration the component's root is written in: a comment
+    /// there silences a rule for everything inside the component.
+    fn declaration(&mut self, root: &ElementRc) -> Option<At> {
+        let borrowed = root.borrow();
         let debug = borrowed.debug.first()?;
         let mut node = Some((*debug.node).clone());
         while let Some(each) = node {
@@ -127,7 +128,6 @@ pub(super) fn view<'d>(
     resolved: &Resolved,
     globals: Vec<&'d GlobalDef>,
     tables: &'d Tables,
-    places: Places,
 ) -> Option<Config<'d>> {
     let root = resolved.root()?;
     let roots: Vec<Rc<Component>> = root.exported_roots().collect();
@@ -147,31 +147,14 @@ pub(super) fn view<'d>(
             .position(|known| Rc::ptr_eq(known, component))
     };
 
-    // each component's elements in a row, a parent before its children
-    let mut all: Vec<(Option<usize>, ElementRc)> = Vec::new();
-    let mut ranges = Vec::new();
-    let mut indexes: HashMap<usize, usize> = HashMap::new();
-    for component in &components {
-        let start = all.len();
-        let mut pending = vec![(Rc::clone(&component.root_element), None)];
-        while let Some((element, parent)) = pending.pop() {
-            let at = all.len();
-            pending.extend(
-                element
-                    .borrow()
-                    .children
-                    .iter()
-                    .rev()
-                    .map(|child| (Rc::clone(child), Some(at))),
-            );
-            indexes.insert(Rc::as_ptr(&element).addr(), at);
-            all.push((parent, element));
-        }
-        ranges.push(start..all.len());
-    }
+    let Layout {
+        all,
+        ranges,
+        indexes,
+    } = lay_out(&components);
 
     let mut builder = Builder {
-        places,
+        places: Places::new(resolved.root_path()),
         indexes,
         timers: Vec::new(),
         timer_keys: BTreeMap::new(),
@@ -179,16 +162,20 @@ pub(super) fn view<'d>(
     let mut view_components = Vec::new();
     for (component, range) in components.iter().zip(ranges) {
         let library = is_library(component);
+        let (callbacks, declaration) = if library {
+            (Vec::new(), None)
+        } else {
+            (
+                builder.callbacks(component),
+                builder.places.declaration(&component.root_element),
+            )
+        };
         view_components.push(ViewComponent {
             name: component.id.to_string(),
             library,
-            root: range.start,
             elements: range,
-            callbacks: if library {
-                Vec::new()
-            } else {
-                builder.callbacks(component)
-            },
+            declaration,
+            callbacks,
         });
     }
     let mut elements = Vec::new();
@@ -199,9 +186,11 @@ pub(super) fn view<'d>(
         .iter()
         .zip(&reaches)
         .filter_map(|(window, reached)| {
+            let component = position(window)?;
             Some(Window {
-                component: position(window)?,
-                kind: Kind::Other,
+                component,
+                root: view_components.get(component)?.root(),
+                kind: WindowKind::Other,
                 showing: showing(window),
                 anchors: anchors(window),
                 reached: reached
@@ -219,7 +208,7 @@ pub(super) fn view<'d>(
     let mut config = Config {
         globals,
         tables,
-        files: Files { files: Vec::new() },
+        files: builder.places.files,
         windows,
         components: view_components,
         elements,
@@ -227,9 +216,45 @@ pub(super) fn view<'d>(
         placed: BTreeSet::new(),
         followed: Vec::new(),
     };
-    config.files = builder.places.files;
     config.index();
     Some(config)
+}
+
+/// Each component's elements in a row, a parent before its children.
+struct Layout {
+    /// Each element with its parent's index.
+    all: Vec<(Option<usize>, ElementRc)>,
+    /// Each component's elements in `all`.
+    ranges: Vec<Range<usize>>,
+    /// An element's address to its index.
+    indexes: HashMap<usize, usize>,
+}
+
+fn lay_out(components: &[Rc<Component>]) -> Layout {
+    let mut layout = Layout {
+        all: Vec::new(),
+        ranges: Vec::new(),
+        indexes: HashMap::new(),
+    };
+    for component in components {
+        let start = layout.all.len();
+        let mut pending = vec![(Rc::clone(&component.root_element), None)];
+        while let Some((element, parent)) = pending.pop() {
+            let at = layout.all.len();
+            pending.extend(
+                element
+                    .borrow()
+                    .children
+                    .iter()
+                    .rev()
+                    .map(|child| (Rc::clone(child), Some(at))),
+            );
+            layout.indexes.insert(Rc::as_ptr(&element).addr(), at);
+            layout.all.push((parent, element));
+        }
+        layout.ranges.push(start..layout.all.len());
+    }
+    layout
 }
 
 /// The first `anchors` binding up the chain when it is a literal; every side false when unbound.
@@ -310,7 +335,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn callbacks(&mut self, component: &Rc<Component>) -> Vec<Declared> {
+    fn callbacks(&mut self, component: &Rc<Component>) -> Vec<Callback> {
         let mut callbacks = Vec::new();
         for (name, declaration) in &component.root_element.borrow().property_declarations {
             let Type::Callback(signature) = &declaration.property_type else {
@@ -322,7 +347,7 @@ impl Builder {
             let Some(location) = declaration.node.as_ref().map(Spanned::to_source_location) else {
                 continue;
             };
-            callbacks.push(Declared {
+            callbacks.push(Callback {
                 name: name.to_string(),
                 args: signature.args.iter().map(ToString::to_string).collect(),
                 at: self.places.at(&location),
@@ -337,18 +362,8 @@ impl Builder {
         element: &ElementRc,
         components: &[Rc<Component>],
     ) -> Element {
-        let element_location = element_location(element);
-        let at = self.places.at(&element_location);
-        let code = self.code(element, at, &element_location);
-        let animations = self.animations(element, &element_location);
-        let declaration = if animations
-            .iter()
-            .any(|animate| matches!(animate.property.as_str(), "width" | "height"))
-        {
-            self.places.declaration(element)
-        } else {
-            None
-        };
+        let at = self.places.at(&element_location(element));
+        let (codes, animations) = self.code(element, at);
         let borrowed = element.borrow();
         let base = match &borrowed.base_type {
             ElementType::Builtin(builtin) => Base::Builtin(builtin.name.to_string()),
@@ -376,8 +391,7 @@ impl Builder {
                 }
             }),
             at,
-            declaration,
-            code,
+            codes,
             animations,
             timer: is_timer(element).then(|| TimerState {
                 always: timer_runs_always(element),
@@ -386,97 +400,67 @@ impl Builder {
         }
     }
 
-    /// The bindings, then the `changed` handlers, states, `init` code of a root and the model.
-    fn code(
-        &mut self,
-        handle: &ElementRc,
-        element_at: Option<At>,
-        element_location: &SourceLocation,
-    ) -> Vec<Code> {
+    /// The element's code, and the animations of its bindings, then of its transitions.
+    fn code(&mut self, handle: &ElementRc, element_at: Option<At>) -> (Vec<Code>, Vec<Animate>) {
         let mut codes = Vec::new();
-        let element = handle.borrow();
-        for (name, binding) in element.bindings_including_synthetic() {
-            let binding = binding.borrow();
-            let location = binding
-                .span
-                .clone()
-                .unwrap_or_else(|| element_location.clone());
-            let at = self.places.at(&location);
-            let handler = matches!(
-                element
-                    .lookup_property(name, PropertyLookupMode::InternalName)
-                    .property_type,
-                Type::Callback(_)
-            );
-            let (kind, literal, two_way) = if handler {
-                (CodeKind::Handler, None, false)
+        let mut animations = Vec::new();
+        for_each_code(handle, |kind, name, location, expression, binding| {
+            let at = if binding.is_some() {
+                self.places.at(location)
             } else {
-                (
-                    CodeKind::Binding,
+                element_at
+            };
+            if let Some(binding) = binding
+                && let Some(PropertyAnimation::Static(animation)) = &binding.animation
+            {
+                let statement = matches!(name, "width" | "height")
+                    .then(|| {
+                        let statements = handle
+                            .borrow()
+                            .debug
+                            .iter()
+                            .flat_map(|debug| debug.node.PropertyAnimation())
+                            .collect();
+                        animate_statement(statements, name)
+                    })
+                    .flatten()
+                    .and_then(|statement| self.places.at(&statement));
+                animations.push(Animate {
+                    property: name.to_owned(),
+                    at,
+                    statement,
+                    endless: animation_is_endless(animation),
+                });
+            }
+            let (literal, two_way) = match binding {
+                Some(binding) if kind == CodeKind::Binding => (
                     literal(&binding.expression),
                     !binding.two_way_bindings.is_empty(),
-                )
+                ),
+                _ => (None, false),
             };
-            codes.push(self.expression(
-                kind,
-                name.to_string(),
-                at,
-                &binding.expression,
-                (literal, two_way),
-            ));
-        }
-        for (name, expressions) in &element.change_callbacks {
-            for expression in expressions.borrow().iter() {
-                codes.push(self.expression(
-                    CodeKind::Changed,
-                    name.to_string(),
-                    element_at,
-                    expression,
-                    (None, false),
-                ));
+            codes.push(self.expression(kind, name.to_owned(), at, expression, (literal, two_way)));
+        });
+        for transition in &handle.borrow().transitions {
+            for (target, location, animation) in &transition.property_animations {
+                let name = target.name();
+                let statement = matches!(name.as_str(), "width" | "height")
+                    .then(|| animate_statement(transition.node.PropertyAnimation().collect(), name))
+                    .flatten()
+                    .and_then(|statement| self.places.at(&statement));
+                animations.push(Animate {
+                    property: name.to_string(),
+                    at: self.places.at(location),
+                    statement,
+                    endless: animation_is_endless(animation),
+                });
             }
         }
-        for state in &element.states {
-            let conditions = state.condition.iter();
-            let changes = state
-                .property_changes
-                .iter()
-                .map(|(_, expression, _)| expression);
-            for expression in conditions.chain(changes) {
-                codes.push(self.expression(
-                    CodeKind::State,
-                    String::new(),
-                    element_at,
-                    expression,
-                    (None, false),
-                ));
-            }
-        }
-        if let Some(component) = element.enclosing_component.upgrade()
-            && Rc::ptr_eq(&component.root_element, handle)
-        {
-            for expression in component.init_code.borrow().iter() {
-                codes.push(self.expression(
-                    CodeKind::Init,
-                    String::new(),
-                    element_at,
-                    expression,
-                    (None, false),
-                ));
-            }
-        }
-        if let Some(repeated) = &element.repeated {
-            codes.push(self.expression(
-                CodeKind::Model,
-                String::new(),
-                element_at,
-                &repeated.model,
-                (None, false),
-            ));
-        }
-        codes
+        (codes, animations)
     }
 
+    /// What an expression, and each one inside it, uses, assigns and does to a timer. Where the
+    /// compiler kept no place for a call, an assignment or a restart, it is the code's.
     fn expression(
         &mut self,
         kind: CodeKind,
@@ -492,13 +476,13 @@ impl Builder {
             if let Some(target) = reference(inner)
                 && let Some(global) = library_global(target)
             {
-                uses.push(self.used(inner, target, global));
+                uses.push(self.used(inner, target, global, at));
             }
             if let Some((target, node)) = assignment(inner) {
-                assigns.push(self.assign(&target, node.as_ref()));
+                assigns.push(self.assign(&target, node.as_ref(), at));
             }
-            if let Some((timer, action)) = timer_call(inner)
-                && let Some(call) = self.timer_call(&timer, action)
+            if let Some((timer, kind, location)) = timer_call(inner)
+                && let Some(call) = self.timer_call(&timer, kind, location.as_ref(), at)
             {
                 timers.push(call);
             }
@@ -515,7 +499,13 @@ impl Builder {
         }
     }
 
-    fn used(&mut self, inner: &Expression, target: &NamedReference, global: String) -> Use {
+    fn used(
+        &mut self,
+        inner: &Expression,
+        target: &NamedReference,
+        global: String,
+        code_at: Option<At>,
+    ) -> Use {
         let name = target.name().to_string();
         let Expression::FunctionCall {
             function,
@@ -537,11 +527,10 @@ impl Builder {
             Type::Callback(signature) | Type::Function(signature) => Some(signature),
             _ => None,
         };
-        let row = (callback && global == "Lists")
-            .then(|| {
-                let Type::Callback(signature) = target.ty() else {
-                    return None;
-                };
+        let row = signature
+            .as_ref()
+            .filter(|_| callback && global == "Lists")
+            .and_then(|signature| {
                 let Some(Type::Array(row)) = signature.args.first() else {
                     return None;
                 };
@@ -555,8 +544,7 @@ impl Builder {
                     name: name.to_string(),
                     fields: row.fields.keys().map(ToString::to_string).collect(),
                 })
-            })
-            .flatten();
+            });
         let args = arguments
             .iter()
             .enumerate()
@@ -587,14 +575,22 @@ impl Builder {
                 UseKind::Function
             },
             args,
-            at: source_location
-                .as_ref()
-                .and_then(|location| self.places.at(location)),
+            at: self.place_or(source_location.as_ref(), code_at),
             row,
         }
     }
 
-    fn assign(&mut self, target: &NamedReference, node: Option<&SourceLocation>) -> Assign {
+    /// The place of `location`, or `fallback` where the compiler kept none.
+    fn place_or(&mut self, location: Option<&SourceLocation>, fallback: Option<At>) -> Option<At> {
+        location.map_or(fallback, |location| self.places.at(location))
+    }
+
+    fn assign(
+        &mut self,
+        target: &NamedReference,
+        node: Option<&SourceLocation>,
+        code_at: Option<At>,
+    ) -> Assign {
         let owner = target.element();
         let owner = owner.borrow();
         let removes = owner.binding(target.name()).map(|binding| {
@@ -613,114 +609,108 @@ impl Builder {
         });
         Assign {
             name: target.name().to_string(),
-            at: node.and_then(|node| self.places.at(node)),
+            at: self.place_or(node, code_at),
             removes,
         }
     }
 
-    fn timer_call(&mut self, timer: &ElementRc, action: TimerAction) -> Option<TimerCall> {
+    fn timer_call(
+        &mut self,
+        timer: &ElementRc,
+        kind: TimerKind,
+        location: Option<&SourceLocation>,
+        code_at: Option<At>,
+    ) -> Option<TimerCall> {
         let key = element_key(timer)?;
         let index = if let Some(index) = self.timer_keys.get(&key) {
             *index
         } else {
             let (written, two_way) = timer_running(timer)?;
+            let index = self.timers.len();
             self.timers.push(Timer { written, two_way });
-            self.timer_keys.insert(key, self.timers.len() - 1);
-            self.timers.len() - 1
-        };
-        let (kind, at) = match action {
-            TimerAction::Start => (TimerKind::Start, None),
-            TimerAction::Stop => (TimerKind::Stop, None),
-            TimerAction::Restart(location) => (
-                TimerKind::Restart,
-                location.and_then(|location| self.places.at(&location)),
-            ),
+            self.timer_keys.insert(key, index);
+            index
         };
         Some(TimerCall {
             timer: index,
             kind,
-            at,
+            at: self.place_or(location, code_at),
         })
-    }
-
-    /// The animations of the element's bindings, then of its transitions.
-    fn animations(
-        &mut self,
-        handle: &ElementRc,
-        element_location: &SourceLocation,
-    ) -> Vec<Animate> {
-        let mut animations = Vec::new();
-        let element = handle.borrow();
-        for (name, binding) in element.bindings_including_synthetic() {
-            let binding = binding.borrow();
-            if let Some(PropertyAnimation::Static(animation)) = &binding.animation {
-                let location = binding
-                    .span
-                    .clone()
-                    .unwrap_or_else(|| element_location.clone());
-                let statement = if matches!(name.as_str(), "width" | "height") {
-                    let statements = element
-                        .debug
-                        .iter()
-                        .flat_map(|debug| debug.node.PropertyAnimation())
-                        .collect::<Vec<_>>();
-                    animate_statement(statements, name)
-                } else {
-                    None
-                };
-                animations.push(Animate {
-                    property: name.to_string(),
-                    at: self.places.at(&location),
-                    statement: statement.and_then(|statement| self.places.at(&statement)),
-                    endless: animation_is_endless(animation),
-                });
-            }
-        }
-        for transition in &element.transitions {
-            for (target, location, animation) in &transition.property_animations {
-                let name = target.name();
-                let statement = if matches!(name.as_str(), "width" | "height") {
-                    animate_statement(transition.node.PropertyAnimation().collect(), name)
-                } else {
-                    None
-                };
-                animations.push(Animate {
-                    property: name.to_string(),
-                    at: self.places.at(location),
-                    statement: statement.and_then(|statement| self.places.at(&statement)),
-                    endless: animation_is_endless(animation),
-                });
-            }
-        }
-        animations
     }
 }
 
-/// What an expression does to a timer: the timer and whether it starts, stops or restarts it.
-pub(super) enum TimerAction {
-    Start,
-    Stop,
-    /// With the place of the call, when the compiler kept it.
-    Restart(Option<SourceLocation>),
+/// Calls `visit` with each piece of an element's code: its kind, the property, where it stands
+/// (the element's, where the code has no place of its own), the expression, and the binding for
+/// a binding or a handler. The order is the view's: bindings, `changed` handlers, states,
+/// `init` code on a component's root, and the model.
+fn for_each_code(
+    handle: &ElementRc,
+    mut visit: impl FnMut(CodeKind, &str, &SourceLocation, &Expression, Option<&BindingExpression>),
+) {
+    let at = element_location(handle);
+    let element = handle.borrow();
+    for (name, binding) in element.bindings_including_synthetic() {
+        let binding = binding.borrow();
+        let location = binding.span.clone().unwrap_or_else(|| at.clone());
+        let handler = matches!(
+            element
+                .lookup_property(name, PropertyLookupMode::InternalName)
+                .property_type,
+            Type::Callback(_)
+        );
+        let kind = if handler {
+            CodeKind::Handler
+        } else {
+            CodeKind::Binding
+        };
+        visit(kind, name, &location, &binding.expression, Some(&*binding));
+    }
+    for (name, expressions) in &element.change_callbacks {
+        for expression in expressions.borrow().iter() {
+            visit(CodeKind::Changed, name.as_str(), &at, expression, None);
+        }
+    }
+    for state in &element.states {
+        let conditions = state.condition.iter();
+        let changes = state
+            .property_changes
+            .iter()
+            .map(|(_, expression, _)| expression);
+        for expression in conditions.chain(changes) {
+            visit(CodeKind::State, "", &at, expression, None);
+        }
+    }
+    if let Some(component) = element.enclosing_component.upgrade()
+        && Rc::ptr_eq(&component.root_element, handle)
+    {
+        for expression in component.init_code.borrow().iter() {
+            visit(CodeKind::Init, "", &at, expression, None);
+        }
+    }
+    if let Some(repeated) = &element.repeated {
+        visit(CodeKind::Model, "", &at, &repeated.model, None);
+    }
 }
 
 /// The timer `expression` starts, stops, restarts or assigns `running`, and how. An assignment of
 /// anything but `false` counts as a start.
-pub(super) fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerAction)> {
+fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerKind, Option<SourceLocation>)> {
     match expression {
         Expression::FunctionCall {
             function: Callable::Builtin(function),
             arguments,
             source_location,
         } => {
-            let call = match function {
-                BuiltinFunction::StartTimer => TimerAction::Start,
-                BuiltinFunction::StopTimer => TimerAction::Stop,
-                BuiltinFunction::RestartTimer => TimerAction::Restart(source_location.clone()),
+            let kind = match function {
+                BuiltinFunction::StartTimer => TimerKind::Start,
+                BuiltinFunction::StopTimer => TimerKind::Stop,
+                BuiltinFunction::RestartTimer => TimerKind::Restart,
                 _ => return None,
             };
             match arguments.first() {
-                Some(Expression::ElementReference(timer)) => Some((timer.upgrade()?, call)),
+                Some(Expression::ElementReference(timer)) => {
+                    Some((timer.upgrade()?, kind, source_location.clone()))
+                }
                 _ => None,
             }
         }
@@ -731,12 +721,12 @@ pub(super) fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerAct
             if target.name() != "running" || !is_timer(&target.element()) {
                 return None;
             }
-            let call = if matches!(**rhs, Expression::BoolLiteral(false)) {
-                TimerAction::Stop
+            let kind = if matches!(**rhs, Expression::BoolLiteral(false)) {
+                TimerKind::Stop
             } else {
-                TimerAction::Start
+                TimerKind::Start
             };
-            Some((target.element(), call))
+            Some((target.element(), kind, None))
         }
         _ => None,
     }
@@ -744,14 +734,14 @@ pub(super) fn timer_call(expression: &Expression) -> Option<(ElementRc, TimerAct
 
 /// Where the element is written, which names it across the lowered copies Slint makes of a timer
 /// (the one its calls point to and the one its assignments point to are two elements).
-pub(super) fn element_key(element: &ElementRc) -> Option<(SourcePath, usize)> {
+fn element_key(element: &ElementRc) -> Option<(SourcePath, usize)> {
     let at = element.borrow().debug.first()?.node.to_source_location();
     Some((at.source_file?.path().to_owned(), at.span.offset))
 }
 
 /// The components `window` reaches: itself, those its elements are of, and the globals its
 /// expressions name, each with whether some use of it sits under a condition.
-pub(super) fn reach(window: &Rc<Component>) -> Vec<Reach> {
+fn reach(window: &Rc<Component>) -> Vec<Reach> {
     let mut reached: Vec<Reach> = Vec::new();
     let mut pending = vec![(Rc::clone(window), false)];
     while let Some((component, conditional)) = pending.pop() {
@@ -765,13 +755,15 @@ pub(super) fn reach(window: &Rc<Component>) -> Vec<Reach> {
             if let ElementType::Component(base) = &element.borrow().base_type {
                 pending.push((Rc::clone(base), element_conditional));
             }
-            each_expression(&element, |expression, _| {
-                if let Some(target) = reference(expression)
-                    && let Some(owner) = target.element().borrow().enclosing_component.upgrade()
-                    && owner.is_global()
-                {
-                    pending.push((owner, false));
-                }
+            for_each_code(&element, |_, _, _, expression, _| {
+                expression.visit_recursive(&mut |inner| {
+                    if let Some(target) = reference(inner)
+                        && let Some(owner) = target.element().borrow().enclosing_component.upgrade()
+                        && owner.is_global()
+                    {
+                        pending.push((owner, false));
+                    }
+                });
             });
         }
         reached.push(Reach {
@@ -783,7 +775,7 @@ pub(super) fn reach(window: &Rc<Component>) -> Vec<Reach> {
 }
 
 /// Every element of `component`, its root first, not those of the components it uses.
-pub(super) fn elements(component: &Component) -> Vec<ElementRc> {
+fn elements(component: &Component) -> Vec<ElementRc> {
     let mut all = Vec::new();
     let mut pending = vec![Rc::clone(&component.root_element)];
     while let Some(element) = pending.pop() {
@@ -795,7 +787,7 @@ pub(super) fn elements(component: &Component) -> Vec<ElementRc> {
 
 /// Whether `element` is inside an `if` or a `for` of its component, which decides whether it
 /// exists.
-pub(super) fn under_condition(element: &ElementRc) -> bool {
+fn under_condition(element: &ElementRc) -> bool {
     let mut current = Some(Rc::clone(element));
     while let Some(each) = current {
         if each
@@ -811,88 +803,13 @@ pub(super) fn under_condition(element: &ElementRc) -> bool {
     false
 }
 
-/// Calls `visit` with each binding of `element`: the binding, its property's name, and where it
-/// stands (the element's, where the binding has no place).
-pub(super) fn each_binding(
-    element: &ElementRc,
-    mut visit: impl FnMut(&BindingExpression, &str, &SourceLocation),
-) {
-    let element_at = element_location(element);
-    let element = element.borrow();
-    for (name, binding) in element.bindings_including_synthetic() {
-        let binding = binding.borrow();
-        let at = binding.span.clone().unwrap_or_else(|| element_at.clone());
-        visit(&binding, name, &at);
-    }
-}
-
-pub(super) fn element_location(element: &ElementRc) -> SourceLocation {
+fn element_location(element: &ElementRc) -> SourceLocation {
     element.borrow().to_source_location()
-}
-
-/// Calls `visit` with every expression of `element`, and each one inside those, with the place
-/// of the binding it is in (the element's, where there is none): its bindings, handlers and
-/// functions, the model of its `for`, its `changed` handlers and states, and, on a component's
-/// root, its `init` code.
-pub(super) fn each_expression(
-    handle: &ElementRc,
-    mut visit: impl FnMut(&Expression, &SourceLocation),
-) {
-    each_expression_except_model(handle, &mut visit);
-    if let Some(repeated) = &handle.borrow().repeated {
-        repeated
-            .model
-            .visit_recursive(&mut |inner| visit(inner, &element_location(handle)));
-    }
-}
-
-/// [`each_expression`] without the model of the element's `if` or `for`, which is read where the
-/// element is, not inside it.
-pub(super) fn each_expression_except_model(
-    handle: &ElementRc,
-    mut visit: impl FnMut(&Expression, &SourceLocation),
-) {
-    let element = handle;
-    let mut each = |expression: &Expression, at: &SourceLocation| {
-        expression.visit_recursive(&mut |inner| visit(inner, at));
-    };
-    each_binding(element, |binding, _, at| each(&binding.expression, at));
-    let at = element_location(element);
-    let element = element.borrow();
-    for expressions in element.change_callbacks.values() {
-        for expression in expressions.borrow().iter() {
-            each(expression, &at);
-        }
-    }
-    for state in &element.states {
-        if let Some(condition) = &state.condition {
-            each(condition, &at);
-        }
-        for (_, expression, _) in &state.property_changes {
-            each(expression, &at);
-        }
-    }
-    if let Some(component) = element.enclosing_component.upgrade()
-        && Rc::ptr_eq(&component.root_element, handle)
-    {
-        for expression in component.init_code.borrow().iter() {
-            each(expression, &at);
-        }
-    }
-}
-
-/// The text of a string literal, through the casts the compiler puts around it.
-pub(super) fn string_literal(expression: &Expression) -> Option<String> {
-    match expression {
-        Expression::StringLiteral(text) => Some(text.to_string()),
-        Expression::Cast { from, .. } => string_literal(from),
-        _ => None,
-    }
 }
 
 /// The literal field a condition names: the first argument of `Lists.equals(…)` and its
 /// siblings, or the `field` of a `ListCondition` written out.
-pub(super) fn condition_field(expression: &Expression) -> Option<String> {
+fn condition_field(expression: &Expression) -> Option<String> {
     match expression {
         Expression::FunctionCall {
             function: Callable::Function(target),
@@ -906,16 +823,18 @@ pub(super) fn condition_field(expression: &Expression) -> Option<String> {
                 .arg_names
                 .first()
                 .is_some_and(|name| name == "field"))
-            .then(|| string_literal(arguments.first()?))
+            .then(|| literal(arguments.first()?)?.text().map(str::to_owned))
             .flatten()
         }
-        Expression::Struct { values, .. } => string_literal(values.get("field")?),
+        Expression::Struct { values, .. } => {
+            literal(values.get("field")?)?.text().map(str::to_owned)
+        }
         _ => None,
     }
 }
 
 /// The property or callback an expression reads or calls.
-pub(super) fn reference(expression: &Expression) -> Option<&NamedReference> {
+fn reference(expression: &Expression) -> Option<&NamedReference> {
     match expression {
         Expression::PropertyReference(target)
         | Expression::FunctionCall {
@@ -927,7 +846,7 @@ pub(super) fn reference(expression: &Expression) -> Option<&NamedReference> {
 }
 
 /// The name of the library global `target` belongs to, when it is one.
-pub(super) fn library_global(target: &NamedReference) -> Option<String> {
+fn library_global(target: &NamedReference) -> Option<String> {
     let owner = target.element().borrow().enclosing_component.upgrade()?;
     if !owner.is_global() {
         return None;
@@ -937,7 +856,7 @@ pub(super) fn library_global(target: &NamedReference) -> Option<String> {
     (!config::is_config_file(file.path())).then(|| owner.id.to_string())
 }
 
-pub(super) fn showing(window: &Rc<Component>) -> Showing {
+fn showing(window: &Rc<Component>) -> Showing {
     let mut element = Rc::clone(&window.root_element);
     loop {
         let next = {
@@ -967,7 +886,7 @@ pub(super) fn showing(window: &Rc<Component>) -> Showing {
 }
 
 /// Whether the component is declared in the library, not in the config.
-pub(super) fn is_library(component: &Rc<Component>) -> bool {
+fn is_library(component: &Rc<Component>) -> bool {
     component
         .root_element
         .borrow()
@@ -978,7 +897,7 @@ pub(super) fn is_library(component: &Rc<Component>) -> bool {
 
 /// The sides (top, bottom, left, right) an `anchors` binding sets, when it is a struct literal of
 /// literal booleans; `None` for anything else.
-pub(super) fn literal_anchors(expression: &Expression) -> Option<[bool; 4]> {
+fn literal_anchors(expression: &Expression) -> Option<[bool; 4]> {
     let Expression::Struct { values, .. } = expression else {
         return None;
     };
@@ -990,12 +909,12 @@ pub(super) fn literal_anchors(expression: &Expression) -> Option<[bool; 4]> {
     Some([side("top")?, side("bottom")?, side("left")?, side("right")?])
 }
 
-pub(super) fn is_timer(element: &ElementRc) -> bool {
+fn is_timer(element: &ElementRc) -> bool {
     matches!(&element.borrow().base_type, ElementType::Builtin(builtin) if builtin.name == "Timer")
 }
 
 /// Whether the timer's `running` is true whatever happens: not bound, or bound to `true`.
-pub(super) fn timer_runs_always(element: &ElementRc) -> bool {
+fn timer_runs_always(element: &ElementRc) -> bool {
     element.borrow().binding("running").is_none_or(|binding| {
         binding.two_way_bindings.is_empty()
             && matches!(
@@ -1006,7 +925,7 @@ pub(super) fn timer_runs_always(element: &ElementRc) -> bool {
 }
 
 /// Whether the timer's `triggered` handler assigns its own `running`: a one-shot timer.
-pub(super) fn stops_itself(timer: &ElementRc) -> bool {
+fn stops_itself(timer: &ElementRc) -> bool {
     let mut stops = false;
     if let Some(triggered) = timer.borrow().binding("triggered") {
         triggered.expression.visit_recursive(&mut |expression| {
@@ -1021,7 +940,7 @@ pub(super) fn stops_itself(timer: &ElementRc) -> bool {
 }
 
 /// Whether the animation's `iteration-count` is a negative literal.
-pub(super) fn animation_is_endless(animation: &ElementRc) -> bool {
+fn animation_is_endless(animation: &ElementRc) -> bool {
     animation
         .borrow()
         .binding("iteration-count")
@@ -1035,7 +954,7 @@ pub(super) fn animation_is_endless(animation: &ElementRc) -> bool {
 }
 
 /// Whether the value can change: it reads a property, a model row or calls a function.
-pub(super) fn depends_on_properties(expression: &Expression) -> bool {
+fn depends_on_properties(expression: &Expression) -> bool {
     let mut depends = false;
     expression.visit_recursive(&mut |each| {
         depends |= matches!(
@@ -1053,7 +972,7 @@ pub(super) fn depends_on_properties(expression: &Expression) -> bool {
 }
 
 /// Where the first `animate` statement of `statements` that names `property` begins.
-pub(super) fn animate_statement(
+fn animate_statement(
     statements: Vec<syntax_nodes::PropertyAnimation>,
     property: &str,
 ) -> Option<SourceLocation> {

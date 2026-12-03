@@ -1,6 +1,6 @@
 //! The window rules.
 
-use super::view::{Config, Kind, Literal, Showing};
+use super::view::{Config, Literal, Showing, WindowKind};
 use super::{Group, Rule, Sink};
 
 pub(crate) const SHOWN_WHILE_STARTS_SHOWN: Rule = Rule {
@@ -22,14 +22,10 @@ fn shown_while_starts_shown(config: &Config<'_>, out: &mut Sink<'_>) {
         let Some(binding) = config.window_binding(window, "shown-while") else {
             continue;
         };
-        out.warning(
-            binding.at,
-            format!(
+        out.warning(binding.at, format!(
                 "`shown-while` does nothing on window `{}`, which starts shown: the runtime follows it only for a window that starts hidden",
                 config.window_name(window)
-            ),
-            "add `starts-hidden: true;` to the window".to_owned(),
-        );
+            )).help("add `starts-hidden: true;` to the window".to_owned());
     }
 }
 
@@ -51,8 +47,7 @@ fn shown_while_reads_watched(config: &Config<'_>, out: &mut Sink<'_>) {
         .filter(|window| window.showing == Showing::Hides)
     {
         let Some(binding) = config
-            .component(window.component)
-            .and_then(|component| config.element(component.root))
+            .element(window.root)
             .and_then(|root| root.binding("shown-while"))
         else {
             continue;
@@ -65,14 +60,10 @@ fn shown_while_reads_watched(config: &Config<'_>, out: &mut Sink<'_>) {
                 continue;
             }
             let read = format!("{}.{}", global.name, used.name);
-            out.warning(
-                binding.at,
-                format!(
+            out.warning(binding.at, format!(
                     "`shown-while` of window `{}` reads `{read}`, which no counting window keeps current while it is hidden: the condition cannot change",
                     config.window_name(window)
-                ),
-                format!("read `{read}` in a `Logic` window, or in a window that is shown"),
-            );
+                )).help(format!("read `{read}` in a `Logic` window, or in a window that is shown"));
         }
     }
 }
@@ -105,11 +96,7 @@ fn reveal_edge_without_edge(config: &Config<'_>, out: &mut Sink<'_>) {
             right,
         };
         if anchor.edge().is_none() {
-            out.warning(
-                reveal.at,
-                "`reveal-edge` does nothing: the window's anchors give it no edge".to_owned(),
-                "anchor the window to one side (`bottom: true`, with `left` and `right` to stretch along it), not to none, two opposite sides only, or a corner".to_owned(),
-            );
+            out.warning(reveal.at, "`reveal-edge` does nothing: the window's anchors give it no edge".to_owned()).help("anchor the window to one side (`bottom: true`, with `left` and `right` to stretch along it), not to none, two opposite sides only, or a corner".to_owned());
         }
     }
 }
@@ -127,7 +114,7 @@ fn lock_transparent(config: &Config<'_>, out: &mut Sink<'_>) {
     for window in config
         .windows
         .iter()
-        .filter(|window| window.kind == Kind::Lock)
+        .filter(|window| window.kind == WindowKind::Lock)
     {
         let Some(background) = config.window_binding(window, "background") else {
             continue;
@@ -137,11 +124,7 @@ fn lock_transparent(config: &Config<'_>, out: &mut Sink<'_>) {
             .as_ref()
             .is_some_and(Literal::is_translucent)
         {
-            out.warning(
-                background.at,
-                "this lock window's `background` is not opaque, and the compositor shows only its own colour behind a lock".to_owned(),
-                "use an opaque `background`; a lock window has no desktop to show through".to_owned(),
-            );
+            out.warning(background.at, "this lock window's `background` is not opaque, and the compositor shows only its own colour behind a lock".to_owned()).help("use an opaque `background`; a lock window has no desktop to show through".to_owned());
         }
     }
 }
