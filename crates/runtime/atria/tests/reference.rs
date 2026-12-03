@@ -180,7 +180,9 @@ mod tests {
     /// The names in `"ATRIA_…"` string literals of `text`.
     fn names(text: &str, into: &mut BTreeSet<String>) {
         for part in text.split('"').skip(1).step_by(2) {
-            let is_name = part.starts_with("ATRIA_")
+            // the bare prefix, as the wording rule bans it, names no variable
+            let is_name = part.len() > "ATRIA_".len()
+                && part.starts_with("ATRIA_")
                 && part
                     .bytes()
                     .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_');
