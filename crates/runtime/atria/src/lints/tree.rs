@@ -335,6 +335,38 @@ fn assignment(expression: &Expression) -> Option<(NamedReference, Option<SourceL
     ))
 }
 
+/// Each assignment in `expression`, with the properties of its target that an `if` around it
+/// tests as its whole condition (`if root.checkable { … }`).
+fn assignments_in(
+    expression: &Expression,
+    guards: &mut Vec<NamedReference>,
+    found: &mut Vec<(NamedReference, Option<SourceLocation>, Vec<String>)>,
+) {
+    if let Some((target, node)) = assignment(expression) {
+        let tested = guards
+            .iter()
+            .filter(|guard| Rc::ptr_eq(&guard.element(), &target.element()))
+            .map(|guard| guard.name().to_string())
+            .collect();
+        found.push((target, node, tested));
+    }
+    if let Expression::Condition {
+        condition,
+        true_expr,
+        false_expr,
+        ..
+    } = expression
+        && let Expression::PropertyReference(guard) = &**condition
+    {
+        guards.push(guard.clone());
+        assignments_in(true_expr, guards, found);
+        guards.pop();
+        assignments_in(false_expr, guards, found);
+        return;
+    }
+    expression.visit(|inner| assignments_in(inner, guards, found));
+}
+
 /// Whether the timer's `running` is written in the config's source, as the constant `false`, and
 /// whether a `running <=>` is. The lowered timer has no bindings left to read.
 fn timer_running(timer: &ElementRc) -> Option<(Option<bool>, bool)> {
@@ -488,6 +520,9 @@ impl Builder {
                         code.refs.push(reference);
                     }
                 }
+                code.follows = kind == CodeKind::Binding
+                    && binding.two_way_bindings.is_empty()
+                    && depends_on_properties(&binding.expression);
             }
             codes.push(code);
         });
@@ -523,6 +558,11 @@ impl Builder {
         let mut assigns = Vec::new();
         let mut timers = Vec::new();
         let mut refs = Vec::new();
+        let mut assignments = Vec::new();
+        assignments_in(expression, &mut Vec::new(), &mut assignments);
+        for (target, node, guards) in assignments {
+            assigns.push(self.assign(&target, node.as_ref(), at, guards));
+        }
         expression.visit_recursive(&mut |inner| {
             if let Expression::PropertyReference(target) = inner
                 && let Some(reference) = self.reference_to(target, false)
@@ -533,9 +573,6 @@ impl Builder {
                 && let Some(global) = library_global(target)
             {
                 uses.push(self.used(inner, target, global, at));
-            }
-            if let Some((target, node)) = assignment(inner) {
-                assigns.push(self.assign(&target, node.as_ref(), at));
             }
             if let Some((timer, kind, location)) = timer_call(inner)
                 && let Some(call) = self.timer_call(&timer, kind, location.as_ref(), at)
@@ -553,6 +590,7 @@ impl Builder {
             assigns,
             timers,
             refs,
+            follows: false,
         }
     }
 
@@ -667,6 +705,7 @@ impl Builder {
         target: &NamedReference,
         node: Option<&SourceLocation>,
         code_at: Option<At>,
+        guards: Vec<String>,
     ) -> Assign {
         let owner = target.element();
         let owner = owner.borrow();
@@ -685,7 +724,12 @@ impl Builder {
             }
         });
         Assign {
+            target: self
+                .indexes
+                .get(&Rc::as_ptr(&target.element()).addr())
+                .copied(),
             name: target.name().to_string(),
+            guards,
             at: self.place_or(node, code_at),
             removes,
         }

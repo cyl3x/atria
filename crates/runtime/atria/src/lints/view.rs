@@ -158,6 +158,8 @@ pub(crate) struct Code {
     pub(crate) timers: Vec<TimerCall>,
     /// The properties of the view's elements it reads, and those a binding is linked to.
     pub(crate) refs: Vec<Ref>,
+    /// A binding, no `<=>`, that reads a property.
+    pub(crate) follows: bool,
 }
 
 /// A property of one of the view's elements.
@@ -268,8 +270,12 @@ pub(crate) struct Row {
 }
 
 pub(crate) struct Assign {
+    /// The element whose property it assigns.
+    pub(crate) target: Option<usize>,
     /// The property assigned.
     pub(crate) name: String,
+    /// Properties of the target that an enclosing `if` tests as its whole condition.
+    pub(crate) guards: Vec<String>,
     /// The assignment.
     pub(crate) at: Option<At>,
     /// The target's binding, which the assignment removes.
@@ -450,6 +456,60 @@ impl<'d> Config<'d> {
             .and_then(|element| element.parent)
             .is_some_and(|parent| self.is_layout(parent))
             || self.holds_layout(element)
+    }
+
+    /// Whether `component` assigns its root's `name` itself: in its own code, or through a `<=>`
+    /// from the root to an element it assigns or whose own component does (std `Slider` →
+    /// `base.value`). Guards are read up the chain of `at`, the instance.
+    pub(crate) fn assigns_itself(&self, component: &Component, at: usize, name: &str) -> bool {
+        let root = component.root();
+        self.assigned(component, root, name, at)
+            || self
+                .element(root)
+                .and_then(|root| root.binding(name))
+                .into_iter()
+                .flat_map(|binding| binding.refs.iter().filter(|link| link.linked))
+                .filter(|link| component.elements.contains(&link.element))
+                .any(|link| {
+                    self.assigned(component, link.element, &link.name, link.element)
+                        || self
+                            .bases(link.element)
+                            .any(|base| self.assigns_itself(base, link.element, &link.name))
+                })
+    }
+
+    /// An assignment in `component` to `target`'s `name` whose guards can hold at `at`, outside a
+    /// root handler that `at` replaces with its own (`init` runs both).
+    fn assigned(&self, component: &Component, target: usize, name: &str, at: usize) -> bool {
+        let root = component.root();
+        component
+            .elements
+            .clone()
+            .filter_map(|index| Some((index, self.element(index)?)))
+            .flat_map(|(index, element)| element.codes.iter().map(move |code| (index, code)))
+            .filter(|(index, code)| {
+                let replaced = *index == root
+                    && code.kind == CodeKind::Handler
+                    && self.chain(at).take_while(|&each| each != root).any(|each| {
+                        self.element(each)
+                            .is_some_and(|element| element.binding(&code.name).is_some())
+                    });
+                !replaced
+            })
+            .flat_map(|(_, code)| &code.assigns)
+            .any(|assign| {
+                assign.target == Some(target)
+                    && assign.name == name
+                    && assign.guards.iter().all(|guard| self.can_hold(at, guard))
+            })
+    }
+
+    /// Whether the bool `name` can be true at the instance `at`: its first binding up the chain is
+    /// not the literal `false`, and there is one (a `bool` starts `false`).
+    fn can_hold(&self, at: usize, name: &str) -> bool {
+        self.chain(at)
+            .find_map(|each| self.element(each)?.binding(name))
+            .is_some_and(|code| !code.literal.as_ref().is_some_and(Literal::is_false))
     }
 
     /// The activity `element` is an instance of, with whether it is placed only in `Logic`
