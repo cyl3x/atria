@@ -106,7 +106,19 @@ Use [`Lists`](lists.md) for counts, filters, finds, sorts and distinct values.
 - **Query a rate where it is needed.** A rate-driven property such as `System.cpu` ticks at its default rate while read; `System.cpu-every(1s)` asks for more in the window that needs it, and windows join at the shortest interval.
 - **For the output of a command,** use a [`Source`](how-to/commands.md) with an `interval`. Sources are aligned to the wall clock, so their reads share wakeups with the clock and the services. For a program that keeps running or answers queries, a [script global](script-services.md) runs only while a counting window uses it; every line it prints wakes the UI thread, so keep the rate low.
 - **Pause what only matters on screen:** `Timer { running: Surface.shown && root.animating; ... }`. A `Timer` runs while its window is hidden unless it is stopped ([`timer-while-hidden`](lints.md#timer-while-hidden)).
-- **Animations draw every frame** while they run. Keep them short, and never loop one forever in a bar.
+- **Animations draw every frame** while they run. Keep them short, and never loop one forever in a bar; what each frame costs is under [animations](#animations).
+
+### Animations
+
+While anything in a window moves, the window draws every frame (the GPU renderer all of it, the software renderer the changed region), and every binding whose inputs changed runs again.
+
+- **A binding that reads `animation-tick()` runs whole on every frame.** Move what doesn't change into a property of its own, which runs once: a raindrop's random offset, a `sin` of constants.
+- **A `Timer` that moves something marks the window changed on every tick,** also while what it moves rests. Stop it for the rest, and step at the rate the motion needs: every 60 ms for a scrolling title, not every frame.
+- **With the GPU renderer, cache what moves as one and what stays:** `cache-rendering-hint: true` draws an element and its children once into a layer and reuses it until they change. Use it on rotated or scaled text, which is otherwise tessellated again every frame, on a row that scrolls as a whole, and on the static neighbours of an animation, one layer per group, not per item. Leave it off an element whose size changes every frame: its layer is redrawn and costs more than drawing it directly. The software renderer ignores the hint.
+- **A picture costs its full size,** transparent pixels included. Crop one that is mostly transparent to its opaque parts.
+- **A large panel can exist only while shown:** `if Surface.shown: Panel { }` drops its tree while the window is hidden.
+
+`msg stats` counts each window's frames: a window that draws while nothing on it visibly moves is the place to start.
 
 ### `changed` chains
 
