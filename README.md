@@ -43,13 +43,10 @@ export component Bar inherits LayerWindow {
 
 ## Install
 
-atria is a Nix flake with home-manager and NixOS modules:
+atria is a Nix flake with home-manager and NixOS modules, for nixpkgs 26.05 or newer, with a binary cache at `https://atria.cachix.org`:
 
 ```nix
-inputs.atria = {
-  url = "github:cyl3x/atria";
-  inputs.nixpkgs.follows = "nixpkgs"; # one nixpkgs: atria shares the system's libraries and font cache
-};
+inputs.atria.url = "github:cyl3x/atria";
 
 # home-manager
 imports = [ inputs.atria.homeModules.default ];

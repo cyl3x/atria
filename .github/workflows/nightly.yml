@@ -38,5 +38,10 @@ jobs:
           primary-key: ${{ steps.plan.outputs.key }}
           restore-prefixes-first-match: nix-deps-${{ runner.os }}-
           save: false
+      # main's build, relinked instead of compiled
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: atria
+          skipPush: true
       # not the lock: the newest unstable is the point
       - run: nix build --no-link --print-build-logs --override-input nixpkgs github:NixOS/nixpkgs/nixos-unstable .#checks.x86_64-linux.${{ matrix.check }}
