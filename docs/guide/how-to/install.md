@@ -4,6 +4,8 @@ atria installed, and started by your session: a systemd user service with home-m
 
 atria is a Nix flake, `github:cyl3x/atria`. The home-manager module runs the shell as a systemd user service in the graphical session; its options are in [home-manager-options.md](../reference/home-manager-options.md).
 
+The package is built on the oldest NixOS release atria supports and relinked to the libraries of your nixpkgs (`packages.<system>.atria-unwrapped` is the build, `packages.<system>.atria` the relink). `follows` below keeps one nixpkgs for the flake's own `nix run`.
+
 ```nix
 # flake.nix
 inputs.atria = {

@@ -120,8 +120,8 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.atria;
-      defaultText = lib.literalExpression "atria.packages.\${pkgs.stdenv.hostPlatform.system}.atria";
+      default = pkgs.callPackage ../nix/relink.nix { unwrapped = self.packages.${pkgs.stdenv.hostPlatform.system}.atria-unwrapped; };
+      defaultText = lib.literalExpression "pkgs.callPackage ./relink.nix { unwrapped = atria.packages.\${pkgs.stdenv.hostPlatform.system}.atria-unwrapped; }";
       description = "The atria package.";
     };
 

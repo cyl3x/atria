@@ -35,10 +35,10 @@
         "type": "github"
       }
     },
-    "home-manager-stable": {
+    "home-manager-baseline": {
       "inputs": {
         "nixpkgs": [
-          "nixpkgs-stable"
+          "nixpkgs-baseline"
         ]
       },
       "locked": {
@@ -72,7 +72,7 @@
         "type": "github"
       }
     },
-    "nixpkgs-stable": {
+    "nixpkgs-baseline": {
       "locked": {
         "lastModified": 1794872590,
         "narHash": "sha256-E+XLAfnC7+bdr4qlEgRv6cdGmiqTU5oeFNKCha7epqQ=",
@@ -92,9 +92,9 @@
       "inputs": {
         "crane": "crane",
         "home-manager": "home-manager",
-        "home-manager-stable": "home-manager-stable",
+        "home-manager-baseline": "home-manager-baseline",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-stable": "nixpkgs-stable",
+        "nixpkgs-baseline": "nixpkgs-baseline",
         "rust-overlay": "rust-overlay"
       }
     },

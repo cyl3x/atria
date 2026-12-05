@@ -46,7 +46,7 @@ package
 *Default:*
 
 ```nix
-atria.packages.${pkgs.stdenv.hostPlatform.system}.atria
+pkgs.callPackage ./relink.nix { unwrapped = atria.packages.${pkgs.stdenv.hostPlatform.system}.atria-unwrapped; }
 ```
 
 *Declared by:*
