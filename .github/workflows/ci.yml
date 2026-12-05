@@ -107,6 +107,17 @@ jobs:
           for check in $CHECKS; do targets+=(".#checks.x86_64-linux.$check"); done
           # a failed build's directory is kept for the next step
           nix build --no-link --keep-failed --print-build-logs "${targets[@]}"
+      # main's build into atria.cachix.org, which every install relinks (docs/decisions/0047-baseline-build-relinked.md); its libraries
+      # are on cache.nixos.org
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: matrix.name == 'atria' && github.event_name == 'push'
+        with:
+          name: atria
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - name: Push the build to the binary cache
+        if: matrix.name == 'atria' && github.event_name == 'push'
+        run: cachix push atria "$(nix build --no-link --print-out-paths .#atria-unwrapped)"
       # the e2e check's report and failed attempts' logs and screenshots (docs/testing.md, "What CI enforces"), found by name in a kept
       # build directory: Nix 2.30 and later keep it as /nix/var/nix/builds/nix-<pid>-<n>/build, older ones under /tmp
       - name: Collect the e2e evidence
