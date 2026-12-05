@@ -1,8 +1,8 @@
-{ pkgs, self, nixpkgs, home-manager, nixpkgs-stable, home-manager-stable }:
+# the checks on one channel: `pkgs` and `nixpkgs` are the baseline for the checks, the current channel for the forward checks
+{ pkgs, self, nixpkgs, home-manager, atria, headless }:
 let
   inherit (pkgs) lib;
   inherit (pkgs.stdenv.hostPlatform) system;
-  inherit (self.packages.${system}) atria headless;
 
   # a nested table as a config's `Settings.theme` takes it, and every setting of the test configs
   theme = { accent = "#61afef"; radius = 4; };
@@ -73,13 +73,13 @@ let
     ];
   }).config;
   nixos = nixosWith { };
-  # every part on, on the latest NixOS release: hosts run it while the flake follows unstable, so an option only unstable has breaks them
-  nixosStable = (nixpkgs-stable.lib.nixosSystem {
+  # every part on: a release's NixOS must take every option, and one the release lacks breaks the hosts on it
+  nixosAllParts = (nixpkgs.lib.nixosSystem {
     modules = [
       self.nixosModules.default
       {
         nixpkgs.hostPlatform = system;
-        system.stateVersion = nixpkgs-stable.lib.trivial.release;
+        system.stateVersion = nixpkgs.lib.trivial.release;
         boot.loader.grub.enable = false;
         fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
         services.fprintd.enable = true;
@@ -90,8 +90,8 @@ let
       }
     ];
   }).config;
-  homeStable = home-manager-stable.lib.homeManagerConfiguration {
-    pkgs = import nixpkgs-stable { inherit system; };
+  homeAllParts = home-manager.lib.homeManagerConfiguration {
+    pkgs = import nixpkgs { inherit system; };
     modules = [
       self.homeModules.default
       {
@@ -344,7 +344,7 @@ let
     "a host's own greetd command wins over the greeter's" =
       (nixosWithGreetd { services.greetd.settings.default_session.command = "true"; }).services.greetd.settings.default_session.command == "true";
     "the greeter's command wins over another greeter module's default, without a conflict" =
-      lib.hasInfix "atria-greeter" (nixosWithGreetd { services.displayManager.regreet.enable = true; }).services.greetd.settings.default_session.command;
+      lib.hasInfix "atria-greeter" (nixosWithGreetd (if builtins.pathExists "${nixpkgs}/nixos/modules/programs/regreet.nix" then { programs.regreet.enable = true; } else { services.displayManager.regreet.enable = true; })).services.greetd.settings.default_session.command;
   };
   failed = lib.attrNames (lib.filterAttrs (_: holds: !holds) expectations);
 in
@@ -451,7 +451,7 @@ in
   # the lock with real PAM, logind, sway and the home-manager unit: a wrong password, crash loops, a hung shell, a hung password check and the right password (docs/testing.md, "Walks")
   lock-vm = pkgs.testers.runNixOSTest {
     name = "atria-lock";
-    nodes.machine = { pkgs, config, ... }: {
+    nodes.machine = { pkgs, config, options, ... }: {
       imports = [ self.nixosModules.default home-manager.nixosModules.home-manager ];
       programs.atria.enable = true;
       # a second module in the lock's stack that hangs while /tmp/hang exists; optional and before pam_unix, whose success would end the stack first
@@ -468,7 +468,8 @@ in
       programs.atria.lock.methods.fingerprint = { passive = true; pam.fprintAuth = true; };
       # the lock's stack gets pam_limits in its session section from these, and the user manager's default is the limit the helper runs under
       security.pam.loginLimits = [ { domain = "alice"; type = "-"; item = "memlock"; value = 8192; } ];
-      systemd.user.settings.Manager.DefaultLimitMEMLOCK = "8M";
+      # the release before `settings` takes the text
+      systemd.user = if options.systemd.user ? settings then { settings.Manager.DefaultLimitMEMLOCK = "8M"; } else { extraConfig = "DefaultLimitMEMLOCK=8M"; };
       programs.sway.enable = true;
       users.users.alice = { isNormalUser = true; uid = 1000; password = "alicepass"; };
       services.getty.autologinUser = "alice";
@@ -768,7 +769,7 @@ in
   # the Polkit agent with real polkitd, polkit's helper, PAM and sway: pkexec's dialog, a wrong password, the right one, and both ways to cancel (docs/testing.md, "Walks")
   polkit-vm = pkgs.testers.runNixOSTest {
     name = "atria-polkit";
-    nodes.machine = { pkgs, config, ... }: let
+    nodes.machine = { pkgs, config, options, ... }: let
       # the polkit feature's windows and the lock feature's lock window, for a request while locked
       shellConfig = pkgs.runCommand "atria-polkit-lock-config" { } ''
         mkdir $out
@@ -780,9 +781,8 @@ in
       imports = [ self.nixosModules.default ];
       programs.atria.enable = true;
       programs.sway.enable = true;
-      security.polkit.enable = true;
       # the test's command: pkexec needs its setuid wrapper; the agent's helper is polkit's socket unit
-      security.polkit.enablePkexecWrapper = true;
+      security.polkit = { enable = true; } // lib.optionalAttrs (options.security.polkit ? enablePkexecWrapper) { enablePkexecWrapper = true; };
       # stands in for a fingerprint reader or a security key: it runs when polkit-1's stack starts, before any password is asked; optional and before pam_unix, so it changes no verdict
       security.pam.services.polkit-1.rules.auth.started = {
         order = config.security.pam.services.polkit-1.rules.auth.unix.order - 10;
@@ -955,10 +955,10 @@ in
 
   # a config that doesn't compile fails the build of the home-manager config; the greeter session
   # (below) builds the same step on a config that does compile
-  # evaluated, not built: the store paths of both, without their context, so nothing of the stable system is built
-  modules-stable = pkgs.writeText "atria-modules-stable" (builtins.unsafeDiscardStringContext ''
-    ${nixosStable.system.build.toplevel.drvPath}
-    ${homeStable.activationPackage.drvPath}
+  # evaluated, not built: the store paths of both, without their context, so nothing of that system is built
+  modules-eval = pkgs.writeText "atria-modules-eval" (builtins.unsafeDiscardStringContext ''
+    ${nixosAllParts.system.build.toplevel.drvPath}
+    ${homeAllParts.activationPackage.drvPath}
   '');
   config-check = pkgs.runCommand "atria-config-check"
     { failure = pkgs.testers.testBuildFailure (home { configDir = ../tests/configs/broken; }).config.xdg.configFile.atria.source; }
