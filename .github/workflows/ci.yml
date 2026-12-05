@@ -59,7 +59,7 @@ jobs:
           echo "key=nix-deps-${{ runner.os }}-$(nix eval --raw .#legacyPackages.x86_64-linux.ci.depsDrv | cut -d- -f1 | cut -d/ -f4)" >> "$GITHUB_OUTPUT"
           # cargo doesn't relink what it built in another shell, against that shell's libraries (libpam, glibc): a new shell starts a new target
           echo "cargo-key=cargo-target-${{ runner.os }}-$(nix eval --raw .#devShells.x86_64-linux.ci.drvPath | cut -d- -f1 | cut -d/ -f4)-" >> "$GITHUB_OUTPUT"
-          # pull requests run clippy, the tests, e2e and the docs check as the cargo jobs below
+          # pull requests run clippy, the tests (which cover `headless`), e2e and the docs check as the cargo jobs below
           matrix=matrix
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then matrix=pullRequestMatrix; fi
           echo "matrix=$(nix eval --json .#legacyPackages.x86_64-linux.ci.$matrix)" >> "$GITHUB_OUTPUT"

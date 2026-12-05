@@ -580,19 +580,23 @@
       matrixOf = skipped: let
         # the forward checks run nightly (.github/workflows/nightly.yml)
         all = lib.filter (name: !lib.hasPrefix "forward-" name) (lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system});
-        alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
+        # each heavy build on a runner of its own: the workspace's test build (`headless`, `docs`), the release dependencies (`features`)
+        alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" "docs" "features" "headless" ];
+        # these wait for the package's build
+        package = [ "config-check" "greeter-session" "lock-auth" "pinentry" ];
       in map (name: { inherit name; checks = [ name ]; }) (lib.subtractLists skipped alone)
-        ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ skipped) all; } ];
+        ++ [ { name = "package"; checks = lib.subtractLists skipped package; } ]
+        ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ package ++ skipped) all; } ];
     in {
       ci-deps = (build pkgs).ciDeps;
       # `tools/update-reference.sh --options` builds it
       options-doc = (import ./nix/options-doc.nix { inherit pkgs self; nixpkgs = nixpkgs-baseline; home-manager = home-manager-baseline; }).package;
-      # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, every other check shares one, so a new check lands in CI by itself
+      # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, the package's checks share one and every other check another, so a new check lands in CI by itself
       ci = {
         depsDrv = (build pkgs).ciKey.drvPath;
         matrix = matrixOf [];
-        # pull requests run these with cargo in the dev shell (tools/ci-cargo.sh) from `main`'s cached target
-        pullRequestMatrix = matrixOf [ "clippy" "tests" "e2e" "docs" ];
+        # pull requests run these with cargo in the dev shell (tools/ci-cargo.sh) from `main`'s cached target; its `tests` step covers `headless`
+        pullRequestMatrix = matrixOf [ "clippy" "tests" "e2e" "docs" "headless" ];
       };
       # for the walks of docs/testing.md: `nix build .#legacyPackages.x86_64-linux.walks`, then `PATH=$PWD/result/bin:$PATH`
       lock-shell = (build pkgs).lockShell;

@@ -39,7 +39,7 @@ A service's `ui/<name>.slint` has a `check_generated` test, and a failing check 
 | `greeter-vm`, `lock-vm`, `polkit-vm` | The greeter, the lock and the Polkit agent with real PAM, logind and polkitd in a VM. |
 | `forward-end-to-end`, `forward-lock-vm`, `forward-greeter-vm`, `forward-modules-eval` | The baseline build relinked to the current channel's libraries, with its compositors and NixOS. They run nightly (`nightly.yml`), against the newest `nixos-unstable`. |
 
-On `main`, CI runs every check through Nix. A pull request runs `clippy`, `tests`, `e2e` and `docs` with cargo in `nix develop .#ci` (`tools/ci-cargo.sh`) on the target `main` cached, so only what the change reaches is compiled; the rest run through Nix.
+On `main`, CI runs every check through Nix. A pull request runs `clippy`, `tests`, `e2e` and `docs` with cargo in `nix develop .#ci` (`tools/ci-cargo.sh`) on the target `main` cached, so only what the change reaches is compiled; `tests` covers `headless` there, and the rest run through Nix.
 
 `just update` rewrites the generated files that `tests` and `docs` compare ([generated files](#generated-files)); a failing check names it.
 
