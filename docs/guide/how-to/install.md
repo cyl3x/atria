@@ -2,18 +2,24 @@
 
 atria installed, and started by your session: a systemd user service with home-manager, a line in the compositor's config without it. A first config to write is in [getting started](../getting-started.md).
 
-atria is a Nix flake, `github:cyl3x/atria`. The home-manager module runs the shell as a systemd user service in the graphical session; its options are in [home-manager-options.md](../reference/home-manager-options.md).
+atria is a Nix flake, `github:cyl3x/atria`, for nixpkgs 26.05 or newer. The home-manager module runs the shell as a systemd user service in the graphical session; its options are in [home-manager-options.md](../reference/home-manager-options.md).
 
-The package is built on the oldest NixOS release atria supports and relinked to the libraries of your nixpkgs (`packages.<system>.atria-unwrapped` is the build, `packages.<system>.atria` the relink). `follows` below keeps one nixpkgs for the flake's own `nix run`.
+The package is built on NixOS 26.05 (`packages.<system>.atria-unwrapped`) and relinked to the libraries of your nixpkgs (`packages.<system>.atria`); a binary runs only on the glibc it was built with or a newer one. The build is in a binary cache; without it, every update compiles atria and Slint:
+
+```nix
+# the NixOS config; elsewhere, the same two settings in nix.conf
+nix.settings = {
+  extra-substituters = [ "https://atria.cachix.org" ];
+  extra-trusted-public-keys = [ "atria.cachix.org-1:74vNp0CqzxRMPy/WrhTydjvSu1d5liFNfgFtTFh89PU=" ];
+};
+```
 
 ```nix
 # flake.nix
-inputs.atria = {
-  url = "github:cyl3x/atria";
-  # keeps atria on your fontconfig version: another one cannot use the system font cache and rescans every font on the first start
-  inputs.nixpkgs.follows = "nixpkgs";
-};
+inputs.atria.url = "github:cyl3x/atria";
 ```
+
+The modules relink with your system's packages. To install `packages.<system>.atria` without them, add `inputs.atria.inputs.nixpkgs.follows = "nixpkgs";`, so it takes your libraries too: with another fontconfig, atria can't use the system font cache and rescans every font on its first start. Never let `nixpkgs-baseline` follow yours, or the cache misses.
 
 ```nix
 { inputs, ... }:

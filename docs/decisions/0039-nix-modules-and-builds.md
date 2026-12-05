@@ -1,6 +1,6 @@
 # 0039. The Nix modules follow nixpkgs' and home-manager's shape; builds use crane; tools come from nixos-unstable, Rust from `rust-toolchain.toml`
 
-Status: accepted
+Status: accepted (amended by [0047](0047-baseline-build-relinked.md))
 
 ## Context
 

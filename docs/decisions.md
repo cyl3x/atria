@@ -81,4 +81,5 @@ Each record states a decision, the context it answers, what it costs and rules o
 | 0004 | [The project is GPL-3.0-or-later](decisions/0004-gpl-3-or-later.md) | The licence. |
 | 0005 | [Patched dependencies are vendored as a per-crate patch series, written so they could go upstream](decisions/0005-vendored-patch-series.md) | How changes to Slint and femtovg are carried. |
 | 0006 | [1.0 promises the config-facing interfaces; the Rust crates stay unstable](decisions/0006-public-interface-promise.md) | What 1.0 promises and what stays unstable. |
-| 0039 | [The Nix modules follow nixpkgs' and home-manager's shape; builds use crane; tools come from nixos-unstable, Rust from `rust-toolchain.toml`](decisions/0039-nix-modules-and-builds.md) | Module shape, build tool and toolchain. |
+| 0039 | [The Nix modules follow nixpkgs' and home-manager's shape; builds use crane; tools come from nixos-unstable, Rust from `rust-toolchain.toml`](decisions/0039-nix-modules-and-builds.md) | Module shape, build tool and toolchain (amended by 0047). |
+| 0047 | [atria is built once on the baseline release, relinked to the system's libraries and served from a binary cache](decisions/0047-baseline-build-relinked.md) | One cached build for every nixpkgs from the baseline on. |
