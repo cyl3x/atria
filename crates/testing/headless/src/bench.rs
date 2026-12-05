@@ -556,10 +556,14 @@ impl Bench<'_> {
         pw.quit();
         let log = shell.process.log_text();
         shell.process.stop();
-        Ok((
-            readings,
-            report::latency_report(&latencies(&log, &triggers), TIP_DELAY_US),
-        ))
+        let found = latencies(&log, &triggers);
+        // a trace whose stamps the parser can't read gives no latency at all, and no gate would say so
+        if !found.is_empty() && found.iter().all(|(_, us)| *us < 0) {
+            return Err(Error::invalid(
+                "bench: no trigger got a latency: the shell's WAYLAND_DEBUG trace has no stamps or buffers that latency.rs reads",
+            ));
+        }
+        Ok((readings, report::latency_report(&found, TIP_DELAY_US)))
     }
 
     /// Run 3: the example shell on two outputs, scale 2 and 1: a window per output, each with its
