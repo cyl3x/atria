@@ -2,34 +2,37 @@
   description = "atria: a desktop shell framework for Wayland compositors, in Rust and Slint";
 
   inputs = {
-    # fresh dev tools; Rust itself comes from rust-toolchain.toml
+    # the current channel: it builds no Rust. It relinks `packages.<system>.atria` and runs the forward checks (the baseline build against
+    # the current libraries and compositors); Rust itself comes from rust-toolchain.toml
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     crane.url = "github:ipetkov/crane";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # only the module checks use it; consumers can point it at their own with follows
+    # the forward checks' modules; consumers can point it at their own with follows
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # only the stable module check uses these: the modules must evaluate on the latest NixOS release too
-    nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
-    home-manager-stable = {
+    # the oldest NixOS release atria supports: it builds everything (a binary runs on its glibc or newer) and is never what a user follows
+    nixpkgs-baseline.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # the home-manager release of that NixOS release
+    home-manager-baseline = {
       url = "github:nix-community/home-manager/release-26.05";
-      inputs.nixpkgs.follows = "nixpkgs-stable";
+      inputs.nixpkgs.follows = "nixpkgs-baseline";
     };
   };
 
-  outputs = { self, nixpkgs, crane, rust-overlay, home-manager, nixpkgs-stable, home-manager-stable }: let
+  outputs = { self, nixpkgs, crane, rust-overlay, home-manager, nixpkgs-baseline, home-manager-baseline }: let
     inherit (nixpkgs) lib;
 
+    # every build is on the baseline; the same Rust when a consumer pins nixpkgs to a release
     forEachSystem = f: lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system:
-      f (import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; }));
+      f (import nixpkgs-baseline { inherit system; overlays = [ rust-overlay.overlays.default ]; }));
 
     build = pkgs: let
-      # the same Rust when a consumer pins nixpkgs to a release
+      current = import nixpkgs { inherit (pkgs.stdenv.hostPlatform) system; };
       craneLib = (crane.mkLib pkgs).overrideToolchain
         (p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml);
 
@@ -168,13 +171,15 @@
         ATRIA_XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
       });
 
-      atria = craneLib.buildPackage (commonArgs // {
+      # built once on the baseline release; `shipped` is what users get, linked to this nixpkgs's libraries (nix/relink.nix)
+      unwrapped = craneLib.buildPackage (commonArgs // {
         inherit cargoArtifacts;
+        pname = "atria-unwrapped";
         # the workspace also holds the headless session's tools, which aren't part of the package
         # atria, atria-lock-auth and pinentry-atria
         cargoExtraArgs = "--locked -p atria";
-        # compiled into the compositor crate: Nix has no FHS path for the xkb registry
-        ATRIA_XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
+        # compiled into the compositor crate; the relink writes the system's xkeyboard-config over it
+        ATRIA_XKB_CONFIG_ROOT = import ./nix/xkb-root-placeholder.nix lib;
         # the tests run in checks.tests
         doCheck = false;
         # the library's files, for editors resolving `@atria` in configs: written by the binary, since
@@ -241,19 +246,26 @@
           mainProgram = "lock-shell";
         };
       });
-      pinentry = import ./nix/pinentry.nix { inherit pkgs; } { inherit atria; };
+      # the binary relinked to a channel's libraries: the baseline's for the checks, the current channel's for the package and the forward checks
+      relinkTo = channel: channel.callPackage ./nix/relink.nix { inherit unwrapped; };
+      shipped = relinkTo pkgs;
+      shippedCurrent = relinkTo current;
+      pinentry = import ./nix/pinentry.nix { inherit pkgs; } { atria = shipped; };
+      pinentryCurrent = import ./nix/pinentry.nix { pkgs = current; } { atria = shippedCurrent; };
       headless-input = tool "atria-headless-input" "testing/headless-input" "headless-input";
       headless-fakes = tool "atria-headless-fakes" "testing/headless-fakes" "headless-fakes";
 
       headless-command = tool "atria-headless" "testing/headless" "headless";
 
-      # what a session needs on the path: its compositor, the audio server, the screenshot tool, the view and the input and fake services
-      sessionTools = with pkgs; [ headless-input headless-fakes sway-unwrapped pipewire grim wayvnc ];
+      # what a session needs on the path: its compositor, the audio server, the screenshot tool, the view and the input and fake services;
+      # the forward checks take the compositor and the rest from the current channel
+      sessionToolsOf = channel: [ headless-input headless-fakes ] ++ (with channel; [ sway-unwrapped pipewire grim wayvnc ]);
+      sessionTools = sessionToolsOf pkgs;
 
-      headless = pkgs.writeShellApplication {
+      headlessOf = channel: channel.writeShellApplication {
         name = "headless";
         # git finds the checkout, dbus-send is the bench's, bash, coreutils and util-linux are what the Hyprland sandbox's scripts run
-        runtimeInputs = sessionTools ++ (with pkgs; [ git dbus bash coreutils util-linux ]);
+        runtimeInputs = sessionToolsOf channel ++ (with channel; [ git dbus bash coreutils util-linux ]);
         meta = packageMeta // {
           description = "The private test session of atria: a headless sway with fake services";
           mainProgram = "headless";
@@ -266,6 +278,29 @@
           exec ${headless-command}/bin/headless "$@"
         '';
       };
+      headless = headlessOf pkgs;
+      headlessCurrent = headlessOf current;
+
+      # the example shell in the headless session, inside the build sandbox (docs/testing.md), on a channel's libraries and compositor
+      endToEnd = channel: shippedAtria: headlessCommand: channel.runCommand "atria-end-to-end" {
+        nativeBuildInputs = [ headlessCommand shippedAtria channel.gnugrep ];
+        # the sandbox has no /run/opengl-driver: Mesa's software EGL, named directly
+        __EGL_VENDOR_LIBRARY_FILENAMES = "${channel.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
+        FONTCONFIG_FILE = channel.makeFontsConf { fontDirectories = [ channel.dejavu_fonts ]; };
+      } ''
+        export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR/runtime
+        mkdir -m 700 "$XDG_RUNTIME_DIR"
+        headless start
+        # without logind the shell's session and polkit services log errors and retry
+        headless fakes
+        headless measure --idle 5 atria --config ${./tests/e2e-shell} | tee report
+        log=$XDG_RUNTIME_DIR/atria-headless/default/log/measure.log
+        headless stop
+        grep -q "idle 5 s: 0 wakeups" report || { echo "wakeups while idle"; exit 1; }
+        # the sandbox has no PAM service for the lock, which the example shell's Lock reports as an error
+        if grep -E " ERROR " "$log" | grep -v "imports Lock, but nothing can authenticate the user"; then echo "errors in the log"; exit 1; fi
+        cp report "$out"
+      '';
       # slint-lsp and slint-viewer at the vendored Slint's version, which the binary cache doesn't have
       slintLsp = slintTool pkgs.slint-lsp "sha256-6KOlnDcaurRsXdQmgcyjLPyDMFpe+D1CgJPyFtiKb78=" "sha256-x+DrL82HT6r2uubapJE3Yig6tcgRexzI0HtNI3az++w=";
       slintViewer = slintTool pkgs.slint-viewer "sha256-1oazE2WEuEgRr6tJVBy89VqPc3A0jZ+qCYdtgx+NCwg=" "sha256-UyYmXHejolkBuN9Q5pxyvfBCuaqkq3wSq19JMhrXlxA=";
@@ -273,7 +308,7 @@
       devShell = (craneLib.devShell.override {
         mkShell = pkgs.mkShell.override { stdenv = pkgs.stdenvAdapters.useMoldLinker pkgs.clangStdenv; };
       }) {
-        inputsFrom = [ atria ];
+        inputsFrom = [ unwrapped ];
         # the tools the tests start themselves, for a test run outside `headless run`, as programs only: a
         # package's headers would go into every compiler call (NIX_CFLAGS_COMPILE), and the compositors' and
         # Qt tools' pass the kernel's limit on one argument
@@ -326,7 +361,7 @@
         nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.grim ];
       });
     in {
-      inherit atria headless pinentry cargoArtifacts testDeps workspaceArtifacts lockShell devShell ciShell;
+      inherit unwrapped shipped shippedCurrent headless headlessCurrent pinentry pinentryCurrent cargoArtifacts testDeps workspaceArtifacts lockShell devShell ciShell;
 
       # what every check builds first, and the dev shell's slint tools, which take an hour to build from source
       ciDeps = pkgs.linkFarm "atria-ci-deps" { inherit cargoArtifacts testDeps headless slintLsp slintViewer ciShell; };
@@ -334,8 +369,8 @@
       ciKey = pkgs.linkFarm "atria-ci-key" { inherit cargoArtifacts slintLsp slintViewer ciShell; };
 
       checks = {
-        # the wrapper's build runs shellcheck
-        inherit atria;
+        # the package's build runs shellcheck; the second is the binary it links
+        atria = pkgs.linkFarm "atria-packages" { atria = shipped; atria-unwrapped = unwrapped; };
         headless-command = headless;
 
         # cargo's build scripts call `cc` and `clang` in the dev shell, with every input's headers in the flags
@@ -362,7 +397,7 @@
           export XDG_RUNTIME_DIR=$TMPDIR
           printf 'GETPIN\nBYE\n' | ${pkgs.lib.getExe pinentry} | tee out
           grep -q '^ERR 83886179 ' out
-          for library in $(patchelf --print-needed ${atria}/bin/pinentry-atria); do
+          for library in $(patchelf --print-needed ${shipped}/bin/pinentry-atria); do
             case $library in
               libc.so.*|libm.so.*|libgcc_s.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*|ld64.so.*) ;;
               *) echo "pinentry-atria links $library" >&2; exit 1 ;;
@@ -372,19 +407,19 @@
         '';
         # only the lock's helper loads PAM, so a module that crashes fails one attempt, not the shell; it links nothing else of ours
         lock-auth = pkgs.runCommand "atria-lock-auth-check" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
-          for library in $(patchelf --print-needed ${atria}/bin/atria-lock-auth); do
+          for library in $(patchelf --print-needed ${shipped}/bin/atria-lock-auth); do
             case $library in
               libc.so.*|libm.so.*|libgcc_s.so.*|libpam.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*|ld64.so.*) ;;
               *) echo "atria-lock-auth links $library" >&2; exit 1 ;;
             esac
           done
-          patchelf --print-needed ${atria}/bin/atria-lock-auth | grep -q '^libpam\.so'
-          if patchelf --print-needed ${atria}/bin/atria | grep -q '^libpam\.so'; then
+          patchelf --print-needed ${shipped}/bin/atria-lock-auth | grep -q '^libpam\.so'
+          if patchelf --print-needed ${shipped}/bin/atria | grep -q '^libpam\.so'; then
             echo "atria links libpam" >&2; exit 1
           fi
           # the sandbox has no PAM service and no password on stdin: the helper refuses and never accepts
           status=0
-          ${atria}/bin/atria-lock-auth --method atria-lock < /dev/null || status=$?
+          ${shipped}/bin/atria-lock-auth --method atria-lock < /dev/null || status=$?
           test "$status" != 0
           touch $out
         '';
@@ -415,7 +450,7 @@
           buildPhaseCargoCommand = ''
             cargoWithProfile test --locked -p atria --lib --bins --test reference -- --ignored the_committed the_crate_diagram the_environment_page the_guide_and_the_reference the_guide_samples
             cargoWithProfile test --locked -p atria-ipc --lib -- --ignored the_reference_page
-            python3 -I tools/check-docs.py --atria ${atria}/bin/atria
+            python3 -I tools/check-docs.py --atria ${shipped}/bin/atria
           '';
           installPhaseCommand = "mkdir -p $out";
           doInstallCargoArtifacts = false;
@@ -439,26 +474,8 @@
           doInstallCargoArtifacts = false;
         });
 
-        # the example shell in the headless session, inside the build sandbox (docs/testing.md)
-        end-to-end = pkgs.runCommand "atria-end-to-end" {
-          nativeBuildInputs = [ headless atria pkgs.gnugrep ];
-          # the sandbox has no /run/opengl-driver: Mesa's software EGL, named directly
-          __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
-          FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
-        } ''
-          export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR/runtime
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
-          headless start
-          # without logind the shell's session and polkit services log errors and retry
-          headless fakes
-          headless measure --idle 5 atria --config ${./tests/e2e-shell} | tee report
-          log=$XDG_RUNTIME_DIR/atria-headless/default/log/measure.log
-          headless stop
-          grep -q "idle 5 s: 0 wakeups" report || { echo "wakeups while idle"; exit 1; }
-          # the sandbox has no PAM service for the lock, which the example shell's Lock reports as an error
-          if grep -E " ERROR " "$log" | grep -v "imports Lock, but nothing can authenticate the user"; then echo "errors in the log"; exit 1; fi
-          cp report "$out"
-        '';
+        end-to-end = endToEnd pkgs shipped headless;
+        forward-end-to-end = endToEnd current shippedCurrent headlessCurrent;
 
         # the end-to-end tests (crates/testing/e2e) in a session of their own inside the sandbox; the timings only report
         e2e = craneLib.mkCargoDerivation (commonArgs // testProfile // {
@@ -523,7 +540,7 @@
 
         # the bench's gates (docs/testing.md, "Benchmark"); its tracked numbers print against the baseline
         bench = pkgs.runCommand "atria-bench" {
-          nativeBuildInputs = [ headless atria ];
+          nativeBuildInputs = [ headless shipped ];
           __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
           FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
           # llvmpipe's threads and glibc's arenas follow the builder's cores, and so does the heap the gates read
@@ -540,7 +557,7 @@
           # Mesa finds its shader cache through XDG_CACHE_HOME or the passwd home (/homeless-shelter), never $HOME
           export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR/runtime XDG_CACHE_HOME=$TMPDIR/cache
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          headless bench --bin ${atria}/bin/atria --shell ${./tests/e2e-shell} --dock "$dock" \
+          headless bench --bin ${shipped}/bin/atria --shell ${./tests/e2e-shell} --dock "$dock" \
             --idle 50 --json report.json \
             --budgets ${./tests/bench/budgets.json} --baseline ${./tests/bench/baseline.json}
           mkdir $out
@@ -551,21 +568,25 @@
     };
   in {
     packages = forEachSystem (pkgs: rec {
-      inherit (build pkgs) atria headless pinentry;
+      inherit (build pkgs) headless;
+      pinentry = (build pkgs).pinentryCurrent;
+      atria-unwrapped = (build pkgs).unwrapped;
+      atria = (build pkgs).shippedCurrent;
       default = atria;
     });
 
     # build tools for CI and iteration, kept out of `nix flake show`; `nix build .#ci-deps`, `.#fast-checks` and `.#options-doc` still resolve
     legacyPackages = forEachSystem (pkgs: let
       matrixOf = skipped: let
-        all = lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system};
+        # the forward checks run nightly (.github/workflows/nightly.yml)
+        all = lib.filter (name: !lib.hasPrefix "forward-" name) (lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system});
         alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" ];
       in map (name: { inherit name; checks = [ name ]; }) (lib.subtractLists skipped alone)
         ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ skipped) all; } ];
     in {
       ci-deps = (build pkgs).ciDeps;
       # `tools/update-reference.sh --options` builds it
-      options-doc = (import ./nix/options-doc.nix { inherit pkgs self nixpkgs home-manager; }).package;
+      options-doc = (import ./nix/options-doc.nix { inherit pkgs self; nixpkgs = nixpkgs-baseline; home-manager = home-manager-baseline; }).package;
       # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, every other check shares one, so a new check lands in CI by itself
       ci = {
         depsDrv = (build pkgs).ciKey.drvPath;
@@ -584,9 +605,20 @@
         (lib.genAttrs [ "fmt" "repo" "options-doc" "clippy" "tests" ] (name: self.checks.${pkgs.stdenv.hostPlatform.system}.${name}));
     });
 
-    checks = forEachSystem (pkgs: (build pkgs).checks // import ./nix/checks.nix { inherit pkgs self nixpkgs home-manager nixpkgs-stable home-manager-stable; }
+    checks = forEachSystem (pkgs: let
+      built = build pkgs;
+      # the baseline build against the current channel's libraries, compositors and NixOS: the VM tests of the greeter and the lock, and the modules' evaluation
+      forward = import ./nix/checks.nix {
+        pkgs = import nixpkgs { inherit (pkgs.stdenv.hostPlatform) system; };
+        inherit self nixpkgs home-manager;
+        atria = built.shippedCurrent;
+        headless = built.headlessCurrent;
+      };
+    in built.checks
+      // import ./nix/checks.nix { inherit pkgs self; nixpkgs = nixpkgs-baseline; home-manager = home-manager-baseline; atria = built.shipped; inherit (built) headless; }
+      // lib.mapAttrs' (name: check: lib.nameValuePair "forward-${name}" check) (lib.getAttrs [ "lock-vm" "greeter-vm" "modules-eval" ] forward)
       // {
-        options-doc = (import ./nix/options-doc.nix { inherit pkgs self nixpkgs home-manager; }).check;
+        options-doc = (import ./nix/options-doc.nix { inherit pkgs self; nixpkgs = nixpkgs-baseline; home-manager = home-manager-baseline; }).check;
         repo = import ./nix/repo-check.nix { inherit pkgs self; };
       });
 
