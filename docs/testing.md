@@ -32,11 +32,12 @@ A service's `ui/<name>.slint` has a `check_generated` test, and a failing check 
 | `repo` | What the repository keeps by hand: shell scripts, PAM files, unused dependencies, the plugin's manifests, the Markdown links. |
 | `docs` | The generated reference pages, the crate diagram in `docs/architecture.md` and the IPC and environment pages match the code (the tests that read `docs/`, run `--ignored`), and every whole-config snippet of the guide passes `atria check --deny-warnings` (`tools/check-docs.py`). |
 | `options-doc` | The NixOS and home-manager option pages match the modules. |
-| `modules`, `modules-stable`, `config-check`, `greeter-session` | The modules evaluate on the pinned and the stable nixpkgs, and what they write loads. |
-| `atria`, `headless`, `pinentry`, `lock-auth` | The package builds, the session tools build and shellcheck, and the helpers link only what they should. |
+| `modules`, `modules-eval`, `config-check`, `greeter-session` | The modules evaluate on the baseline nixpkgs, and what they write loads. |
+| `atria`, `headless`, `pinentry`, `lock-auth` | The package builds (the baseline build and its relink), the session tools build and shellcheck, and the helpers link only what they should. |
 | `dev-shell` | `cc` and `clang` compile in the development shell, which cargo's build scripts need. |
 | `end-to-end`, `e2e`, `bench` | The end-to-end shell and the end-to-end binaries in headless sessions, and the benchmark's gates ([below](#end-to-end-tests), [Benchmark](#benchmark)). |
 | `greeter-vm`, `lock-vm`, `polkit-vm` | The greeter, the lock and the Polkit agent with real PAM, logind and polkitd in a VM. |
+| `forward-end-to-end`, `forward-lock-vm`, `forward-greeter-vm`, `forward-modules-eval` | The baseline build relinked to the current channel's libraries, with its compositors and NixOS. They run nightly (`nightly.yml`), against the newest `nixos-unstable`. |
 
 On `main`, CI runs every check through Nix. A pull request runs `clippy`, `tests`, `e2e` and `docs` with cargo in `nix develop .#ci` (`tools/ci-cargo.sh`) on the target `main` cached, so only what the change reaches is compiled; the rest run through Nix.
 
