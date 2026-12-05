@@ -152,6 +152,8 @@ pub(crate) struct Code {
     pub(crate) literal: Option<Literal>,
     /// A binding that is a `<=>`.
     pub(crate) two_way: bool,
+    /// A model that is `min(<number literal>, …)`: the most rows it counts.
+    pub(crate) bound: Option<f64>,
     /// Every reference to a library global inside, in visit order.
     pub(crate) uses: Vec<Use>,
     pub(crate) assigns: Vec<Assign>,

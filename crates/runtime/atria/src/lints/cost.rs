@@ -185,9 +185,13 @@ fn for_long(config: &Config<'_>, out: &mut Sink<'_>) {
         .iter()
         .filter(|element| matches!(element.repeat, Some(Repeat::For)))
     {
-        let Some(model) = element.model() else {
+        let Some(model) = element.model().filter(|model| model.bound.is_none()) else {
             continue;
         };
+        let filtered = model.uses.iter().any(|used| {
+            used.global == "Lists"
+                && (used.name.starts_with("filter-") || used.name.starts_with("sort-"))
+        });
         for used in &model.uses {
             let long = config.global(&used.global).is_some_and(|definition| {
                 definition
@@ -196,14 +200,19 @@ fn for_long(config: &Config<'_>, out: &mut Sink<'_>) {
                     .any(|property| property.long && property.name == used.name)
             });
             if long {
-                out.warning(
-                    element.at,
+                let message = if filtered {
+                    format!(
+                        "`for` builds a row for each entry of `{}.{}` that `Lists` keeps",
+                        used.global, used.name
+                    )
+                } else {
                     format!(
                         "`for` builds a row for every entry of `{}.{}`, shown or not",
                         used.global, used.name
-                    ),
-                )
-                .help("show it in a `ListView`, which builds only the visible rows");
+                    )
+                };
+                out.warning(element.at, message)
+                    .help("show it in a `ListView`, which builds only the visible rows");
             }
         }
     }

@@ -1,7 +1,8 @@
 // The lint `for-long`: a plain `for` over a long list builds every row. The `ListView` and the
-// silenced `for` are fine. `Sample` is the runtime's test service, whose `items` can grow long.
+// silenced `for` are fine, and so is a count bounded by `min` with a literal. `Sample` is the
+// runtime's test service, whose `items` can grow long.
 
-import { LayerWindow } from "@atria/lib.slint";
+import { LayerWindow, Lists } from "@atria/lib.slint";
 import { Sample } from "@atria/sample.slint";
 import { ListView } from "std-widgets.slint";
 
@@ -15,5 +16,12 @@ export component Long inherits LayerWindow {
     VerticalLayout {
         // atria: allow(for-long)
         for item in Sample.items: Text { text: item.name; }
+    }
+    VerticalLayout {
+        for index in min(3, Sample.items.length): Text { text: Sample.items[index].name; }
+        for index in min(Sample.items.length, 3): Text { text: Sample.items[index].name; }
+    }
+    VerticalLayout {
+        for index in Lists.filter-sample-item(Sample.items, []): Text { text: "kept"; }
     }
 }

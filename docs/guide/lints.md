@@ -321,7 +321,7 @@ warning[for-long]: `for` builds a row for every entry of `Sample.items`, shown o
    = help: show it in a `ListView`, which builds only the visible rows
 ```
 
-Fix: show it in a `ListView`, which builds only the visible rows. A short list (workspaces, a handful of devices) stays a `for`.
+Fix: show it in a `ListView`, which builds only the visible rows. A short list (workspaces, a handful of devices) stays a `for`. A count bounded by a literal, `min(3, Notifications.history.length)`, is not reported. Over a `Lists.filter-*` or `Lists.sort-*` answer the message names the entries `Lists` keeps.
 
 ### `measure-while-hidden`
 
