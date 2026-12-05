@@ -2,19 +2,7 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
-## Unreleased
-
-### `bound-assigned` finds a property a component assigns itself
-
-A `CheckBox`, `Switch`, `Slider` or a component of the config's own that assigns its own `in-out` property in a handler, bound by its instance to a value that follows other properties (`checked: root.store;`), now warns, which fails `--deny-warnings`: the first click removes the binding. Bind with `<=>` (`checked <=> root.store;`) and drop the handler that copied the value back.
-
-### `allow-unused` warns about a stale allow
-
-A `// atria: allow(<rule>)` that names no rule, or silences nothing where it sits, is now a warning, which fails `--deny-warnings`. Remove the allow.
-
-### `Shell::check` returns diagnostics, the lints included
-
-`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `Diagnostic::short(dir)` prints one as the line `atria check --format short` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
+## 0.3.0
 
 ### `atria check` prints like a compiler
 
@@ -22,9 +10,21 @@ The default output shows the source line of each finding, with the rule as a cod
 
 For Rust: `Checked.dir` is the directory checked, absolute and without `.` and `..`; `Diagnostic::short(&checked.dir)` is the one-line form (it was `atria::check::line`); `atria::check::text::{human, json}` (feature `cli`) print as `atria check` does, for a custom shell's own `check`; `Diagnostic` has `labels` and `notes`, and builders `Diagnostic::error` and `warning`; `Place` has `end_line` and `end_column`; `ShellWindow::set_settings` takes the settings path and returns `Vec<Diagnostic>`.
 
+### `allow-unused` warns about a stale allow
+
+A `// atria: allow(<rule>)` that names no rule, or silences nothing where it sits, is now a warning, which fails `--deny-warnings`. Remove the allow.
+
+### `bound-assigned` finds a property a component assigns itself
+
+A `CheckBox`, `Switch`, `Slider` or a component of the config's own that assigns its own `in-out` property in a handler, bound by its instance to a value that follows other properties (`checked: root.store;`), now warns, which fails `--deny-warnings`: the first click removes the binding. Bind with `<=>` (`checked <=> root.store;`) and drop the handler that copied the value back.
+
 ### `NotificationServer.max-banners` defaults to 10
 
 It was 0, no limit. A config that wants every banner shown sets `max-banners: 0`; a 0 joined with a 10 from another window gives 10.
+
+### `Shell::check` returns diagnostics, the lints included
+
+`Checked.lines` is `Checked.diagnostics`, a `Vec<atria_core::Diagnostic>`; `Diagnostic::short(dir)` prints one as the line `atria check --format short` does. `Shell::check` ends with the lints, each with its rule in `code`, so drop the `Shell::lint` call; `Lint` is gone.
 
 ## 0.2.0
 
