@@ -1,5 +1,5 @@
 //! Microseconds from a trigger to the first buffer on a surface that was not mapped at the
-//! trigger, read from a `WAYLAND_DEBUG` log (wall-clock time of day, UTC).
+//! trigger, read from a `WAYLAND_DEBUG` log (wall-clock time, UTC).
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,9 +24,31 @@ pub(crate) struct Trigger {
 }
 
 const DAY_US: i64 = 86_400_000_000;
+const U32_US: i64 = 1 << 32;
 
-/// The time of day of a log line, in microseconds: `[HH:MM:SS.uuuuuu]` at its start.
-fn stamp(line: &str) -> Option<i64> {
+/// The time of a log line in microseconds, and the period its clock wraps at. libwayland 1.26 and
+/// later stamp the time of day, `[HH:MM:SS.uuuuuu]`; earlier ones the epoch's microseconds in an
+/// `unsigned int`, as milliseconds, `[%7u.%03u]`.
+fn stamp(line: &str) -> Option<(i64, i64)> {
+    time_of_day(line)
+        .map(|at| (at, DAY_US))
+        .or_else(|| truncated(line).map(|at| (at, U32_US)))
+}
+
+/// `[ mmmmmm.uuu]` at the start of a line, in microseconds.
+fn truncated(line: &str) -> Option<i64> {
+    let inner = line.get(..13)?.strip_prefix('[')?.strip_suffix(']')?;
+    let (millis, micros) = inner.split_once('.')?;
+    let millis = millis.trim_start_matches(' ');
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits(millis) || micros.len() != 3 || !digits(micros) {
+        return None;
+    }
+    Some(millis.parse::<i64>().ok()? * 1000 + micros.parse::<i64>().ok()?)
+}
+
+/// `[HH:MM:SS.uuuuuu]` at the start of a line, in microseconds into the day.
+fn time_of_day(line: &str) -> Option<i64> {
     let head = line.get(..17)?.as_bytes();
     let digit = |at: usize| {
         head.get(at)
@@ -106,9 +128,12 @@ pub(crate) fn latencies(log: &str, triggers: &[Trigger]) -> Vec<(String, i64)> {
     let mut started = false;
     let mut origin = 0;
     for line in log.lines() {
-        let Some(at) = stamp(line) else {
+        let Some((at, period)) = stamp(line) else {
             continue;
         };
+        // at or after `from`, within half the clock's period: both clocks wrap
+        let since = |from: i64| (at - from).rem_euclid(period);
+        let after = |from: i64| since(from) < period / 2;
         let Some(trigger) = triggers.get(found.len()) else {
             break;
         };
@@ -136,8 +161,8 @@ pub(crate) fn latencies(log: &str, triggers: &[Trigger]) -> Vec<(String, i64)> {
             mapped.remove(number);
             continue;
         }
-        let hint = trigger.hint_us.rem_euclid(DAY_US);
-        if !started && at >= hint {
+        let hint = trigger.hint_us.rem_euclid(period);
+        if !started && after(hint) {
             let start = match trigger.kind {
                 Kind::Time => true,
                 Kind::Press => left_press(line),
@@ -151,8 +176,8 @@ pub(crate) fn latencies(log: &str, triggers: &[Trigger]) -> Vec<(String, i64)> {
         }
         if let Some(number) = touched {
             if buffer {
-                if started && !snapshot.contains(number) && at >= origin {
-                    found.push((trigger.label.clone(), at - origin));
+                if started && !snapshot.contains(number) && after(origin) {
+                    found.push((trigger.label.clone(), since(origin)));
                     started = false;
                 }
                 mapped.insert(number);
@@ -187,7 +212,7 @@ mod tests {
     fn a_stamp_is_the_time_of_day_in_microseconds() {
         assert_eq!(
             stamp("[01:02:03.000456] wl_surface#4.commit()"),
-            Some(3_723_000_456)
+            Some((3_723_000_456, DAY_US))
         );
         assert_eq!(stamp("[1:02:03.000456] x"), None);
         assert_eq!(stamp("no stamp"), None);
@@ -275,5 +300,32 @@ mod tests {
         // the hint is the epoch's, modulo the day
         assert_eq!(got, vec![("late".to_owned(), 0), ("never".to_owned(), -1)]);
         assert_eq!(latencies("", &[]), Vec::new());
+    }
+    #[test]
+    fn an_older_libwayland_stamps_the_epochs_microseconds_modulo_2_32() {
+        assert_eq!(
+            stamp("[3723000.456] wl_surface#4.commit()"),
+            Some((3_723_000_456, U32_US))
+        );
+        assert_eq!(
+            stamp("[      1.500]  -> wl_surface#4.commit()"),
+            Some((1_500, U32_US))
+        );
+        assert_eq!(stamp("[      1.50] x"), None);
+        assert_eq!(stamp("[       .500] x"), None);
+    }
+
+    #[test]
+    fn an_older_libwayland_trace_gives_the_same_latency_across_its_wrap() {
+        // the hint 300 µs before the clock wraps, the buffer 1200 µs after it
+        let hint_us = U32_US * 400_000 - 300;
+        let log = "[      1.200]  -> wl_surface#7.attach(wl_buffer#9, 0, 0)\n";
+        let trigger = Trigger {
+            label: "osd".to_owned(),
+            kind: Kind::Time,
+            hint_us,
+            arg: "-".to_owned(),
+        };
+        assert_eq!(latencies(log, &[trigger]), vec![("osd".to_owned(), 1_500)]);
     }
 }
