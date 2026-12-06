@@ -649,6 +649,309 @@ mod library {
         assert_moved(&instance, 0.0, "still hidden");
     }
 
+    const AREA_PICKER: &str = r#"
+    import { AreaPicker } from "@atria/input.slint";
+    import { Screen } from "@atria/window.slint";
+    export { Screen }
+
+    export component Test inherits Window {
+        width: 200px;
+        height: 200px;
+        in-out property <length> handle-reach: 20px;
+        out property <bool> has-area: picker.has-area;
+        out property <length> area-x: picker.area-x;
+        out property <length> area-y: picker.area-y;
+        out property <length> area-width: picker.area-width;
+        out property <length> area-height: picker.area-height;
+        out property <int> picked;
+        out property <int> released;
+        out property <int> unhandled;
+        public function set-area(x: length, y: length, width: length, height: length) {
+            picker.set-area(x, y, width, height);
+        }
+        public function clear() { picker.clear(); }
+        picker := AreaPicker {
+            handle-reach: root.handle-reach;
+            picked => { root.picked += 1; }
+            released => { root.released += 1; }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                let result = picker.press(event);
+                if result == EventResult.reject { root.unhandled += 1; }
+                result
+            }
+        }
+    }
+    "#;
+
+    fn picker() -> ComponentInstance {
+        let instance = instance(AREA_PICKER);
+        set(&instance, "handle-reach", Value::Number(20.0));
+        instance
+            .set_global_property("Screen", "scale", Value::Number(1.0))
+            .expect("Screen.scale");
+        instance
+    }
+
+    fn at(x: f32, y: f32) -> LogicalPosition {
+        LogicalPosition::new(x, y)
+    }
+
+    fn pointer_down(instance: &ComponentInstance, x: f32, y: f32) {
+        let window = instance.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: at(x, y),
+            button: PointerEventButton::Left,
+        });
+    }
+
+    fn pointer_to(instance: &ComponentInstance, x: f32, y: f32) {
+        instance
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
+    }
+
+    fn pointer_up(instance: &ComponentInstance, x: f32, y: f32) {
+        instance
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position: at(x, y),
+                button: PointerEventButton::Left,
+            });
+    }
+
+    fn drag(instance: &ComponentInstance, from: (f32, f32), to: (f32, f32)) {
+        pointer_down(instance, from.0, from.1);
+        pointer_to(instance, to.0, to.1);
+        pointer_up(instance, to.0, to.1);
+    }
+
+    fn length(instance: &ComponentInstance, property: &str) -> f64 {
+        match instance.get_property(property) {
+            Ok(Value::Number(number)) => number,
+            other => panic!("`{property}` is not a length: {other:?}"),
+        }
+    }
+
+    fn area(instance: &ComponentInstance) -> [f64; 4] {
+        ["area-x", "area-y", "area-width", "area-height"].map(|name| length(instance, name))
+    }
+
+    fn has_area(instance: &ComponentInstance) -> bool {
+        matches!(instance.get_property("has-area"), Ok(Value::Bool(true)))
+    }
+
+    fn set_area(instance: &ComponentInstance, x: f64, y: f64, width: f64, height: f64) {
+        instance
+            .invoke("set-area", &[x, y, width, height].map(Value::Number))
+            .expect("set-area");
+    }
+
+    #[test]
+    fn a_drag_makes_an_area_and_reports_its_end() {
+        let instance = picker();
+        assert!(!has_area(&instance));
+        pointer_down(&instance, 20.0, 30.0);
+        pointer_to(&instance, 120.0, 90.0);
+        assert_eq!(area(&instance), [20.0, 30.0, 100.0, 60.0]);
+        assert_eq!(count(&instance, "released"), 0);
+        pointer_up(&instance, 120.0, 90.0);
+        assert!(has_area(&instance));
+        assert_eq!(area(&instance), [20.0, 30.0, 100.0, 60.0]);
+        assert_eq!(count(&instance, "released"), 1);
+    }
+
+    #[test]
+    fn a_click_picks_nothing_and_keeps_an_area() {
+        let instance = picker();
+        drag(&instance, (40.0, 40.0), (40.0, 40.0));
+        assert!(!has_area(&instance));
+        assert_eq!(count(&instance, "released"), 0);
+
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        drag(&instance, (10.0, 10.0), (10.0, 10.0));
+        assert_eq!(area(&instance), [50.0, 50.0, 100.0, 100.0]);
+        assert_eq!(count(&instance, "released"), 0);
+    }
+
+    #[test]
+    fn a_drag_outside_an_area_replaces_it() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        drag(&instance, (5.0, 5.0), (25.0, 35.0));
+        assert_eq!(area(&instance), [5.0, 5.0, 20.0, 30.0]);
+    }
+
+    #[test]
+    fn each_handle_moves_its_edges() {
+        // (handle point, edges that follow the pointer: left, top, right, bottom)
+        let handles = [
+            ((50.0, 50.0), (true, true, false, false)),
+            ((100.0, 50.0), (false, true, false, false)),
+            ((150.0, 50.0), (false, true, true, false)),
+            ((150.0, 100.0), (false, false, true, false)),
+            ((150.0, 150.0), (false, false, true, true)),
+            ((100.0, 150.0), (false, false, false, true)),
+            ((50.0, 150.0), (true, false, false, true)),
+            ((50.0, 100.0), (true, false, false, false)),
+        ];
+        for ((x, y), (left, top, right, bottom)) in handles {
+            let instance = picker();
+            set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+            drag(&instance, (x, y), (x + 10.0, y + 7.0));
+            let edge = |follows: bool, from: f64, by: f64| if follows { from + by } else { from };
+            let (l, t) = (edge(left, 50.0, 10.0), edge(top, 50.0, 7.0));
+            let (r, b) = (edge(right, 150.0, 10.0), edge(bottom, 150.0, 7.0));
+            assert_eq!(
+                area(&instance),
+                [l, t, r - l, b - t],
+                "the handle at ({x}, {y})"
+            );
+            assert_eq!(count(&instance, "released"), 1);
+        }
+    }
+
+    #[test]
+    fn a_corner_wins_over_a_side_where_they_overlap() {
+        let instance = picker();
+        set(&instance, "handle-reach", Value::Number(40.0));
+        set_area(&instance, 50.0, 50.0, 64.0, 64.0);
+        // 20 from the corner (50, 50) and 12 from the top side's handle (82, 50)
+        drag(&instance, (70.0, 50.0), (70.0, 40.0));
+        assert_eq!(area(&instance), [70.0, 40.0, 44.0, 74.0]);
+    }
+
+    #[test]
+    fn a_side_takes_no_press_while_the_area_is_under_64_across_it() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 63.0, 140.0);
+        // on the top edge, mid-way: it moves the area, it doesn't stretch it
+        drag(&instance, (81.0, 50.0), (81.0, 40.0));
+        assert_eq!(area(&instance), [50.0, 40.0, 63.0, 140.0]);
+
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 64.0, 140.0);
+        drag(&instance, (82.0, 50.0), (82.0, 40.0));
+        assert_eq!(area(&instance), [50.0, 40.0, 64.0, 150.0]);
+
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 140.0, 63.0);
+        drag(&instance, (50.0, 81.0), (40.0, 81.0));
+        assert_eq!(area(&instance), [40.0, 50.0, 140.0, 63.0]);
+    }
+
+    #[test]
+    fn a_drag_inside_moves_the_area() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        drag(&instance, (100.0, 100.0), (110.0, 95.0));
+        assert_eq!(area(&instance), [60.0, 45.0, 100.0, 100.0]);
+        assert_eq!(count(&instance, "released"), 1);
+    }
+
+    #[test]
+    fn a_drag_past_the_opposite_edge_flips() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        drag(&instance, (150.0, 150.0), (20.0, 30.0));
+        assert_eq!(area(&instance), [20.0, 30.0, 30.0, 20.0]);
+
+        let instance = picker();
+        drag(&instance, (100.0, 100.0), (60.0, 120.0));
+        assert_eq!(area(&instance), [60.0, 100.0, 40.0, 20.0]);
+    }
+
+    #[test]
+    fn motion_clamps_to_the_window() {
+        let instance = picker();
+        drag(&instance, (20.0, 20.0), (500.0, -40.0));
+        assert_eq!(area(&instance), [20.0, 0.0, 180.0, 20.0]);
+
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        drag(&instance, (100.0, 100.0), (700.0, -700.0));
+        assert_eq!(area(&instance), [100.0, 0.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn a_cancel_keeps_the_previous_area() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        pointer_down(&instance, 150.0, 150.0);
+        pointer_to(&instance, 180.0, 190.0);
+        assert_eq!(area(&instance), [50.0, 50.0, 130.0, 140.0]);
+        instance.window().dispatch_event(WindowEvent::PointerExited);
+        assert_eq!(area(&instance), [50.0, 50.0, 100.0, 100.0]);
+        assert_eq!(count(&instance, "released"), 0);
+
+        let instance = picker();
+        pointer_down(&instance, 20.0, 20.0);
+        pointer_to(&instance, 80.0, 80.0);
+        instance.window().dispatch_event(WindowEvent::PointerExited);
+        assert!(!has_area(&instance));
+    }
+
+    #[test]
+    fn edges_snap_to_device_pixels() {
+        let instance = picker();
+        instance
+            .set_global_property("Screen", "scale", Value::Number(1.5))
+            .expect("Screen.scale");
+        drag(&instance, (10.2, 20.3), (100.1, 60.9));
+        // 1.5 device pixels per logical pixel: edges at multiples of 2/3
+        let [x, y, width, height] = area(&instance);
+        for edge in [x, y, x + width, y + height] {
+            let device = edge * 1.5;
+            assert!(
+                (device - device.round()).abs() < 1e-3,
+                "{edge} is off the grid"
+            );
+        }
+        assert!((x - 10.0).abs() < 0.4 && (x + width - 100.0).abs() < 0.4);
+    }
+
+    #[test]
+    fn set_area_and_clear() {
+        let instance = picker();
+        set_area(&instance, 10.0, 20.0, 30.0, 40.0);
+        assert!(has_area(&instance));
+        assert_eq!(area(&instance), [10.0, 20.0, 30.0, 40.0]);
+        set_area(&instance, -10.0, 190.0, 500.0, -5.0);
+        assert_eq!(area(&instance), [0.0, 190.0, 200.0, 0.0]);
+        instance.invoke("clear", &[]).expect("clear");
+        assert!(!has_area(&instance));
+        assert_eq!(area(&instance), [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(count(&instance, "released"), 0);
+    }
+
+    #[test]
+    fn return_and_space_pick_only_with_an_area() {
+        let instance = picker();
+        key(&instance, RETURN);
+        assert_eq!(count(&instance, "picked"), 0);
+        assert_eq!(count(&instance, "unhandled"), 1);
+
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        key(&instance, RETURN);
+        key(&instance, " ");
+        assert_eq!(count(&instance, "picked"), 2);
+        repeat(&instance, RETURN);
+        repeat(&instance, " ");
+        assert_eq!(count(&instance, "picked"), 2);
+        assert_eq!(count(&instance, "unhandled"), 3);
+    }
+
+    #[test]
+    fn other_keys_are_not_the_pickers() {
+        let instance = picker();
+        set_area(&instance, 50.0, 50.0, 100.0, 100.0);
+        keys(&instance, &["a", "\u{1b}", TAB, DOWN]);
+        assert_eq!(count(&instance, "picked"), 0);
+        assert_eq!(count(&instance, "unhandled"), 4);
+    }
+
     #[test]
     fn the_window_types_compile() {
         // the placement globals every window type fills, and the elements around them
