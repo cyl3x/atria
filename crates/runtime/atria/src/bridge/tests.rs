@@ -726,7 +726,7 @@ mod blur_areas {
     use slint::ComponentHandle as _;
 
     use super::*;
-    use crate::areas::{self, Wanted};
+    use crate::areas::{self, Kinds, Wanted};
 
     /// The regions of the `BlurArea`s in `body`, inside a 200x100 window.
     fn found(body: &str) -> Vec<BlurRegion> {
@@ -750,6 +750,7 @@ mod blur_areas {
                 blur: true,
                 input: false,
             },
+            &mut Kinds::default(),
         )
         .blur
     }
@@ -919,7 +920,7 @@ mod input_regions {
     use slint::ComponentHandle as _;
 
     use super::*;
-    use crate::areas::{self, Wanted};
+    use crate::areas::{self, Kinds, Wanted};
     use atria_framework::Input;
 
     use crate::bridge::{set_global, takes_input_regions};
@@ -948,6 +949,7 @@ mod input_regions {
                 blur: false,
                 input: true,
             },
+            &mut Kinds::default(),
         )
         .input
     }
@@ -979,6 +981,42 @@ mod input_regions {
             ),
             [rect(10, 0, 40, 20), rect(190, 90, 10, 10)]
         );
+    }
+
+    #[test]
+    fn a_region_found_again_after_frames_follows_the_tree_that_comes_and_goes() {
+        let window = window_of(
+            "in-out property <bool> on: false; \
+             if root.on: InputRegion { x: 10px; y: 0px; width: 20px; height: 10px; } \
+             if !root.on: Rectangle { x: 10px; y: 0px; width: 20px; height: 10px; } \
+             for row in root.on ? 2 : 0: InputRegion { x: 50px; y: row * 20px; width: 5px; height: 5px; }",
+            "regions",
+        );
+        let mut kinds = Kinds::default();
+        let mut now = |on: bool| {
+            window
+                .instance()
+                .set_property("on", Value::Bool(on))
+                .unwrap();
+            areas::find(
+                window.instance().window(),
+                Wanted {
+                    blur: false,
+                    input: true,
+                },
+                &mut kinds,
+            )
+            .input
+        };
+        let appeared = [rect(10, 0, 20, 10), rect(50, 0, 5, 5), rect(50, 20, 5, 5)];
+        for _ in 0..3 {
+            assert_eq!(now(false), []);
+        }
+        assert_eq!(now(true), appeared);
+        assert_eq!(now(true), appeared);
+        assert_eq!(now(false), []);
+        assert_eq!(now(true), appeared);
+        assert_eq!(now(false), []);
     }
 
     #[test]

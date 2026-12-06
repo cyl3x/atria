@@ -664,6 +664,7 @@ impl Window {
         } else {
             Ok(())
         };
+        let kinds = RefCell::new(areas::Kinds::default());
         let hooked = followed.and_then(|()| {
             platform.before_frame(self.instance.window(), move |window| {
                 let Some(instance) = weak.upgrade() else {
@@ -679,6 +680,7 @@ impl Window {
                         input: takes,
                         ..wanted
                     },
+                    &mut kinds.borrow_mut(),
                 );
                 let blur = wanted
                     .blur
