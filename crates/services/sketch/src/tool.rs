@@ -90,3 +90,44 @@ impl Tool {
         )
     }
 }
+
+/// One value per tool.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ToolMap<T>([T; 9]);
+
+impl<T> ToolMap<T> {
+    pub(crate) fn from_fn(make: impl FnMut(Tool) -> T) -> Self {
+        Self(Tool::ALL.map(make))
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "Tool::index is below 9, which a test proves"
+    )]
+    pub(crate) fn get(&self, tool: Tool) -> &T {
+        &self.0[tool.index()]
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "Tool::index is below 9, which a test proves"
+    )]
+    pub(crate) fn get_mut(&mut self, tool: Tool) -> &mut T {
+        &mut self.0[tool.index()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_has_its_own_slot() {
+        let mut map = ToolMap::from_fn(|tool| tool);
+        for tool in Tool::ALL {
+            assert_eq!(*map.get(tool), tool);
+            *map.get_mut(tool) = Tool::Select;
+        }
+        assert!(Tool::ALL.iter().all(|tool| *map.get(*tool) == Tool::Select));
+    }
+}

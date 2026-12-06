@@ -1,16 +1,20 @@
 //! What the `Sketch` global declares.
 
+use atria_core::ImageAnswer;
 use atria_core::definition::{
     Action, Color, Event, KeyboardModifiers, Length, MouseCursor, PointerEventButton,
     PointerEventKind, PointerScrollSource, Project, Query, Shape, View,
 };
-use atria_core::ImageAnswer;
 
 use crate::model::{BrushKind, Canvas, Cursor, Property, Snapshot};
 use crate::tool::Tool;
 
 fn color_of([red, green, blue]: [u8; 3], opacity: f64) -> Color {
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "rounded and clamped to 0..=255")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rounded and clamped to 0..=255"
+    )]
     let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color {
         red,

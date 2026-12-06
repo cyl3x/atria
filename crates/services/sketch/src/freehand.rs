@@ -179,7 +179,11 @@ impl Live {
             self.pending = false;
             self.anchor = point;
         } else if self.pending {
-            let before = self.points.len().checked_sub(2).and_then(|at| self.points.get(at));
+            let before = self
+                .points
+                .len()
+                .checked_sub(2)
+                .and_then(|at| self.points.get(at));
             if before == Some(&point) {
                 self.points.pop();
                 self.pending = false;
@@ -194,7 +198,7 @@ impl Live {
 
     /// Changes the size and roundness of what is drawn; the stroke is aligned again.
     pub(crate) fn restyle(&mut self, size: f64, roundness: f64) {
-        if size != self.size {
+        if (size - self.size).abs() > f64::EPSILON {
             let offset = alignment_offset(self.first_raw, size);
             let shift = offset - self.offset;
             for point in &mut self.points {
@@ -214,10 +218,10 @@ impl Live {
         self.flush();
         if !self.locked {
             let end = released + self.offset;
-            if let Some(start) = self.points.first().copied() {
-                if end != start {
-                    self.points.push(end);
-                }
+            if let Some(start) = self.points.first().copied()
+                && (end - start).hypot2() > 0.0
+            {
+                self.points.push(end);
             }
         }
         if let [only] = self.points.as_slice() {
@@ -253,12 +257,10 @@ fn smoothed(points: &[Point], complete: bool) -> Vec<Point> {
             }
         }
     }
-    if complete {
-        if let (true, Some(end)) = (line.len() > 1, points.last()) {
-            if let Some(last) = line.last_mut() {
-                *last = *end;
-            }
-        }
+    if let (true, Some(last), Some(end)) =
+        (complete && line.len() > 1, line.last_mut(), points.last())
+    {
+        *last = *end;
     }
     line
 }
@@ -322,14 +324,16 @@ pub(crate) fn outline(points: &[Point], size: f64, roundness: f64, complete: boo
     let mut path = BezPath::new();
     let stamp = match distinct.as_slice() {
         [only] => Some((*only, Vec2::new(1.0, 0.0))),
-        [first, second] if (*second - *first).hypot() < 1.0 => {
-            Some((*first, direction(*first, *second).unwrap_or(Vec2::new(1.0, 0.0))))
-        }
+        [first, second] if (*second - *first).hypot() < 1.0 => Some((
+            *first,
+            direction(*first, *second).unwrap_or(Vec2::new(1.0, 0.0)),
+        )),
         _ => None,
     };
     if let Some((at, towards)) = stamp {
         let square = RoundedRect::new(-radius, -radius, radius, radius, radius * roundness);
-        let turn = Affine::translate(at.to_vec2()) * Affine::rotate(towards.atan2() + std::f64::consts::FRAC_PI_2);
+        let turn = Affine::translate(at.to_vec2())
+            * Affine::rotate(towards.atan2() + std::f64::consts::FRAC_PI_2);
         path.extend(turn * square.to_path(TOLERANCE));
         return Outline {
             path,
@@ -337,19 +341,23 @@ pub(crate) fn outline(points: &[Point], size: f64, roundness: f64, complete: boo
         };
     }
     let line = smoothed(&distinct, complete);
-    let body = Stroke::new(size).with_join(Join::Round).with_caps(Cap::Butt);
+    let body = Stroke::new(size)
+        .with_join(Join::Round)
+        .with_caps(Cap::Butt);
     let mut path = kurbo::stroke(centreline(&line), &body, &StrokeOpts::default(), TOLERANCE);
     // NonZero: a cap wound against the body would cancel where they overlap
-    let flip = path.area() * end_cap(Point::ORIGIN, Vec2::new(1.0, 0.0), 1.0, roundness, false).area() < 0.0;
-    if let [first, second, ..] = line.as_slice() {
-        if let Some(outward) = direction(*second, *first) {
-            path.extend(end_cap(*first, outward, radius, roundness, flip));
-        }
+    let flip = path.area()
+        * end_cap(Point::ORIGIN, Vec2::new(1.0, 0.0), 1.0, roundness, false).area()
+        < 0.0;
+    if let [first, second, ..] = line.as_slice()
+        && let Some(outward) = direction(*second, *first)
+    {
+        path.extend(end_cap(*first, outward, radius, roundness, flip));
     }
-    if let [.., before, last] = line.as_slice() {
-        if let Some(outward) = direction(*before, *last) {
-            path.extend(end_cap(*last, outward, radius, roundness, flip));
-        }
+    if let [.., before, last] = line.as_slice()
+        && let Some(outward) = direction(*before, *last)
+    {
+        path.extend(end_cap(*last, outward, radius, roundness, flip));
     }
     Outline {
         path,
@@ -385,7 +393,11 @@ mod tests {
     fn a_square_pen_waits_for_the_direction_and_a_round_one_starts_at_once() {
         let mut square = Live::begin(Point::new(0.0, 0.0), 10.0, 0.0, false);
         drag(&mut square, &[(5.0, 0.0), (11.0, 0.0)]);
-        assert_eq!(square.points().len(), 1, "12 px are needed to lock the direction");
+        assert_eq!(
+            square.points().len(),
+            1,
+            "12 px are needed to lock the direction"
+        );
         drag(&mut square, &[(13.0, 0.0)]);
         assert!(square.points().len() > 1);
         let mut round = Live::begin(Point::new(0.0, 0.0), 10.0, 1.0, false);
@@ -399,20 +411,40 @@ mod tests {
         drag(&mut live, &[(40.0, 5.0)]);
         let first = live.points()[1] - live.points()[0];
         let angle = first.atan2().to_degrees();
-        assert!(((angle / 15.0).round() * 15.0 - angle).abs() < 1e-6, "{angle}");
+        assert!(
+            ((angle / 15.0).round() * 15.0 - angle).abs() < 1e-6,
+            "{angle}"
+        );
     }
 
     #[test]
     fn a_move_of_less_than_a_pixel_keeps_one_pending_point_and_a_return_drops_it() {
         let mut live = Live::begin(Point::new(0.0, 0.0), 10.0, 1.0, false);
-        drag(&mut live, &[(30.0, 0.0), (60.0, 0.0), (90.0, 0.0), (120.0, 0.0), (150.0, 0.0)]);
+        drag(
+            &mut live,
+            &[
+                (30.0, 0.0),
+                (60.0, 0.0),
+                (90.0, 0.0),
+                (120.0, 0.0),
+                (150.0, 0.0),
+            ],
+        );
         let settled = live.points().len();
         let last = *live.points().last().expect("a point");
         live.push(last + Vec2::new(0.4, 0.0));
         live.push(last + Vec2::new(0.6, 0.0));
-        assert_eq!(live.points().len(), settled + 1, "one pending point however many small moves");
+        assert_eq!(
+            live.points().len(),
+            settled + 1,
+            "one pending point however many small moves"
+        );
         live.push(last);
-        assert_eq!(live.points().len(), settled, "back on the last real point drops it");
+        assert_eq!(
+            live.points().len(),
+            settled,
+            "back on the last real point drops it"
+        );
     }
 
     #[test]
@@ -438,10 +470,17 @@ mod tests {
 
     #[test]
     fn a_stroke_is_drawn_through_its_points_with_ends_that_follow_roundness() {
-        let points = [Point::new(10.0, 10.0), Point::new(60.0, 10.0), Point::new(110.0, 10.0)];
+        let points = [
+            Point::new(10.0, 10.0),
+            Point::new(60.0, 10.0),
+            Point::new(110.0, 10.0),
+        ];
         let square = outline(&points, 10.0, 0.0, true).path.bounding_box();
         let round = outline(&points, 10.0, 1.0, true).path.bounding_box();
-        assert!((square.x0 - 5.0).abs() < 0.2 && (square.x1 - 115.0).abs() < 0.2, "{square:?}");
+        assert!(
+            (square.x0 - 5.0).abs() < 0.2 && (square.x1 - 115.0).abs() < 0.2,
+            "{square:?}"
+        );
         assert!((round.x0 - 5.0).abs() < 0.2, "{round:?}");
         assert!(square.height() >= 9.9);
     }
@@ -502,9 +541,10 @@ mod tests {
             roundness in any::<f64>(),
         ) {
             let points: Vec<Point> = points.into_iter().map(|(x, y)| Point::new(x, y)).collect();
-            let _ = crate::geometry::outline(&Kind::Freehand(points), &Style {
+            let drawn = crate::geometry::outline(&Kind::Freehand(points), &Style {
                 size, rgb: [0; 3], opacity: 1.0, roundness, filled: false,
             });
+            prop_assert!(drawn.path.elements().len() < 10_000_000);
         }
     }
 

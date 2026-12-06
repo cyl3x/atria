@@ -65,13 +65,21 @@ impl Grid {
             return;
         }
         let first = |from: f64, origin: f64| ((from - origin) / TILE).floor().max(0.0);
-        let last = |to: f64, origin: f64, count: i32| ((to - origin) / TILE).floor().min(f64::from(count) - 1.0);
+        let last = |to: f64, origin: f64, count: i32| {
+            ((to - origin) / TILE).floor().min(f64::from(count) - 1.0)
+        };
         let (left, top) = (first(rect.x0, self.x), first(rect.y0, self.y));
         let right = last(rect.x1, self.x, self.columns());
         let bottom = last(rect.y1, self.y, self.rows());
-        #[expect(clippy::cast_possible_truncation, reason = "bounded by the grid's cell counts")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "bounded by the grid's cell counts"
+        )]
         for row in top as i32..=bottom as i32 {
-            #[expect(clippy::cast_possible_truncation, reason = "bounded by the grid's cell counts")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "bounded by the grid's cell counts"
+            )]
             for column in left as i32..=right as i32 {
                 into.insert((column, row));
             }
@@ -82,11 +90,19 @@ impl Grid {
     pub(crate) fn place(&self, (column, row): Cell) -> (f64, f64, f64, f64) {
         let x = f64::from(column) * TILE;
         let y = f64::from(row) * TILE;
-        (x, y, TILE.min(self.width - x).max(0.0), TILE.min(self.height - y).max(0.0))
+        (
+            x,
+            y,
+            TILE.min(self.width - x).max(0.0),
+            TILE.min(self.height - y).max(0.0),
+        )
     }
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "a side is at most 16384 pixels")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a side is at most 16384 pixels"
+)]
 fn count(side: f64) -> i32 {
     (side / TILE).ceil() as i32
 }
@@ -121,7 +137,14 @@ pub(crate) struct Scene<'a> {
     pub preview: Option<&'a (tiny_skia::Path, Preview, FillRule, Rect)>,
 }
 
-fn paint(pixmap: &mut Pixmap, path: &tiny_skia::Path, rule: FillRule, rgb: [u8; 3], opacity: f64, transform: Transform) {
+fn paint(
+    pixmap: &mut Pixmap,
+    path: &tiny_skia::Path,
+    rule: FillRule,
+    rgb: [u8; 3],
+    opacity: f64,
+    transform: Transform,
+) {
     let mut paint = Paint::default();
     #[expect(clippy::cast_possible_truncation, reason = "a colour channel is f32")]
     let alpha = opacity.clamp(0.0, 1.0) as f32;
@@ -139,34 +162,72 @@ fn paint(pixmap: &mut Pixmap, path: &tiny_skia::Path, rule: FillRule, rgb: [u8; 
 /// The pixels of one tile, `None` when nothing reaches it.
 pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels> {
     let (x, y, width, height) = grid.place(cell);
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a side is at most 16384 * 8 pixels")]
-    let (wide, high) = ((width * grid.scale).round() as u32, (height * grid.scale).round() as u32);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a side is at most 16384 * 8 pixels"
+    )]
+    let (wide, high) = (
+        (width * grid.scale).round() as u32,
+        (height * grid.scale).round() as u32,
+    );
     if wide == 0 || high == 0 {
         return None;
     }
-    let area = Rect::new(grid.x + x, grid.y + y, grid.x + x + width, grid.y + y + height);
+    let area = Rect::new(
+        grid.x + x,
+        grid.y + y,
+        grid.x + x + width,
+        grid.y + y + height,
+    );
     let touching: Vec<&Arc<Element>> = scene
         .elements
         .iter()
         .filter(|element| touches(element.bounds, area))
         .collect();
-    let preview = scene.preview.filter(|(_, _, _, bounds)| touches(*bounds, area));
+    let preview = scene
+        .preview
+        .filter(|(_, _, _, bounds)| touches(*bounds, area));
     if touching.is_empty() && preview.is_none() {
         return None;
     }
     let mut pixmap = Pixmap::new(wide, high)?;
-    #[expect(clippy::cast_possible_truncation, reason = "tiny-skia transforms are f32")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "tiny-skia transforms are f32"
+    )]
     let transform = {
         let scale = grid.scale as f32;
-        Transform::from_row(scale, 0.0, 0.0, scale, -(area.x0 as f32) * scale, -(area.y0 as f32) * scale)
+        Transform::from_row(
+            scale,
+            0.0,
+            0.0,
+            scale,
+            -(area.x0 as f32) * scale,
+            -(area.y0 as f32) * scale,
+        )
     };
     for element in touching {
         if let Some(path) = &element.path {
-            paint(&mut pixmap, path, element.rule, element.style.rgb, element.style.opacity, transform);
+            paint(
+                &mut pixmap,
+                path,
+                element.rule,
+                element.style.rgb,
+                element.style.opacity,
+                transform,
+            );
         }
     }
     if let Some((path, live, rule, _)) = preview {
-        paint(&mut pixmap, path, *rule, live.style.rgb, live.style.opacity, transform);
+        paint(
+            &mut pixmap,
+            path,
+            *rule,
+            live.style.rgb,
+            live.style.opacity,
+            transform,
+        );
     }
     let rgba: Arc<[u8]> = Arc::from(pixmap.take());
     Pixels::from_shared(wide, high, rgba)
@@ -177,7 +238,9 @@ fn touches(a: Rect, b: Rect) -> bool {
 }
 
 /// The preview as a job draws it, with its bounds.
-pub(crate) fn drawn_preview(preview: Preview) -> Option<(tiny_skia::Path, Preview, FillRule, Rect)> {
+pub(crate) fn drawn_preview(
+    preview: Preview,
+) -> Option<(tiny_skia::Path, Preview, FillRule, Rect)> {
     let outline = geometry::outline(&preview.kind, &preview.style);
     let bounds = outline.bounds()?;
     Some((path_of(&outline)?, preview, outline.rule, bounds))
