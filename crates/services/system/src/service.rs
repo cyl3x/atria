@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use tracing::{debug, warn};
 
 use crate::disk::{self, DiskError, Space};
+use crate::machine;
 use crate::processes::{Ranked, Sampler};
 use crate::sensors::{Hwmon, Selection};
 use crate::signal;
@@ -51,6 +52,8 @@ pub struct Backends {
     pub proc: PathBuf,
     /// The sysfs filesystem, `/sys`; its `class/hwmon` holds the temperature sensors.
     pub sys: PathBuf,
+    /// The operating system's identification, `/etc/os-release`.
+    pub os_release: PathBuf,
 }
 
 impl Backends {
@@ -62,6 +65,7 @@ impl Backends {
             proc: PathBuf::from("/proc"),
             sys: std::env::var_os("ATRIA_TEST_SYSTEM_SYSFS")
                 .map_or_else(|| PathBuf::from("/sys"), PathBuf::from),
+            os_release: PathBuf::from("/etc/os-release"),
         }
     }
 }
@@ -160,8 +164,16 @@ impl Service for System {
         let host_name = std::fs::read_to_string(backends.proc.join("sys/kernel/hostname"))
             .map(|name| name.trim().to_owned())
             .unwrap_or_default();
+        let os_name = std::fs::read_to_string(&backends.os_release)
+            .map(|text| machine::os_name(&text))
+            .unwrap_or_default();
+        let cpu_model = std::fs::read_to_string(backends.proc.join("cpuinfo"))
+            .map(|text| machine::cpu_model(&text))
+            .unwrap_or_default();
         ctx.publish(SystemState {
             host_name,
+            os_name,
+            cpu_model,
             ..SystemState::default()
         });
         ready(Ok(Self {
@@ -592,6 +604,7 @@ mod tests {
         let backends = Backends {
             proc: dir.path().join("proc"),
             sys: dir.path().join("sys"),
+            os_release: dir.path().join("os-release"),
         };
         (dir, backends)
     }

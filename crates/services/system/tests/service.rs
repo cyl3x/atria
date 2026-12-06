@@ -85,6 +85,7 @@ impl Fixture {
         Backends {
             proc: self.path("proc"),
             sys: self.path("sys"),
+            os_release: self.path("etc/os-release"),
         }
     }
 
@@ -252,6 +253,26 @@ fn unread(inotify: &mut Inotify) -> bool {
         inotify.read_events(&mut [0; 1024]),
         Err(error) if error.kind() == io::ErrorKind::WouldBlock
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_os_and_the_processor_are_named_when_the_service_starts() {
+    local!(async {
+        let fixture = Fixture::new();
+        fixture.write(
+            "etc/os-release",
+            "NAME=\"Testix\"\nPRETTY_NAME=\"Testix 1 (Sample)\"\n",
+        );
+        fixture.write(
+            "proc/cpuinfo",
+            "processor\t: 0\nmodel name\t: Sample CPU @ 3 GHz\n",
+        );
+        let mut running = start(fixture.backends());
+        running.until_available().await;
+        let snapshot = running.snapshot.borrow().clone();
+        assert_eq!(snapshot.os_name, "Testix 1 (Sample)");
+        assert_eq!(snapshot.cpu_model, "Sample CPU @ 3 GHz");
+    });
 }
 
 #[tokio::test(start_paused = true)]
@@ -600,6 +621,7 @@ async fn the_users_process_is_ended_with_the_signal_asked_for() {
         let mut running = start(Backends {
             proc: PathBuf::from("/proc"),
             sys: fixture.path("sys"),
+            os_release: fixture.path("etc/os-release"),
         });
         running.until_available().await;
 
@@ -636,6 +658,7 @@ async fn a_process_that_ended_or_isnt_the_users_is_left_alone() {
         let mut real = start(Backends {
             proc: PathBuf::from("/proc"),
             sys: fixture.path("sys"),
+            os_release: fixture.path("etc/os-release"),
         });
         real.until_available().await;
         // a later process with the same pid
