@@ -195,7 +195,7 @@ impl Session {
             }
         };
         command.args(args);
-        if let Some(path) = self.path() {
+        if let Some(path) = self.path(None) {
             command.env("PATH", path);
         }
         bounded(&mut command, IPC).ok().flatten()

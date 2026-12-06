@@ -418,8 +418,9 @@ fn sandbox_command(
     runtime: &Path,
 ) -> Command {
     let dir = session.dir();
+    let hyprctl_dir = binary.parent().filter(|_| variable == "HYPRLAND_BIN");
     let path = session
-        .path()
+        .path(hyprctl_dir)
         .or_else(|| std::env::var_os("PATH"))
         .unwrap_or_default();
     let mut command = Command::new("unshare");
@@ -704,12 +705,18 @@ impl Session {
         write(&dir.join("pipewire.conf"), PIPEWIRE)?;
         write(&dir.join("sway.conf"), &render(SWAY, dir, options.scale))?;
 
+        let hyprctl_dir = plan
+            .nested
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|_| options.compositor == Compositor::Hyprland)
+            .map(Path::to_path_buf);
         let startup = Startup {
             options,
             plan,
             // services the buses start inherit this environment: nothing in it may lead to the
             // live session
-            env: self.services_env(options.compositor, short.as_deref()),
+            env: self.services_env(options.compositor, short.as_deref(), hyprctl_dir.as_deref()),
         };
         startup.cancelled()?;
         for config in ["session-bus.conf", "system-bus.conf"] {
