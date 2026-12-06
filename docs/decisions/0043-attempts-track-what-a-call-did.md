@@ -27,7 +27,7 @@ A call to a service returns at once. Whether it worked was a `warn!` in a log (`
 
 ## Consequences
 
-- Amended December 2026: a list answer is kept in a model per call across answers. Its rows that stay are kept, a row that changed is set in place when the list has as many rows as before, and a picture is made once per pixel buffer while something shows it.
+- Amended December 2026: a query's list answer is kept in a model per call across answers. Its rows that stay are kept, a row that changed is set in place when the list has as many rows as before, and a picture is made once per pixel buffer while something shows it.
 - Breaks: `Network.activate` and `deactivate` become `Network.set-active(id, active)`; `NetworkDevice.failure` and `NetworkTraffic.pending` go, for `set-active-attempt`, `connect-access-point-attempt` and `traffic-attempt`; `NetworkFailureReason` starts with the shared reasons (`unknown` is `failed`, `timeout` is `timed-out`); the lint `ask-in-handler` is `query-in-handler`; `#[service(asks(…))]` is `queries(…)`; every action declares `setter` or `command` (`coalesce` and `drop_while_unavailable` go), and a call that waited for an unavailable service without a bound now waits at most the service's bound.
 - A call that joins an attempt that is just ending is accepted: it asked for the same state, and that state was reached.
 - A list answer no longer has a `<query>-pending` companion, and `<query>-attempt` says whether a query is answered.
