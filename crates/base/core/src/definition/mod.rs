@@ -27,6 +27,7 @@ mod check;
 mod demand;
 mod kinds;
 mod pam;
+mod pointer;
 mod shape;
 mod slint;
 pub(crate) mod tables;
@@ -59,6 +60,7 @@ pub use kinds::{
     ParameterDef, Progress, Project, PropertyDef, PropertyId, Query, RateDef, ReadDef, View,
 };
 pub use pam::PamNotice;
+pub use pointer::PointerScrollSource;
 pub use shape::{Angle, Declarations, Length, Shape};
 pub use value::{ArgumentError, Value};
 

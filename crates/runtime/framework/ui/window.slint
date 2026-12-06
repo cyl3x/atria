@@ -64,6 +64,16 @@ export enum PointerInput {
     regions,
 }
 
+/// What a scroll gesture was made with, as the compositor says.
+export enum PointerScrollSource {
+    /// A wheel notch, or a tilt of the wheel.
+    wheel,
+    /// Fingers on a touchpad.
+    finger,
+    /// A continuous scroll that isn't fingers.
+    continuous,
+}
+
 /// Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`,
 /// as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
 export enum KeyboardFocus {
@@ -234,6 +244,19 @@ export global Screen {
     /// focused one. False while `output-known` is false and where no backend runs
     /// (`Compositor.available` is false).
     in property <bool> focused;
+}
+
+/// The scroll event being dispatched, set by the runtime in each window just before a
+/// `scroll-event` handler runs: read it inside the handler. A touchpad gesture ends with an event
+/// of no distance and `scroll-stopped` true, which a `TouchArea` reports like any other:
+/// `scroll-event(e) => { Sketch.scroll(e.delta-y, Pointer.scroll-source, Pointer.scroll-stopped, e.modifiers); accept }`.
+export global Pointer {
+    /// What the scroll was made with. A compositor that doesn't say gives `wheel` for a notch
+    /// and `continuous` for anything else.
+    in property <PointerScrollSource> scroll-source: PointerScrollSource.wheel;
+    /// Whether the event ends the gesture: the fingers lifted. A compositor says so for fingers, not for
+    /// a wheel.
+    in property <bool> scroll-stopped;
 }
 
 /// The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is

@@ -31,6 +31,7 @@ pub(crate) const ENTRY: &str = "lib.slint";
 pub(crate) const RUNTIME_GLOBALS: &[&str] = &[
     "Placement",
     "Screen",
+    "Pointer",
     "Surface",
     "FrameClock",
     "KeyNavigation",
