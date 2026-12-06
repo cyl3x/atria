@@ -45,4 +45,50 @@ export component VolumeChip inherits LayerWindow {
 - **A window's hover** is `Surface.pointer-over`, true while the pointer is on the window or one of its popups. A touch screen sets nothing: a finger is not a hovering pointer.
 - **Tooltips** are Slint's `Tooltip`: [tooltips](tooltips.md).
 
-Reference: [`ClickArea`](../reference/library/ClickArea.md).
+## Hover to open
+
+`HoverGroup` keeps the state and the timer of panels that open when the pointer rests on a trigger and close after it leaves. The hover areas stay yours: a trigger calls `enter(id)` and `leave(id)`, the panel's content is a child of the area whose hover becomes `held`.
+
+```slint
+import { HoverGroup, LayerWindow } from "@atria/lib.slint";
+
+export component Hover inherits LayerWindow {
+    namespace: "hover";
+    anchors: { top: true, left: true };
+    background: transparent;
+    width: 200px;
+    height: 200px;
+
+    // an id inside `if` can't be read outside it: the panel forwards its hover
+    property <bool> panel-hover;
+    group := HoverGroup {
+        open-delay: 150ms;
+        held: root.panel-hover;
+        // a panel removed under the pointer reports no exit
+        changed active => { root.panel-hover = false; }
+    }
+    trigger := TouchArea {
+        y: 0px;
+        width: 100px;
+        height: 28px;
+        changed has-hover => {
+            if self.has-hover { group.enter("wifi"); } else { group.leave("wifi"); }
+        }
+        Text { text: "wifi"; }
+    }
+    if group.active == "wifi": panel-area := TouchArea {
+        y: 32px;
+        width: 160px;
+        height: 100px;
+        changed has-hover => { root.panel-hover = self.has-hover; }
+        Rectangle { background: #303030; Text { text: "networks"; color: white; } }
+    }
+}
+```
+
+- **`open-delay`** (0 ms) is the rest before a panel opens while none is open; a trigger entered while another panel is open switches at once. **`close-delay`** (300 ms) is how long a panel stays after the pointer left the trigger and the panel.
+- **`held`** keeps the open panel: its own hover, or a pin (`root.panel-hover || pinned`). Moving from the trigger onto the panel never closes it.
+- **`active`** is the open id, empty when closed and when the window hides; `close()` closes at once.
+- **Cost.** The one timer runs only while a delay counts.
+
+Reference: [`ClickArea`](../reference/library/ClickArea.md), [`HoverGroup`](../reference/library/HoverGroup.md).
