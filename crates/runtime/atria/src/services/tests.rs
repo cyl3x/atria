@@ -1586,6 +1586,52 @@ fn a_global_with_no_property_is_shown_the_state_to_the_function_over_it() {
     rig.pump_until("the loud item", |_| number(&window, "loud") > 0.5);
 }
 
+const REPEATED_QUERY: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample, SampleLevel } from "@atria/sample.slint";
+    export component Repeated inherits LayerWindow {
+        VerticalLayout {
+            for item in Sample.lookup(""): Text {
+                text: item.level == SampleLevel.loud ? "loud" : "quiet";
+            }
+        }
+        public function set(id: string, level: SampleLevel) { Sample.set-level(id, level); }
+    }
+"#;
+
+fn texts(window: &Window) -> Vec<String> {
+    i_slint_backend_testing::ElementHandle::find_by_element_type_name(window.instance(), "Text")
+        .filter_map(|text| text.accessible_label())
+        .map(|label| label.to_string())
+        .collect()
+}
+
+#[test]
+fn a_for_over_a_query_survives_a_row_changed_in_place() {
+    let mut rig = Rig::new();
+    let window = rig.load(REPEATED_QUERY)[0].build().unwrap();
+    window.set_shown(true);
+    frame(&window);
+    rig.pump_until("the items", |_| {
+        frame(&window);
+        texts(&window).len() == 2
+    });
+    window
+        .instance()
+        .invoke(
+            "set",
+            &[
+                Value::String("a".into()),
+                Value::EnumerationValue("SampleLevel".into(), "loud".into()),
+            ],
+        )
+        .unwrap();
+    rig.pump_until("the changed row", |_| {
+        frame(&window);
+        texts(&window) == ["loud", "quiet"]
+    });
+}
+
 const NARROWED: &str = r#"
     import { LayerWindow, ServiceAvailability } from "@atria/lib.slint";
     import { Sample, SampleLevel } from "@atria/sample.slint";

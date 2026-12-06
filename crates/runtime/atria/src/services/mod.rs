@@ -1323,7 +1323,7 @@ impl Services {
                         .iter()
                         .map(|item| convert::to_slint(item, None))
                         .collect();
-                    convert::rows_into(&model, &rows)
+                    convert::replacing_rows_into(&model, &rows)
                 }
                 _ => convert::to_slint(&value, None),
             }
