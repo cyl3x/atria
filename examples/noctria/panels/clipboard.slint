@@ -1,7 +1,7 @@
 // The clipboard panel: the history of what was copied, newest first, with a search field, and a preview of the
 // entry the keys or the pointer are on. Choosing an entry copies it again. Text only: an entry that is not text is
 // listed, but its picture is not kept.
-import { Lists, Surface } from "@atria/lib.slint";
+import { Lists, ListCursor, Surface } from "@atria/lib.slint";
 import { Clipboard, ClipboardEntry, ClipboardKind } from "@atria/clipboard.slint";
 import { Clock } from "@atria/clock.slint";
 import { Strings } from "@atria/strings.slint";
@@ -23,8 +23,7 @@ export component ClipboardPanel inherits Panel {
 
     property <string> needle: field.text;
     property <[int]> entries: Lists.sort-clipboard-entry(Clipboard.history, self.needle == "" ? [] : [Lists.contains-words("text", self.needle)], "time", true);
-    property <int> selected;
-    property <int> cursor: max(0, min(self.selected, self.entries.length - 1));
+    property <int> cursor: keys.index;
     property <ClipboardEntry> current: Clipboard.history[self.entries[self.cursor]];
     property <length> pitch: 46px * Settings.scale;
 
@@ -51,16 +50,17 @@ export component ClipboardPanel inherits Panel {
         if top < -list.content-y { list.content-y = -top; }
         if top + self.pitch > -list.content-y + list.visible-height { list.content-y = -(top + self.pitch - list.visible-height); }
     }
-    function move(by: int) {
-        if self.entries.length == 0 { return; }
-        self.selected = max(0, min(self.cursor + by, self.entries.length - 1));
-        self.reveal();
+    // a hover moves the cursor but never scrolls
+    property <bool> keying;
+    keys := ListCursor {
+        count: root.entries.length;
+        moved => { if root.keying { root.reveal(); } }
     }
 
     callback hidden();
     hidden => {
         field.text = "";
-        self.selected = 0;
+        keys.reset();
     }
     property <bool> has-keyboard: Surface.keyboard-focused;
     changed has-keyboard => { if self.has-keyboard { field.focus-input(); } }
@@ -76,14 +76,14 @@ export component ClipboardPanel inherits Panel {
                 horizontal-stretch: 1;
                 placeholder: @tr("Search the history");
                 id: "clipboard/field";
-                edited(text) => { root.selected = 0; list.content-y = 0px; }
+                edited(text) => { keys.reset(); list.content-y = 0px; }
                 accepted(text) => { root.choose(root.cursor); }
                 key(event) => {
-                    if event.text == Key.DownArrow { root.move(1); return accept; }
-                    if event.text == Key.UpArrow { root.move(-1); return accept; }
-                    if event.text == Key.PageDown { root.move(8); return accept; }
-                    if event.text == Key.PageUp { root.move(-8); return accept; }
-                    reject
+                    if event.text == Key.Return || event.text == Key.Tab || event.text == Key.Backtab { return reject; }
+                    root.keying = true;
+                    let result = keys.press(event);
+                    root.keying = false;
+                    result
                 }
             }
             Button {
@@ -126,8 +126,8 @@ export component ClipboardPanel inherits Panel {
                             selected: index == root.cursor;
                             dimmed: slot.entry.kind != ClipboardKind.text;
                             id: "clipboard/entry/" + slot.entry.id;
-                            moved => { root.selected = index; }
-                            clicked => { root.selected = index; root.choose(index); }
+                            moved => { keys.point(index); }
+                            clicked => { keys.point(index); root.choose(index); }
                             IconButton {
                                 icon: slot.entry.pinned ? "pinned" : "pin";
                                 framed: false;
