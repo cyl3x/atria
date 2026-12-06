@@ -314,9 +314,9 @@ A plain `for` builds a row for every entry, shown or not. The lint reports a `fo
 
 ```text
 warning[for-long]: `for` builds a row for every entry of `Sample.items`, shown or not
-  --> shell.slint:10:35
+  --> shell.slint:11:35
    |
-10 |         for item in Sample.items: Text { text: item.name; }
+11 |         for item in Sample.items: Text { text: item.name; }
    |                                   ^^^^
    |
    = help: show it in a `ListView`, which builds only the visible rows
