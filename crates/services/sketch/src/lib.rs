@@ -1,0 +1,22 @@
+//! The `Sketch` global: annotations drawn over the desktop or on a board.
+//!
+//! One document per canvas lives in the service, so every window on every output shows it. A
+//! window asks `Sketch.tiles` for the part that falls on its output; the pointer and scroll
+//! events of the config's windows go to the service as actions.
+
+mod document;
+mod freehand;
+mod geometry;
+mod model;
+mod options;
+mod raster;
+mod service;
+mod stepping;
+mod tool;
+mod view;
+
+pub use model::{BrushKind, Canvas, Property};
+pub use options::{Options, ToolOptions};
+pub use service::{Sketch, SketchConfig};
+pub use tool::Tool;
+pub use view::{SketchBrush, SketchFills, SketchTile, SketchView, Tiles};
