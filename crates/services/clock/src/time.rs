@@ -7,7 +7,7 @@ use chrono::format::{Item, StrftimeItems};
 use chrono::{DateTime, FixedOffset, LocalResult, Locale, NaiveDate, NaiveDateTime, Offset};
 use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 
-use crate::view::ClockParts;
+use crate::view::{ClockDay, ClockParts};
 
 /// `time` in `zone` written with `pattern`, its day and month names (and `%x %X %c %r`) in
 /// `locale`; the pattern itself when it doesn't parse, and nothing for a time out of range.
@@ -204,6 +204,46 @@ pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
     month_of(year, month)
         .and_then(|(year, month)| Date::new(year, month, 1).ok())
         .map_or(0, |date| date.days_in_month().into())
+}
+
+/// The six weeks of a month view in `zone`, from the week that holds the 1st, which starts on
+/// `first_weekday` (1 Monday to 7 Sunday, clamped); empty for a month out of range. `today` is
+/// the day `now` falls on.
+pub(crate) fn month_grid(
+    zone: &TimeZone,
+    now: i64,
+    year: i64,
+    month: i64,
+    first_weekday: i64,
+) -> Vec<ClockDay> {
+    let Some((year, month)) = month_of(year, month) else {
+        return Vec::new();
+    };
+    let today = Timestamp::from_second(now)
+        .ok()
+        .map(|now| now.to_zoned(zone.clone()).date());
+    let first_weekday = first_weekday.clamp(1, 7);
+    let grid = Date::new(year, month, 1).ok().and_then(|first| {
+        let lead =
+            (i64::from(first.weekday().to_monday_one_offset()) - first_weekday).rem_euclid(7);
+        let start = first.checked_sub(Span::new().try_days(lead).ok()?).ok()?;
+        (0..42_i64)
+            .map(|index| {
+                let day = start.checked_add(Span::new().try_days(index).ok()?).ok()?;
+                let begins = day.to_zoned(zone.clone()).ok()?.timestamp().as_second();
+                #[expect(clippy::cast_precision_loss, reason = "seconds stay far below 2^53")]
+                let date = begins as f64;
+                Some(ClockDay {
+                    date,
+                    day: day.day().into(),
+                    weekday: day.weekday().to_monday_one_offset().into(),
+                    in_month: day.year() == year && day.month() == month,
+                    today: Some(day) == today,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+    });
+    grid.unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -441,5 +481,152 @@ mod tests {
         }
         differences.dedup();
         assert!(differences.is_empty(), "{}", differences.join("\n"));
+    }
+
+    mod month_grid {
+        use super::*;
+
+        const NOW: i64 = SUNDAY;
+
+        fn grid(year: i64, month: i64, first_weekday: i64) -> Vec<ClockDay> {
+            month_grid(&TimeZone::UTC, NOW, year, month, first_weekday)
+        }
+
+        fn days(grid: &[ClockDay]) -> Vec<i32> {
+            grid.iter().map(|day| day.day).collect()
+        }
+
+        #[test]
+        fn a_month_starting_on_each_weekday_has_six_weeks_from_the_first_weekday() {
+            let mut first_days = std::collections::BTreeSet::new();
+            for (year, month) in
+                (2026..=2027).flat_map(|year| (1..=12).map(move |month| (year, month)))
+            {
+                let first = parts(&TimeZone::UTC, date(&TimeZone::UTC, year, month, 1));
+                first_days.insert(first.weekday);
+                for first_weekday in [1, 7] {
+                    let grid = grid(year, month, first_weekday);
+                    assert_eq!(grid.len(), 42, "{year}-{month}");
+                    assert_eq!(i64::from(grid[0].weekday), first_weekday);
+                    let lead = grid.iter().take_while(|day| !day.in_month).count();
+                    assert_eq!(
+                        i64::from(
+                            first.weekday - 1 + 7 - i32::try_from(first_weekday - 1).unwrap_or(0)
+                        ) % 7,
+                        i64::try_from(lead).unwrap_or(-1),
+                        "{year}-{month} from {first_weekday}"
+                    );
+                    assert_eq!(grid[lead].day, 1);
+                    let inside = grid.iter().filter(|day| day.in_month).count();
+                    assert_eq!(i64::try_from(inside).ok(), Some(days_in_month(year, month)));
+                    for (before, after) in grid.iter().zip(&grid[1..]) {
+                        assert_eq!(after.date - before.date, 86_400.0);
+                        assert_eq!(after.weekday, before.weekday % 7 + 1);
+                    }
+                }
+            }
+            assert_eq!(first_days.len(), 7, "every weekday was a first");
+        }
+
+        #[test]
+        fn november_2026_starts_on_a_sunday() {
+            let monday = grid(2026, 11, 1);
+            assert_eq!(days(&monday)[..8], [26, 27, 28, 29, 30, 31, 1, 2]);
+            assert_eq!(
+                monday[6].date, 1_793_491_200.0,
+                "1 November 2026, 00:00 UTC"
+            );
+            let sunday = grid(2026, 11, 7);
+            assert_eq!(days(&sunday)[..3], [1, 2, 3]);
+            assert_eq!(days(&sunday)[41], 12);
+        }
+
+        #[test]
+        fn february_has_its_length_in_a_leap_and_a_common_year() {
+            for (year, length) in [(2024, 29), (2026, 28), (2100, 28), (2000, 29)] {
+                let inside = grid(year, 2, 1).iter().filter(|day| day.in_month).count();
+                assert_eq!(inside, length, "{year}");
+            }
+        }
+
+        #[test]
+        fn a_month_out_of_range_rolls_into_the_next_or_previous_year() {
+            assert_eq!(grid(2026, 0, 1), grid(2025, 12, 1));
+            assert_eq!(grid(2026, 13, 1), grid(2027, 1, 1));
+            assert_eq!(grid(2026, -11, 7), grid(2025, 1, 7));
+        }
+
+        #[test]
+        fn a_daylight_saving_month_gives_the_start_of_each_day() {
+            let berlin = TimeZone::get("Europe/Berlin").unwrap();
+            for month in [3, 10] {
+                let grid = month_grid(&berlin, NOW, 2026, month, 1);
+                assert_eq!(grid.len(), 42);
+                let mut lengths = std::collections::BTreeSet::new();
+                for (before, after) in grid.iter().zip(&grid[1..]) {
+                    lengths.insert(whole(after.date - before.date));
+                }
+                assert_eq!(
+                    lengths.len(),
+                    2,
+                    "one day of another length in {month}: {lengths:?}"
+                );
+                for day in &grid {
+                    let at = parts(&berlin, whole(day.date));
+                    assert_eq!((at.hour, at.minute, at.second), (0, 0, 0));
+                    assert_eq!(at.day, day.day);
+                }
+            }
+        }
+
+        fn whole(seconds: f64) -> i64 {
+            #[expect(clippy::cast_possible_truncation, reason = "a test value")]
+            {
+                seconds as i64
+            }
+        }
+
+        #[test]
+        fn today_is_the_day_of_now_in_the_zone() {
+            let todays = |grid: &[ClockDay]| {
+                days(
+                    &grid
+                        .iter()
+                        .filter(|day| day.today)
+                        .copied()
+                        .collect::<Vec<_>>(),
+                )
+            };
+            assert_eq!(todays(&grid(2026, 11, 1)), [8]);
+            assert_eq!(
+                todays(&grid(2026, 10, 1)),
+                [8],
+                "a borrowed day is today too"
+            );
+            assert_eq!(todays(&grid(2026, 6, 1)), Vec::<i32>::new());
+            let tokyo = TimeZone::get("Asia/Tokyo").unwrap();
+            let late = SUNDAY + 6 * 3600;
+            assert_eq!(todays(&month_grid(&tokyo, late, 2026, 11, 1)), [9]);
+            assert_eq!(todays(&month_grid(&TimeZone::UTC, late, 2026, 11, 1)), [8]);
+        }
+
+        #[test]
+        fn a_year_out_of_range_is_empty() {
+            for year in [i64::MAX, i64::MIN, 40_000, -40_000, 9999, -9999] {
+                let grid = grid(year, 12, 1);
+                assert!(grid.is_empty() || grid.len() == 42, "{year}");
+            }
+            for year in [i64::MAX, i64::MIN, 40_000, -40_000] {
+                assert!(grid(year, 1, 1).is_empty(), "{year}");
+            }
+        }
+
+        #[test]
+        fn a_first_weekday_out_of_range_is_clamped() {
+            assert_eq!(grid(2026, 11, 0), grid(2026, 11, 1));
+            assert_eq!(grid(2026, 11, -9), grid(2026, 11, 1));
+            assert_eq!(grid(2026, 11, 8), grid(2026, 11, 7));
+            assert_eq!(grid(2026, 11, i64::MAX), grid(2026, 11, 7));
+        }
     }
 }

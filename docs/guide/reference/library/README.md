@@ -83,6 +83,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 ## clock.slint
 
 - [`ClockParts`](ClockParts.md): A time broken into calendar fields, in the local time zone.
+- [`ClockDay`](ClockDay.md): A day of a month view, in the local time zone.
 - [`Clock`](Clock.md): The time now, and functions to write and compute dates in the local time zone.
 
 ## compositor.slint
