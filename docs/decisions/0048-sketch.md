@@ -1,4 +1,4 @@
-# 0048. The drawing is a service that holds the document and answers tiles
+# 0048. Sketch is a service that holds the document and answers tiles
 
 Status: accepted
 
@@ -26,5 +26,5 @@ A drawing overlay shows one document on every output and is edited from windows 
 
 - A runtime global with the drawing crates in `atria`: it links them for every shell.
 - The tiles as a view's rows: the service would get no output geometry or scale, and every window would receive every output's tiles.
-- A job per event: 58.6 % of a core at 1000 Hz against 11.8 % paced by frames.
+- A job per event: 58.6 % of a core at 1000 Hz against 8.2 % paced by frames.
 - A fixed gap between jobs: it can't follow a high-refresh output.
