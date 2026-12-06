@@ -7051,3 +7051,39 @@ fn the_locks_are_off_in_a_window_without_the_keyboard_where_no_keyboard_is_reada
     // the session's keyboard directory is empty: only the compositor could set the locks
     expect(shell.window("test-lock-keys").id("locks")).to_have_text("caps off num off");
 }
+
+/// A stroke drawn with the pointer shows in the tiles of the output it crosses, and undo clears it
+/// again.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_stroke_is_drawn_into_the_tiles_and_undo_clears_it() {
+    let session = Session::require();
+    let output = session.outputs().remove(0);
+    let shell = Shell::start(SHELL, repo("examples/features/sketch"));
+    let window = shell.window("test-sketch");
+    expect(&window).to_be_hidden();
+    shell.call("draw", &[]);
+    expect(&window).to_be_shown();
+
+    let pointer = shell.pointer();
+    pointer.move_to(100, 100);
+    expect(&window).to_have_keyboard();
+    pointer.press(Button::Left);
+    pointer.sweep(&[(100, 100), (300, 100)], 4);
+    pointer.release(Button::Left);
+
+    // the pen's default colour, 5 pixels wide on a row that the line sits on
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let to_pixel = |logical: i32| (f64::from(logical) * scale).round() as u32;
+    let on_stroke =
+        || session.pixel(&output, to_pixel(200), to_pixel(100) + 1) == [0xe8, 0x40, 0x46];
+    eventually("the stroke to be drawn", on_stroke);
+
+    shell.keyboard().chord("Ctrl+z");
+    eventually("the stroke to be gone", || !on_stroke());
+}

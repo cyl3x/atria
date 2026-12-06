@@ -2255,8 +2255,13 @@ mod tests {
         assert_eq!(sketch_in(None), default);
         assert_eq!(sketch_in(Some("[atria.lock.methods.password]\n")), default);
         assert_eq!(sketch_in(Some("[atria]\nsketch = 3\n")), default);
-        assert_eq!(sketch_in(Some("[atria.sketch]\ndefault-tool = \"nope\"\n")), default);
-        let set = sketch_in(Some("[atria.sketch]\ndefault-tool = \"arrow\"\nstroke-size = 9\n"));
+        assert_eq!(
+            sketch_in(Some("[atria.sketch]\ndefault-tool = \"nope\"\n")),
+            default
+        );
+        let set = sketch_in(Some(
+            "[atria.sketch]\ndefault-tool = \"arrow\"\nstroke-size = 9\n",
+        ));
         assert_eq!(set.default_tool, atria_sketch::Tool::Arrow);
         assert_eq!(set.stroke_size, 9.0);
     }

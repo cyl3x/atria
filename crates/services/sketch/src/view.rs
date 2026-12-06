@@ -196,8 +196,8 @@ pub struct PointerEvent {
 #[derive(Debug, Action)]
 #[action(command, repeat)]
 pub struct ScrollEvent {
-    /// The scroll's distance in logical pixels; negative scrolls up, which increases.
-    pub delta: f64,
+    /// The scroll's distance; negative scrolls up, which increases.
+    pub delta: Length,
     /// Where the scroll comes from.
     pub source: PointerScrollSource,
     /// Whether this event ends the scroll, as the fingers lifting from a touchpad does.

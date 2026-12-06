@@ -1,0 +1,141 @@
+// Annotations over the desktop: `atria msg call draw` starts and ends drawing, and what was drawn
+// stays shown until it is erased. Left button: the tool (the pen at first); middle click: the eraser
+// and back; middle drag: erase from where it started; back and forward buttons: undo and redo; the
+// wheel: the size, with Ctrl the opacity, with Shift the roundness. Keys while drawing: p pen,
+// l line, a arrow, t triangle, r rectangle, o ellipse, e eraser, f fill, Ctrl+Z undo,
+// Ctrl+Shift+Z redo, Escape drops the stroke in progress and then ends drawing. Hold Shift while
+// dragging a shape for a square, a circle or a 45 degree line, and Alt to grow it from its centre.
+//
+// The drawing is one document shared by every output: each window shows the tiles that fall on its
+// own output. Options, such as the default tool and the steps of the wheel, are the user's:
+// `[atria.sketch]` in settings.toml.
+//
+// Run: `atria --config examples/features/sketch`. In the headless session, which keeps it off your
+// desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/sketch`, `headless -n demo run atria msg call draw`, then
+// `headless -n demo input move 100 100 down move 300 200 up` and `headless -n demo shot out.png`.
+// Test hooks: the `test-sketch` namespace and the `feedback` text (docs/testing.md, "Test
+// configs").
+
+import { ExclusiveZone, Keyboard, KeyboardFocus, Layer, LayerWindow, Pointer, PointerInput, Screen } from "@atria/lib.slint";
+import { Sketch, SketchBrushKind, SketchProperty, SketchTool } from "@atria/sketch.slint";
+import { Palette } from "std-widgets.slint";
+
+export global State {
+    in-out property <bool> drawing;
+}
+
+export component Drawing inherits LayerWindow {
+    namespace: "test-sketch";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    per-output: true;
+    starts-hidden: true;
+    shown-while: State.drawing || Sketch.annotated;
+    pointer-input: State.drawing ? PointerInput.all : PointerInput.none;
+    keyboard-focus: State.drawing && area.has-hover ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    forward-focus: keys;
+
+    property <string> feedback;
+
+    callback draw();
+    draw() => {
+        State.drawing = !State.drawing;
+        Sketch.set-active(State.drawing);
+    }
+    callback sketch-nothing-to-cancel();
+    sketch-nothing-to-cancel => {
+        State.drawing = false;
+        Sketch.set-active(false);
+    }
+    callback sketch-adjusted(property: SketchProperty, value: float, default: bool);
+    sketch-adjusted(property, value, default) => {
+        root.feedback = (property == SketchProperty.size ? value + " px"
+            : property == SketchProperty.fill ? (value > 0.5 ? "solid" : "outline")
+            : Math.round(value * 100) + "%") + (default ? " (default)" : "");
+        clear-feedback.running = true;
+    }
+    property <KeyboardModifiers> modifiers: Keyboard.modifiers;
+    changed modifiers => {
+        if area.has-hover {
+            Sketch.set-modifiers(self.modifiers);
+        }
+    }
+
+    for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image {
+        x: tile.x;
+        y: tile.y;
+        width: tile.width;
+        height: tile.height;
+        source: tile.image;
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Sketch.cancel();
+                return accept;
+            }
+            if e.modifiers.control && e.text.to-lowercase() == "z" {
+                if e.modifiers.shift {
+                    Sketch.redo();
+                } else {
+                    Sketch.undo();
+                }
+                return accept;
+            }
+            if e.text == "p" { Sketch.set-tool(SketchTool.pen); return accept; }
+            if e.text == "l" { Sketch.set-tool(SketchTool.line); return accept; }
+            if e.text == "a" { Sketch.set-tool(SketchTool.arrow); return accept; }
+            if e.text == "t" { Sketch.set-tool(SketchTool.triangle); return accept; }
+            if e.text == "r" { Sketch.set-tool(SketchTool.rectangle); return accept; }
+            if e.text == "o" { Sketch.set-tool(SketchTool.ellipse); return accept; }
+            if e.text == "e" { Sketch.set-tool(SketchTool.eraser); return accept; }
+            if e.text == "f" { Sketch.set-filled(!Sketch.filled); return accept; }
+            reject
+        }
+
+        area := TouchArea {
+            mouse-cursor: Sketch.cursor;
+            pointer-event(e) => {
+                Sketch.pointer-event(e.kind, e.button, self.mouse-x, self.mouse-y, e.modifiers);
+            }
+            scroll-event(e) => {
+                Sketch.scroll-event(e.delta-y, Pointer.scroll-source, Pointer.scroll-stopped, e.modifiers);
+                accept
+            }
+
+            // what replaces the system cursor while the tool hides it
+            if Sketch.brush.kind != SketchBrushKind.none && self.has-hover: Rectangle {
+                x: area.mouse-x - self.width / 2;
+                y: area.mouse-y - self.height / 2;
+                width: Sketch.brush.size * 1px;
+                height: self.width;
+                border-radius: Sketch.brush.kind == SketchBrushKind.eraser ? self.width / 2 : self.width / 2 * Sketch.brush.roundness;
+                border-width: 1px;
+                border-color: Palette.foreground;
+                background: Sketch.brush.color.with-alpha(0.5);
+            }
+        }
+    }
+
+    Text {
+        x: area.mouse-x + 16px;
+        y: area.mouse-y + 16px;
+        visible: root.feedback != "";
+        text: root.feedback;
+        color: Palette.foreground;
+        accessible-role: text;
+        accessible-label: "feedback";
+    }
+
+    clear-feedback := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            root.feedback = "";
+            self.running = false;
+        }
+    }
+}

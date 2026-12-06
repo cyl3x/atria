@@ -6,6 +6,8 @@
 // bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
 // "Counting windows").
 
+import { PointerScrollSource } from "window.slint";
+
 /// What the pointer does on the canvas.
 export enum SketchTool {
     /// A freehand line.
@@ -159,7 +161,7 @@ export global Sketch {
     ///
     /// A command.
     callback scroll-event(
-        delta: float,
+        delta: length,
         source: PointerScrollSource,
         stopped: bool,
         modifiers: KeyboardModifiers
