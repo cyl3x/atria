@@ -16,7 +16,7 @@ use i_slint_compiler::{
     diagnostics::{SourceFile, SourceLocation, Spanned},
     element_type::{ElementType, PropertyLookupMode},
     expression_tree::{BindingExpression, Callable, Expression, TwoWayBinding},
-    expression_types::Unit,
+    expression_types::{MinMaxOp, Unit},
     langtype::{StructName, Type},
     namedreference::NamedReference,
     native_class::PropertyVisibility,
@@ -307,6 +307,26 @@ fn literal(expression: &Expression) -> Option<Literal> {
     }
 }
 
+/// The literal `n` of a number expression `min(n, …)`, in either order.
+fn count_bound(expression: &Expression) -> Option<f64> {
+    match expression {
+        Expression::Cast { from, .. } => count_bound(from),
+        Expression::MinMax {
+            op: MinMaxOp::Min,
+            lhs,
+            rhs,
+            ..
+        } => match (literal(lhs), literal(rhs)) {
+            (Some(Literal::Number(bound)), None) | (None, Some(Literal::Number(bound))) => {
+                Some(bound)
+            }
+            (Some(Literal::Number(left)), Some(Literal::Number(right))) => Some(left.min(right)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The value the bridge passes a definition for the constant `literal`, converted as it is.
 fn bridged(literal: &Literal) -> Option<atria_core::definition::Value> {
     use slint_interpreter::Value;
@@ -586,6 +606,9 @@ impl Builder {
             at,
             literal,
             two_way,
+            bound: (kind == CodeKind::Model)
+                .then(|| count_bound(expression))
+                .flatten(),
             uses,
             assigns,
             timers,

@@ -740,7 +740,16 @@ mod tests {
 
     #[test]
     fn a_for_over_a_long_list_outside_a_list_view_is_hinted() {
-        assert_eq!(found("for-long"), ["for-long 10:35"]);
+        assert_eq!(found("for-long"), ["for-long 11:35", "for-long 25:66"]);
+    }
+
+    #[test]
+    fn a_for_over_a_filtered_list_names_the_entries_lists_keeps() {
+        let text = printed("for-long");
+        assert!(
+            text.contains("`for` builds a row for each entry of `Sample.items` that `Lists` keeps"),
+            "{text}"
+        );
     }
 
     #[test]
