@@ -376,3 +376,99 @@ export component ListCursor {
         }
     }
 }
+
+/// Keeps the state and the timer of panels that open when the pointer rests on their trigger and
+/// close when it leaves, with delays. A trigger calls `enter(id)` and `leave(id)` from its hover;
+/// the panel of `id` is drawn `if group.active == id` and forwards its own hover to `held` (an id
+/// inside `if` can't be read outside it):
+///
+/// ```slint
+/// group := HoverGroup { open-delay: 150ms; held: panel-hover; changed active => { panel-hover = false; } }
+/// wifi-trigger := Rectangle {
+///     property <bool> hovered: wifi-area.has-hover;
+///     changed hovered => { if self.hovered { group.enter("wifi"); } else { group.leave("wifi"); } }
+///     wifi-area := TouchArea { }
+/// }
+/// if group.active == "wifi": TouchArea {
+///     changed has-hover => { panel-hover = self.has-hover; }
+///     /* the panel's content as children */
+/// }
+/// ```
+///
+/// Moving from the trigger onto the panel doesn't close it: the new area is entered before the old
+/// one is left, and the close timer checks `held` when it fires. A trigger in another component
+/// forwards its hover to the group. The element draws nothing and has no size: put it outside
+/// layouts.
+export component HoverGroup {
+    /// How long the pointer rests on a trigger before its panel opens while none is open. A trigger
+    /// entered while another panel is open switches at once.
+    in property <duration> open-delay: 0ms;
+    /// How long after the pointer left the last trigger and the panel the panel closes.
+    in property <duration> close-delay: 300ms;
+    /// Whether the open panel's own hover, or a pin, keeps it open: `panel.has-hover || pinned`.
+    in property <bool> held;
+    /// The id of the open panel, empty when none is open. It is emptied when the window hides.
+    out property <string> active;
+
+    /// The pointer entered the trigger of `id`.
+    public function enter(id: string) {
+        root.entered = id;
+        root.closing = false;
+        if root.active != "" || root.open-delay <= 0ms {
+            root.active = id;
+            root.opening = "";
+        } else {
+            root.opening = id;
+        }
+    }
+    /// The pointer left the trigger of `id`.
+    public function leave(id: string) {
+        if root.opening == id {
+            root.opening = "";
+        }
+        if root.entered == id {
+            root.entered = "";
+            root.closing = root.active != "";
+        }
+    }
+    /// Closes the open panel at once.
+    public function close() {
+        root.active = "";
+        root.opening = "";
+        root.closing = false;
+    }
+
+    property <string> entered;
+    property <string> opening;
+    property <bool> closing;
+    property <bool> on-screen: Surface.visible;
+
+    changed on-screen => {
+        if !root.on-screen {
+            root.entered = "";
+            root.close();
+        }
+    }
+    changed held => {
+        if !root.held && root.active != "" && root.entered == "" {
+            root.closing = true;
+        }
+    }
+
+    // runs only while a delay counts
+    timer := Timer {
+        interval: root.opening != "" ? root.open-delay : root.close-delay;
+        running: root.opening != "" || root.closing;
+        triggered => {
+            if root.opening != "" {
+                root.active = root.opening;
+                root.opening = "";
+            } else {
+                root.closing = false;
+                if root.entered == "" && !root.held {
+                    root.active = "";
+                }
+            }
+        }
+    }
+}
