@@ -487,15 +487,17 @@ export component SecretField inherits TextInput {
 /// `columns` is above 1). Highlight `index`; call `point(i)` on hover and `reset()` when the query
 /// changes or the window hides.
 export component ListCursor {
-    /// How many rows there are. `index` follows it down.
+    /// How many rows there are. `index` is clamped to it, but the row the keys set is kept: a list
+    /// that shrinks and grows back returns to it.
     in property <int> count;
     /// Items per row. Up and Down move by it; Left and Right move by one only when it is above 1.
     in property <int> columns: 1;
     /// How far PageUp and PageDown move.
     in property <int> page: 8;
-    /// Whether a move past an end continues at the other end, in the same column; otherwise the
-    /// cursor goes to the first or last item (a move into a last row that is short lands on its
-    /// last item).
+    /// Whether a move past an end continues at the other end in reading order: in a grid Up and
+    /// Down move by `columns` and wrap through the whole list (`columns` 1 wraps a list).
+    /// Otherwise the cursor stops at the first or last item (a move into a last row that is
+    /// short lands on its last item). PageUp and PageDown stop at the ends either way.
     in property <bool> wraps;
     /// The row the cursor is on: 0 while `count` is 0, never past the last row.
     out property <int> index: Math.max(0, Math.min(raw, root.count - 1));
@@ -517,13 +519,13 @@ export component ListCursor {
             return EventResult.accept;
         }
         if event.text == Key.DownArrow {
-            root.vertical(true);
+            root.step(root.cols);
         } else if event.text == Key.UpArrow {
-            root.vertical(false);
+            root.step(-root.cols);
         } else if (event.text == Key.RightArrow && root.columns > 1) || event.text == Key.Tab {
-            root.linear(1);
+            root.step(1);
         } else if (event.text == Key.LeftArrow && root.columns > 1) || event.text == Key.Backtab {
-            root.linear(-1);
+            root.step(-1);
         } else if event.text == Key.PageDown {
             root.go(root.index + root.page);
         } else if event.text == Key.PageUp {
@@ -549,8 +551,6 @@ export component ListCursor {
     property <int> raw;
     property <int> cols: Math.max(1, root.columns);
 
-    changed count => { root.raw = root.index; }
-
     function go(target: int) {
         if root.count == 0 { return; }
         let next = Math.max(0, Math.min(target, root.count - 1));
@@ -560,25 +560,13 @@ export component ListCursor {
         }
     }
 
-    function linear(by: int) {
+    function step(by: int) {
+        if root.count == 0 { return; }
         let target = root.index + by;
-        if root.wraps && (target < 0 || target >= root.count) {
-            root.go(by > 0 ? 0 : root.count - 1);
+        if root.wraps {
+            root.go(Math.mod(Math.mod(target, root.count) + root.count, root.count));
         } else {
             root.go(target);
-        }
-    }
-
-    function vertical(down: bool) {
-        let last-row = Math.floor((root.count - 1) / root.cols);
-        let row = Math.floor(root.index / root.cols);
-        let column = Math.mod(root.index, root.cols);
-        if root.wraps && down && row >= last-row {
-            root.go(column);
-        } else if root.wraps && !down && row == 0 {
-            root.go(last-row * root.cols + column);
-        } else {
-            root.go(down ? root.index + root.cols : root.index - root.cols);
         }
     }
 }

@@ -223,7 +223,7 @@ mod library {
     }
 
     #[test]
-    fn the_index_follows_a_shrinking_count_and_stays_there() {
+    fn the_reported_index_follows_a_shrinking_count_and_the_row_comes_back() {
         let instance = cursor(10, 1, false);
         keys(&instance, &[PAGE_DOWN]);
         assert_eq!(count(&instance, "index"), 8);
@@ -231,13 +231,22 @@ mod library {
         slint::platform::update_timers_and_animations();
         assert_eq!(count(&instance, "index"), 2);
         set(&instance, "count", Value::Number(10.0));
-        assert_eq!(
-            count(&instance, "index"),
-            2,
-            "a longer list doesn't bring it back"
-        );
+        assert_eq!(count(&instance, "index"), 8, "a longer list restores it");
         set(&instance, "count", Value::Number(0.0));
         assert_eq!(count(&instance, "index"), 0);
+        set(&instance, "count", Value::Number(10.0));
+        assert_eq!(count(&instance, "index"), 8);
+    }
+
+    #[test]
+    fn a_move_from_a_clamped_index_starts_at_the_reported_row() {
+        let instance = cursor(10, 1, false);
+        keys(&instance, &[PAGE_DOWN]);
+        set(&instance, "count", Value::Number(3.0));
+        keys(&instance, &[UP]);
+        assert_eq!(count(&instance, "index"), 1);
+        set(&instance, "count", Value::Number(10.0));
+        assert_eq!(count(&instance, "index"), 1);
     }
 
     #[test]
@@ -312,13 +321,57 @@ mod library {
     }
 
     #[test]
-    fn a_wrapping_grid_keeps_its_column() {
+    fn a_wrapping_grid_wraps_in_reading_order() {
+        // 0 1 2 3 / 4 5 6 7 / 8 9
         let instance = cursor(10, 4, true);
-        keys(&instance, &[RIGHT, RIGHT]); // column 2, row 0
         keys(&instance, &[UP]);
-        assert_eq!(count(&instance, "index"), 9, "column 2 of the last row");
+        assert_eq!(count(&instance, "index"), 6, "-4 wraps to 6");
         keys(&instance, &[DOWN]);
-        assert_eq!(count(&instance, "index"), 1, "row 0, column 1");
+        assert_eq!(count(&instance, "index"), 0, "10 wraps to 0");
+        instance
+            .invoke("point", &[Value::Number(9.0)])
+            .expect("point");
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 3, "13 wraps to 3");
+        keys(&instance, &[UP]);
+        assert_eq!(count(&instance, "index"), 9);
+        instance
+            .invoke("point", &[Value::Number(7.0)])
+            .expect("point");
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 1, "11 wraps to 1");
+    }
+
+    #[test]
+    fn a_wrapping_grid_wraps_left_right_and_tab_across_the_ends() {
+        let instance = cursor(10, 4, true);
+        keys(&instance, &[LEFT]);
+        assert_eq!(count(&instance, "index"), 9);
+        keys(&instance, &[RIGHT]);
+        assert_eq!(count(&instance, "index"), 0);
+        keys(&instance, &[BACKTAB]);
+        assert_eq!(count(&instance, "index"), 9);
+        keys(&instance, &[TAB]);
+        assert_eq!(count(&instance, "index"), 0);
+    }
+
+    #[test]
+    fn a_wrapping_grid_with_fewer_items_than_columns_still_wraps() {
+        let instance = cursor(3, 4, true);
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 1);
+        keys(&instance, &[UP, UP]);
+        assert_eq!(count(&instance, "index"), 2);
+    }
+
+    #[test]
+    fn pages_stop_at_the_ends_with_wraps() {
+        let instance = cursor(5, 1, true);
+        keys(&instance, &[PAGE_UP]);
+        assert_eq!(count(&instance, "index"), 0);
+        keys(&instance, &[PAGE_DOWN, PAGE_DOWN]);
+        assert_eq!(count(&instance, "index"), 4);
+        assert_eq!(text(&instance, "moves"), "4,");
     }
 
     #[test]

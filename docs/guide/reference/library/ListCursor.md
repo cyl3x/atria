@@ -29,10 +29,10 @@ import { ListCursor } from "@atria/lib.slint";
 
 | Name | Direction | Type | Default | Description |
 |---|---|---|---|---|
-| `count` | `in` | `int` | | How many rows there are. `index` follows it down. |
+| `count` | `in` | `int` | | How many rows there are. `index` is clamped to it, but the row the keys set is kept: a list that shrinks and grows back returns to it. |
 | `columns` | `in` | `int` | `1` | Items per row. Up and Down move by it; Left and Right move by one only when it is above 1. |
 | `page` | `in` | `int` | `8` | How far PageUp and PageDown move. |
-| `wraps` | `in` | `bool` | | Whether a move past an end continues at the other end, in the same column; otherwise the cursor goes to the first or last item (a move into a last row that is short lands on its last item). |
+| `wraps` | `in` | `bool` | | Whether a move past an end continues at the other end in reading order: in a grid Up and Down move by `columns` and wrap through the whole list (`columns` 1 wraps a list). Otherwise the cursor stops at the first or last item (a move into a last row that is short lands on its last item). PageUp and PageDown stop at the ends either way. |
 | `index` | `out` | `int` | `Math.max(0, Math.min(raw, root.count - 1))` | The row the cursor is on: 0 while `count` is 0, never past the last row. |
 
 ## Callbacks
