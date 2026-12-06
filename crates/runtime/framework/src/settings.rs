@@ -18,10 +18,14 @@ use crate::{Problem, document};
 ///   once per process: a reload doesn't change them. A passive method's PAM stack must not use
 ///   `pam_faillock`, in its file or any file it includes: its failed conversations would count
 ///   toward locking the password out, so such a method is unavailable and never started.
+///
+/// - `atria.sketch`: the drawing service's options (`Sketch`), read once per process; see
+///   `atria_sketch::Options::from_settings` and the settings reference for the keys. A value that
+///   doesn't fit is logged and keeps its default.
 pub const RUNTIME_KEY: &str = "atria";
 
 /// The keys the runtime reads under [`RUNTIME_KEY`].
-pub const RUNTIME_TABLES: [&str; 1] = ["lock"];
+pub const RUNTIME_TABLES: [&str; 2] = ["lock", "sketch"];
 
 /// The top-level keys of `settings.toml` with their values, by key.
 #[derive(Clone, Debug, Default, PartialEq)]

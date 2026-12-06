@@ -83,6 +83,8 @@ pub struct ShellBuilder {
     queue: UnboundedReceiver<Command>,
     /// The lock service's config, whose methods the settings give when the shell is built.
     lock: Option<atria_lock::LockConfig>,
+    /// The drawing service's config, whose options the settings give when the shell is built.
+    sketch: Option<atria_sketch::SketchConfig>,
     /// The built-in protocols service's config, whose input method policy `input_method` sets.
     protocols: Option<atria_protocols::ProtocolsConfig>,
     /// The configs of the services that can serve `Compositor`, registered by `build`.
@@ -234,6 +236,14 @@ impl ShellBuilder {
         let config = atria_lock::LockConfig::system(ui, marker, started);
         self.lock = Some(config.clone());
         self.service::<atria_lock::Lock>(config)
+    }
+
+    /// Registers the drawing service, whose options `build` reads from the settings.
+    #[must_use]
+    fn sketch(mut self, ui: Ui) -> Self {
+        let config = atria_sketch::SketchConfig::system(ui);
+        self.sketch = Some(config.clone());
+        self.service::<atria_sketch::Sketch>(config)
     }
 
     /// Gives the services that can serve `Compositor` their configs: the three compositors' and
@@ -403,6 +413,9 @@ impl ShellBuilder {
         if let Some(lock) = &self.lock {
             lock.set_methods(lock_methods(self.config.as_deref()));
         }
+        if let Some(sketch) = &self.sketch {
+            sketch.set_options(sketch_options(self.config.as_deref()));
+        }
         match self.problem {
             Some(problem) => Err(problem),
             None => Ok(Shell {
@@ -469,6 +482,7 @@ impl Shell {
             .service::<atria_polkit::Polkit>(atria_polkit::PolkitConfig::system(ui.clone()))
             .service::<atria_power::Power>(atria_power::Backends::system())
             .service::<atria_session::Session>(atria_session::Backends::system())
+            .sketch(ui.clone())
             .service::<atria_shapes::Shapes>(())
             .service::<atria_sources::Exec>(atria_sources::ExecConfig::user())
             .service::<atria_sources::Sources>(())
@@ -496,6 +510,7 @@ impl Shell {
             commands,
             queue,
             lock: None,
+            sketch: None,
             protocols: None,
             compositor: CompositorServices::default(),
             compositor_registered: false,
@@ -591,6 +606,27 @@ fn lock_methods(dir: Option<&Path>) -> Vec<atria_lock::MethodSpec> {
             "the `atria.lock` table of settings.toml isn't valid: the lock has the password method only"
         );
         default()
+    })
+}
+
+/// The drawing options from the `atria.sketch` table of `settings.toml` in `dir` (the default
+/// config directory without one); the defaults for a table that is missing or a file that can't
+/// be read. The values that don't fit are logged by the reader.
+fn sketch_options(dir: Option<&Path>) -> atria_sketch::Options {
+    let table = dir
+        .map(Path::to_path_buf)
+        .or_else(|| default_dir().ok())
+        .and_then(|dir| Settings::load(&dir.join("settings.toml")).ok())
+        .and_then(|settings| match settings.runtime("sketch") {
+            Some(toml::Value::Table(table)) => Some(table.clone()),
+            Some(_) => {
+                tracing::warn!("`atria.sketch` of settings.toml isn't a table; the defaults stay");
+                None
+            }
+            None => None,
+        });
+    table.map_or_else(atria_sketch::Options::default, |table| {
+        atria_sketch::Options::from_settings(&table)
     })
 }
 
@@ -2203,6 +2239,26 @@ mod tests {
         );
         // a file that doesn't parse has its problem reported where the settings load
         assert_eq!(methods_in(Some("[lock\n")), password);
+    }
+
+    fn sketch_in(settings: Option<&str>) -> atria_sketch::Options {
+        let dir = tempfile::TempDir::new().unwrap();
+        if let Some(text) = settings {
+            std::fs::write(dir.path().join("settings.toml"), text).unwrap();
+        }
+        sketch_options(Some(dir.path()))
+    }
+
+    #[test]
+    fn the_drawing_options_come_from_the_settings_and_anything_else_leaves_the_defaults() {
+        let default = atria_sketch::Options::default();
+        assert_eq!(sketch_in(None), default);
+        assert_eq!(sketch_in(Some("[atria.lock.methods.password]\n")), default);
+        assert_eq!(sketch_in(Some("[atria]\nsketch = 3\n")), default);
+        assert_eq!(sketch_in(Some("[atria.sketch]\ndefault-tool = \"nope\"\n")), default);
+        let set = sketch_in(Some("[atria.sketch]\ndefault-tool = \"arrow\"\nstroke-size = 9\n"));
+        assert_eq!(set.default_tool, atria_sketch::Tool::Arrow);
+        assert_eq!(set.stroke_size, 9.0);
     }
 
     #[test]
