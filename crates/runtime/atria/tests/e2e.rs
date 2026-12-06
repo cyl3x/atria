@@ -7087,3 +7087,50 @@ fn a_stroke_is_drawn_into_the_tiles_and_undo_clears_it() {
     shell.keyboard().chord("Ctrl+z");
     eventually("the stroke to be gone", || !on_stroke());
 }
+
+/// A drawn rectangle is selected and a corner of it dragged: the new right edge is drawn and the
+/// old one is gone.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_selected_rectangle_is_resized_by_dragging_its_corner() {
+    let session = Session::require();
+    let output = session.outputs().remove(0);
+    let shell = Shell::start(SHELL, repo("examples/features/sketch"));
+    let window = shell.window("test-sketch");
+    shell.call("draw", &[]);
+    expect(&window).to_be_shown();
+
+    let pointer = shell.pointer();
+    let keyboard = shell.keyboard();
+    pointer.move_to(100, 100);
+    expect(&window).to_have_keyboard();
+    keyboard.chord("r");
+    pointer.press(Button::Left);
+    pointer.sweep(&[(100, 100), (200, 150)], 4);
+    pointer.release(Button::Left);
+
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let to_pixel = |logical: i32| (f64::from(logical) * scale).round() as u32;
+    let drawn_at =
+        |x: i32, y: i32| session.pixel(&output, to_pixel(x), to_pixel(y)) == [0xe8, 0x40, 0x46];
+    eventually("the rectangle to be drawn", || drawn_at(200, 125));
+
+    // select it on its left edge, then take its bottom right corner: the outline stands 4 pixels
+    // off the stroke, whose half width is 2.5
+    keyboard.chord("s");
+    pointer.move_to(100, 125);
+    pointer.press(Button::Left);
+    pointer.release(Button::Left);
+    pointer.move_to(206, 156);
+    pointer.press(Button::Left);
+    pointer.sweep(&[(206, 156), (306, 206)], 4);
+    pointer.release(Button::Left);
+
+    eventually("the new right edge to be drawn", || drawn_at(300, 150));
+    eventually("the old right edge to be gone", || !drawn_at(200, 125));
+}
