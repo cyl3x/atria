@@ -6,7 +6,7 @@
 // a drawer down the left edge, and a click on one runs `scratchpad show` for it. The module's own
 // clicks cycle through them (left) and send the focused window in (right).
 
-import { Lists, Screen } from "@atria/lib.slint";
+import { HoverGroup, Lists, Screen } from "@atria/lib.slint";
 import { Compositor } from "@atria/compositor.slint";
 import { Sway, SwayScratchpad, SwayWindow } from "@atria/sway.slint";
 import { BarModule } from "module.slint";
@@ -107,11 +107,11 @@ export component ScratchpadModule inherits BarModule {
     clickable: true;
     base: root.peek-open ? Theme.highlight : transparent;
     clicked(button) => {
-        root.close-peek();
+        group.close();
         Sway.run(button == PointerEventButton.right ? "move scratchpad" : "scratchpad show");
     }
 
-    property <bool> peek-open;
+    property <bool> peek-open: group.active != "";
     // set from inside the popup: its elements can't be read from out here
     property <bool> peek-hovered;
     // never over a dropdown
@@ -124,51 +124,23 @@ export component ScratchpadModule inherits BarModule {
     // a new module has no peek open; bar.slint folds a gone one's as the scratchpad empties
     init => { LeftDrawer.width = 0; }
 
-    changed panel-here => { if root.panel-here { root.close-peek(); } }
-    changed hovered => {
-        if root.hovered {
-            hide.running = false;
-            if !root.peek-open { if show.running { show.restart(); } else { show.start(); } }
-        } else {
-            show.running = false;
-            if root.peek-open { if hide.running { hide.restart(); } else { hide.start(); } }
-        }
-    }
-    changed peek-hovered => {
-        if root.peek-hovered {
-            hide.running = false;
-        } else if root.peek-open {
-            if hide.running { hide.restart(); } else { hide.start(); }
-        }
-    }
+    changed panel-here => { if root.panel-here { group.close(); } }
+    changed hovered => { if root.hovered { group.enter("peek"); } else { group.leave("peek"); } }
 
-    function close-peek() {
-        show.running = false;
-        if root.peek-open {
-            root.peek-open = false;
-            if fold.running { fold.restart(); } else { fold.start(); }
-        }
-    }
-
-    show := Timer {
-        interval: 300ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            if root.panel-here || !root.hovered { return; }
-            fold.running = false;
-            popup.show();
-            root.peek-open = true;
-        }
-    }
-
-    // time to cross from the module onto the peek
-    hide := Timer {
-        interval: 200ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            if !root.peek-hovered && !root.hovered { root.close-peek(); }
+    // the 200 ms close delay is the time to cross from the module onto the peek
+    group := HoverGroup {
+        open-delay: 300ms;
+        close-delay: 200ms;
+        held: root.peek-hovered;
+        changed active => {
+            if self.active == "" {
+                if fold.running { fold.restart(); } else { fold.start(); }
+            } else if root.panel-here {
+                self.close();
+            } else {
+                fold.running = false;
+                popup.show();
+            }
         }
     }
 
@@ -238,7 +210,7 @@ export component ScratchpadModule inherits BarModule {
                             here: root.here;
                             chosen => {
                                 Sway.run("[con_id=" + window.id + "] scratchpad show");
-                                root.close-peek();
+                                group.close();
                             }
                         }
                     }
