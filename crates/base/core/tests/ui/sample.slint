@@ -113,6 +113,10 @@ export global Sample {
     in property <SampleLevel> level;
     /// The backend's badge; empty without one.
     in property <image> badge;
+    /// The colour of the last mark.
+    in property <color> ink;
+    /// The cursor of the last mark.
+    in property <MouseCursor> cursor;
     /// Sets how loud an item is. A newer one for the same item replaces one that waits.
     ///
     /// A setter on `id`.
@@ -133,6 +137,16 @@ export global Sample {
     ///
     /// A command.
     callback poke(x: length, y: length);
+    /// A pointer event with a colour and a cursor, which the service shows back.
+    ///
+    /// A command.
+    callback mark(
+        kind: PointerEventKind,
+        button: PointerEventButton,
+        modifiers: KeyboardModifiers,
+        ink: color,
+        cursor: MouseCursor
+    );
     /// `load`, read at least every `interval` while the window counts, and the same value as the
     /// property: every reader sees it at the shortest interval asked. An interval of 0 asks
     /// nothing; one under 100 ms reads every 100 ms.

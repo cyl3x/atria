@@ -6,6 +6,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
+use super::Color;
 use crate::Picture;
 
 /// A value of a global's property, of a callback's argument, or of an answer, without naming the
@@ -33,6 +34,8 @@ pub enum Value {
     /// An `image`, from pixels a service decoded; `None` is the empty image. A property's value,
     /// a struct's field or an answer; a callback never receives one.
     Image(Option<Picture>),
+    /// A `color`.
+    Color(Color),
 }
 
 /// Equal values hash the same, `0.0` and `-0.0` alike, so a runtime finds an argument set by its
@@ -139,6 +142,10 @@ impl Value {
                 variant.hash(&mut state);
             }
             Self::Image(_) => state.write_u8(6),
+            Self::Color(color) => {
+                state.write_u8(7);
+                color.hash(&mut state);
+            }
         }
     }
 
@@ -154,6 +161,7 @@ impl Value {
             Self::Struct(_) => "a struct",
             Self::Enum { .. } => "an enum value",
             Self::Image(_) => "an image",
+            Self::Color(_) => "a color",
         }
     }
 }

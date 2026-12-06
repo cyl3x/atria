@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use atria_core::actor::{ActionType, Ctx, Demand, Failure, Needs, Service as _, Snapshot};
 use atria_core::definition::{
-    Activity, Answer, AnyQuery, ArgumentError, AttemptKey, Callable, Callback, Contexts,
-    Definition, Demanded, GeneratedError, GlobalDef, Length, ListDef, Query, Service, Shape, Shown,
-    TargetValue, Value, Wants, check_generated,
+    Activity, Answer, AnyQuery, ArgumentError, AttemptKey, Callable, Callback, Color, Contexts,
+    Definition, Demanded, GeneratedError, GlobalDef, KeyboardModifiers, Length, ListDef,
+    MouseCursor, PointerEventButton, PointerEventKind, Query, Service, Shape, Shown, TargetValue,
+    Value, Wants, check_generated,
 };
 use atria_core::runtime::{Attempts, Began, Local, Tables};
 use tokio::task::LocalSet;
@@ -98,7 +99,9 @@ fn the_definition_has_every_member_in_order() {
             "items",
             "loud",
             "level",
-            "badge"
+            "badge",
+            "ink",
+            "cursor"
         ]
     );
     assert_eq!(global.availability_properties(), Some((0, 1)));
@@ -112,7 +115,10 @@ fn the_definition_has_every_member_in_order() {
     assert_eq!(global.properties[5].list, Some(ListDef::Items));
     assert!(global.properties[4].long);
     let actions: Vec<&str> = global.actions.iter().map(|action| action.name).collect();
-    assert_eq!(actions, ["set-level", "louden", "rescan", "open", "poke"]);
+    assert_eq!(
+        actions,
+        ["set-level", "louden", "rescan", "open", "poke", "mark"]
+    );
     assert!(global.actions[3].activates);
     assert!(global.actions[4].window_point && !global.actions[3].window_point);
     // `louden` reports through `set-level`'s attempt, by the same target
@@ -261,11 +267,12 @@ fn a_publish_sets_only_the_properties_that_changed() {
         items: vec![item("a", "Alpha")],
         level: Level::Quiet,
         badge: None,
+        ..SampleState::default()
     };
     let first = publish(Some(&state));
     assert_eq!(
         indices(&first),
-        [2, 3, 4, 5, 6, 7],
+        [2, 3, 4, 5, 6, 7, 8, 9],
         "every view property the first time"
     );
 
@@ -1346,4 +1353,53 @@ async fn a_call_the_service_keeps_open_stays_busy_until_it_ends() {
             local.shutdown().await;
         })
         .await;
+}
+
+#[test]
+fn slints_builtin_types_are_arguments_and_view_properties() {
+    let mark = &global().unwrap().actions[5];
+    let arguments = |button: &'static str, keys: Value, ink: Value| {
+        [
+            Value::variant("PointerEventKind", "up"),
+            Value::variant("PointerEventButton", button),
+            keys,
+            ink,
+            Value::variant("MouseCursor", "text"),
+        ]
+    };
+    let keys = KeyboardModifiers {
+        control: true,
+        ..KeyboardModifiers::default()
+    };
+    let ink = Color {
+        red: 1,
+        green: 2,
+        blue: 3,
+        alpha: 4,
+    };
+    assert!(
+        mark.parse(&arguments("forward", keys.to_value(), ink.to_value()), None)
+            .is_ok()
+    );
+    for refused in [
+        arguments("rear", keys.to_value(), ink.to_value()),
+        arguments("left", Value::Bool(true), ink.to_value()),
+        arguments("left", keys.to_value(), Value::from("#000")),
+    ] {
+        assert_matches!(mark.parse(&refused, None), Err(ArgumentError::Type { .. }));
+    }
+
+    let mut sample = Sample {
+        backend: Arc::default(),
+    };
+    let mut ctx = Ctx::detached();
+    let call = Mark {
+        kind: PointerEventKind::Up,
+        button: PointerEventButton::Forward,
+        modifiers: keys,
+        ink,
+        cursor: MouseCursor::Text,
+    };
+    sample.mark(call, &mut ctx);
+    assert_eq!(sample.backend.marked(), [call]);
 }

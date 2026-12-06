@@ -1450,6 +1450,71 @@ fn an_action_sent_after_one_that_activates_waits_for_its_token() {
     assert_eq!(rig.backend.opened().last(), Some(&("c".to_owned(), None)));
 }
 
+const MARKER: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample } from "@atria/sample.slint";
+    export component Marker inherits LayerWindow {
+        out property <color> ink: Sample.ink;
+        out property <MouseCursor> cursor: Sample.cursor;
+        public function mark(keys: KeyboardModifiers) {
+            Sample.mark(PointerEventKind.down, PointerEventButton.back, keys, #ff333380, MouseCursor.not-allowed);
+        }
+    }
+"#;
+
+#[test]
+fn slints_builtin_types_cross_to_a_service_and_back() {
+    let mut rig = Rig::new();
+    let window = build(&rig.load(MARKER), "Marker");
+    rig.pump_until("the sample available", Rig::sample_available);
+    let keys = Value::Struct(
+        [
+            ("alt", true),
+            ("control", false),
+            ("shift", false),
+            ("meta", true),
+        ]
+        .into_iter()
+        .map(|(name, held)| (name.to_owned(), Value::Bool(held)))
+        .collect(),
+    );
+    window.instance().invoke("mark", &[keys]).unwrap();
+    rig.pump_until("the mark", |rig| !rig.backend.marked().is_empty());
+    let mark = rig.backend.marked()[0];
+    assert_eq!(mark.kind, atria_core::definition::PointerEventKind::Down);
+    assert_eq!(
+        mark.button,
+        atria_core::definition::PointerEventButton::Back
+    );
+    assert!(mark.modifiers.alt && mark.modifiers.meta);
+    assert!(!mark.modifiers.control && !mark.modifiers.shift);
+    assert_eq!(
+        (mark.ink.red, mark.ink.green, mark.ink.blue, mark.ink.alpha),
+        (0xff, 0x33, 0x33, 0x80)
+    );
+    assert_eq!(mark.cursor, atria_core::definition::MouseCursor::NotAllowed);
+    rig.pump_until("the shown colour and cursor", |_| {
+        frame(&window);
+        matches!(
+            window.instance().get_property("ink"),
+            Ok(Value::Brush(slint::Brush::SolidColor(color))) if color.alpha() == 0x80
+        )
+    });
+    assert_matches!(
+        window.instance().get_property("ink"),
+        Ok(Value::Brush(slint::Brush::SolidColor(color)))
+            if (color.red(), color.green(), color.blue()) == (0xff, 0x33, 0x33)
+    );
+    assert_matches!(
+        window.instance().get_property("cursor"),
+        Ok(Value::MouseCursorInner(
+            i_slint_core::cursor::MouseCursorInner::BuiltIn(
+                i_slint_core::items::BuiltInMouseCursor::NotAllowed
+            )
+        ))
+    );
+}
+
 const POKER: &str = r#"
     import { LayerWindow } from "@atria/lib.slint";
     import { Sample } from "@atria/sample.slint";
