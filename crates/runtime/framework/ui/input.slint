@@ -646,6 +646,7 @@ export component HoverGroup {
     changed held => {
         if !root.held && root.active != "" && root.entered == "" {
             root.closing = true;
+            timer.restart();
         }
     }
 
