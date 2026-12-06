@@ -5,12 +5,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use atria_core::definition::{Context, Function, Project, Query, Shape, View};
+use atria_core::definition::{
+    Context, Function, FunctionOver, Project, PropertyId, Query, Shape, View,
+};
 use chrono::Locale;
 use jiff::tz::TimeZone;
 
 use crate::locale;
-use crate::time::{date, days_in_month, format, parts, zone_named};
+use crate::time::{date, days_in_month, format, month_grid, parts, zone_named};
 
 /// The time at the last tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +162,40 @@ pub struct DaysInMonth {
     pub month: i32,
 }
 
+/// A day of a month view, in the local time zone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Shape)]
+pub struct ClockDay {
+    /// The start of the day, in seconds since the Unix epoch, as `date` gives it.
+    pub date: f64,
+    /// The day of the month, from 1.
+    pub day: i32,
+    /// The day of the week, 1 (Monday) to 7 (Sunday), as ISO 8601 counts.
+    pub weekday: i32,
+    /// Whether the day is in the month the view shows, not in a week it borrows from the
+    /// neighbouring months.
+    pub in_month: bool,
+    /// Whether `now` is in the day.
+    pub today: bool,
+}
+
+/// The 42 days (six weeks) of a month view in calendar order, from the week that holds the 1st,
+/// which starts on `first-weekday` (1 Monday to 7 Sunday like `Clock.first-weekday`; outside it,
+/// the nearest). A month outside 1 to 12 counts on into the next or back into the previous year,
+/// as for `date`; a year out of range gives an empty list.
+///
+/// `today` turns at midnight, which the minute tick of `now` finds; the list keeps its rows
+/// otherwise, so a `for` over it is not rebuilt.
+#[derive(Debug, Clone, PartialEq, Query)]
+#[query(answer = Vec<ClockDay>)]
+pub struct MonthGrid {
+    /// The year.
+    pub year: i32,
+    /// The month, 1 to 12.
+    pub month: i32,
+    /// The weekday the weeks start on.
+    pub first_weekday: i32,
+}
+
 /// The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up to
 /// whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))` counts
 /// down.
@@ -251,6 +287,20 @@ impl Function for Date {
             self.month.into(),
             self.day.into(),
         ))
+    }
+}
+
+impl FunctionOver<ClockState> for MonthGrid {
+    const READS: &'static [PropertyId] = &[ClockView::NOW];
+
+    fn answer_over(&self, state: &ClockState, (): &()) -> Vec<ClockDay> {
+        month_grid(
+            &TimeZone::system(),
+            state.now,
+            self.year.into(),
+            self.month.into(),
+            self.first_weekday.into(),
+        )
     }
 }
 

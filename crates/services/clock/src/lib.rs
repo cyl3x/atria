@@ -29,6 +29,6 @@ mod view;
 
 pub use service::Clock;
 pub use view::{
-    ClockContext, ClockParts, ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, Parts,
-    Remaining,
+    ClockContext, ClockDay, ClockParts, ClockState, ClockView, Date, DaysInMonth, Format, FormatIn,
+    MonthGrid, Parts, Remaining,
 };

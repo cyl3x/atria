@@ -12,7 +12,7 @@
 // elements by (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
 
 import { LayerWindow, Lists } from "@atria/lib.slint";
-import { Clock } from "@atria/clock.slint";
+import { Clock, ClockDay } from "@atria/clock.slint";
 import { Strings } from "@atria/strings.slint";
 import { Palette } from "std-widgets.slint";
 
@@ -27,9 +27,7 @@ export component Calendar inherits LayerWindow {
     property <int> month: Clock.format(Clock.now, "%m").to-float() + root.page;
     property <int> page;
     property <float> first: Clock.date(root.year, root.month, 1);
-    // days from the locale's first weekday (Clock.first-weekday) to the 1st
-    property <int> offset: Math.mod(Clock.parts(root.first + 43200).weekday - Clock.first-weekday + 7, 7);
-    property <int> days: Clock.days-in-month(root.year, root.month);
+    property <[ClockDay]> grid: Clock.month-grid(root.year, root.month, Clock.first-weekday);
 
     VerticalLayout {
         padding: 9pt;
@@ -84,17 +82,16 @@ export component Calendar inherits LayerWindow {
                     for index in 7: Text {
                         row: 0;
                         col: index;
-                        // 1 January 2024 was a Monday
-                        text: Clock.format(Clock.date(2024, 1, Clock.first-weekday + index) + 43200, "%a");
+                        text: Clock.format(root.grid[index].date, "%a");
                         horizontal-alignment: center;
                         color: Palette.foreground.transparentize(0.4);
                         font-size: 7.5pt;
                         vertical-alignment: center;
                     }
-                    for day[index] in root.days: Text {
-                        row: 1 + floor((index + root.offset) / 7);
-                        col: mod(index + root.offset, 7);
-                        text: day + 1;
+                    for day[index] in root.grid: Text {
+                        row: 1 + floor(index / 7);
+                        col: mod(index, 7);
+                        text: day.in-month ? day.day : "";
                         horizontal-alignment: center;
                         color: Palette.foreground;
                         vertical-alignment: center;

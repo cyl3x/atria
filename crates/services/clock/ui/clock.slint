@@ -24,6 +24,21 @@ export struct ClockParts {
     second: int,
 }
 
+/// A day of a month view, in the local time zone.
+export struct ClockDay {
+    /// The start of the day, in seconds since the Unix epoch, as `date` gives it.
+    date: float,
+    /// The day of the month, from 1.
+    day: int,
+    /// The day of the week, 1 (Monday) to 7 (Sunday), as ISO 8601 counts.
+    weekday: int,
+    /// Whether the day is in the month the view shows, not in a week it borrows from the
+    /// neighbouring months.
+    in-month: bool,
+    /// Whether `now` is in the day.
+    today: bool,
+}
+
 /// The time now, and functions to write and compute dates in the local time zone.
 ///
 /// It wakes the shell only as often as a window shows it: on the minute, or every second while a
@@ -73,6 +88,19 @@ export global Clock {
     /// How many days a month has, 0 for one out of range; months outside 1 to 12 count as for
     /// `date`.
     pure callback days-in-month(year: int, month: int) -> int;
+    /// The 42 days (six weeks) of a month view in calendar order, from the week that holds the 1st,
+    /// which starts on `first-weekday` (1 Monday to 7 Sunday like `Clock.first-weekday`; outside
+    /// it, the nearest). A month outside 1 to 12 counts on into the next or back into the previous
+    /// year, as for `date`; a year out of range gives an empty list.
+    ///
+    /// `today` turns at midnight, which the minute tick of `now` finds; the list keeps its rows
+    /// otherwise, so a `for` over it is not rebuilt.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    ///
+    /// A counting window that calls this reads `now` too.
+    pure callback month-grid(year: int, month: int, first-weekday: int) -> [ClockDay];
     /// The time left until `end`, a moment in seconds since the Unix epoch like `now`, rounded up
     /// to whole seconds and never below 0: `Strings.duration(Clock.remaining(Lock.retry-end))`
     /// counts down.

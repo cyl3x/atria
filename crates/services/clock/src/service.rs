@@ -6,7 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
 
-use crate::view::{ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, Parts, Remaining};
+use crate::view::{
+    ClockState, ClockView, Date, DaysInMonth, Format, FormatIn, MonthGrid, Parts, Remaining,
+};
 
 /// How far past a second boundary the `remaining` timer fires, so a clock read then shows it.
 const PAST: f64 = 0.005;
@@ -42,6 +44,7 @@ impl Service for Clock {
             .function::<FormatIn, _>()
             .function::<Date, _>()
             .function::<DaysInMonth, _>()
+            .function::<MonthGrid, _>()
             .query::<Remaining>();
     }
 
@@ -228,7 +231,14 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["format", "parts", "format-in", "date", "days-in-month"]
+            [
+                "format",
+                "parts",
+                "format-in",
+                "date",
+                "days-in-month",
+                "month-grid"
+            ]
         );
         assert_eq!(global.queries.len(), 1, "remaining waits for the service");
         let Some(Callable::Function(format_in)) = global.callable("format-in") else {

@@ -2199,3 +2199,36 @@ fn a_for_over_a_function_keeps_working_when_a_row_changes_in_place() {
         texts(&window) == ["loud", "quiet"]
     });
 }
+
+const GRID: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Clock, ClockDay } from "@atria/clock.slint";
+    export component Grid inherits LayerWindow {
+        out property <float> now: Clock.now-every(1s);
+        out property <[ClockDay]> days: Clock.month-grid(2026, 11, 1);
+        VerticalLayout {
+            for day in Clock.month-grid(2026, 11, 1): Text {
+                text: day.day;
+                accessible-label: day.day;
+            }
+        }
+    }
+"#;
+
+#[test]
+fn a_for_over_the_month_grid_keeps_its_rows_across_a_clock_tick() {
+    let mut rig = Rig::new();
+    let window = rig.load(GRID)[0].build().unwrap();
+    window.set_shown(true);
+    let first = number(&window, "now");
+    frame(&window);
+    let days = list(&window, "days");
+    assert_eq!(days.row_count(), 42);
+    rig.pump_until("a tick", |_| number(&window, "now") > first);
+    frame(&window);
+    assert!(days == list(&window, "days"), "the model stays");
+    assert_eq!(days.row_count(), 42);
+    let shown = texts(&window);
+    assert_eq!(shown.len(), 42);
+    assert_eq!(shown[..8], ["26", "27", "28", "29", "30", "31", "1", "2"]);
+}
