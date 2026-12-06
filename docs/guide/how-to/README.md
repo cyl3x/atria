@@ -39,6 +39,7 @@ One page per task a config author has. Each follows [the how-to template](../../
 - [Bluetooth devices and pairing requests](bluetooth.md).
 - [An authentication dialog](polkit.md) and [a passphrase dialog](pinentry.md).
 - [A screenshot tool](screenshot.md) and [a screen-share chooser](screen-share-chooser.md).
+- [A drawing overlay](drawing-overlay.md): annotations over every output.
 - [A greeter](greeter.md): a greetd login screen.
 - [A mixer](mixer.md) and [a calendar](calendar.md).
 - [A service in Rust](rust-service.md): when a script service is not enough.
