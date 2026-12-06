@@ -23,6 +23,9 @@ pub struct Stats {
     /// What each service's tasks and blocking jobs cost since start, by the name of the service
     /// in the logs. A service with several globals (`protocols`) is one entry.
     pub tasks: Vec<Task>,
+    /// What the programs the config runs repeatedly cost since start: a source's command, a
+    /// script, `Exec.run`. Each row lasts while the program is configured.
+    pub helpers: Vec<Helper>,
     /// What the shell keeps for reuse.
     pub caches: Vec<Cache>,
 }
@@ -392,6 +395,52 @@ pub struct Part {
     pub name: String,
     /// How often it ran to its end.
     pub runs: u64,
+}
+
+/// Which kind of program a [`Helper`] row counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HelperKind {
+    /// The command of a `Source`.
+    #[default]
+    Source,
+    /// The program of a script global.
+    Script,
+    /// The commands of `Exec.run`, all calls in one row.
+    Exec,
+}
+
+impl HelperKind {
+    /// The kind as `msg stats` and the JSON write it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::Script => "script",
+            Self::Exec => "exec",
+        }
+    }
+}
+
+/// What a program the config runs cost, counted by `atria-core` (docs/performance.md, "Built-in
+/// stats"). Everything is since the row started; a client takes the difference of two answers
+/// for a rate.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Helper {
+    /// A source's command, cut to about 40 characters; a script's global; `Exec.run`.
+    pub name: String,
+    /// What kind of program it is.
+    pub kind: HelperKind,
+    /// Processes started.
+    pub runs: u64,
+    /// Processes started and not yet reaped.
+    pub running: u64,
+    /// Lines the followed processes printed, and one for each run that printed.
+    pub lines: u64,
+    /// CPU time in microseconds, user and system: the finished runs' with the processes they
+    /// waited for, and the running ones' now. A run killed at its time limit isn't counted.
+    pub cpu_us: u64,
 }
 
 /// A cache the shell keeps.

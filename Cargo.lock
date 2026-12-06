@@ -455,6 +455,7 @@ dependencies = [
  "atria-macros",
  "futures-core",
  "inotify",
+ "nix 0.29.0",
  "nucleo-matcher",
  "proptest",
  "rustix 1.1.6",

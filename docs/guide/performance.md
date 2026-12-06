@@ -14,7 +14,7 @@ atria msg stats --json       # for scripts
 atria check --stats          # a config that is not running: no display needed
 ```
 
-`msg stats` prints these sections: the process and its memory, CPU by thread, what the last config load cost, the windows (those that start hidden apart), what they read, query and place (**Demand**), the services, what counting windows use of each (**Service demand**), what each service cost, and the caches. An excerpt:
+`msg stats` prints these sections: the process and its memory, CPU by thread, what the last config load cost, the windows (those that start hidden apart), what they read, query and place (**Demand**), the services, what counting windows use of each (**Service demand**), what each service cost, what the programs the config runs cost (**Helpers**: runs, lines printed and CPU of a `Source` command, a script, `Exec.run`), and the caches. An excerpt:
 
 ```text
 Windows   HEAP, RSS: what creating the window and its GL context added

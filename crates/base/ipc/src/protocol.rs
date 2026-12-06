@@ -772,8 +772,9 @@ fn to_line(message: &impl Serialize) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::stats::{
-        Anchors, Cache, CompiledSize, Config, Frames, Heap, Margins, Mark, Memory, Placement,
-        PointerAt, Process, Service, Task, ThreadCpu, WhyWindow, WindowStats, WorkItem,
+        Anchors, Cache, CompiledSize, Config, Frames, Heap, Helper, HelperKind, Margins, Mark,
+        Memory, Placement, PointerAt, Process, Service, Task, ThreadCpu, WhyWindow, WindowStats,
+        WorkItem,
     };
 
     #[test]
@@ -985,6 +986,25 @@ mod tests {
         }
     }
 
+    fn helpers() -> Vec<Helper> {
+        vec![Helper {
+            name: "hyprctl clients -j".into(),
+            kind: HelperKind::Source,
+            runs: 30,
+            running: 1,
+            lines: 30,
+            cpu_us: 120_000,
+        }]
+    }
+
+    fn caches() -> Vec<Cache> {
+        vec![Cache {
+            name: "icons".into(),
+            entries: 40,
+            bytes: Some(1 << 20),
+        }]
+    }
+
     fn stats() -> Stats {
         Stats {
             process: Process {
@@ -1080,11 +1100,8 @@ mod tests {
                 job_cpu_max_us: 11_000,
                 ..Task::default()
             }],
-            caches: vec![Cache {
-                name: "icons".into(),
-                entries: 40,
-                bytes: Some(1 << 20),
-            }],
+            helpers: helpers(),
+            caches: caches(),
         }
     }
 

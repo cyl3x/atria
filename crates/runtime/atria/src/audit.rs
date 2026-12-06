@@ -2,7 +2,7 @@
 //! shows under the totals, and the audit of `atria msg stats --sample` that holds them against
 //! budgets. Plain functions over [`Stats`], so the CLI and the tests read them the same way.
 
-use atria_ipc::{Stats, Task};
+use atria_ipc::{Helper, Stats, Task};
 
 use crate::layout::{Align, Report, micros, micros_f};
 
@@ -100,6 +100,16 @@ impl TaskRate {
     }
 }
 
+/// One program's changes between two answers.
+#[derive(Debug)]
+struct HelperRate {
+    name: String,
+    kind: &'static str,
+    runs: u64,
+    lines: u64,
+    cpu_us: u64,
+}
+
 /// What changed in `seconds` between `before` and `after`.
 #[derive(Debug)]
 pub(crate) struct Rates {
@@ -107,6 +117,7 @@ pub(crate) struct Rates {
     process_cpu_us: u64,
     threads: Vec<(String, u64)>,
     tasks: Vec<TaskRate>,
+    helpers: Vec<HelperRate>,
 }
 
 impl Rates {
@@ -129,6 +140,11 @@ impl Rates {
                     .unwrap_or_default();
                 task_rate(task, &earlier, before, after)
             })
+            .collect();
+        let helpers = after
+            .helpers
+            .iter()
+            .map(|helper| helper_rate(helper, &before.helpers))
             .collect();
         let mut threads: Vec<(String, u64)> = after
             .process
@@ -154,6 +170,7 @@ impl Rates {
                 .saturating_mul(1000),
             threads,
             tasks,
+            helpers,
         }
     }
 
@@ -254,6 +271,42 @@ impl Rates {
                 Align::Right,
                 Align::Right,
                 Align::Right,
+                Align::Right,
+                Align::Right,
+                Align::Right,
+            ],
+            &rows,
+        );
+        self.write_helpers(report, per);
+    }
+
+    fn write_helpers(&self, report: &mut Report, per: Per) {
+        let rows: Vec<[String; 5]> = self
+            .helpers
+            .iter()
+            .filter(|helper| helper.runs > 0 || helper.lines > 0 || helper.cpu_us > 0)
+            .map(|helper| {
+                [
+                    helper.name.clone(),
+                    helper.kind.to_owned(),
+                    format!("{:.1}", self.rate(helper.runs, per)),
+                    format!("{:.1}", self.rate(helper.lines, per)),
+                    self.time(helper.cpu_us, per),
+                ]
+            })
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        report.section(
+            "Helper rates",
+            &format!("per {}; the programs the config runs", per.word()),
+        );
+        report.table(
+            Some(["HELPER", "KIND", "RUNS", "LINES", "CPU"]),
+            [
+                Align::Left,
+                Align::Left,
                 Align::Right,
                 Align::Right,
                 Align::Right,
@@ -380,6 +433,21 @@ fn task_rate(task: &Task, earlier: &Task, before: &Stats, after: &Stats) -> Task
     }
 }
 
+fn helper_rate(helper: &Helper, earlier: &[Helper]) -> HelperRate {
+    let before = earlier
+        .iter()
+        .find(|before| before.name == helper.name && before.kind == helper.kind)
+        .cloned()
+        .unwrap_or_default();
+    HelperRate {
+        name: helper.name.clone(),
+        kind: helper.kind.as_str(),
+        runs: helper.runs.saturating_sub(before.runs),
+        lines: helper.lines.saturating_sub(before.lines),
+        cpu_us: helper.cpu_us.saturating_sub(before.cpu_us),
+    }
+}
+
 /// The parts that ran since `earlier`, the most often first.
 fn parts_run(task: &Task, earlier: &Task) -> Vec<(String, u64)> {
     let mut parts: Vec<(String, u64)> = task
@@ -490,6 +558,35 @@ mod tests {
         let rates = Rates::between(&before, &after);
         assert_eq!(rates.suspects(), Vec::<String>::new());
         assert!(rates.audit(false).ends_with("uses\n  none"));
+    }
+
+    #[test]
+    fn helpers_are_rates_of_what_they_did_in_the_sample() {
+        let helper = |runs, lines, cpu_us| Helper {
+            name: "ls".into(),
+            runs,
+            lines,
+            cpu_us,
+            ..Helper::default()
+        };
+        let mut before = stats(0, 0, system(0, 0, 0, 0), 0);
+        before.helpers = vec![helper(10, 10, 1_000)];
+        let mut after = stats(10_000, 0, system(0, 0, 0, 0), 0);
+        after.helpers = vec![helper(15, 40, 11_000), Helper::default()];
+        let rates = Rates::between(&before, &after);
+        let text = rates.render(Per::Second, false);
+        assert!(text.contains("Helper rates"), "{text}");
+        let row = text
+            .lines()
+            .find(|line| line.trim_start().starts_with("ls "))
+            .unwrap();
+        assert_eq!(
+            row.split_whitespace().collect::<Vec<_>>(),
+            ["ls", "source", "0.5", "3.0", "1.0", "ms"]
+        );
+        after.helpers = vec![helper(10, 10, 1_000)];
+        let quiet = Rates::between(&before, &after).render(Per::Second, false);
+        assert!(!quiet.contains("Helper rates"), "{quiet}");
     }
 
     #[test]

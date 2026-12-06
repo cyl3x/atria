@@ -2,7 +2,9 @@
 //! ([`crate::layout`]), the long lists (what windows count, who counts a service) apart from the
 //! tables they would widen. And `atria msg status`, one line per service, and `atria msg why`.
 
-use atria_ipc::{Cache, Config, Instances, Mark, Process, Service, Stats, Task, Why, WindowStats};
+use atria_ipc::{
+    Cache, Config, Helper, Instances, Mark, Process, Service, Stats, Task, Why, WindowStats,
+};
 
 use crate::layout::{Align, Report, micros};
 
@@ -24,6 +26,7 @@ pub(crate) fn render(stats: &Stats, styled: bool) -> String {
     services_section(&mut report, &stats.services);
     services_demand_section(&mut report, &stats.services);
     costs_section(&mut report, &stats.tasks);
+    helpers_section(&mut report, &stats.helpers);
     caches_section(&mut report, &stats.caches);
     report.finish()
 }
@@ -549,6 +552,41 @@ fn costs_section(report: &mut Report, tasks: &[Task]) {
     );
 }
 
+fn helpers_section(report: &mut Report, helpers: &[Helper]) {
+    if helpers.is_empty() {
+        return;
+    }
+    report.section(
+        "Helpers",
+        "since start; the programs the config runs; LINES: printed by followed ones, one per run that printed",
+    );
+    let rows: Vec<[String; 6]> = helpers
+        .iter()
+        .map(|helper| {
+            [
+                helper.name.clone(),
+                helper.kind.as_str().to_owned(),
+                helper.runs.to_string(),
+                helper.running.to_string(),
+                helper.lines.to_string(),
+                micros(helper.cpu_us),
+            ]
+        })
+        .collect();
+    report.table(
+        Some(["HELPER", "KIND", "RUNS", "RUNNING", "LINES", "CPU"]),
+        [
+            Align::Left,
+            Align::Left,
+            Align::Right,
+            Align::Right,
+            Align::Right,
+            Align::Right,
+        ],
+        &rows,
+    );
+}
+
 fn caches_section(report: &mut Report, caches: &[Cache]) {
     report.section("Caches", "");
     let rows: Vec<[String; 3]> = caches
@@ -978,6 +1016,31 @@ pub(crate) mod tests {
         );
         assert!(!quiet.contains("Service demand"), "{quiet}");
         assert!(!quiet.contains("Demand"), "{quiet}");
+    }
+
+    #[test]
+    fn helpers_have_a_table_that_a_config_without_helpers_leaves_out() {
+        let none = render(&Stats::default(), false);
+        assert!(!none.contains("Helpers"), "{none}");
+        let stats = Stats {
+            helpers: vec![Helper {
+                name: "hyprctl clients -j".into(),
+                kind: atria_ipc::HelperKind::Source,
+                runs: 30,
+                running: 1,
+                lines: 28,
+                cpu_us: 120_000,
+            }],
+            ..Stats::default()
+        };
+        let text = render(&stats, false);
+        assert!(text.contains("Helpers"), "{text}");
+        assert_eq!(
+            cells(line(&text, "hyprctl")),
+            [
+                "hyprctl", "clients", "-j", "source", "30", "1", "28", "120.0", "ms"
+            ]
+        );
     }
 
     #[test]

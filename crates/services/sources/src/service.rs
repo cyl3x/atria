@@ -23,7 +23,10 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use atria_core::actor::{Ctx, Needs, ProcessEvent, Service, Surface, Work};
-use atria_core::{EntryChange, FileEvent, FileWatch, FileWatchError, Process, Recover, Recovery};
+use atria_core::{
+    Counted, EntryChange, FileEvent, FileWatch, FileWatchError, HelperKind, Process, Recover,
+    Recovery,
+};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::{debug, warn};
@@ -64,6 +67,28 @@ struct Row {
     failures: u32,
     retry_at: Option<Instant>,
     watch: Option<Watched>,
+    /// Keeps the source's command listed in `msg stats` while the source exists.
+    helper: Option<Counted>,
+}
+
+/// How much of a command its row in `msg stats` shows.
+const HELPER_NAME: usize = 40;
+
+/// The row of `msg stats` that counts what the source's command costs; none for a file.
+fn helper(spec: &Spec) -> Option<Counted> {
+    if !spec.file.is_empty() || spec.command.is_empty() {
+        return None;
+    }
+    let command = spec
+        .command
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let name = match command.char_indices().nth(HELPER_NAME) {
+        Some((end, _)) => format!("{}…", command.get(..end).unwrap_or_default()),
+        None => command,
+    };
+    Some(Counted::shared(HelperKind::Source, spec, &name))
 }
 
 /// What a read gave: the source, which read it, and what it found, `None` when it was ended.
@@ -121,10 +146,14 @@ impl Service for Sources {
             }
             if spec.follows() {
                 let generation = row.map_or(0, |row| row.generation);
+                let mut process = Process::shell(&spec.command).input(&spec.input.0);
+                if let Some(helper) = helper(spec) {
+                    process = process.counted(&helper);
+                }
                 work.process(
                     "follower",
                     (spec.clone(), generation),
-                    Process::shell(&spec.command).input(&spec.input.0),
+                    process,
                     Self::followed,
                 );
             } else if !spec.interval.0.is_zero() && !row.is_some_and(|row| row.parked) {
@@ -166,7 +195,10 @@ impl Sources {
             );
             return;
         }
-        let mut row = Row::default();
+        let mut row = Row {
+            helper: helper(spec),
+            ..Row::default()
+        };
         if spec.watch && !spec.file.is_empty() {
             row.watch = watch_of(spec, &self.home, None);
         }
@@ -202,7 +234,13 @@ impl Sources {
         let (ended, cancelled) = oneshot::channel();
         row.reading = Some((serial, ended));
         ctx.spawn(
-            read_source(spec.clone(), self.home.clone(), serial, cancelled),
+            read_source(
+                spec.clone(),
+                self.home.clone(),
+                row.helper.clone(),
+                serial,
+                cancelled,
+            ),
             Self::read_done,
         );
     }
@@ -405,13 +443,17 @@ fn watch_of(spec: &Spec, home: &str, earlier: Option<Watched>) -> Option<Watched
 async fn read_source(
     spec: Spec,
     home: String,
+    helper: Option<Counted>,
     serial: u64,
     cancelled: oneshot::Receiver<()>,
 ) -> Read {
     let read = async {
         if spec.file.is_empty() {
-            return Process::shell(&spec.command)
-                .input(&spec.input.0)
+            let mut process = Process::shell(&spec.command).input(&spec.input.0);
+            if let Some(helper) = &helper {
+                process = process.counted(helper);
+            }
+            return process
                 .run(COMMAND_TIMEOUT)
                 .await
                 .map(|output| output.stdout)
@@ -581,8 +623,14 @@ mod tests {
             ..spec("")
         };
         let (_kept, cancelled) = oneshot::channel();
-        let (_, _, found) =
-            read_source(from_home, home.path().display().to_string(), 1, cancelled).await;
+        let (_, _, found) = read_source(
+            from_home,
+            home.path().display().to_string(),
+            None,
+            1,
+            cancelled,
+        )
+        .await;
         assert_eq!(found.unwrap().unwrap(), " 5 \n");
     }
 
