@@ -2077,3 +2077,125 @@ fn a_burst_of_a_thousand_unwatched_calls_wakes_the_ui_zero_times() {
     let held = rig.services.attempts_of("sample").unwrap().len();
     assert!(held <= atria_core::runtime::UNSEEN_CAP, "held {held}");
 }
+
+const LISTED: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample, SampleItem, SampleLevel } from "@atria/sample.slint";
+    import { Tally } from "@atria/tally.slint";
+    export component Listed inherits LayerWindow {
+        in property <string> prefix: "";
+        out property <[SampleItem]> found: Sample.search("");
+        out property <[string]> names: Tally.names-from(root.prefix);
+        out property <int> total: Tally.names-from("").length + Tally.names-from("").length;
+        out property <string> first: Tally.names-from("")[0];
+        public function set(id: string, level: SampleLevel) { Sample.set-level(id, level); }
+    }
+"#;
+
+fn list(window: &Window, property: &str) -> slint::ModelRc<Value> {
+    match window.instance().get_property(property) {
+        Ok(Value::Model(model)) => model,
+        other => panic!("{property}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_functions_list_answer_keeps_its_model_across_states_and_a_function_over_the_state_counts_no_call()
+ {
+    let mut rig = Rig::new();
+    let window = rig.load(LISTED)[0].build().unwrap();
+    window.set_shown(true);
+    frame(&window);
+    rig.pump_until("the items", |_| list(&window, "found").row_count() == 2);
+    let (found, names) = (list(&window, "found"), list(&window, "names"));
+    assert_eq!(names.row_count(), 2);
+    frame(&window);
+    let calls = |window: &Window| -> Vec<&'static str> {
+        window
+            .uses()
+            .iter()
+            .flat_map(|usage| usage.counted().1)
+            .map(|(callback, _)| callback)
+            .collect()
+    };
+    assert_eq!(
+        calls(&window),
+        ["search"],
+        "a function that reads nothing counts no call"
+    );
+    let second = found.row_data(1);
+    window
+        .instance()
+        .invoke(
+            "set",
+            &[
+                Value::String("a".into()),
+                Value::EnumerationValue("SampleLevel".into(), "loud".into()),
+            ],
+        )
+        .unwrap();
+    rig.pump_until("the loud row", |_| {
+        list(&window, "found")
+            .row_data(0)
+            .as_ref()
+            .and_then(|row| crate::bridge::field(row, "level").cloned())
+            == Some(Value::EnumerationValue("SampleLevel".into(), "loud".into()))
+    });
+    frame(&window);
+    assert!(
+        found == list(&window, "found"),
+        "a function that reads keeps its model"
+    );
+    assert!(
+        names == list(&window, "names"),
+        "a function over the state keeps its model"
+    );
+    assert_eq!(found.row_data(1), second, "a row that didn't change stays");
+    assert_eq!(calls(&window), ["search"]);
+    window
+        .instance()
+        .set_property("prefix", Value::String("B".into()))
+        .unwrap();
+    let other = list(&window, "names");
+    assert!(names != other, "another argument has a model of its own");
+    assert_eq!(other.row_count(), 1);
+}
+
+const REPEATED: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample, SampleLevel } from "@atria/sample.slint";
+    export component Repeated inherits LayerWindow {
+        VerticalLayout {
+            for item in Sample.search(""): Text {
+                text: item.level == SampleLevel.loud ? "loud" : "quiet";
+            }
+        }
+        public function set(id: string, level: SampleLevel) { Sample.set-level(id, level); }
+    }
+"#;
+
+#[test]
+fn a_for_over_a_function_keeps_working_when_a_row_changes_in_place() {
+    let mut rig = Rig::new();
+    let window = rig.load(REPEATED)[0].build().unwrap();
+    window.set_shown(true);
+    frame(&window);
+    rig.pump_until("the items", |_| {
+        frame(&window);
+        texts(&window).len() == 2
+    });
+    window
+        .instance()
+        .invoke(
+            "set",
+            &[
+                Value::String("a".into()),
+                Value::EnumerationValue("SampleLevel".into(), "loud".into()),
+            ],
+        )
+        .unwrap();
+    rig.pump_until("the changed row", |_| {
+        frame(&window);
+        texts(&window) == ["loud", "quiet"]
+    });
+}
