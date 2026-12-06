@@ -2,7 +2,7 @@ use super::{State, input_barred};
 use crate::{
     KeyModifiers,
     keys::{self, KeyAction, Modifier, Tell},
-    platform::{KeyLocks, LockState},
+    platform::{self, KeyLocks, LockState},
     popup::{self},
     repeat::Rate,
     window::{self, InputEvent, LayerWindow},
@@ -205,7 +205,7 @@ impl KeyboardHandler for State {
             caps_lock: modifiers.caps_lock,
             num_lock: modifiers.num_lock,
         };
-        if self.shared.locks.replace(locks) != locks {
+        if platform::replace_locks(&self.shared.locks, locks) {
             self.shared.locks_changed.set(true);
         }
         tell(self.focus.modifiers(modifiers));

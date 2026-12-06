@@ -307,6 +307,11 @@ impl Shared {
     }
 }
 
+/// Stores `locks` and says whether they differ from the last ones, whichever source reported them.
+pub(crate) fn replace_locks(cell: &Cell<KeyLocks>, locks: KeyLocks) -> bool {
+    cell.replace(locks) != locks
+}
+
 impl Shared {
     /// Calls the locks callback if the locks changed.
     pub(crate) fn notify_locks(&self) {
@@ -799,10 +804,18 @@ impl Handle {
         *self.0.on_powered_off_changed.borrow_mut() = Some(Box::new(callback));
     }
 
-    /// The locked modifiers the keyboard last reported: none until the first window has the
-    /// keyboard, as the compositor tells a client only then.
+    /// The locked modifiers last reported, by the keyboard of a window or [`Self::set_locks`]:
+    /// none until the first window has the keyboard or a keyboard's LEDs are read.
     pub fn locks(&self) -> KeyLocks {
         self.0.locks.get()
+    }
+
+    /// Sets the locked modifiers from another source than the compositor's keyboard (the
+    /// keyboards' LEDs), and returns whether they changed. The latest report of either source
+    /// stands. It doesn't call the [`on_locks_changed`](Self::on_locks_changed) callback: the
+    /// caller tells the windows.
+    pub fn set_locks(&self, locks: KeyLocks) -> bool {
+        replace_locks(&self.0.locks, locks)
     }
 
     /// The modifiers held while a window of this platform has the keyboard, as the compositor
@@ -1459,6 +1472,22 @@ impl Handle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_latest_report_of_either_source_stands() {
+        let cell = Cell::new(KeyLocks::default());
+        let caps = KeyLocks {
+            caps_lock: true,
+            num_lock: false,
+        };
+        assert!(replace_locks(&cell, caps), "the LEDs say on");
+        assert!(!replace_locks(&cell, caps), "the compositor agrees");
+        assert!(
+            replace_locks(&cell, KeyLocks::default()),
+            "the compositor says off"
+        );
+        assert_eq!(cell.get(), KeyLocks::default());
+    }
 
     #[test]
     fn no_gpu_context_at_startup_draws_in_software() {

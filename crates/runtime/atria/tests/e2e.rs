@@ -6990,3 +6990,45 @@ fn a_hundred_requests_for_a_dragged_text_are_answered_within_the_limit() {
     rest.assert_kept(&shell);
     assert_a_normal_drag_out_works(&session, &shell, &window);
 }
+
+/// The lock LEDs of the keyboards whose event devices this process can read, from sysfs.
+fn readable_lock_leds(led: &str) -> Vec<bool> {
+    let Ok(entries) = fs::read_dir("/sys/class/leds") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(led))
+        .filter_map(|entry| {
+            let device = entry.path().join("device");
+            let node = fs::read_dir(&device)
+                .ok()?
+                .flatten()
+                .find(|node| node.file_name().to_string_lossy().starts_with("event"))?;
+            fs::File::open(Path::new("/dev/input").join(node.file_name())).ok()?;
+            let brightness = fs::read_to_string(entry.path().join("brightness")).ok()?;
+            Some(brightness.trim() != "0")
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn the_lock_keys_follow_the_keyboards_leds_in_a_window_without_the_keyboard() {
+    let _session = Session::require();
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/lock-keys"));
+    // where /dev/input is closed to this user nothing is readable: the locks stay off
+    let state = |leds: Vec<bool>| {
+        if leds.iter().any(|on| *on) {
+            "on"
+        } else {
+            "off"
+        }
+    };
+    let expected = format!(
+        "caps {} num {}",
+        state(readable_lock_leds("::capslock")),
+        state(readable_lock_leds("::numlock"))
+    );
+    expect(shell.window("test-lock-keys").id("locks")).to_have_text(&expected);
+}

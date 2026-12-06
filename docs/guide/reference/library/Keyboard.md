@@ -4,14 +4,14 @@ A global of the `@atria` library, declared in `window.slint`.
 
 The keyboard's state, the same in every window, set by the runtime, and the keys a config sends
 to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch
-button. The compositor reports the state only to the window that has the keyboard.
+button. The compositor reports the locks only to the window that has the keyboard; see `caps-lock`.
 
 ## Properties
 
 | Name | Direction | Type | Description |
 |---|---|---|---|
-| `caps-lock` | `in` | `bool` | Caps Lock is on. The compositor reports it only to the window that has the keyboard, so it is right in a window that has it (a lock screen, a password or search field) and stale in one that doesn't (a bar, an OSD): it keeps the last value from when a window last had the keyboard, and is off until then. |
-| `num-lock` | `in` | `bool` | Num Lock is on. Unknown (off) until a window has had the keyboard, and the last value after. |
+| `caps-lock` | `in` | `bool` | Caps Lock is on, in every window when the shell can read the keyboards' event devices (`/dev/input/event*`, usually through the `input` group, which also lets every program of the user read what is typed): on while any keyboard's LED is. Otherwise the compositor reports it only to the window that has the keyboard, so it is right in a window that has it (a lock screen, a password or search field) and stale in one that doesn't (a bar, an OSD): it keeps the last value from when a window last had the keyboard, and is off until then. |
+| `num-lock` | `in` | `bool` | Num Lock is on, as `caps-lock` is. Off until a keyboard's LEDs are read or a window has had the keyboard. |
 | `modifiers` | `in` | `KeyboardModifiers` | The modifiers held while a window of the shell has the keyboard; all false while none has it. A window that gets the keyboard sees the modifiers that came with it before `Surface.keyboard-focused` turns true, so a switcher that opens with Alt already up closes at once: `property <bool> released: root.open && Surface.keyboard-focused && !Keyboard.modifiers.alt;` with `changed released => { if root.released { root.activate(); } }`, where `activate` clears `open`, so a release its `key-released` handler already took doesn't commit twice. |
 | `touch-typing` | `in` | `bool` | A text field of the shell has the focus, and the latest input the shell took was a touch on that field's window: show an on-screen keyboard while it's true, even with a hardware keyboard connected: `shown-while: Keyboard.touch-typing;`. A tap anywhere on a window whose field has the focus counts, the lock screen's password field included. It turns false when the field loses the focus, its window loses the keyboard or hides, a key comes from the seat's keyboard, or a pointer button is pressed in any window of the shell. `send`, `press` and `release` don't change it, and neither do touches on a window with `KeyboardFocus.none`, the on-screen keyboard's own. The same in every window; fields of other clients are not covered (`InputMethod` is for those). |
 | `input-type` | `in` | `InputType` | The `input-type` of the text field `touch-typing` is about (`text`, `password`, `number` or `decimal`), so a keyboard can show a number pad; it keeps the last value while `touch-typing` is false. |
