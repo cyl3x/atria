@@ -4190,6 +4190,9 @@ mod exec;
 #[path = "e2e/faults.rs"]
 mod faults;
 
+#[path = "e2e/inhibit_idle.rs"]
+mod inhibit_idle;
+
 #[path = "e2e/input_region.rs"]
 mod input_region;
 

@@ -1,4 +1,4 @@
-use super::{PopupsToClose, Role, State, Surface, inhibitor};
+use super::{PopupsToClose, Role, State, Surface};
 use crate::{
     Anchor, KeyboardInteractivity, Layer, LayerConfig, Margins, scale::valid_scale,
     window::LayerWindow,
@@ -284,11 +284,6 @@ impl State {
         }
         place(&layer, &config, keyboard, requested, requested);
         self.set_input_region(layer.wl_surface(), window.input_region().as_deref());
-        let inhibitor = if window.idle_inhibit() {
-            inhibitor(self.idle_inhibit.as_ref(), layer.wl_surface(), &self.qh)
-        } else {
-            None
-        };
         layer.commit();
         tracing::debug!(
             namespace = config.namespace,
@@ -299,7 +294,7 @@ impl State {
             window: Weak::clone(weak),
             role: Role::Layer(LayerRole {
                 layer,
-                inhibitor,
+                inhibitor: None,
                 config,
                 requested,
                 resize_until: None,
@@ -312,6 +307,7 @@ impl State {
             size: requested,
             scale,
             configured: false,
+            mapped: false,
             frame_pending: false,
             entered: Vec::new(),
             followed: None,

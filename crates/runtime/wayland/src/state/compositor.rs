@@ -61,13 +61,19 @@ impl CompositorHandler for State {
     fn surface_enter(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         wl_surface: &WlSurface,
         output: &WlOutput,
     ) {
         if let Some(surface) = self.surfaces.iter_mut().find(|s| s.is(wl_surface)) {
             surface.entered.retain(|entered| entered != output);
             surface.entered.push(output.clone());
+            if !surface.mapped {
+                surface.mapped = true;
+                if let Some(window) = surface.window.upgrade() {
+                    surface.sync_inhibitor(window.idle_inhibit(), self.idle_inhibit.as_ref(), qh);
+                }
+            }
             self.tell_outputs();
         }
     }

@@ -352,6 +352,7 @@ impl State {
             size: (1, 1),
             scale,
             configured: false,
+            mapped: false,
             frame_pending: false,
             entered: Vec::new(),
             followed: None,

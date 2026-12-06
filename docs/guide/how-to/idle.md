@@ -32,4 +32,28 @@ export component IdleSteps inherits Logic {
 - **`Lock.lock()`** from the `changed` handler locks the session ([a lock screen](lock-screen.md)).
 - **Why `Logic`.** What reads `Idle` must outlive the bars and panels: a hidden window counts nothing ([counting windows](../concepts.md#counting-windows)), and a lease element belongs in a `Logic` window.
 
+## Keep the screen awake while every window hides
+
+A 1x1 transparent window that takes no pointer input and is always shown holds the inhibitor; bind `inhibit-idle` to the config's switch.
+
+```slint
+import { LayerWindow, PointerInput } from "@atria/lib.slint";
+
+export global KeepAwake {
+    in-out property <bool> on: true;
+}
+
+export component KeepAwakeWindow inherits LayerWindow {
+    namespace: "keep-awake";
+    anchors: { bottom: true, right: true };
+    pointer-input: PointerInput.none;
+    inhibit-idle: KeepAwake.on;
+    width: 1px;
+    height: 1px;
+    background: transparent;
+}
+```
+
+Sway holds from the window's first frame. Hyprland holds only when the switch turns on after the window is shown; niri is untested.
+
 Reference: [`Idle`](../reference/library/Idle.md), [`Gamma`](../reference/library/Gamma.md).

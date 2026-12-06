@@ -1,0 +1,29 @@
+// The control of `e2e/inhibit-idle`: the same windows with `inhibit-idle: false`, for the test in tests/e2e/inhibit_idle.rs.
+//
+// `test-inhibit-probe` says whether the session is idle after 2 s (`state`); `test-inhibit-keep` is
+// the 1x1 window that would hold it awake with the flag on, the control. Test hooks: the namespaces and the
+// `accessible-id`.
+
+import { LayerWindow, PointerInput } from "@atria/lib.slint";
+import { Idle } from "@atria/idle.slint";
+
+export component Probe inherits LayerWindow {
+    namespace: "test-inhibit-probe";
+    anchors: { top: true, left: true };
+
+    Text {
+        text: Idle.idle-for(2s) ? "idle" : "active";
+        accessible-role: text;
+        accessible-id: "state";
+    }
+}
+
+export component Keep inherits LayerWindow {
+    namespace: "test-inhibit-keep";
+    anchors: { bottom: true, right: true };
+    pointer-input: PointerInput.none;
+    inhibit-idle: false;
+    width: 1px;
+    height: 1px;
+    background: transparent;
+}
