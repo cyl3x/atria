@@ -19,7 +19,7 @@ use crate::{Problem, document};
 ///   `pam_faillock`, in its file or any file it includes: its failed conversations would count
 ///   toward locking the password out, so such a method is unavailable and never started.
 ///
-/// - `atria.sketch`: the drawing service's options (`Sketch`), read once per process; see
+/// - `atria.sketch`: the drawing service's options (`Sketch`), read at every load; see
 ///   `atria_sketch::Options::from_settings` and the settings reference for the keys. A value that
 ///   doesn't fit is logged and keeps its default.
 pub const RUNTIME_KEY: &str = "atria";

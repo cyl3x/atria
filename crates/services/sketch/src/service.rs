@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::future::{Future, ready};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use atria_core::actor::{Ctx, Needs, Service, Surface, Work};
@@ -33,11 +34,18 @@ use crate::view::{
 /// The longest a raster job waits for a presented frame.
 pub(crate) const GATE: Duration = Duration::from_millis(33);
 
+/// The options, which a later `set_options` replaces; `generation` counts the replacements.
+#[derive(Debug)]
+struct Shared {
+    generation: AtomicU64,
+    options: Mutex<Options>,
+}
+
 /// What the service keeps across its runs: the options and the way to the platform that tells
 /// when a frame was presented. A clone shares the options.
 #[derive(Debug, Clone)]
 pub struct SketchConfig {
-    options: Arc<OnceLock<Options>>,
+    shared: Arc<Shared>,
     ui: Ui,
 }
 
@@ -46,30 +54,44 @@ impl SketchConfig {
     #[must_use]
     pub fn new(options: Options, ui: Ui) -> Self {
         Self {
-            options: Arc::new(OnceLock::from(options)),
+            shared: Arc::new(Shared {
+                generation: AtomicU64::new(0),
+                options: Mutex::new(options),
+            }),
             ui,
         }
     }
 
-    /// A config whose options are set once by [`set_options`](Self::set_options), the defaults
-    /// until then.
+    /// A config with the default options until [`set_options`](Self::set_options) says others.
     #[must_use]
     pub fn system(ui: Ui) -> Self {
-        Self {
-            options: Arc::new(OnceLock::new()),
-            ui,
-        }
+        Self::new(Options::default(), ui)
     }
 
-    /// Sets the options of a config made by [`system`](Self::system), once; copies of the config
-    /// share them. Later calls change nothing.
+    /// Replaces the options, for the copies of the config too; a running service takes them with
+    /// its next event. The same options change nothing.
     pub fn set_options(&self, options: Options) {
-        // set once: the first answer stands
-        let _kept = self.options.set(options);
+        let mut held = self
+            .shared
+            .options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *held != options {
+            *held = options;
+            self.shared.generation.fetch_add(1, Ordering::Release);
+        }
     }
 
     fn options(&self) -> Options {
-        self.options.get().cloned().unwrap_or_default()
+        self.shared
+            .options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn generation(&self) -> u64 {
+        self.shared.generation.load(Ordering::Acquire)
     }
 }
 
@@ -109,6 +131,8 @@ struct Done {
 #[derive(Debug)]
 pub struct Sketch {
     model: Model,
+    config: SketchConfig,
+    seen: u64,
     ui: Ui,
     asks: Vec<Tiles>,
     /// The tiles of each ask, which a job's result replaces.
@@ -150,10 +174,13 @@ impl Service for Sketch {
         config: &SketchConfig,
         ctx: &mut Ctx<Self>,
     ) -> impl Future<Output = Result<Self, Infallible>> {
+        let seen = config.generation();
         let model = Model::new(config.options());
         ctx.publish(model.snapshot());
         ready(Ok(Self {
             model,
+            config: config.clone(),
+            seen,
             ui: config.ui.clone(),
             asks: Vec::new(),
             tiles: HashMap::new(),
@@ -198,6 +225,15 @@ impl Sketch {
         self.tiles.clear();
     }
 
+    /// Takes the options a reload set since the last event.
+    fn sync(&mut self) {
+        let generation = self.config.generation();
+        if generation != self.seen {
+            self.seen = generation;
+            self.model.set_options(self.config.options());
+        }
+    }
+
     /// Publishes what the view shows, and starts a job for the damage.
     fn after(&mut self, ctx: &mut Ctx<Self>) {
         let snapshot = self.model.snapshot();
@@ -208,6 +244,7 @@ impl Sketch {
     }
 
     fn pointer_event(&mut self, event: PointerEvent, ctx: &mut Ctx<Self>) {
+        self.sync();
         let action = match event.kind {
             PointerEventKind::Down => Action::Down,
             PointerEventKind::Up => Action::Up,
@@ -233,6 +270,7 @@ impl Sketch {
     }
 
     fn scroll_event(&mut self, event: ScrollEvent, ctx: &mut Ctx<Self>) {
+        self.sync();
         let source = match event.source {
             PointerScrollSource::Wheel => Source::Wheel,
             PointerScrollSource::Finger => Source::Finger,
@@ -312,6 +350,7 @@ impl Sketch {
     }
 
     fn set_active(&mut self, set: SetActive, ctx: &mut Ctx<Self>) {
+        self.sync();
         self.model.set_active(set.active);
         self.after(ctx);
     }
@@ -571,6 +610,8 @@ mod tests {
             let (ui, _) = Frames::ui(true);
             Sketch {
                 model,
+                config: SketchConfig::new(Options::default(), ui.clone()),
+                seen: 0,
                 ui,
                 asks: Vec::new(),
                 tiles: HashMap::new(),
@@ -819,6 +860,33 @@ mod tests {
                 });
                 until(&mut running.snapshot, |state| {
                     !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn options_set_while_it_runs_reach_the_next_session() {
+        LocalSet::new()
+            .run_until(async {
+                let (ui, _) = Frames::ui(true);
+                let config = SketchConfig::new(Options::default(), ui);
+                let mut running = Running::<Sketch>::start(config.clone());
+                running.mailbox.act(SetActive { active: true });
+                until(&mut running.snapshot, |state| state.active).await;
+                assert_eq!(running.snapshot.borrow().tool, crate::tool::Tool::Pen);
+                config.set_options(Options {
+                    default_tool: crate::tool::Tool::Arrow,
+                    remember_last_tool: false,
+                    ..Options::default()
+                });
+                running.mailbox.act(SetActive { active: false });
+                until(&mut running.snapshot, |state| !state.active).await;
+                running.mailbox.act(SetActive { active: true });
+                until(&mut running.snapshot, |state| {
+                    state.active && state.tool == crate::tool::Tool::Arrow
                 })
                 .await;
                 running.shutdown().await;

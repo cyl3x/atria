@@ -83,7 +83,7 @@ pub struct ShellBuilder {
     queue: UnboundedReceiver<Command>,
     /// The lock service's config, whose methods the settings give when the shell is built.
     lock: Option<atria_lock::LockConfig>,
-    /// The drawing service's config, whose options the settings give when the shell is built.
+    /// The drawing service's config, whose options the settings give at every load.
     sketch: Option<atria_sketch::SketchConfig>,
     /// The built-in protocols service's config, whose input method policy `input_method` sets.
     protocols: Option<atria_protocols::ProtocolsConfig>,
@@ -238,7 +238,7 @@ impl ShellBuilder {
         self.service::<atria_lock::Lock>(config)
     }
 
-    /// Registers the drawing service, whose options `build` reads from the settings.
+    /// Registers the drawing service, whose options every load of the settings sets.
     #[must_use]
     fn sketch(mut self, ui: Ui) -> Self {
         let config = atria_sketch::SketchConfig::system(ui);
@@ -413,9 +413,6 @@ impl ShellBuilder {
         if let Some(lock) = &self.lock {
             lock.set_methods(lock_methods(self.config.as_deref()));
         }
-        if let Some(sketch) = &self.sketch {
-            sketch.set_options(sketch_options(self.config.as_deref()));
-        }
         match self.problem {
             Some(problem) => Err(problem),
             None => Ok(Shell {
@@ -426,6 +423,7 @@ impl ShellBuilder {
                 commands: self.commands,
                 queue: self.queue,
                 renderer: self.renderer,
+                sketch: self.sketch,
             }),
         }
     }
@@ -442,6 +440,7 @@ pub struct Shell {
     commands: Commands,
     queue: UnboundedReceiver<Command>,
     renderer: Renderer,
+    sketch: Option<atria_sketch::SketchConfig>,
 }
 
 impl Shell {
@@ -609,25 +608,17 @@ fn lock_methods(dir: Option<&Path>) -> Vec<atria_lock::MethodSpec> {
     })
 }
 
-/// The drawing options from the `atria.sketch` table of `settings.toml` in `dir` (the default
-/// config directory without one); the defaults for a table that is missing or a file that can't
-/// be read. The values that don't fit are logged by the reader.
-fn sketch_options(dir: Option<&Path>) -> atria_sketch::Options {
-    let table = dir
-        .map(Path::to_path_buf)
-        .or_else(|| default_dir().ok())
-        .and_then(|dir| Settings::load(&dir.join("settings.toml")).ok())
-        .and_then(|settings| match settings.runtime("sketch") {
-            Some(toml::Value::Table(table)) => Some(table.clone()),
-            Some(_) => {
-                tracing::warn!("`atria.sketch` of settings.toml isn't a table; the defaults stay");
-                None
-            }
-            None => None,
-        });
-    table.map_or_else(atria_sketch::Options::default, |table| {
-        atria_sketch::Options::from_settings(&table)
-    })
+/// The drawing options from the `atria.sketch` table of the settings; the defaults for a table
+/// that is missing or isn't one. The values that don't fit are logged by the reader.
+fn sketch_options(settings: &Settings) -> atria_sketch::Options {
+    match settings.runtime("sketch") {
+        Some(toml::Value::Table(table)) => atria_sketch::Options::from_settings(table),
+        Some(_) => {
+            tracing::warn!("`atria.sketch` of settings.toml isn't a table; the defaults stay");
+            atria_sketch::Options::default()
+        }
+        None => atria_sketch::Options::default(),
+    }
 }
 
 /// `$XDG_CONFIG_HOME/atria`, or `~/.config/atria`.
@@ -664,6 +655,7 @@ fn run(shell: Shell) -> Result<(), Error> {
         commands,
         queue,
         renderer,
+        sketch,
         ..
     } = shell;
     let platform = WaylandPlatform::new(renderer).map_err(Error::Platform)?;
@@ -687,6 +679,7 @@ fn run(shell: Shell) -> Result<(), Error> {
     let runtime = Rc::new(RefCell::new(Runtime {
         surfaces: new_surfaces(&handle, started, &commands),
         paths: paths.clone(),
+        sketch,
         platform: handle.clone(),
         commands: commands.clone(),
         services,
@@ -1108,6 +1101,8 @@ fn quit_refusal(lock: LockState) -> Option<ipc::Refusal> {
 /// What runs on the UI thread: the config's windows and the services they show, or its errors.
 struct Runtime {
     paths: WatchPaths,
+    /// The drawing service's config, which every load of the settings gives its options.
+    sketch: Option<atria_sketch::SketchConfig>,
     surfaces: Surfaces,
     platform: Handle,
     commands: Commands,
@@ -1657,6 +1652,9 @@ impl Runtime {
         let path = &self.paths.settings;
         match Settings::load(path) {
             Ok(settings) => {
+                if let Some(sketch) = &self.sketch {
+                    sketch.set_options(sketch_options(&settings));
+                }
                 self.surfaces.set_settings(settings, path.clone());
                 None
             }
@@ -2246,7 +2244,8 @@ mod tests {
         if let Some(text) = settings {
             std::fs::write(dir.path().join("settings.toml"), text).unwrap();
         }
-        sketch_options(Some(dir.path()))
+        let settings = Settings::load(&dir.path().join("settings.toml")).unwrap_or_default();
+        sketch_options(&settings)
     }
 
     #[test]
