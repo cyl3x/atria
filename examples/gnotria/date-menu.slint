@@ -2,7 +2,7 @@
 // notifications in groups, Clear and Do Not Disturb), the date and a month calendar on the right.
 import { ListView } from "std-widgets.slint";
 import { Lists } from "@atria/lib.slint";
-import { Clock, ClockParts } from "@atria/clock.slint";
+import { Clock, ClockDay, ClockParts } from "@atria/clock.slint";
 import { Applications } from "@atria/applications.slint";
 import { Icons } from "@atria/icons.slint";
 import { Media } from "@atria/media.slint";
@@ -221,19 +221,7 @@ component Calendar inherits VerticalLayout {
     property <int> start: Settings.week-start >= 1 && Settings.week-start <= 7 ? Settings.week-start : Clock.first-weekday;
     property <ClockParts> now: Clock.parts(Clock.now);
     property <float> first: Clock.date(root.now.year, root.now.month + root.offset, 1);
-    property <ClockParts> shown: Clock.parts(root.first);
-    property <int> year: root.shown.year;
-    property <int> month: root.shown.month;
-    property <int> lead: Math.mod(root.shown.weekday - root.start + 7, 7);
-    property <int> days: Clock.days-in-month(root.year, root.month);
-    property <int> days-before: Clock.days-in-month(root.year, root.month - 1);
-    property <bool> current-month: root.offset == 0;
-    property <int> today: root.now.day;
-
-    // the weekday (1 to 7) of a column
-    pure function weekday(column: int) -> int {
-        Math.mod(root.start - 1 + column, 7) + 1
-    }
+    property <[ClockDay]> grid: Clock.month-grid(root.now.year, root.now.month + root.offset, root.start);
 
     HorizontalLayout {
         padding-left: 8px;
@@ -268,8 +256,7 @@ component Calendar inherits VerticalLayout {
         padding-left: 2px;
         padding-right: 2px;
         for column in 7: Text {
-            // 1 January 2024 was a Monday
-            text: Strings.upper(Strings.capture("^.", Clock.format(Clock.date(2024, 1, root.weekday(column)), "%a")));
+            text: Strings.upper(Strings.capture("^.", Clock.format(root.grid[column].date, "%a")));
             color: Theme.card-dim;
             font-size: Theme.font-small;
             font-weight: Theme.weight-bold;
@@ -287,9 +274,8 @@ component Calendar inherits VerticalLayout {
         padding-left: 2px;
         padding-right: 2px;
         for column in 7: cell := Rectangle {
-            property <int> index: row * 7 + column - root.lead + 1;
-            property <bool> inside: self.index >= 1 && self.index <= root.days;
-            property <bool> is-today: root.current-month && self.index == root.today && self.inside;
+            property <ClockDay> day: root.grid[row * 7 + column];
+            property <bool> is-today: self.day.today && self.day.in-month;
             height: Theme.day + 4px;
             // equal columns, whatever the width of the number
             min-width: Theme.day;
@@ -301,14 +287,12 @@ component Calendar inherits VerticalLayout {
                 border-radius: Theme.pill;
                 background: cell.is-today ? Theme.accent : transparent;
                 Text {
-                    text: cell.index < 1 ? "\{root.days-before + cell.index}"
-                        : cell.index > root.days ? "\{cell.index - root.days}"
-                        : "\{cell.index}";
+                    text: "\{cell.day.day}";
                     color: cell.is-today ? Theme.on-accent
-                        : !cell.inside ? Theme.text.with-alpha(0.5)
-                        : root.weekday(column) >= 6 ? Theme.text-dim
+                        : !cell.day.in-month ? Theme.text.with-alpha(0.5)
+                        : cell.day.weekday >= 6 ? Theme.text-dim
                         : Theme.text;
-                    font-weight: cell.inside ? Theme.weight-bold : 400;
+                    font-weight: cell.day.in-month ? Theme.weight-bold : 400;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
