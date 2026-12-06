@@ -94,6 +94,16 @@ pub(crate) fn rows_into(
     slint_interpreter::Value::Model(ModelRc::from(Rc::clone(model)))
 }
 
+/// As [`rows_into`], for a list answered inside a binding: a row that changed is replaced, never
+/// set, since setting one notifies a `for` that is evaluating this very binding.
+pub(crate) fn replacing_rows_into(
+    model: &Rc<VecModel<slint_interpreter::Value>>,
+    rows: &[slint_interpreter::Value],
+) -> slint_interpreter::Value {
+    sync_rows(model, rows, Clone::clone, |_, _| true);
+    slint_interpreter::Value::Model(ModelRc::from(Rc::clone(model)))
+}
+
 /// A callback's argument; `None` for an image or anything else a definition can't take, and for a
 /// list or struct holding one.
 pub(crate) fn from_slint(value: &slint_interpreter::Value) -> Option<Value> {
