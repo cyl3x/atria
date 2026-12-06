@@ -632,6 +632,17 @@ fn a_click_area_reports_the_button_and_whole_wheel_notches() {
 
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_wheel_notch_scrolls_with_the_wheel_as_its_source() {
+    let shell = Shell::start(SHELL, repo("examples/features/pointer"));
+    let window = shell.window("test-pointer");
+    expect(&window).to_be_shown();
+    expect(window.id("scroll")).to_have_text("no scroll yet (0)");
+    window.id("scroll").scroll(1);
+    expect(window.id("scroll")).to_have_text("wheel (1)");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn a_press_that_lasts_is_held_once_and_keys_pressed_by_it_stay_down_until_the_release() {
     let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/input-areas"));
     let areas = shell.window("test-input-areas");
