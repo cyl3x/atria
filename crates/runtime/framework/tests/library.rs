@@ -376,6 +376,147 @@ mod library {
         assert_eq!(text(&instance, "moves"), "3,4,0,");
     }
 
+    const HOVER_GROUP: &str = r#"
+    import { HoverGroup } from "@atria/input.slint";
+    import { Surface } from "@atria/window.slint";
+    export { Surface }
+
+    export component Test inherits Window {
+        width: 100px;
+        height: 100px;
+        in-out property <bool> held;
+        in-out property <duration> open-delay;
+        out property <string> active: group.active;
+        public function enter(id: string) { group.enter(id); }
+        public function leave(id: string) { group.leave(id); }
+        public function close() { group.close(); }
+        group := HoverGroup {
+            open-delay: root.open-delay;
+            close-delay: 300ms;
+            held: root.held;
+        }
+    }
+    "#;
+
+    fn active(instance: &ComponentInstance) -> String {
+        match instance.get_property("active") {
+            Ok(Value::String(id)) => id.to_string(),
+            other => panic!("`active` is not a string: {other:?}"),
+        }
+    }
+
+    fn call(instance: &ComponentInstance, function: &str, id: &str) {
+        instance
+            .invoke(function, &[Value::String(id.into())])
+            .expect("the function exists");
+        // the timer and the `changed` handlers pick the new state up on the next update
+        pass(Duration::ZERO);
+    }
+
+    fn hover_group(open_delay_ms: f64) -> ComponentInstance {
+        let instance = instance(HOVER_GROUP);
+        instance
+            .set_global_property("Surface", "visible", Value::Bool(true))
+            .expect("Surface.visible");
+        instance
+            .set_property("open-delay", Value::Number(open_delay_ms))
+            .expect("open-delay");
+        instance
+    }
+
+    #[test]
+    fn a_hover_group_opens_at_once_without_a_delay() {
+        let instance = hover_group(0.0);
+        call(&instance, "enter", "wifi");
+        assert_eq!(active(&instance), "wifi");
+    }
+
+    #[test]
+    fn a_hover_group_opens_after_the_open_delay() {
+        let instance = hover_group(200.0);
+        call(&instance, "enter", "wifi");
+        assert_eq!(active(&instance), "");
+        pass(Duration::from_millis(150));
+        assert_eq!(active(&instance), "");
+        pass(Duration::from_millis(100));
+        assert_eq!(active(&instance), "wifi");
+    }
+
+    #[test]
+    fn leaving_cancels_a_pending_open() {
+        let instance = hover_group(200.0);
+        call(&instance, "enter", "wifi");
+        pass(Duration::from_millis(100));
+        call(&instance, "leave", "wifi");
+        pass(Duration::from_secs(1));
+        assert_eq!(active(&instance), "");
+    }
+
+    #[test]
+    fn an_open_group_switches_at_once_and_closes_after_the_close_delay() {
+        let instance = hover_group(200.0);
+        call(&instance, "enter", "wifi");
+        pass(Duration::from_millis(250));
+        // the new trigger's enter comes before the old one's leave
+        call(&instance, "enter", "volume");
+        call(&instance, "leave", "wifi");
+        assert_eq!(active(&instance), "volume");
+        pass(Duration::from_secs(1));
+        assert_eq!(active(&instance), "volume");
+        call(&instance, "leave", "volume");
+        pass(Duration::from_millis(250));
+        assert_eq!(active(&instance), "volume");
+        pass(Duration::from_millis(100));
+        assert_eq!(active(&instance), "");
+    }
+
+    #[test]
+    fn entering_the_panel_before_the_close_delay_keeps_it_open() {
+        let instance = hover_group(0.0);
+        call(&instance, "enter", "wifi");
+        // the panel's hover starts before the trigger's ends
+        instance
+            .set_property("held", Value::Bool(true))
+            .expect("held");
+        call(&instance, "leave", "wifi");
+        pass(Duration::from_secs(2));
+        assert_eq!(active(&instance), "wifi");
+        instance
+            .set_property("held", Value::Bool(false))
+            .expect("held");
+        pass(Duration::ZERO);
+        pass(Duration::from_millis(250));
+        assert_eq!(active(&instance), "wifi");
+        pass(Duration::from_millis(100));
+        assert_eq!(active(&instance), "");
+    }
+
+    #[test]
+    fn entering_again_cancels_the_close() {
+        let instance = hover_group(0.0);
+        call(&instance, "enter", "wifi");
+        call(&instance, "leave", "wifi");
+        pass(Duration::from_millis(200));
+        call(&instance, "enter", "wifi");
+        pass(Duration::from_secs(1));
+        assert_eq!(active(&instance), "wifi");
+    }
+
+    #[test]
+    fn close_and_hiding_the_window_clear_the_active_id() {
+        let instance = hover_group(0.0);
+        call(&instance, "enter", "wifi");
+        instance.invoke("close", &[]).expect("close");
+        assert_eq!(active(&instance), "");
+        call(&instance, "enter", "wifi");
+        assert_eq!(active(&instance), "wifi");
+        instance
+            .set_global_property("Surface", "visible", Value::Bool(false))
+            .expect("Surface.visible");
+        pass(Duration::ZERO);
+        assert_eq!(active(&instance), "");
+    }
+
     #[test]
     fn the_window_types_compile() {
         // the placement globals every window type fills, and the elements around them
