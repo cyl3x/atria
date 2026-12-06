@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The pull requests' cargo checks (.github/workflows/ci.yml), in `nix develop .#ci`, on a target restored from `main`'s run:
-#   tools/ci-cargo.sh clippy | tests | e2e | docs | docs-tests | warm
+#   tools/ci-cargo.sh <step>...    steps: clippy | tests | e2e | docs | docs-tests | warm
+# Several steps run in order on one build: `tests e2e` compiles the test binaries once.
 # `warm` is `main`'s run, which builds all four's artefacts for the cache. A step reads the same code as the Nix check of its name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -89,9 +90,11 @@ warm() {
     git rev-parse HEAD > "$stamp"
 }
 
-step=${1:-}
-case $step in
-    clippy | tests | e2e | docs | warm) prepare; "$step" ;;
-    docs-tests) docs_tests ;;
-    *) echo "usage: $0 clippy|tests|e2e|docs|docs-tests|warm" >&2; exit 2 ;;
-esac
+usage() { echo "usage: $0 clippy|tests|e2e|docs|warm... | docs-tests" >&2; exit 2; }
+[ $# -gt 0 ] || usage
+if [ "$1" = docs-tests ]; then docs_tests; exit; fi
+for step in "$@"; do
+    case $step in clippy | tests | e2e | docs | warm) ;; *) usage ;; esac
+done
+prepare
+for step in "$@"; do "$step"; done

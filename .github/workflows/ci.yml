@@ -13,14 +13,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # a pull request that changes only prose outside the guide (READMEs, decision records, README media) skips the builds; the
-  # repository checks below still read every Markdown file. The guide's snippets are compiled by the docs check, so it builds
+  # what a pull request needs: `none` for prose outside the guide (READMEs, decision records, README media), which only the
+  # repository checks below read; `docs` for other Markdown (the guide), which only the docs check reads, compiling the guide's
+  # snippets and comparing the pages with the code (no build reads Markdown); `full` for anything else and on `main`
   changes:
     name: what changed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      build: ${{ steps.diff.outputs.build }}
+      level: ${{ steps.diff.outputs.level }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,16 +31,20 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -z "$BASE" ]; then echo build=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$BASE" ]; then echo level=full >> "$GITHUB_OUTPUT"; exit 0; fi
           prose='^(README\.md|examples/[^/]+/README\.md|docs/decisions(\.md|/[^/]+\.md)|docs/media/[^/]+|examples/[^/]+/media/[^/]+\.(png|gif|mp4|webp))$'
-          if git diff --name-only "$BASE" HEAD | grep -qvE "$prose"; then echo build=true; else echo build=false; fi >> "$GITHUB_OUTPUT"
+          built=$(git diff --name-only "$BASE" HEAD | grep -vE "$prose" || true)
+          if [ -z "$built" ]; then level=none
+          elif ! grep -qvE '\.md$' <<< "$built"; then level=docs
+          else level=full; fi
+          echo "level=$level" >> "$GITHUB_OUTPUT"
 
   # builds what every check starts from (the Rust dependencies, the headless tools) and keeps it in the Actions cache. The key is the
   # derivation of the dependencies, so a change to Rust sources, Nix files or docs still hits, and a new Cargo.lock misses
   deps:
     name: dependencies
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.level != 'none'
     runs-on: ubuntu-latest
     # without a restored store, this builds Slint and the Rust dependencies from source
     timeout-minutes: 180
@@ -73,17 +78,53 @@ jobs:
           gc-max-store-size-linux: 5368709120
       - run: nix build --print-build-logs .#ci-deps
 
-  # one runner per slow check, and one for the others (flake.nix, `legacyPackages.<system>.ci.matrix`); together they are `nix flake check`
+  # the package, built once: the checks that include it fetch it from atria.cachix.org instead of each building it. `main`'s
+  # build is the one every install relinks (docs/decisions/0047-baseline-build-relinked.md); a pull request's is there by its
+  # hash, which no install asks for. Without the token (a fork's pull request) the checks build it themselves
+  package:
+    name: atria
+    needs: [changes, deps]
+    if: needs.changes.outputs.level == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ needs.deps.outputs.key }}
+          save: false
+      - name: Build the package
+        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.atria
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: env.CACHIX_AUTH_TOKEN != ''
+        with:
+          name: atria
+          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      # its libraries are on cache.nixos.org
+      - name: Push the build to the binary cache
+        if: env.CACHIX_AUTH_TOKEN != ''
+        run: cachix push atria "$(nix build --no-link --print-out-paths .#atria-unwrapped)"
+
+  # one runner per slow check, and one for the others (flake.nix, `legacyPackages.<system>.ci.matrix`); with the package job,
+  # they are `nix flake check`. These build without the package
   checks:
     name: ${{ matrix.name }}
-    needs: deps
+    needs: [changes, deps]
+    if: needs.changes.outputs.level == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.deps.outputs.matrix) }}
-    steps:
+        include: ${{ fromJSON(needs.deps.outputs.matrix).free }}
+    steps: &check-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # the NixOS VM tests need /dev/kvm, which the runner has but only opens to root
       - name: Open KVM to the runner
@@ -91,10 +132,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # the package as the `atria` job built it
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
+            extra-substituters = https://atria.cachix.org
+            extra-trusted-public-keys = atria.cachix.org-1:74vNp0CqzxRMPy/WrhTydjvSu1d5liFNfgFtTFh89PU=
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: ${{ needs.deps.outputs.key }}
@@ -107,17 +151,6 @@ jobs:
           for check in $CHECKS; do targets+=(".#checks.x86_64-linux.$check"); done
           # a failed build's directory is kept for the next step
           nix build --no-link --keep-failed --print-build-logs "${targets[@]}"
-      # main's build into atria.cachix.org, which every install relinks (docs/decisions/0047-baseline-build-relinked.md); its libraries
-      # are on cache.nixos.org
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
-        if: matrix.name == 'atria' && github.event_name == 'push'
-        with:
-          name: atria
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          skipPush: true
-      - name: Push the build to the binary cache
-        if: matrix.name == 'atria' && github.event_name == 'push'
-        run: cachix push atria "$(nix build --no-link --print-out-paths .#atria-unwrapped)"
       # the e2e check's report and failed attempts' logs and screenshots (docs/testing.md, "What CI enforces"), found by name in a kept
       # build directory: Nix 2.30 and later keep it as /nix/var/nix/builds/nix-<pid>-<n>/build, older ones under /tmp
       - name: Collect the e2e evidence
@@ -143,18 +176,31 @@ jobs:
           name: bench-report
           path: bench-report
 
+  # and these include it
+  package-checks:
+    name: ${{ matrix.name }}
+    needs: [changes, deps, package]
+    if: needs.changes.outputs.level == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.deps.outputs.matrix).onPackage }}
+    steps: *check-steps
+
   # a pull request's clippy, tests, e2e and docs check, with cargo in the dev shell on the target `main` cached (tools/ci-cargo.sh): only
-  # the crates the change reaches are compiled
+  # the crates the change reaches are compiled, and the tests and e2e share one build. A change to Markdown alone runs the docs check
   cargo:
     name: ${{ matrix.name }}
     if: github.event_name == 'pull_request'
-    needs: deps
+    needs: [changes, deps]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        name: [clippy, tests, e2e, docs]
+        name: ${{ fromJSON(needs.changes.outputs.level == 'docs' && '["docs"]' || '["clippy", "tests e2e", "docs"]') }}
     steps:
       # the whole history: the cached target's commit is the base of the files that keep their time
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +225,7 @@ jobs:
           E2E_EVIDENCE: ${{ runner.temp }}/e2e-evidence
         run: nix develop .#ci --command tools/ci-cargo.sh ${{ matrix.name }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && matrix.name == 'e2e'
+        if: failure() && contains(matrix.name, 'e2e')
         with:
           name: e2e-evidence-e2e
           path: ${{ runner.temp }}/e2e-evidence
@@ -230,7 +276,7 @@ jobs:
   cargo-deny:
     name: cargo deny
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.level == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
