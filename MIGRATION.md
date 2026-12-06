@@ -4,6 +4,10 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## 0.3.0
 
+### `Clock.date` rolls days over
+
+A day outside the month counts on into the neighbouring months, as a month outside 1 to 12 counts into the neighbouring years: `Clock.date(2026, 1, 0)` is 31 December 2025 and `Clock.date(2026, 2, 31)` is 3 March; both were clamped to the month. A config that relied on the clamping takes `Math.min(day, Clock.days-in-month(year, month))`.
+
 ### `atria check` prints like a compiler
 
 The default output shows the source line of each finding, with the rule as a code for a lint, a note for why and a help for the fix; the one-line form is `--format short`, and `--format json` prints one document on stdout for tools. A tool that reads the old lines runs `atria check --format short`, which puts the severity after the place for every finding (`shell.slint:7:5: error: …`) and counts columns in characters, in every source. Paths print relative to the config directory in `atria check` (human and short), `atria report`, the running shell's log, the error window and the reply of `atria msg reload`; a tool that read them joins them with the directory, which `--format json` and `Checked.dir` give absolute. `--deny-warnings` fails on any warning, Slint's and the re-export conflict included, not only a lint's. Messages are reworded: a script that matches one by text changes with it.
