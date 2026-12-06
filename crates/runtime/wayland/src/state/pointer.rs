@@ -1,4 +1,5 @@
 use super::{State, Surface, WindowRef, input_barred};
+use crate::window::{Scroll, ScrollSource};
 use crate::{
     cursor::Cursor,
     scale::narrow,
@@ -17,7 +18,10 @@ use std::{
 };
 use wayland_client::{
     Connection, QueueHandle,
-    protocol::{wl_pointer::WlPointer, wl_surface::WlSurface},
+    protocol::{
+        wl_pointer::{AxisSource, WlPointer},
+        wl_surface::WlSurface,
+    },
 };
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::WpCursorShapeDeviceV1;
 
@@ -128,12 +132,16 @@ impl PointerHandler for State {
                 PointerEventKind::Axis {
                     horizontal,
                     vertical,
+                    source,
                     ..
-                } => WindowEvent::PointerScrolled {
-                    position,
-                    delta_x: narrow(-scrolled(&horizontal)),
-                    delta_y: narrow(-scrolled(&vertical)),
-                },
+                } => {
+                    window.scrolling(scroll_of(source, &horizontal, &vertical));
+                    WindowEvent::PointerScrolled {
+                        position,
+                        delta_x: narrow(-scrolled(&horizontal)),
+                        delta_y: narrow(-scrolled(&vertical)),
+                    }
+                }
             };
             window.window().dispatch_event(slint_event);
             // the compositor's cursor stays until a client sets one
@@ -203,6 +211,24 @@ fn scrolled(axis: &AxisScroll) -> f64 {
     }
 }
 
+/// What a scroll event is: its source, which a compositor older than version 5 of `wl_pointer`
+/// leaves out (then a notch is a wheel, anything else continuous), and whether it ends the
+/// gesture on either axis.
+fn scroll_of(source: Option<AxisSource>, horizontal: &AxisScroll, vertical: &AxisScroll) -> Scroll {
+    let notched = |axis: &AxisScroll| axis.value120 != 0 || axis.discrete != 0;
+    let source = match source {
+        Some(AxisSource::Wheel | AxisSource::WheelTilt) => ScrollSource::Wheel,
+        Some(AxisSource::Finger) => ScrollSource::Finger,
+        Some(AxisSource::Continuous) => ScrollSource::Continuous,
+        _ if notched(horizontal) || notched(vertical) => ScrollSource::Wheel,
+        _ => ScrollSource::Continuous,
+    };
+    Scroll {
+        source,
+        stopped: horizontal.stop || vertical.stop,
+    }
+}
+
 impl State {
     /// Shows the cursor `window` asks for, if the pointer is in it.
     pub(super) fn show_cursor(&self, window: &Weak<LayerWindow>) {
@@ -263,6 +289,71 @@ mod tests {
     fn the_forward_button_is_forward_whichever_code_the_mouse_sends() {
         assert_eq!(pointer_button(BTN_EXTRA), PointerEventButton::Forward);
         assert_eq!(pointer_button(BTN_FORWARD), PointerEventButton::Forward);
+    }
+
+    #[test]
+    fn a_scroll_has_the_source_the_compositor_names_and_ends_with_a_stop() {
+        let moving = AxisScroll {
+            absolute: 3.0,
+            ..AxisScroll::default()
+        };
+        let stopped = AxisScroll {
+            stop: true,
+            ..AxisScroll::default()
+        };
+        let none = AxisScroll::default();
+        for (named, source) in [
+            (AxisSource::Wheel, ScrollSource::Wheel),
+            (AxisSource::WheelTilt, ScrollSource::Wheel),
+            (AxisSource::Finger, ScrollSource::Finger),
+            (AxisSource::Continuous, ScrollSource::Continuous),
+        ] {
+            let scroll = scroll_of(Some(named), &none, &moving);
+            assert_eq!(
+                scroll,
+                Scroll {
+                    source,
+                    stopped: false
+                }
+            );
+        }
+        // the fingers lifting: no distance, a stop
+        assert_eq!(
+            scroll_of(Some(AxisSource::Finger), &none, &stopped),
+            Scroll {
+                source: ScrollSource::Finger,
+                stopped: true
+            }
+        );
+        assert!(scroll_of(Some(AxisSource::Finger), &stopped, &none).stopped);
+    }
+
+    #[test]
+    fn a_scroll_without_a_source_is_a_wheel_when_it_has_notches() {
+        let notch = AxisScroll {
+            value120: 120,
+            ..AxisScroll::default()
+        };
+        let discrete = AxisScroll {
+            discrete: 1,
+            ..AxisScroll::default()
+        };
+        let smooth = AxisScroll {
+            absolute: 2.0,
+            ..AxisScroll::default()
+        };
+        assert_eq!(
+            scroll_of(None, &AxisScroll::default(), &notch).source,
+            ScrollSource::Wheel
+        );
+        assert_eq!(
+            scroll_of(None, &discrete, &AxisScroll::default()).source,
+            ScrollSource::Wheel
+        );
+        assert_eq!(
+            scroll_of(None, &AxisScroll::default(), &smooth).source,
+            ScrollSource::Continuous
+        );
     }
 
     #[test]

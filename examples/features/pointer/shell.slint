@@ -1,0 +1,39 @@
+// `Pointer` says what the scroll event being handled is: its source (a wheel, fingers on a
+// touchpad, anything continuous) and whether it ends the gesture. Read it inside `scroll-event`.
+//
+// Run: `atria --config examples/features/pointer`. In the headless session, which keeps it off
+// your desktop (docs/testing.md): `headless -n demo spawn target/debug/atria --config
+// examples/features/pointer`, then `headless -n demo input move 50 50 scroll 1`: the text shows a
+// wheel notch (a virtual pointer is a wheel, so fingers need a real touchpad).
+// Test hooks: the `test-…` namespace and the accessible ids are what the tests find elements by
+// (docs/testing.md, "Test configs"); they cost nothing and can stay in a copy.
+
+import { LayerWindow, Pointer, PointerScrollSource } from "@atria/lib.slint";
+import { Palette } from "std-widgets.slint";
+
+export component PointerScroll inherits LayerWindow {
+    namespace: "test-pointer";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 100px;
+    background: Palette.background;
+
+    property <int> events;
+    property <string> last: "no scroll yet";
+
+    TouchArea {
+        scroll-event(e) => {
+            root.events += 1;
+            root.last = (Pointer.scroll-source == PointerScrollSource.wheel ? "wheel" : Pointer.scroll-source == PointerScrollSource.finger ? "finger" : "continuous")
+                + (Pointer.scroll-stopped ? ", stopped" : "");
+            accept
+        }
+
+        Text {
+            text: root.last + " (" + root.events + ")";
+            color: Palette.foreground;
+            accessible-role: text;
+            accessible-id: "scroll";
+        }
+    }
+}

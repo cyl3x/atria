@@ -658,6 +658,36 @@ impl Window {
         }
     }
 
+    /// Sets `Pointer` to what each scroll event is, before the window gets the event.
+    pub(crate) fn connect_pointer_scroll(&self, platform: &atria_wayland::Handle) {
+        let weak = self.instance.as_weak();
+        let hooked = platform.on_scroll(self.instance.window(), move |scroll| {
+            if let Some(instance) = weak.upgrade() {
+                set_global(
+                    &instance,
+                    "Pointer",
+                    "scroll-source",
+                    Value::EnumerationValue(
+                        "PointerScrollSource".to_owned(),
+                        scroll_source_name(scroll.source).to_owned(),
+                    ),
+                );
+                set_global(
+                    &instance,
+                    "Pointer",
+                    "scroll-stopped",
+                    Value::Bool(scroll.stopped),
+                );
+            }
+        });
+        if let Err(error) = hooked {
+            tracing::debug!(
+                error = &error as &dyn std::error::Error,
+                "no pointer to follow in this window"
+            );
+        }
+    }
+
     /// Keeps `BlurAreas.active` as the platform says the compositor can blur the window, and
     /// before each frame gives the platform what the window's `BlurArea`s (and its popups') and
     /// `InputRegion`s are. Nothing for what the window's definition has none of.
@@ -790,6 +820,15 @@ pub(crate) fn global_bool(instance: &ComponentInstance, global: &str, property: 
         instance.get_global_property(global, property),
         Ok(Value::Bool(true))
     )
+}
+
+/// The variant of the library's `PointerScrollSource` for `source`.
+const fn scroll_source_name(source: atria_wayland::ScrollSource) -> &'static str {
+    match source {
+        atria_wayland::ScrollSource::Wheel => "wheel",
+        atria_wayland::ScrollSource::Finger => "finger",
+        atria_wayland::ScrollSource::Continuous => "continuous",
+    }
 }
 
 /// Fills `Screen` with `output`.

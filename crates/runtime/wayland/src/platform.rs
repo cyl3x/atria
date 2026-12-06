@@ -1348,6 +1348,22 @@ impl Handle {
         Ok(())
     }
 
+    /// Calls `hook` with the source of each scroll event in `window` and its popups, and whether
+    /// it ends the gesture, just before Slint gets the event. A frame that only ends a gesture
+    /// still dispatches a scroll of no distance. Replaces an earlier hook. UI thread only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn on_scroll(
+        &self,
+        window: &slint::Window,
+        hook: impl Fn(crate::Scroll) + 'static,
+    ) -> Result<(), Error> {
+        self.ours(window)?.set_on_scroll(Rc::new(hook));
+        Ok(())
+    }
+
     /// Calls `hook` with the output `window`'s surface was last entered on (`wl_surface.enter`),
     /// when it enters one, when that output's data changes, and when a leave makes an earlier
     /// output the last entered. A surface that leaves its only output tells nothing: the hook's

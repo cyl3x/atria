@@ -361,12 +361,14 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`Margins`](Margins.md): A window's distance from the output edges it's anchored to.
 - [`ExclusiveZone`](ExclusiveZone.md): The space a window keeps other windows out of.
 - [`PointerInput`](PointerInput.md): Which parts of a window take pointer input: all of it (the default), none (clicks reach what's under it), or the window's `InputRegion` elements only.
+- [`PointerScrollSource`](PointerScrollSource.md): What a scroll gesture was made with, as the compositor says.
 - [`KeyboardFocus`](KeyboardFocus.md): Which keyboard input a window takes: `none` (the default), all of it while shown (`exclusive`, as a switcher needs), or when the user clicks it or the compositor focuses it (`on-click`).
 - [`Decorations`](Decorations.md): Who draws a `NormalWindow`'s title bar and border: the config (`client`, the default) or the compositor (`server`).
 - [`CloseResponse`](CloseResponse.md): What a `NormalWindow` does when the compositor asks it to close (the title bar's button, `swaymsg kill`, a key binding), as its `close-requested` callback answers: `hide` (the default) or `keep` it shown.
 - [`Shell`](Shell.md): Shows and hides the windows that start hidden (`LayerWindow.starts-hidden`), by their namespace.
 - [`Ipc`](Ipc.md): Answers an IPC call later.
 - [`Screen`](Screen.md): The output the window is on, set by the runtime: for a `per-output` window, its own output; for any other, the output its surface was last entered on (`wl_surface.enter`), which it keeps until it enters another or the window is hidden.
+- [`Pointer`](Pointer.md): The scroll event being dispatched, set by the runtime in each window just before a `scroll-event` handler runs: read it inside the handler.
 - [`Surface`](Surface.md): The lifecycle of the window owning this copy of the globals, set by the runtime: whether it is on screen, and whether it is asked to be, for enter and exit animations.
 - [`KeyNavigation`](KeyNavigation.md): The keyboard cursor of the window owning this copy of the globals, set by the runtime for a window with `LayerWindow.key-navigation`; the properties stay empty (and `visible` false) for any other window.
 - [`Appear`](Appear.md): Turns `appeared` true after the first frame that drew it, so a new element fades in without a `Timer`: `opacity: appear.appeared ? 1 : 0; animate opacity { duration: 200ms; }` next to `appear := Appear { }`.
