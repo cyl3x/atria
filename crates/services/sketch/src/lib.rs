@@ -13,6 +13,8 @@ mod raster;
 mod select;
 mod service;
 mod stepping;
+#[expect(dead_code, reason = "the text tool uses it")]
+mod text;
 mod tool;
 mod view;
 
