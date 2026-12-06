@@ -25,7 +25,7 @@ pub use protocol::{
     Window,
 };
 pub use stats::{
-    Anchors, Cache, CompiledSize, Config, Frames, Gpu, Heap, Margins, Mark, Memory, Part,
-    Placement, PointerAt, Process, Service, Stats, Task, ThreadCpu, Why, WhyWindow, WindowStats,
-    WorkItem,
+    Anchors, Cache, CompiledSize, Config, Frames, Gpu, Heap, Helper, HelperKind, Margins, Mark,
+    Memory, Part, Placement, PointerAt, Process, Service, Stats, Task, ThreadCpu, Why, WhyWindow,
+    WindowStats, WorkItem,
 };

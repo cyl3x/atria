@@ -1,0 +1,40 @@
+// A source command that runs every second and a followed script that prints ten lines a second, both
+// with some CPU work, so `atria msg stats` lists them under Helpers.
+//
+// Run: `atria --config crates/runtime/atria/tests/e2e/helper-stats`, then `atria msg stats` in another terminal.
+// Try: `atria msg stats --watch` shows the runs, lines and CPU per second of each.
+// Test hooks: the `test-…` namespace and the accessible ids `source` and `script`.
+
+import { LayerWindow } from "@atria/lib.slint";
+import { Source, SourceOutput, Sources } from "@atria/sources.slint";
+
+export global Printer {
+    out property <[string]> script: ["sh", "-c", "while true; do i=0; while [ $i -lt 2000 ]; do i=$((i+1)); done; printf '{\"line\": 1}\\n'; sleep 0.1; done"];
+    in property <int> line;
+}
+
+export component Display inherits LayerWindow {
+    namespace: "test-helper-stats";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 40px;
+    background: #202020;
+
+    property <Source> counted: { command: "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; echo done", interval: 1s };
+    property <SourceOutput> result: Sources.output(root.counted);
+
+    VerticalLayout {
+        Text {
+            text: root.result.text;
+            color: white;
+            accessible-role: text;
+            accessible-id: "source";
+        }
+        Text {
+            text: "\{Printer.line}";
+            color: white;
+            accessible-role: text;
+            accessible-id: "script";
+        }
+    }
+}

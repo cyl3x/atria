@@ -59,8 +59,8 @@ pub use metrics::{
     event_counter, service_metrics, spawn_blocking, spawn_blocking_as,
 };
 pub use process::{
-    Followed, MAX_LINE, MAX_OUTPUT, MAX_STDERR, Output, Process, ProcessError, STOP_PATIENCE,
-    spawn_child,
+    Counted, Followed, HelperKind, HelperMetrics, MAX_LINE, MAX_OUTPUT, MAX_STDERR, Output,
+    Process, ProcessError, Run, STOP_PATIENCE, helper_metrics, spawn_child,
 };
 pub use secret::Secret;
 pub use text::{

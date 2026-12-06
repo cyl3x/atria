@@ -7,7 +7,7 @@
 
 pub(crate) mod procfs;
 
-use atria_core::ServiceMetrics;
+use atria_core::{HelperKind, ServiceMetrics};
 use atria_ipc::{Cache, Config, Mark, Service, Stats, Task, WindowStats};
 
 use crate::heap;
@@ -28,6 +28,26 @@ pub(crate) fn label(window: &WindowStats) -> String {
         }
         _ => window.namespace.clone(),
     }
+}
+
+/// What the programs the config runs cost now: their CPU is read from `/proc`, so this runs on
+/// the blocking pool.
+pub(crate) fn helpers() -> Vec<atria_ipc::Helper> {
+    atria_core::helper_metrics()
+        .into_iter()
+        .map(|helper| atria_ipc::Helper {
+            name: helper.name,
+            kind: match helper.kind {
+                HelperKind::Source => atria_ipc::HelperKind::Source,
+                HelperKind::Script => atria_ipc::HelperKind::Script,
+                HelperKind::Exec => atria_ipc::HelperKind::Exec,
+            },
+            runs: helper.runs,
+            running: helper.running,
+            lines: helper.lines,
+            cpu_us: helper.cpu_us,
+        })
+        .collect()
 }
 
 /// The service counters as tasks, each with the running globals it fills: `service_of` names the
@@ -83,6 +103,7 @@ pub(crate) fn assemble(
         windows,
         tasks: tasks(metrics, &services, service_of),
         services,
+        helpers: Vec::new(),
         caches,
     }
 }

@@ -27,7 +27,7 @@ use std::fmt;
 use std::time::Duration;
 
 use atria_core::actor::{ActionType, Actor, Ctx, DemandOf, Handlers, ProcessEvent, Work};
-use atria_core::{Output, Process, ProcessError, Recover, Recovery};
+use atria_core::{Counted, HelperKind, Output, Process, ProcessError, Recover, Recovery};
 use serde_json::{Map, Value as Json, json};
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::ChildStdin;
@@ -175,6 +175,8 @@ pub(crate) struct Program {
     runs: Runs,
     /// A line was skipped in this run, and logged.
     warned: bool,
+    /// Lists the program in `msg stats` while it runs.
+    helper: Counted,
 }
 
 /// Where an interval program's runs are.
@@ -199,7 +201,7 @@ impl Program {
             .map_or(("", &[][..]), |(program, arguments)| {
                 (program.as_str(), arguments)
             });
-        Process::program(program, arguments)
+        Process::program(program, arguments).counted(&self.helper)
     }
 
     fn follows(&self) -> bool {
@@ -434,6 +436,7 @@ impl Actor for Program {
             calls: String::new(),
             runs: Runs::Never,
             warned: false,
+            helper: Counted::shared(HelperKind::Script, &spec.global, spec.global),
         }))
     }
 

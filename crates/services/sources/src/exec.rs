@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
 use atria_core::definition::{Action, Project, View};
+use atria_core::{Counted, HelperKind};
 use atria_dbus::Launcher;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::task::JoinSet;
@@ -122,6 +123,8 @@ pub struct Exec {
     rows: HashMap<String, Row>,
     /// Numbers the runs.
     runs: u64,
+    /// Lists the commands of `run` in `msg stats`, once one ran.
+    helper: Option<Counted>,
 }
 
 impl Service for Exec {
@@ -150,6 +153,7 @@ impl Service for Exec {
             launcher: config.launcher.clone(),
             rows: HashMap::new(),
             runs: 0,
+            helper: None,
         }))
     }
 
@@ -191,9 +195,13 @@ impl Exec {
         );
         answer_to(ctx, &id, result);
         let pending = ctx.attempt();
+        let helper = self
+            .helper
+            .get_or_insert_with(|| Counted::shared(HelperKind::Exec, &(), "Exec.run"))
+            .clone();
         ctx.spawn(
             async move {
-                let (result, failure) = run_command(command).await;
+                let (result, failure) = run_command(command, helper).await;
                 Ended {
                     id,
                     run,
@@ -329,13 +337,17 @@ fn sh(command: &str) -> tokio::process::Command {
 
 /// Runs `command` until it ends and returns what it did. What a child it left running writes
 /// later is dropped.
-async fn run_command(command: String) -> (ExecResult, Option<Failure<ExecFailureReason>>) {
-    run_command_with(sh(&command)).await
+async fn run_command(
+    command: String,
+    helper: Counted,
+) -> (ExecResult, Option<Failure<ExecFailureReason>>) {
+    run_command_with(sh(&command), Some(&helper)).await
 }
 
 /// Runs `shell` (with piped output) until it ends.
 async fn run_command_with(
     shell: tokio::process::Command,
+    helper: Option<&Counted>,
 ) -> (ExecResult, Option<Failure<ExecFailureReason>>) {
     let command = format!("{:?}", shell.as_std());
     let mut child = match atria_core::spawn_child(shell).await {
@@ -357,6 +369,7 @@ async fn run_command_with(
             );
         }
     };
+    let run = helper.map(|helper| helper.start(child.id()));
     let (stdout, stderr) = (Arc::default(), Arc::default());
     // aborted with this call, and when the grace ends
     let mut readers = JoinSet::new();
@@ -367,7 +380,10 @@ async fn run_command_with(
         readers.spawn(drain(pipe, Arc::clone(&stderr)));
     }
     // waited for, so it doesn't linger as a zombie
-    let status = child.wait().await;
+    let status = match &run {
+        Some(run) => run.reap(&mut child).await,
+        None => child.wait().await,
+    };
     // a child the command left running holds the pipes open: take what came
     let _closed = timeout(PIPE_GRACE, async {
         while readers.join_next().await.is_some() {}
@@ -376,6 +392,11 @@ async fn run_command_with(
     readers.abort_all();
     let text = |tail: &Mutex<Tail>| tail.lock().unwrap_or_else(PoisonError::into_inner).text();
     let (stdout, stderr): (String, String) = (text(&stdout), text(&stderr));
+    if let Some(run) = &run
+        && !stdout.is_empty()
+    {
+        run.lines(1);
+    }
     match status {
         Ok(status) => (
             ExecResult {
@@ -464,6 +485,7 @@ mod tests {
             launcher: Launcher::without_scopes(),
             rows: HashMap::new(),
             runs: 0,
+            helper: None,
         };
         assert_eq!(
             exec.work(&Needs::default()).described(),
@@ -597,6 +619,7 @@ mod tests {
             launcher: Launcher::without_scopes(),
             rows: HashMap::new(),
             runs: 0,
+            helper: None,
         };
         (exec, Ctx::detached())
     }
@@ -678,7 +701,7 @@ mod tests {
     #[tokio::test]
     async fn a_missing_sh_is_exit_127_with_the_os_error() {
         let (result, failure) =
-            run_command_with(tokio::process::Command::new("/nonexistent/sh")).await;
+            run_command_with(tokio::process::Command::new("/nonexistent/sh"), None).await;
         assert_eq!(result.exit_code, 127);
         assert!(result.stderr.contains("No such file"));
         assert_eq!(

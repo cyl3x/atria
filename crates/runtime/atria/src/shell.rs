@@ -1037,18 +1037,18 @@ async fn stats_response(runtime: Weak<RefCell<Runtime>>) -> ipc::Response {
     let Some(runtime) = runtime.upgrade() else {
         return ipc::Refusal::new(ipc::ErrorCode::Stopping, "the shell is stopping").into();
     };
-    let (process, mut stats) = {
+    let (job, mut stats) = {
         let runtime = runtime.borrow();
         let started = runtime.started;
         (
             atria_core::spawn_blocking_as(&runtime.tasks, "stats", move || {
-                stats::procfs::process(started)
+                (stats::procfs::process(started), stats::helpers())
             }),
             runtime.stats(),
         )
     };
     drop(runtime);
-    stats.process = process.await.unwrap_or_default();
+    (stats.process, stats.helpers) = job.await.unwrap_or_default();
     ipc::Response::stats(stats)
 }
 

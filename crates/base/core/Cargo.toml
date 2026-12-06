@@ -15,7 +15,8 @@ atria-macros.workspace = true
 futures-core.workspace = true
 nucleo-matcher.workspace = true
 inotify.workspace = true
-rustix = { workspace = true, features = ["fs", "mm", "process", "time"] }
+nix = { workspace = true, features = ["resource", "time"] }
+rustix = { workspace = true, features = ["fs", "mm", "param", "process", "time"] }
 serde.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true

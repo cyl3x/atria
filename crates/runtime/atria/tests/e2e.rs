@@ -4199,6 +4199,9 @@ mod frames;
 #[path = "e2e/greeter.rs"]
 mod greeter;
 
+#[path = "e2e/helper_stats.rs"]
+mod helper_stats;
+
 #[path = "e2e/hold.rs"]
 mod hold;
 

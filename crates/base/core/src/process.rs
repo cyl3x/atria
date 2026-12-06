@@ -37,6 +37,10 @@ use zeroize::Zeroizing;
 
 use crate::{Recover, Recovery, spawn_blocking};
 
+mod counted;
+
+pub use counted::{Counted, HelperKind, HelperMetrics, Run, helper_metrics};
+
 /// The most stdout a [`run`](Process::run) accepts before it kills the process.
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 
@@ -82,6 +86,7 @@ pub struct Process {
     label: String,
     shell: bool,
     stdin: StdinChoice,
+    counted: Option<Counted>,
 }
 
 /// What a process gets on stdin.
@@ -104,6 +109,7 @@ impl Process {
             label: command.to_owned(),
             shell: true,
             stdin: StdinChoice::Closed,
+            counted: None,
         }
     }
 
@@ -125,6 +131,7 @@ impl Process {
             label: program.to_string_lossy().into_owned(),
             shell: false,
             stdin: StdinChoice::Closed,
+            counted: None,
         }
     }
 
@@ -154,6 +161,13 @@ impl Process {
         self
     }
 
+    /// Counts the runs, lines and CPU time of this process into `row`, which `msg stats` lists.
+    #[must_use]
+    pub fn counted(mut self, row: &Counted) -> Self {
+        self.counted = Some(row.clone());
+        self
+    }
+
     async fn start(&mut self) -> Result<Started, ProcessError> {
         let mut command = Command::new(&self.program);
         command
@@ -171,7 +185,8 @@ impl Process {
                 command: self.label.clone(),
                 source,
             })?;
-        Ok(Started { child })
+        let run = self.counted.as_ref().map(|row| row.start(child.id()));
+        Ok(Started { child, run })
     }
 
     fn stopped(&self, status: ExitStatus, stderr: &[u8]) -> ProcessError {
@@ -240,7 +255,7 @@ impl Process {
             };
             let err = async { read_tail(stderr).await.map_err(read_error) };
             let ((), out, err) = tokio::try_join!(write, out, err)?;
-            let status = started.child.wait().await.map_err(read_error)?;
+            let status = started.reap().await.map_err(read_error)?;
             Ok::<_, ProcessError>(Output {
                 stdout: String::from_utf8_lossy(&out).into_owned(),
                 stderr: String::from_utf8_lossy(&err).into_owned(),
@@ -256,6 +271,9 @@ impl Process {
                 });
             }
         };
+        if !output.stdout.is_empty() {
+            started.count_lines(1);
+        }
         match output.status.code() {
             Some(NOT_EXECUTABLE | NOT_FOUND) if self.shell => Err(ProcessError::NotRunnable {
                 command: self.label,
@@ -378,6 +396,7 @@ fn spawn_unbusy(command: &mut Command) -> io::Result<Child> {
 /// A started process that is killed with its group when dropped, unless it was waited for.
 struct Started {
     child: Child,
+    run: Option<Run>,
 }
 
 impl Started {
@@ -404,20 +423,43 @@ impl Started {
         let Some(pid) = self.pid() else {
             return;
         };
-        let Ok(pidfd) = pidfd_open(pid, PidfdFlags::empty()) else {
-            return std::future::pending().await;
-        };
-        #[expect(
-            deprecated,
-            reason = "its replacement is unsafe, which this crate denies; the condition it states \
-                      holds: the OwnedFd stays open and the same until the AsyncFd drops it"
-        )]
-        let Ok(pidfd) = AsyncFd::with_interest(pidfd, Interest::READABLE) else {
-            return std::future::pending().await;
-        };
-        // readable once the process exits; an error says nothing more about it
-        let _exited = pidfd.readable().await;
+        if !pid_exited(pid).await {
+            std::future::pending::<()>().await;
+        }
     }
+
+    /// Waits for the leader and reaps it, counting its CPU time for a counted process.
+    async fn reap(&mut self) -> io::Result<ExitStatus> {
+        match &self.run {
+            Some(run) => run.reap(&mut self.child).await,
+            None => self.child.wait().await,
+        }
+    }
+
+    fn count_lines(&self, count: u64) {
+        if let Some(run) = &self.run {
+            run.lines(count);
+        }
+    }
+}
+
+/// Resolves to `true` once the process `pid` has exited, without reaping it; `false` at once when
+/// the kernel offers no pidfd.
+async fn pid_exited(pid: Pid) -> bool {
+    let Ok(pidfd) = pidfd_open(pid, PidfdFlags::empty()) else {
+        return false;
+    };
+    #[expect(
+        deprecated,
+        reason = "its replacement is unsafe, which this crate denies; the condition it states \
+                  holds: the OwnedFd stays open and the same until the AsyncFd drops it"
+    )]
+    let Ok(pidfd) = AsyncFd::with_interest(pidfd, Interest::READABLE) else {
+        return false;
+    };
+    // readable once the process exits; an error says nothing more about it
+    let _exited = pidfd.readable().await;
+    true
 }
 
 impl Drop for Started {
@@ -459,6 +501,7 @@ impl fmt::Debug for Started {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Started")
             .field("pid", &self.child.id())
+            .field("run", &self.run)
             .finish()
     }
 }
@@ -535,7 +578,7 @@ impl Followed {
         let _in_time = timeout(STOP_PATIENCE, started.exited()).await;
         started.kill_group();
         // the exit status of a process stopped for this is of no interest
-        let _stopped = started.child.wait().await;
+        let _stopped = started.reap().await;
     }
 
     fn read_error(&self, source: io::Error) -> ProcessError {
@@ -550,10 +593,12 @@ impl Followed {
         if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
             let mut line: Vec<u8> = self.pending.drain(..=end).collect();
             line.pop();
+            self.started.count_lines(1);
             return Some(String::from_utf8_lossy(&line).into_owned());
         }
         if !self.stdout_open && !self.pending.is_empty() {
             let line = std::mem::take(&mut self.pending);
+            self.started.count_lines(1);
             return Some(String::from_utf8_lossy(&line).into_owned());
         }
         None
@@ -561,7 +606,7 @@ impl Followed {
 
     /// Reaps the process once stdout is closed and says how it ended.
     async fn ended(&mut self) -> ProcessError {
-        let status = self.started.child.wait().await;
+        let status = self.started.reap().await;
         if let Some(stderr) = &mut self.stderr {
             // a grandchild may hold stderr open: wait for what is already written, not for it
             let rest = timeout(STDERR_GRACE, async {
@@ -840,6 +885,87 @@ mod tests {
             .unwrap();
         closing.await.unwrap();
         assert_eq!(output.stdout, "ok\n");
+    }
+
+    fn counted_row(name: &str) -> (Counted, impl Fn() -> HelperMetrics + use<>) {
+        let row = Counted::shared(HelperKind::Script, &name.to_owned(), name);
+        let name = name.to_owned();
+        let read = move || {
+            helper_metrics()
+                .into_iter()
+                .find(|row| row.name == name)
+                .unwrap()
+        };
+        (row, read)
+    }
+
+    #[tokio::test]
+    async fn a_counted_run_counts_its_run_its_output_and_its_cpu_time() {
+        let (row, read) = counted_row("count-run");
+        let output = Process::shell("i=0; while [ $i -lt 40000 ]; do i=$((i+1)); done; echo done")
+            .counted(&row)
+            .run(SECOND * 30)
+            .await
+            .unwrap();
+        assert_eq!(output.stdout, "done\n");
+        let counted = read();
+        assert_eq!((counted.runs, counted.running, counted.lines), (1, 0, 1));
+        assert!(
+            counted.cpu_us >= 30_000,
+            "a busy loop is CPU time: {counted:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_counted_run_counts_what_its_shell_waited_for() {
+        let (row, read) = counted_row("count-pipeline");
+        let busy = "i=0; while [ $i -lt 40000 ]; do i=$((i+1)); done";
+        Process::shell(&format!("({busy}) | ({busy}) | cat"))
+            .counted(&row)
+            .run(SECOND * 30)
+            .await
+            .unwrap();
+        assert!(read().cpu_us >= 60_000, "both stages count: {:?}", read());
+    }
+
+    #[tokio::test]
+    async fn a_counted_follow_counts_lines_and_the_cpu_of_what_runs() {
+        let (row, read) = counted_row("count-follow");
+        let mut followed =
+            Process::shell("for i in 1 2 3 4 5; do echo $i; done; (while :; do :; done); true")
+                .counted(&row)
+                .follow()
+                .await
+                .unwrap();
+        for _ in 0..5 {
+            line(&mut followed).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let counted = read();
+        assert_eq!((counted.runs, counted.running, counted.lines), (1, 1, 5));
+        assert!(
+            counted.cpu_us > 0,
+            "a busy child is read while it runs: {counted:?}"
+        );
+        followed.stop().await;
+        let counted = read();
+        assert_eq!(counted.running, 0, "{counted:?}");
+    }
+
+    #[tokio::test]
+    async fn an_uncounted_process_counts_nothing() {
+        let (_row, read) = counted_row("count-none");
+        Process::shell("echo a; echo b")
+            .run(SECOND * 10)
+            .await
+            .unwrap();
+        let mut followed = Process::shell("echo a").follow().await.unwrap();
+        line(&mut followed).await.unwrap();
+        let counted = read();
+        assert_eq!(
+            (counted.runs, counted.running, counted.lines, counted.cpu_us),
+            (0, 0, 0, 0)
+        );
     }
 
     #[tokio::test]
