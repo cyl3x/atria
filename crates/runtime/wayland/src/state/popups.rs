@@ -326,6 +326,7 @@ impl State {
             size: placement.size(),
             scale,
             configured: false,
+            mapped: false,
             frame_pending: false,
             entered: Vec::new(),
             followed: None,

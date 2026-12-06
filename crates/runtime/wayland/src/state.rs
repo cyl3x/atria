@@ -124,6 +124,8 @@ struct Surface {
     size: (u32, u32),
     scale: f64,
     configured: bool,
+    /// Whether the compositor put the surface on an output: only then does it count the surface's idle inhibitor.
+    mapped: bool,
     frame_pending: bool,
     /// The outputs the compositor says the surface is on (`wl_surface.enter`), the last entered
     /// last.
@@ -189,6 +191,29 @@ impl Surface {
             Role::Layer(role) => Some(&mut role.inhibitor),
             Role::Toplevel(role) => Some(&mut role.inhibitor),
             Role::Popup(_) | Role::Lock(_) => None,
+        }
+    }
+
+    /// Holds the inhibitor while `wanted`; waits for the first frame, which a compositor needs
+    /// to count the surface.
+    fn sync_inhibitor(
+        &mut self,
+        wanted: bool,
+        manager: Option<&ZwpIdleInhibitManagerV1>,
+        qh: &QueueHandle<State>,
+    ) {
+        if !self.mapped {
+            return;
+        }
+        let wl_surface = self.wl_surface().clone();
+        let Some(slot) = self.inhibitor_mut() else {
+            return;
+        };
+        match (wanted, slot.take()) {
+            (true, None) => *slot = inhibitor(manager, &wl_surface, qh),
+            (true, kept @ Some(_)) => *slot = kept,
+            (false, Some(inhibitor)) => inhibitor.destroy(),
+            (false, None) => {}
         }
     }
 
@@ -823,18 +848,7 @@ impl State {
         let Some(surface) = self.surfaces.iter_mut().find(|surface| surface.shows(weak)) else {
             return;
         };
-        let wl_surface = surface.wl_surface().clone();
-        let Some(slot) = surface.inhibitor_mut() else {
-            return;
-        };
-        match (window.idle_inhibit(), slot.take()) {
-            (true, None) => {
-                *slot = inhibitor(self.idle_inhibit.as_ref(), &wl_surface, &self.qh);
-            }
-            (true, kept @ Some(_)) => *slot = kept,
-            (false, Some(inhibitor)) => inhibitor.destroy(),
-            (false, None) => {}
-        }
+        surface.sync_inhibitor(window.idle_inhibit(), self.idle_inhibit.as_ref(), &self.qh);
     }
 
     /// Lets `rects` of the surface take pointer input, or all of it for `None`; the caller
