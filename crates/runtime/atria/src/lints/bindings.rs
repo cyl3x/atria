@@ -1,14 +1,14 @@
 //! The bindings and lists rules.
 
 use super::view::{Config, Literal};
-use super::{Group, Rule, Sink};
+use super::{Group, Renderers, Rule, Sink};
 use crate::services::lists::compile_pattern;
 
 pub(crate) const BOUND_ASSIGNED: Rule = Rule {
     name: "bound-assigned",
     group: Group::Bindings,
     summary: "An assignment, the config's or a component's to its own property, removes the binding of a property that depends on others.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: bound_assigned,
 };
 
@@ -72,7 +72,7 @@ pub(crate) const LIST_FIELD_UNKNOWN: Rule = Rule {
     name: "list-field-unknown",
     group: Group::Bindings,
     summary: "A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: list_field_unknown,
 };
 
@@ -123,7 +123,7 @@ pub(crate) const LIST_PATTERN_INVALID: Rule = Rule {
     name: "list-pattern-invalid",
     group: Group::Bindings,
     summary: "A literal pattern of a `Lists.matches` condition that is not a regular expression matches nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: list_pattern_invalid,
 };
 

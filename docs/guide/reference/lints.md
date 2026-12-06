@@ -22,6 +22,8 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`rate-overridden`](../lints.md#rate-overridden) | Cost | A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval. |
 | [`transform-not-drawn`](../lints.md#transform-not-drawn) | Cost | `transform-rotation` or `transform-scale` is bound, and the software renderer, the default, does not draw it. |
 | [`backdrop-blur-not-drawn`](../lints.md#backdrop-blur-not-drawn) | Cost | `backdrop-blur` is bound, and the software renderer, the default, does not draw it. |
+| [`call-per-frame`](../lints.md#call-per-frame) | Cost | A binding that reads `animation-tick()` calls a `pure function` with arguments that don't change, which runs on every frame for nothing. |
+| [`text-transform-uncached`](../lints.md#text-transform-uncached) | Cost | A `Text` under an animated `transform-rotation` or `transform-scale` is drawn again on every frame, as no `cache-rendering-hint: true` layer holds it. |
 | [`bound-assigned`](../lints.md#bound-assigned) | Bindings and lists | An assignment, the config's or a component's to its own property, removes the binding of a property that depends on others. |
 | [`list-field-unknown`](../lints.md#list-field-unknown) | Bindings and lists | A literal field name of a `Lists` condition or `field` argument that the row type does not have matches nothing. |
 | [`list-pattern-invalid`](../lints.md#list-pattern-invalid) | Bindings and lists | A literal pattern of a `Lists.matches` condition that is not a regular expression matches nothing. |

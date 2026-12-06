@@ -1,0 +1,40 @@
+// The lint `call-per-frame`: a binding that reads `animation-tick()` runs whole on every frame, so
+// a call of a `pure function` in it whose arguments don't change runs every frame for nothing.
+// A call with an argument that reads the tick, directly or through a property, a call outside a
+// tick binding and a function that isn't declared `pure` are quiet.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+export component Rain inherits LayerWindow {
+    pure function sway(seed: float) -> length { return Math.sin(seed * 1deg) * 4px; }
+    pure function drift(time: duration) -> length { return time / 1ms * 1px; }
+    function inferred(seed: float) -> length { return seed * 1px; }
+    pure callback shift(float) -> length;
+    shift(seed) => { return seed * 2px; }
+
+    property <length> rest: root.sway(3);
+    property <duration> now: animation-tick();
+
+    Rectangle {
+        y: root.sway(3) + animation-tick() / 1ms * 1px;
+        x: root.shift(2) + root.drift(animation-tick());
+    }
+    Rectangle {
+        y: root.drift(animation-tick());
+    }
+    Rectangle {
+        y: root.drift(root.now);
+    }
+    Rectangle {
+        y: root.rest + root.inferred(1) + animation-tick() / 1ms * 1px;
+    }
+    Rectangle {
+        // atria: allow(call-per-frame)
+        y: root.sway(1) + animation-tick() / 1ms * 1px;
+    }
+    Rectangle {
+        property <float> phase: animation-tick() / 1ms;
+        y: root.sway(self.phase);
+        x: root.sway(2) + self.phase * 1px;
+    }
+}

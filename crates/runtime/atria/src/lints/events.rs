@@ -3,14 +3,14 @@
 use std::iter::once;
 
 use super::view::{Callback, Config};
-use super::{Group, Rule, Sink};
+use super::{Group, Renderers, Rule, Sink};
 use crate::services::nearest;
 
 pub(crate) const EVENT_UNKNOWN: Rule = Rule {
     name: "event-unknown",
     group: Group::Events,
     summary: "A callback is spelled almost like an event of a global but is none of its events, so no service calls it.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: event_unknown,
 };
 
@@ -22,7 +22,7 @@ pub(crate) const EVENT_SIGNATURE: Rule = Rule {
     name: "event-signature",
     group: Group::Events,
     summary: "An event is declared with other argument types than the service passes.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: event_signature,
 };
 

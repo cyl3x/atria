@@ -1,13 +1,13 @@
 //! The input rules.
 
 use super::view::{Base, Config, Literal};
-use super::{Group, Rule, Sink};
+use super::{Group, Renderers, Rule, Sink};
 
 pub(crate) const FOCUS_SCOPE_OVER_AREAS: Rule = Rule {
     name: "focus-scope-over-areas",
     group: Group::Input,
     summary: "A `FocusScope` that fills its parent lies over the areas before it and takes their first press.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: focus_scope_over_areas,
 };
 

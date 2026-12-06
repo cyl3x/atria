@@ -37,7 +37,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Demand](#demand): `activity-missing`, `activity-outside-logic`, `query-in-handler`, `action-argument-refused`
 - [Events](#events): `event-unknown`, `event-signature`
 - [Windows](#windows): `shown-while-starts-shown`, `shown-while-reads-watched`, `reveal-edge-without-edge`, `lock-transparent`
-- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
+- [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`, `call-per-frame`, `text-transform-uncached`
 - [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`, `list-pattern-invalid`, `allow-unused`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
 - [Input](#input): `focus-scope-over-areas`
@@ -395,6 +395,40 @@ warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software r
 ```
 
 Fix: a translucent `background` alone, or `--renderer gpu` ([frames and animations](performance/frames.md#the-renderer)) with the lint allowed where the blur is meant.
+
+### `call-per-frame`
+
+A binding that reads `animation-tick()`, directly or through a property that does, runs whole on every frame. A call of a `pure function` (or a `pure callback` the config implements) in it whose arguments don't read the tick, directly or through such a property, gives the same result every frame. Only calls are reported, not arithmetic or property reads.
+
+```text
+warning[call-per-frame]: `sway(…)` runs every frame with arguments that don't change
+  --> shell.slint:19:17
+   |
+19 |         y: root.sway(3) + animation-tick() / 1ms * 1px;
+   |                 ^^^^
+   |
+   = help: move it into a property of its own, which runs once
+```
+
+Fix: move the call into a property of its own, which runs once, and read the property.
+
+### `text-transform-uncached`
+
+With the GPU renderer, a `Text` under an animated `transform-rotation` or `transform-scale` (an `animate`, or a binding that reads `animation-tick()`) is drawn again on every frame, unless a `cache-rendering-hint: true` layer on the element that turns, or between it and the text, holds it. `atria check` assumes the software renderer, which doesn't draw the transform ([`transform-not-drawn`](#transform-not-drawn)): the lint runs with `--renderer gpu` or `ATRIA_RENDERER=gpu` only.
+
+```text
+warning[text-transform-uncached]: this text is drawn again on every frame of its rotation
+  --> shell.slint:16:9
+   |
+16 |         animate transform-rotation { duration: 1s; }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+17 |         Text { text: "rotates"; }
+   |         ---- drawn again
+   |
+   = help: set `cache-rendering-hint: true` on it or on the element that turns, and compare its edges
+```
+
+Fix: set `cache-rendering-hint: true` on the element that turns, and compare the text's edges: a cached layer sits on a whole pixel and a rotated one is sampled ([frames and animations](performance/frames.md#rotated-or-scaled-text)).
 
 ## Bindings and lists
 

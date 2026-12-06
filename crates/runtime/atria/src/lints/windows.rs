@@ -1,13 +1,13 @@
 //! The window rules.
 
 use super::view::{Config, Literal, Showing, WindowKind};
-use super::{Group, Rule, Sink};
+use super::{Group, Renderers, Rule, Sink};
 
 pub(crate) const SHOWN_WHILE_STARTS_SHOWN: Rule = Rule {
     name: "shown-while-starts-shown",
     group: Group::Windows,
     summary: "`shown-while` on a window that starts shown does nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: shown_while_starts_shown,
 };
 
@@ -36,7 +36,7 @@ pub(crate) const SHOWN_WHILE_READS_WATCHED: Rule = Rule {
     name: "shown-while-reads-watched",
     group: Group::Windows,
     summary: "`shown-while` built on a watched or rate-driven property cannot change while the window is hidden.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: shown_while_reads_watched,
 };
 
@@ -82,7 +82,7 @@ pub(crate) const REVEAL_EDGE_WITHOUT_EDGE: Rule = Rule {
     name: "reveal-edge-without-edge",
     group: Group::Windows,
     summary: "`reveal-edge` on a window anchored to no single edge does nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: reveal_edge_without_edge,
 };
 
@@ -126,7 +126,7 @@ pub(crate) const LOCK_TRANSPARENT: Rule = Rule {
     name: "lock-transparent",
     group: Group::Windows,
     summary: "A lock window's `background` is not opaque, so the lock shows no desktop.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: lock_transparent,
 };
 
