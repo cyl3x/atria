@@ -42,7 +42,7 @@ impl CompositorHandler for State {
     ) {
     }
 
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, wl_surface: &WlSurface, _: u32) {
+    fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, wl_surface: &WlSurface, _: u32) {
         self.clock.frame_callback();
         let Some(surface) = self
             .surfaces
@@ -52,6 +52,12 @@ impl CompositorHandler for State {
             return;
         };
         surface.frame_pending = false;
+        if !surface.mapped {
+            surface.mapped = true;
+            if let Some(window) = surface.window.upgrade() {
+                surface.sync_inhibitor(window.idle_inhibit(), self.idle_inhibit.as_ref(), qh);
+            }
+        }
         // without wp_presentation, the callback of a followed frame says it was shown
         if let Some(frame) = surface.followed.take() {
             self.frame_presented(wl_surface, frame);

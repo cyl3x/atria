@@ -1,4 +1,4 @@
-use super::{PopupsToClose, Role, State, Surface, inhibitor};
+use super::{PopupsToClose, Role, State, Surface};
 use crate::{
     toplevel::{self, Hints, ToplevelConfig},
     window::LayerWindow,
@@ -119,18 +119,9 @@ impl State {
             &self.qh,
         );
         xdg_window.set_app_id(toplevel::bounded(&config.app_id));
-        let inhibitor = if window.idle_inhibit() {
-            inhibitor(
-                self.idle_inhibit.as_ref(),
-                xdg_window.wl_surface(),
-                &self.qh,
-            )
-        } else {
-            None
-        };
         let mut role = ToplevelRole {
             window: xdg_window,
-            inhibitor,
+            inhibitor: None,
             config,
             title: SharedString::new(),
             hints: Hints::default(),
@@ -151,6 +142,7 @@ impl State {
             size,
             scale,
             configured: false,
+            mapped: false,
             frame_pending: false,
             entered: Vec::new(),
             followed: None,
