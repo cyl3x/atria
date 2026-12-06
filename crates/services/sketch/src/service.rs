@@ -239,7 +239,7 @@ impl Sketch {
             PointerScrollSource::Continuous => Source::Continuous,
         };
         let adjusted = self.model.scroll(
-            event.delta,
+            event.delta.0,
             source,
             event.stopped,
             modifiers_of(event.modifiers),
@@ -834,7 +834,7 @@ mod tests {
                 running.mailbox.act(Cancel);
                 let _nothing: NothingToCancel = running.event().await;
                 running.mailbox.act(ScrollEvent {
-                    delta: -60.0,
+                    delta: Length(-60.0),
                     source: PointerScrollSource::Wheel,
                     stopped: false,
                     modifiers: KeyboardModifiers::default(),
