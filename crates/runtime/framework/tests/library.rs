@@ -545,6 +545,28 @@ mod library {
     }
 
     #[test]
+    fn the_close_delay_counts_from_the_panel_s_leave() {
+        let instance = hover_group(0.0);
+        call(&instance, "enter", "wifi");
+        instance
+            .set_property("held", Value::Bool(true))
+            .expect("held");
+        call(&instance, "leave", "wifi");
+        pass(Duration::from_millis(200));
+        instance
+            .set_property("held", Value::Bool(false))
+            .expect("held");
+        pass(Duration::ZERO);
+        // 50 ms past the close delay of the trigger's leave, 150 ms after the panel's
+        pass(Duration::from_millis(150));
+        assert_eq!(active(&instance), "wifi");
+        pass(Duration::from_millis(100));
+        assert_eq!(active(&instance), "wifi");
+        pass(Duration::from_millis(100));
+        assert_eq!(active(&instance), "");
+    }
+
+    #[test]
     fn entering_again_cancels_the_close() {
         let instance = hover_group(0.0);
         call(&instance, "enter", "wifi");
