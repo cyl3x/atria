@@ -48,6 +48,6 @@ export component WifiPanel inherits LayerWindow {
 }
 ```
 
-The first time the panel opens there is nothing to remember and it grows once, then never again. While the data is ready, `last-height` follows the list, so the next opening reserves what the list had at the end, not its maximum. The one `changed` callback writes a property nothing else watches, which is what [`changed` chains](../performance.md#changed-chains) allow.
+The first time the panel opens there is nothing to remember and it grows once, then never again. While the data is ready, `last-height` follows the list, so the next opening reserves what the list had at the end, not its maximum. The one `changed` callback writes a property nothing else watches, which is what [`changed` chains](../performance/services.md#changed-chains) allow.
 
-Reference: [`Network`](../reference/library/Network.md), [`LayerWindow`](../reference/library/LayerWindow.md); see also [performance](../performance.md).
+Reference: [`Network`](../reference/library/Network.md), [`LayerWindow`](../reference/library/LayerWindow.md); see also [lists and memory](../performance/lists-and-memory.md).

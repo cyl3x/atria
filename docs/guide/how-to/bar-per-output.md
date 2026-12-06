@@ -45,6 +45,6 @@ export component Panel inherits LayerWindow {
 - **Reserved space.** `ExclusiveZone.auto` keeps other windows out of the bar's own depth along its edge.
 - **Showing on one output.** `Shell.toggle-on(namespace, output)`, `Shell.show-on` and `Shell.hide-on` act on one instance; `Shell.toggle(namespace)` and the others without `-on` act on all of them. A window acts on itself with `Surface.show()`, `Surface.hide()` and `Surface.toggle()`.
 - **Per-window state.** Each instance has its own copy of the config's globals. What the bars share lives in [`State`](shared-state.md).
-- **A window per output costs memory** ([performance](../performance.md#windows)).
+- **A window per output costs memory** ([lists and memory](../performance/lists-and-memory.md#windows)).
 
 Reference: [`LayerWindow`](../reference/library/LayerWindow.md), [`Screen`](../reference/library/Screen.md), [`Shell`](../reference/library/Shell.md); see also [windows](../concepts.md#windows) and [windows in detail](../window-behaviour.md).

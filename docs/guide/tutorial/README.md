@@ -245,4 +245,4 @@ Continue the bar with:
 - [An OSD](../how-to/osd.md): the volume for a moment after it changed.
 - [Let the user set values and colours in `settings.toml`](../how-to/theme.md): the settings of step 4, with the conversion of every type.
 
-Then read the [concepts](../concepts.md) behind what you wrote, and browse the [library reference](../reference/library/README.md) for what else a bar can show. Measure what you built with `atria check --stats` ([performance](../performance.md)).
+Then read the [concepts](../concepts.md) behind what you wrote, and browse the [library reference](../reference/library/README.md) for what else a bar can show. Measure what you built with `atria check --stats` ([find what costs](../how-to/find-what-costs.md)).
