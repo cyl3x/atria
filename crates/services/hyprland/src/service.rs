@@ -33,7 +33,7 @@ use crate::keyboard::Keyboards;
 use crate::project::{self, Replies, Snapshot};
 use crate::reply::{self, ActiveWindowReply, Address, StatusReply, Version, VersionReply};
 use crate::view::{
-    Dispatch, HyprlandLanguage, HyprlandState, HyprlandView, MoveToSpecial, Refresh,
+    Dispatch, HyprlandLanguage, HyprlandState, HyprlandView, MoveToSpecial, Refresh, Run,
     SetSpecialShown,
 };
 
@@ -150,6 +150,7 @@ impl Service for Hyprland {
         surface
             .global::<HyprlandView>()
             .action(Self::dispatch)
+            .action(Self::run)
             .action(Self::set_special_shown)
             .action(Self::move_to_special)
             .action(Self::refresh);
@@ -243,6 +244,11 @@ impl Hyprland {
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
         self.send(&command::dispatch(&command)).await?;
+        self.read_again(ctx).await
+    }
+
+    async fn run(&mut self, Run { request }: Run, ctx: &mut Ctx<Self>) -> Result<(), Error> {
+        self.send(&request).await?;
         self.read_again(ctx).await
     }
 
@@ -542,7 +548,7 @@ impl Hyprland {
     async fn send(&self, line: &str) -> Result<(), Error> {
         debug!(request = line, "dispatching");
         let reply = ipc::request(&self.sockets.requests, line).await?;
-        if reply != b"ok" {
+        if !accepted(&reply) {
             warn!(
                 request = line,
                 reply = %String::from_utf8_lossy(&reply),
@@ -551,6 +557,16 @@ impl Hyprland {
         }
         Ok(())
     }
+}
+
+/// A batch answers one line per request, and success is `ok` on every one.
+fn accepted(reply: &[u8]) -> bool {
+    let mut lines = reply
+        .split(|byte| *byte == b'\n')
+        .map(<[u8]>::trim_ascii)
+        .filter(|line| !line.is_empty())
+        .peekable();
+    lines.peek().is_some() && lines.all(|line| line == b"ok")
 }
 
 /// The language `dispatch` takes: Lua for 0.57 and later and for 0.55 and 0.56 configured in Lua
@@ -725,6 +741,15 @@ mod tests {
             registry: Arc::default(),
             followed: true,
         }
+    }
+
+    #[test]
+    fn a_reply_of_ok_lines_is_accepted() {
+        assert!(accepted(b"ok"));
+        assert!(accepted(b"ok\n\nok"));
+        assert!(!accepted(b""));
+        assert!(!accepted(b"ok\nInvalid dispatcher"));
+        assert!(!accepted(b"Invalid dispatcher"));
     }
 
     #[tokio::test]
