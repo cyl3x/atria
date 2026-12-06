@@ -17,6 +17,8 @@ use crate::services::Update;
 pub(crate) enum Command {
     /// Files changed on disk.
     Reload(Changes),
+    /// The config asked to reload (`Shell.reload()`): refused while the previous reload settles.
+    ReloadAsked,
     /// Show the windows that start hidden with this namespace, or the instance on an output.
     Show(String, Option<String>),
     /// Show them and hand them an argument (`Surface.argument`).
@@ -63,6 +65,7 @@ impl fmt::Debug for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Reload(changes) => f.debug_tuple("Reload").field(changes).finish(),
+            Self::ReloadAsked => f.write_str("ReloadAsked"),
             Self::Show(namespace, output) => f
                 .debug_tuple("Show")
                 .field(namespace)

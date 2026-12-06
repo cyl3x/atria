@@ -667,6 +667,7 @@ fn run(shell: Shell) -> Result<(), Error> {
         shared: Shared::new(shared::default_file(), thread.runtime().clone()),
         testing: elements::testing_requested(),
         focused_output: RefCell::new(None),
+        settling: None,
     }));
     {
         let mut runtime = runtime.borrow_mut();
@@ -1098,6 +1099,9 @@ struct Runtime {
     testing: bool,
     /// The output the windows' `Screen.focused` were last set for.
     focused_output: RefCell<Option<String>>,
+    /// The freeze of the latest reload whose windows have not settled; `Shell.reload()` is
+    /// dropped meanwhile.
+    settling: Option<u64>,
 }
 
 /// What is left of the first load once the first frame is out.
@@ -1127,6 +1131,7 @@ impl Runtime {
                 | Command::Release(_)
                 | Command::PlacementChanged
                 | Command::Reload(_)
+                | Command::ReloadAsked
         ) {
             self.finish_load();
         }
@@ -1134,6 +1139,20 @@ impl Runtime {
             Command::Reload(changes) => {
                 // logged; a file change has nobody to answer
                 let _logged = self.reload(changes);
+            }
+            Command::ReloadAsked => {
+                if self.settling.is_some() {
+                    warn!(
+                        "Shell.reload() dropped: the previous reload's windows are still settling \
+                         (a handler that reloads when its window is created loops)"
+                    );
+                } else {
+                    // logged; the config has nobody to answer
+                    let _logged = self.reload(Changes {
+                        config: true,
+                        settings: true,
+                    });
+                }
             }
             Command::Show(namespace, output) => {
                 self.surfaces.show(&namespace, output.as_deref());
@@ -1180,6 +1199,9 @@ impl Runtime {
             Command::Thaw(freeze) => {
                 debug!("the reload's windows settled: demand thawed");
                 self.services.thaw(freeze);
+                if self.settling == Some(freeze) {
+                    self.settling = None;
+                }
             }
             // compiled above
             Command::FinishLoad => {}
@@ -1673,6 +1695,9 @@ impl Runtime {
         self.services.load(&compiled.windows);
         let kinds = self.kinds(compiled.windows);
         let freeze = reloading.then(|| self.services.freeze());
+        if freeze.is_some() {
+            self.settling = freeze;
+        }
         self.surfaces.replace(kinds);
         self.services.settle_lifetime();
         self.after_command();
