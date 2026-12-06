@@ -38,6 +38,7 @@
 //!   backoff.
 
 mod disk;
+mod machine;
 mod processes;
 mod sensors;
 mod service;

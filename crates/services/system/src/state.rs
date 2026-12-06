@@ -8,6 +8,10 @@ use std::time::Duration;
 pub struct SystemState {
     /// The machine's name, read when the service starts.
     pub host_name: String,
+    /// The operating system's name, read when the service starts; empty when unknown.
+    pub os_name: String,
+    /// The processor's model, read when the service starts; empty when unknown.
+    pub cpu_model: String,
     /// CPU usage over the last interval; `None` until the second sample after usage is read.
     pub cpu: Option<CpuUsage>,
     /// Memory and swap; `None` unless usage is read.

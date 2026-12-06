@@ -17,6 +17,8 @@ per asked path every 30 seconds while shown.
 | Name | Direction | Type | Description |
 |---|---|---|---|
 | `host-name` | `in` | `string` | The machine's name, as `hostname` prints it. Read when the service starts: a change while the shell runs shows after a restart. |
+| `os-name` | `in` | `string` | The operating system's name, as its `os-release` calls it (`PRETTY_NAME`, else `NAME`), such as `Fedora Linux 40 (Workstation)`; empty when unknown. Read when the service starts. |
+| `cpu-model` | `in` | `string` | The first processor's model, as `/proc/cpuinfo` names it, such as `13th Gen Intel(R) Core(TM) i7-1365U`; empty where the kernel gives none. Read when the service starts. |
 | `has-cpu` | `in` | `bool` | Whether `cpu` is known: it is meaningful only while this is true. |
 | `cpu` | `in` | [`SystemCpu`](SystemCpu.md) | CPU usage; meaningful while `has-cpu`, one interval after it is first read.<br><br>Read every 2 s while a counting window reads it, or at the shortest interval a binding asks with `cpu-every(interval)`. |
 | `has-memory` | `in` | `bool` | Whether `memory` is known: it is meaningful only while this is true. |

@@ -132,6 +132,13 @@ pub struct SystemView {
     /// The machine's name, as `hostname` prints it. Read when the service starts: a change while
     /// the shell runs shows after a restart.
     pub host_name: String,
+    /// The operating system's name, as its `os-release` calls it (`PRETTY_NAME`, else `NAME`),
+    /// such as `Fedora Linux 40 (Workstation)`; empty when unknown. Read when the service starts.
+    pub os_name: String,
+    /// The first processor's model, as `/proc/cpuinfo` names it, such as
+    /// `13th Gen Intel(R) Core(TM) i7-1365U`; empty where the kernel gives none. Read when the
+    /// service starts.
+    pub cpu_model: String,
     /// CPU usage; meaningful while `has-cpu`, one interval after it is first read.
     #[view(
         rate = "2s",
@@ -218,6 +225,8 @@ impl Project<SystemState> for SystemView {
     fn project(state: &SystemState, (): &()) -> Self {
         Self {
             host_name: state.host_name.clone(),
+            os_name: state.os_name.clone(),
+            cpu_model: state.cpu_model.clone(),
             cpu: state.cpu.as_ref().map(cpu),
             memory: state.memory.as_ref().map(memory),
             load: state.load.map(load),
@@ -351,6 +360,8 @@ mod tests {
     fn state() -> SystemState {
         SystemState {
             host_name: "workstation".into(),
+            os_name: "Testix".into(),
+            cpu_model: "Sample CPU".into(),
             cpu: Some(CpuUsage {
                 total: 0.25,
                 cores: vec![0.5, 0.0],
