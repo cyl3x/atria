@@ -71,7 +71,7 @@ pub struct SketchSelection {
     /// Height.
     pub height: Length,
     /// Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead.
-    pub outline: bool,
+    pub outlined: bool,
     /// The dots of the handles to drag, for the one selected element that has them.
     pub handles: Vec<SketchPoint>,
 }
@@ -90,7 +90,7 @@ impl From<&Selected> for SketchSelection {
             y: Length(selected.rect.y0),
             width: Length(selected.rect.width()),
             height: Length(selected.rect.height()),
-            outline: selected.outline,
+            outlined: selected.outline,
             handles: selected
                 .handles
                 .iter()

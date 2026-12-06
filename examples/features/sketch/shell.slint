@@ -76,7 +76,7 @@ export component Drawing inherits LayerWindow {
     }
 
     // the selection is in layout space; this window shows one output
-    if Sketch.selection.visible && Sketch.selection.outline: Rectangle {
+    if Sketch.selection.visible && Sketch.selection.outlined: Rectangle {
         x: Sketch.selection.x - Screen.x;
         y: Sketch.selection.y - Screen.y;
         width: Sketch.selection.width;
