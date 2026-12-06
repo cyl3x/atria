@@ -5,6 +5,12 @@ A global of the `@atria` library, declared in `window.slint`.
 Shows and hides the windows that start hidden (`LayerWindow.starts-hidden`), by
 their namespace. Any window's code can call them.
 
+## Properties
+
+| Name | Direction | Type | Description |
+|---|---|---|---|
+| `config-dir` | `in` | `string` | The absolute path of the config directory this shell loaded (`atria --config`, or the default), set before any binding reads it: `Shell.config-dir + "/cover.png"` is a file of the config for `Images.cover` or a program. |
+
 ## Actions
 
 | Signature | Description |

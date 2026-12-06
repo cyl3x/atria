@@ -55,6 +55,8 @@ pub(crate) struct Context {
     /// The config's `State` and `Saved`, the same in every window and kept across reloads;
     /// `None` where nothing is kept, as for `atria check`.
     pub(crate) shared: Option<Shared>,
+    /// The config directory, absolute: what `Shell.config-dir` reads.
+    pub(crate) config_dir: std::path::PathBuf,
 }
 
 /// A window the config declares: a component `shell.slint` exports.
@@ -98,6 +100,12 @@ impl Kind {
         // callback is lost
         let instance = self.definition.create_with_deferred_init()?;
         connect_requests(&instance, &self.context.commands);
+        set_global(
+            &instance,
+            "Shell",
+            "config-dir",
+            Value::String(self.context.config_dir.to_string_lossy().as_ref().into()),
+        );
         drag_data::connect(&instance);
         let ipc_scope = connect_ipc(&instance, &self.context.deferrals);
         let uses = self

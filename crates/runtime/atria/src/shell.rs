@@ -1757,6 +1757,7 @@ impl Runtime {
             services: self.services.clone(),
             deferrals: self.deferrals.clone(),
             shared: Some(self.shared.clone()),
+            config_dir: self.paths.config.clone(),
             events: self.services.event_names(),
             library: RUNTIME_GLOBALS
                 .iter()
