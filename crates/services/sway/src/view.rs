@@ -110,7 +110,10 @@ impl Project<SwayState> for SwayView {
 
 impl Project<SwayState> for CompositorView {
     fn project(state: &SwayState, (): &()) -> Self {
-        atria_compositor::view(&state.compositor)
+        CompositorView {
+            name: "sway".into(),
+            ..atria_compositor::view(&state.compositor)
+        }
     }
 
     fn focused_output(state: &SwayState) -> Option<String> {
@@ -198,6 +201,12 @@ mod tests {
             ..Snapshot::default()
         };
         view(&snapshot, "resize")
+    }
+
+    #[test]
+    fn the_compositor_is_named_sway() {
+        let name = <CompositorView as Project<SwayState>>::project(&SwayState::default(), &()).name;
+        assert_eq!(name, "sway");
     }
 
     #[test]

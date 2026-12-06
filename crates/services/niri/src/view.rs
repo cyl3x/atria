@@ -48,7 +48,10 @@ impl Project<NiriState> for NiriView {
 
 impl Project<NiriState> for CompositorView {
     fn project(state: &NiriState, (): &()) -> Self {
-        atria_compositor::view(&state.compositor)
+        CompositorView {
+            name: "niri".into(),
+            ..atria_compositor::view(&state.compositor)
+        }
     }
 
     fn focused_output(state: &NiriState) -> Option<String> {
@@ -59,5 +62,16 @@ impl Project<NiriState> for CompositorView {
 impl AsRef<CompositorState> for NiriState {
     fn as_ref(&self) -> &CompositorState {
         &self.compositor
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_compositor_is_named_niri() {
+        let name = <CompositorView as Project<NiriState>>::project(&NiriState::default(), &()).name;
+        assert_eq!(name, "niri");
     }
 }
