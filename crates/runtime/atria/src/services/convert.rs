@@ -4,13 +4,21 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use atria_core::definition::Value;
+use atria_core::definition::{Color, Value};
 use atria_framework::models::sync_rows;
-use slint::{Image, Model as _, ModelRc, SharedPixelBuffer, VecModel};
+use i_slint_core::cursor::MouseCursorInner;
+use i_slint_core::items::BuiltInMouseCursor;
+use slint::{Brush, Image, Model as _, ModelRc, SharedPixelBuffer, VecModel};
 use zeroize::Zeroize as _;
 
 use super::linked::Linked;
 use crate::bridge::same;
+
+/// The Slint type of a cursor, which the interpreter holds as its own value, not an enumeration's.
+const MOUSE_CURSOR: &str = "MouseCursor";
+
+/// The enumeration the interpreter names a built-in cursor's variants by.
+const BUILT_IN_MOUSE_CURSOR: &str = "BuiltInMouseCursor";
 
 /// `value` as an interpreter value. With `in_place`, a list keeps the model `linked` holds for
 /// its path (see [`Linked::nested_list`]), which its rows are synced into, so a struct holding it
@@ -62,9 +70,26 @@ pub(crate) fn to_slint(
                 })
                 .collect(),
         ),
+        Value::Enum { name, variant } if name == MOUSE_CURSOR => {
+            // `MouseCursor`'s variants are Slint's names, so the default is never reached
+            let cursor = BuiltInMouseCursor::try_from(slint_interpreter::Value::EnumerationValue(
+                BUILT_IN_MOUSE_CURSOR.to_owned(),
+                variant.to_string(),
+            ))
+            .unwrap_or_default();
+            slint_interpreter::Value::MouseCursorInner(MouseCursorInner::BuiltIn(cursor))
+        }
         Value::Enum { name, variant } => {
             slint_interpreter::Value::EnumerationValue(name.to_string(), variant.to_string())
         }
+        Value::Color(Color {
+            red,
+            green,
+            blue,
+            alpha,
+        }) => slint_interpreter::Value::Brush(Brush::SolidColor(slint::Color::from_argb_u8(
+            *alpha, *red, *green, *blue,
+        ))),
         Value::Image(picture) => slint_interpreter::Value::Image(
             picture
                 .as_ref()
@@ -121,6 +146,21 @@ pub(crate) fn from_slint(value: &slint_interpreter::Value) -> Option<Value> {
             name: name.clone().into(),
             variant: variant.clone().into(),
         }),
+        slint_interpreter::Value::Brush(Brush::SolidColor(color)) => Some(Value::Color(Color {
+            red: color.red(),
+            green: color.green(),
+            blue: color.blue(),
+            alpha: color.alpha(),
+        })),
+        slint_interpreter::Value::MouseCursorInner(MouseCursorInner::BuiltIn(cursor)) => {
+            match slint_interpreter::Value::from(*cursor) {
+                slint_interpreter::Value::EnumerationValue(_, variant) => Some(Value::Enum {
+                    name: MOUSE_CURSOR.into(),
+                    variant: variant.into(),
+                }),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -143,7 +183,11 @@ pub(crate) fn wipe(values: &mut [Value]) {
                     wipe(std::slice::from_mut(field));
                 }
             }
-            Value::Bool(_) | Value::Number(_) | Value::Enum { .. } | Value::Image(_) => {}
+            Value::Bool(_)
+            | Value::Number(_)
+            | Value::Enum { .. }
+            | Value::Image(_)
+            | Value::Color(_) => {}
         }
     }
 }
@@ -206,6 +250,41 @@ mod tests {
         eprintln!("948 rows to a model: {fastest:?}");
         let budget_ms = if cfg!(debug_assertions) { 40 } else { 8 };
         assert!(fastest.as_millis() < budget_ms, "{fastest:?}");
+    }
+
+    #[test]
+    fn colours_and_cursors_cross_both_ways() {
+        let color = Value::Color(Color {
+            red: 1,
+            green: 2,
+            blue: 3,
+            alpha: 4,
+        });
+        assert_eq!(from_slint(&to_slint(&color, None)), Some(color));
+        for variant in ["default", "none", "no-drop", "col-resize", "nesw-resize"] {
+            let cursor = Value::variant("MouseCursor", variant);
+            assert_eq!(from_slint(&to_slint(&cursor, None)), Some(cursor));
+        }
+        let gradient = slint_interpreter::Value::Brush(Brush::LinearGradient(
+            slint::private_unstable_api::re_exports::LinearGradientBrush::new(0.0, []),
+        ));
+        assert_eq!(from_slint(&gradient), None);
+    }
+
+    #[test]
+    fn the_builtin_enums_and_the_modifiers_cross_as_the_interpreter_holds_them() {
+        use atria_core::definition::{KeyboardModifiers, PointerEventKind, Shape as _};
+        let kind = PointerEventKind::Move.to_value();
+        assert_eq!(
+            to_slint(&kind, None),
+            slint_interpreter::Value::EnumerationValue("PointerEventKind".into(), "move".into())
+        );
+        let keys = KeyboardModifiers {
+            shift: true,
+            ..KeyboardModifiers::default()
+        };
+        let back = from_slint(&to_slint(&keys.to_value(), None)).unwrap();
+        assert_eq!(KeyboardModifiers::from_value(&back), Some(keys));
     }
 
     #[test]

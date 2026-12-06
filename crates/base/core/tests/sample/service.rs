@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use atria_core::actor::{Attempt, Ctx, Done, Failure, Needs, Service, Surface, Work};
 use atria_core::definition::{
-    Action, Activity, Context, Event, FailureReason, Function, FunctionOver, Length, Progress,
+    Action, Activity, Color, Context, Event, FailureReason, Function, FunctionOver,
+    KeyboardModifiers, Length, MouseCursor, PointerEventButton, PointerEventKind, Progress,
     Project, PropertyId, Query, Shape, Shared, View,
 };
 use atria_core::{Cached, Image, ImageCache, Pixels, UnavailableReason};
@@ -93,6 +94,10 @@ pub(crate) struct SampleView {
     pub(crate) level: Level,
     /// The backend's badge; empty without one.
     pub(crate) badge: Image,
+    /// The colour of the last mark.
+    pub(crate) ink: Color,
+    /// The cursor of the last mark.
+    pub(crate) cursor: MouseCursor,
 }
 
 /// What the sample's view shares on the UI thread: the pictures of its badges, made once while
@@ -127,6 +132,10 @@ pub(crate) struct SampleState {
     pub(crate) level: Level,
     /// The backend's badge, decoded.
     pub(crate) badge: Option<Pixels>,
+    /// The colour of the last mark.
+    pub(crate) ink: Color,
+    /// The cursor of the last mark.
+    pub(crate) cursor: MouseCursor,
 }
 
 impl Project<SampleState> for SampleView {
@@ -147,6 +156,8 @@ impl Project<SampleState> for SampleView {
                     .as_ref()
                     .map(|pixels| images.badges.picture("badge", pixels)),
             ),
+            ink: state.ink,
+            cursor: state.cursor,
         }
     }
 
@@ -229,6 +240,22 @@ pub(crate) struct Poke {
     pub(crate) x: Length,
     /// The point's place in the window, vertically.
     pub(crate) y: Length,
+}
+
+/// A pointer event with a colour and a cursor, which the service shows back.
+#[derive(Debug, Clone, Copy, PartialEq, Action)]
+#[action(command)]
+pub(crate) struct Mark {
+    /// What happened.
+    pub(crate) kind: PointerEventKind,
+    /// The button.
+    pub(crate) button: PointerEventButton,
+    /// The keys held.
+    pub(crate) modifiers: KeyboardModifiers,
+    /// The colour shown.
+    pub(crate) ink: Color,
+    /// The cursor shown.
+    pub(crate) cursor: MouseCursor,
 }
 
 /// The items whose names contain `text`.
@@ -420,6 +447,7 @@ pub(crate) struct Backend {
     levels: Mutex<Vec<(String, Level)>>,
     opened: Mutex<Vec<(String, Option<String>)>>,
     poked: Mutex<Vec<(f64, f64)>>,
+    marked: Mutex<Vec<Mark>>,
     /// The calls without arguments, as a real backend would take them.
     calls: Mutex<Vec<&'static str>>,
     /// Whether `set-level` keeps its call open until [`Release`].
@@ -455,6 +483,14 @@ impl Backend {
     /// The points the service was poked at, in order.
     pub(crate) fn poked(&self) -> Vec<(f64, f64)> {
         self.poked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The marks the service was given, in order.
+    pub(crate) fn marked(&self) -> Vec<Mark> {
+        self.marked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -518,6 +554,7 @@ impl Service for Sample {
             .action(Self::rescan)
             .action(Self::open)
             .action(Self::poke)
+            .action(Self::mark)
             .function::<LevelName, _>()
             .function::<Search, _>()
             .query::<Lookup>()
@@ -543,6 +580,7 @@ impl Service for Sample {
             items: vec![item("a", "Alpha"), item("b", "Beta")],
             level: Level::Quiet,
             badge: None,
+            ..SampleState::default()
         });
         ready(Ok(Self {
             backend: Arc::clone(backend),
@@ -674,6 +712,18 @@ impl Sample {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((x.0, y.0));
+    }
+
+    pub(crate) fn mark(&mut self, mark: Mark, ctx: &mut Ctx<Self>) {
+        self.backend
+            .marked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(mark);
+        ctx.update(|state| {
+            state.ink = mark.ink;
+            state.cursor = mark.cursor;
+        });
     }
 
     fn sample(&mut self, ctx: &mut Ctx<Self>) {

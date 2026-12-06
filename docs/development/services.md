@@ -82,6 +82,8 @@ An `Option<T>` field gets `has-<field>` before it. A rate-driven or watched fiel
 
 **Shapes.** `#[derive(Shape)]` makes a struct, a unit enum or a newtype (`#[shape(transparent)]`) cross to the config, named in Slint like the Rust type (`#[shape(name = "…")]` names it otherwise). A field takes `rename`, `note` (a `//` line above it in the generated file) and, on an `Option`, `has_doc`; a variant takes `rename`.
 
+Slint's own `color`, `PointerEventKind`, `PointerEventButton`, `KeyboardModifiers` and `MouseCursor` are `Shape`s in `atria_core::definition` (`Color`, …) that declare and import nothing.
+
 ## Functions and queries
 
 Both are pure callbacks with arguments, declared with `#[derive(Query)]`. They differ in who answers.
