@@ -1,7 +1,7 @@
 // Input elements that draw nothing: a config draws inside or beneath them. The library has no
 // style, so these are behaviour only.
 
-import { Surface } from "window.slint";
+import { Screen, Surface } from "window.slint";
 
 // A wheel notch is 60 logical pixels of `scroll-event` delta, whatever the wheel.
 global Wheel {
@@ -179,6 +179,212 @@ export component SliderArea inherits Rectangle {
             }
             return event.delta-y != 0px ? EventResult.accept : EventResult.reject;
         }
+    }
+}
+
+/// A region picked with the pointer, and nothing drawn: the element is a TouchArea the size of its
+/// parent, the window, and a config draws the dim, the border and the handles from `area-*`.
+///
+/// ```slint
+/// picker := AreaPicker {
+///     picked => { Capture.save-region(path, region(self.area-x, self.area-y, self.area-width, self.area-height)); }
+/// }
+/// if picker.has-area: Rectangle {
+///     x: picker.area-x; y: picker.area-y;
+///     width: picker.area-width; height: picker.area-height;
+///     border-width: 1px; border-color: white;
+/// }
+/// FocusScope { key-pressed(event) => { picker.press(event) } }
+/// ```
+///
+/// A press and drag makes an area; while one exists, eight handles (corners and sides) move its
+/// edges and a press inside moves it. A press outside the handles starts a new area. Dragging an
+/// edge past the opposite one flips the area. The pointer stops at the window's edges, and edges
+/// snap to device pixels (`Screen.scale`). A click without a drag changes nothing, and a cancel
+/// (the system took the pointer) restores the area as it was.
+///
+/// It works on the window's output. A selection across outputs is kept in a `State` and mirrored
+/// into each window with `set-area`.
+export component AreaPicker inherits TouchArea {
+    /// Whether an area exists.
+    out property <bool> has-area;
+    /// The area's left edge in the window's logical pixels; 0 while there is no area.
+    out property <length> area-x;
+    /// The area's top edge, likewise.
+    out property <length> area-y;
+    /// The area's width, likewise.
+    out property <length> area-width;
+    /// The area's height, likewise.
+    out property <length> area-height;
+    /// How far from a handle's point a press still takes the handle. A side's handle is at the
+    /// middle of the side.
+    in property <length> handle-reach: 20px;
+    /// A drag, a move or a handle drag ended with the area as shown.
+    callback released();
+    /// Return or Space was pressed (through `press`) while an area exists.
+    callback picked();
+
+    /// Shows the box `x`, `y`, `width`, `height` (clamped to the window), as a config mirrors a
+    /// selection made on another output.
+    public function set-area(x: length, y: length, width: length, height: length) {
+        let left = clamp(x, 0px, root.width);
+        let top = clamp(y, 0px, root.height);
+        root.show(left, top, clamp(x + width, left, root.width), clamp(y + height, top, root.height));
+        root.has-area = true;
+    }
+
+    /// Removes the area.
+    public function clear() {
+        root.has-area = false;
+        root.show(0px, 0px, 0px, 0px);
+    }
+
+    /// Handles Return and Space without repeat or modifier: `picked` when an area exists. Returns
+    /// `reject` for any other key, so Escape and the rest stay the config's.
+    public function press(event: KeyEvent) -> EventResult {
+        if (event.text != Key.Return && event.text != " ") || !root.has-area || event.repeat
+            || event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta {
+            return EventResult.reject;
+        }
+        root.picked();
+        EventResult.accept
+    }
+
+    // 0 not pressed, 1 making an area, 2 moving it, 3 on a handle
+    property <int> mode;
+    property <bool> dragged;
+    // the handle's side per axis: -1 the low edge, 1 the high edge, 0 the middle
+    property <int> handle-x;
+    property <int> handle-y;
+    // the pointer at the press, and the area then
+    property <length> start-x;
+    property <length> start-y;
+    property <bool> before-has-area;
+    property <length> before-x;
+    property <length> before-y;
+    property <length> before-width;
+    property <length> before-height;
+
+    pure function snap(value: length) -> length {
+        let scale = Screen.scale > 0 ? Screen.scale : 1;
+        return Math.round(value / 1px * scale) / scale * 1px;
+    }
+
+    function show(left: length, top: length, right: length, bottom: length) {
+        root.area-x = snap(left);
+        root.area-y = snap(top);
+        root.area-width = max(snap(right) - root.area-x, 0px);
+        root.area-height = max(snap(bottom) - root.area-y, 0px);
+    }
+
+    // -1 when `point` is within reach of `low` and no farther from it than from `high`, 1 for
+    // `high`, 0 for neither
+    pure function near(point: length, low: length, high: length) -> int {
+        if abs(point - low) <= root.handle-reach && abs(point - low) <= abs(point - high) {
+            return -1;
+        }
+        return abs(point - high) <= root.handle-reach ? 1 : 0;
+    }
+
+    // sets the handle under (x, y) and returns whether there is one
+    function grab(x: length, y: length) -> bool {
+        let right = root.before-x + root.before-width;
+        let bottom = root.before-y + root.before-height;
+        let corner-x = root.near(x, root.before-x, right);
+        let corner-y = root.near(y, root.before-y, bottom);
+        if corner-x != 0 && corner-y != 0 {
+            root.handle-x = corner-x;
+            root.handle-y = corner-y;
+            return true;
+        }
+        let side-y = root.near(y, root.before-y, bottom);
+        if root.before-width >= 64px && side-y != 0 && abs(x - (root.before-x + root.before-width / 2)) <= root.handle-reach {
+            root.handle-x = 0;
+            root.handle-y = side-y;
+            return true;
+        }
+        let side-x = root.near(x, root.before-x, right);
+        if root.before-height >= 64px && side-x != 0 && abs(y - (root.before-y + root.before-height / 2)) <= root.handle-reach {
+            root.handle-x = side-x;
+            root.handle-y = 0;
+            return true;
+        }
+        return false;
+    }
+
+    function restore() {
+        root.has-area = root.before-has-area;
+        root.show(root.before-x, root.before-y, root.before-x + root.before-width, root.before-y + root.before-height);
+    }
+
+    // the area for the pointer at (x, y), already inside the window
+    function follow(x: length, y: length) {
+        let right = root.before-x + root.before-width;
+        let bottom = root.before-y + root.before-height;
+        if root.mode == 1 {
+            root.show(min(root.start-x, x), min(root.start-y, y), max(root.start-x, x), max(root.start-y, y));
+        } else if root.mode == 2 {
+            let dx = clamp(snap(x - root.start-x), -root.before-x, root.width - right);
+            let dy = clamp(snap(y - root.start-y), -root.before-y, root.height - bottom);
+            root.show(root.before-x + dx, root.before-y + dy, right + dx, bottom + dy);
+        } else {
+            let fixed-x = root.handle-x == -1 ? right : root.before-x;
+            let fixed-y = root.handle-y == -1 ? bottom : root.before-y;
+            let moving-x = root.handle-x == 0 ? right : x;
+            let moving-y = root.handle-y == 0 ? bottom : y;
+            root.show(min(fixed-x, moving-x), min(fixed-y, moving-y), max(fixed-x, moving-x), max(fixed-y, moving-y));
+        }
+        root.has-area = true;
+    }
+
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left && root.mode == 0 {
+            root.before-has-area = root.has-area;
+            root.before-x = root.area-x;
+            root.before-y = root.area-y;
+            root.before-width = root.area-width;
+            root.before-height = root.area-height;
+            root.start-x = snap(clamp(self.mouse-x, 0px, root.width));
+            root.start-y = snap(clamp(self.mouse-y, 0px, root.height));
+            root.dragged = false;
+            if root.has-area && root.grab(self.mouse-x, self.mouse-y) {
+                root.mode = 3;
+            } else if root.has-area && self.mouse-x >= root.area-x && self.mouse-x <= root.area-x + root.area-width
+                && self.mouse-y >= root.area-y && self.mouse-y <= root.area-y + root.area-height {
+                root.mode = 2;
+            } else {
+                root.mode = 1;
+            }
+        } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.mode != 0 {
+            let empty = root.mode == 1 && (root.area-width == 0px || root.area-height == 0px);
+            if root.dragged && empty {
+                root.restore();
+            }
+            let ended = root.dragged && !empty;
+            root.mode = 0;
+            if ended {
+                root.released();
+            }
+        } else if event.kind == PointerEventKind.cancel && root.mode != 0 {
+            if root.dragged {
+                root.restore();
+            }
+            root.mode = 0;
+        }
+    }
+
+    // a TouchArea reports moves only while it is pressed
+    moved => {
+        if root.mode == 0 {
+            return;
+        }
+        let x = snap(clamp(self.mouse-x, 0px, root.width));
+        let y = snap(clamp(self.mouse-y, 0px, root.height));
+        if !root.dragged && x == root.start-x && y == root.start-y {
+            return;
+        }
+        root.dragged = true;
+        root.follow(x, y);
     }
 }
 
