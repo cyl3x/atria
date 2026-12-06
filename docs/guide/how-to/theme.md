@@ -77,6 +77,27 @@ animation-duration = "200ms"
 - To add a setting, declare an `in` property with a default in `Settings`; a `[table]` fills the global of its name, so `[theme]` fills `Theme`. Which values fit which type, and what happens to a wrong one, is in the [settings reference](../reference/settings.md).
 - To style every window alike, inherit a base window (`ShellWindow`) that carries the background and font; the library has no style, so a [component](component.md) is where an element gets its look.
 - To follow the desktop's colour scheme, bind the colours to `Appearance.dark`; Slint's `Palette` has its own scheme, which a config may use as it is.
+- To switch the system's scheme from the config, run `gsettings`: the portal has no write method, so `Appearance` only follows. It works where the portal backend is GTK's or GNOME's; `Appearance.color-scheme` changes once the setting has.
+
+```slint
+import { LayerWindow } from "@atria/lib.slint";
+import { Appearance } from "@atria/appearance.slint";
+import { Exec } from "@atria/exec.slint";
+
+export component SchemeToggle inherits LayerWindow {
+    namespace: "scheme-toggle";
+    anchors: { top: true, right: true };
+    width: 120px;
+    height: 30px;
+    background: Appearance.dark ? #202020 : #f0f0f0;
+
+    TouchArea {
+        clicked => {
+            Exec.spawn(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", Appearance.dark ? "default" : "prefer-dark"]);
+        }
+    }
+}
+```
 
 **Traps**
 - A setting changes on a reload (`atria msg reload`, or `--hot` when the file changes), which creates every window anew: a placement bound to a setting takes the new value then. What a reload keeps is in [shared state](shared-state.md).
