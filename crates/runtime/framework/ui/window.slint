@@ -249,7 +249,7 @@ export global Screen {
 /// The scroll event being dispatched, set by the runtime in each window just before a
 /// `scroll-event` handler runs: read it inside the handler. A touchpad gesture ends with an event
 /// of no distance and `scroll-stopped` true, which a `TouchArea` reports like any other:
-/// `scroll-event(e) => { Sketch.scroll(e.delta-y, Pointer.scroll-source, Pointer.scroll-stopped, e.modifiers); accept }`.
+/// `scroll-event(e) => { if Pointer.scroll-stopped { root.settle(); } accept }`.
 export global Pointer {
     /// What the scroll was made with. A compositor that doesn't say gives `wheel` for a notch
     /// and `continuous` for anything else.

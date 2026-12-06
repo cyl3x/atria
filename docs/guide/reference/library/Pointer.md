@@ -5,7 +5,7 @@ A global of the `@atria` library, declared in `window.slint`.
 The scroll event being dispatched, set by the runtime in each window just before a
 `scroll-event` handler runs: read it inside the handler. A touchpad gesture ends with an event
 of no distance and `scroll-stopped` true, which a `TouchArea` reports like any other:
-`scroll-event(e) => { Sketch.scroll(e.delta-y, Pointer.scroll-source, Pointer.scroll-stopped, e.modifiers); accept }`.
+`scroll-event(e) => { if Pointer.scroll-stopped { root.settle(); } accept }`.
 
 ## Properties
 
