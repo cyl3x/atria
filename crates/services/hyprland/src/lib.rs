@@ -116,5 +116,5 @@ pub use ipc::Sockets;
 pub use service::{Hyprland, HyprlandConfig};
 pub use view::{
     Dispatch, HyprlandLanguage, HyprlandSpecialWorkspace, HyprlandState, HyprlandView,
-    HyprlandWindow, MoveToSpecial, Refresh, SetSpecialShown,
+    HyprlandWindow, MoveToSpecial, Refresh, Run, SetSpecialShown,
 };
