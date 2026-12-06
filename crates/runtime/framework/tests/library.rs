@@ -9,7 +9,7 @@ mod library {
 
     use i_slint_backend_testing::{init_no_event_loop, mock_elapsed_time};
     use slint::platform::{PointerEventButton, WindowEvent};
-    use slint::{ComponentHandle, LogicalPosition};
+    use slint::{ComponentHandle, LogicalPosition, SharedString};
     use slint_interpreter::{Compiler, ComponentInstance, Value};
 
     /// Compiles `source` with `@atria` pointing at the library's directory, and makes an instance of
@@ -114,6 +114,266 @@ mod library {
         pass(Duration::from_secs(2));
         assert_eq!(count(&instance, "held-right"), 0);
         assert_eq!(count(&instance, "clicked"), 1);
+    }
+
+    fn key(instance: &ComponentInstance, text: &str) {
+        let text = SharedString::from(text);
+        instance
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        instance
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+
+    fn repeat(instance: &ComponentInstance, text: &str) {
+        instance
+            .window()
+            .dispatch_event(WindowEvent::KeyPressRepeated {
+                text: SharedString::from(text),
+            });
+    }
+
+    fn set(instance: &ComponentInstance, property: &str, value: Value) {
+        instance
+            .set_property(property, value)
+            .expect("setting a property");
+    }
+
+    fn text(instance: &ComponentInstance, property: &str) -> String {
+        match instance.get_property(property) {
+            Ok(Value::String(text)) => text.to_string(),
+            other => panic!("`{property}` is not a string: {other:?}"),
+        }
+    }
+
+    const LIST_CURSOR: &str = r#"
+    import { ListCursor } from "@atria/input.slint";
+
+    export component Test inherits Window {
+        width: 100px;
+        height: 100px;
+        in-out property <int> count: 5;
+        in-out property <int> columns: 1;
+        in-out property <int> page: 8;
+        in-out property <bool> wraps;
+        out property <int> index: cursor.index;
+        out property <string> moves;
+        out property <string> activations;
+        out property <int> unhandled;
+        callback point(int);
+        callback reset();
+        point(i) => { cursor.point(i); }
+        reset => { cursor.reset(); }
+        cursor := ListCursor {
+            count: root.count;
+            columns: root.columns;
+            page: root.page;
+            wraps: root.wraps;
+            moved(i) => { root.moves += i + ","; }
+            activated(i) => { root.activations += i + ","; }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                let result = cursor.press(event);
+                if result == EventResult.reject { root.unhandled += 1; }
+                result
+            }
+        }
+    }
+    "#;
+
+    const UP: &str = "\u{F700}";
+    const DOWN: &str = "\u{F701}";
+    const LEFT: &str = "\u{F702}";
+    const RIGHT: &str = "\u{F703}";
+    const PAGE_UP: &str = "\u{F72C}";
+    const PAGE_DOWN: &str = "\u{F72D}";
+    const RETURN: &str = "\n";
+    const TAB: &str = "\t";
+    const BACKTAB: &str = "\u{19}";
+    const SHIFT: &str = "\u{10}";
+
+    fn cursor(count: i32, columns: i32, wraps: bool) -> ComponentInstance {
+        let instance = instance(LIST_CURSOR);
+        set(&instance, "count", Value::Number(count.into()));
+        set(&instance, "columns", Value::Number(columns.into()));
+        set(&instance, "wraps", Value::Bool(wraps));
+        instance
+    }
+
+    fn keys(instance: &ComponentInstance, keys: &[&str]) {
+        for pressed in keys {
+            key(instance, pressed);
+        }
+    }
+
+    #[test]
+    fn an_empty_list_has_index_zero_and_nothing_moves_or_activates() {
+        let instance = cursor(0, 1, true);
+        keys(
+            &instance,
+            &[DOWN, UP, TAB, BACKTAB, PAGE_DOWN, PAGE_UP, RETURN],
+        );
+        assert_eq!(count(&instance, "index"), 0);
+        assert_eq!(text(&instance, "moves"), "");
+        assert_eq!(text(&instance, "activations"), "");
+        assert_eq!(count(&instance, "unhandled"), 1, "only Return is rejected");
+    }
+
+    #[test]
+    fn the_index_follows_a_shrinking_count_and_stays_there() {
+        let instance = cursor(10, 1, false);
+        keys(&instance, &[PAGE_DOWN]);
+        assert_eq!(count(&instance, "index"), 8);
+        set(&instance, "count", Value::Number(3.0));
+        slint::platform::update_timers_and_animations();
+        assert_eq!(count(&instance, "index"), 2);
+        set(&instance, "count", Value::Number(10.0));
+        assert_eq!(
+            count(&instance, "index"),
+            2,
+            "a longer list doesn't bring it back"
+        );
+        set(&instance, "count", Value::Number(0.0));
+        assert_eq!(count(&instance, "index"), 0);
+    }
+
+    #[test]
+    fn a_list_stops_at_its_ends() {
+        let instance = cursor(3, 1, false);
+        keys(&instance, &[UP, DOWN, DOWN, DOWN, DOWN]);
+        assert_eq!(count(&instance, "index"), 2);
+        assert_eq!(text(&instance, "moves"), "1,2,");
+    }
+
+    #[test]
+    fn a_list_wraps_at_its_ends_when_asked() {
+        let instance = cursor(3, 1, true);
+        keys(&instance, &[UP]);
+        assert_eq!(count(&instance, "index"), 2);
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 0);
+        keys(&instance, &[BACKTAB, TAB]);
+        assert_eq!(text(&instance, "moves"), "2,0,2,0,");
+    }
+
+    #[test]
+    fn tab_and_backtab_step_one() {
+        let instance = cursor(5, 1, false);
+        keys(&instance, &[TAB, TAB, BACKTAB]);
+        assert_eq!(count(&instance, "index"), 1);
+    }
+
+    #[test]
+    fn left_and_right_move_only_in_a_grid() {
+        let list = cursor(5, 1, false);
+        keys(&list, &[RIGHT, LEFT]);
+        assert_eq!(count(&list, "index"), 0);
+        assert_eq!(count(&list, "unhandled"), 2);
+        let grid = cursor(5, 2, false);
+        keys(&grid, &[RIGHT, RIGHT, LEFT]);
+        assert_eq!(count(&grid, "index"), 1);
+    }
+
+    #[test]
+    fn a_grid_moves_by_columns_and_lands_on_a_short_last_row() {
+        // 0 1 2 3 / 4 5 6 7 / 8 9
+        let instance = cursor(10, 4, false);
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 4);
+        instance
+            .invoke("point", &[Value::Number(7.0)])
+            .expect("point");
+        keys(&instance, &[DOWN]);
+        assert_eq!(
+            count(&instance, "index"),
+            9,
+            "column 3 has no row 2: the last item"
+        );
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 9, "the last row stops");
+        keys(&instance, &[UP, UP, UP]);
+        assert_eq!(
+            count(&instance, "index"),
+            0,
+            "the first row goes to the first item"
+        );
+        instance
+            .invoke("point", &[Value::Number(8.0)])
+            .expect("point");
+        keys(&instance, &[DOWN]);
+        assert_eq!(
+            count(&instance, "index"),
+            9,
+            "the last row goes to the last item"
+        );
+    }
+
+    #[test]
+    fn a_wrapping_grid_keeps_its_column() {
+        let instance = cursor(10, 4, true);
+        keys(&instance, &[RIGHT, RIGHT]); // column 2, row 0
+        keys(&instance, &[UP]);
+        assert_eq!(count(&instance, "index"), 9, "column 2 of the last row");
+        keys(&instance, &[DOWN]);
+        assert_eq!(count(&instance, "index"), 1, "row 0, column 1");
+    }
+
+    #[test]
+    fn pages_move_by_page_and_stop() {
+        let instance = cursor(20, 1, true);
+        set(&instance, "page", Value::Number(8.0));
+        keys(&instance, &[PAGE_DOWN, PAGE_DOWN, PAGE_DOWN]);
+        assert_eq!(count(&instance, "index"), 19);
+        keys(&instance, &[PAGE_UP]);
+        assert_eq!(count(&instance, "index"), 11);
+        keys(&instance, &[PAGE_UP, PAGE_UP]);
+        assert_eq!(count(&instance, "index"), 0);
+    }
+
+    #[test]
+    fn return_activates_the_row_unless_repeated_or_modified() {
+        let instance = cursor(3, 1, false);
+        keys(&instance, &[DOWN, RETURN]);
+        assert_eq!(text(&instance, "activations"), "1,");
+        repeat(&instance, RETURN);
+        assert_eq!(text(&instance, "activations"), "1,");
+        assert_eq!(count(&instance, "unhandled"), 1);
+        instance.window().dispatch_event(WindowEvent::KeyPressed {
+            text: SharedString::from(SHIFT),
+        });
+        key(&instance, RETURN);
+        assert_eq!(text(&instance, "activations"), "1,");
+        assert_eq!(
+            count(&instance, "unhandled"),
+            3,
+            "the Shift key and the Return"
+        );
+    }
+
+    #[test]
+    fn other_keys_are_rejected() {
+        let instance = cursor(3, 1, false);
+        keys(&instance, &["a", " "]);
+        assert_eq!(count(&instance, "unhandled"), 2);
+    }
+
+    #[test]
+    fn point_and_reset_move_and_report() {
+        let instance = cursor(5, 1, false);
+        instance
+            .invoke("point", &[Value::Number(3.0)])
+            .expect("point");
+        assert_eq!(count(&instance, "index"), 3);
+        instance
+            .invoke("point", &[Value::Number(40.0)])
+            .expect("point");
+        assert_eq!(count(&instance, "index"), 4, "clamped");
+        instance.invoke("reset", &[]).expect("reset");
+        assert_eq!(count(&instance, "index"), 0);
+        assert_eq!(text(&instance, "moves"), "3,4,0,");
     }
 
     #[test]

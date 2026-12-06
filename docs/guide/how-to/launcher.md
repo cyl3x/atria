@@ -3,7 +3,7 @@
 To search the installed applications and your own items with arrows and Return, and to calculate behind a leading `=` in the same field:
 
 ```slint
-import { KeyboardFocus, Layer, LayerWindow, Shell } from "@atria/lib.slint";
+import { KeyboardFocus, Layer, LayerWindow, ListCursor, Shell } from "@atria/lib.slint";
 import { Applications } from "@atria/applications.slint";
 import { Calculator } from "@atria/calculator.slint";
 import { LaunchSearch, LaunchSearchItem } from "@atria/launchsearch.slint";
@@ -29,7 +29,6 @@ export component Launcher inherits LayerWindow {
     width: 420px;
     height: 360px;
 
-    property <int> cursor;
     // applications and projects, best first
     property <[LaunchSearchItem]> results: LaunchSearch.search(field.text, Settings.projects, 8);
     property <string> expression: Strings.capture("^=(.*)$", field.text);
@@ -39,11 +38,10 @@ export component Launcher inherits LayerWindow {
     callback hidden();
     hidden => {
         field.text = "";
-        root.cursor = 0;
+        cursor.reset();
     }
 
     function launch(index: int) {
-        if index >= root.results.length { return; }
         if root.results[index].source == "applications" {
             Applications.launch(root.results[index].id, "");
         } else {
@@ -53,24 +51,25 @@ export component Launcher inherits LayerWindow {
         Shell.hide("launcher");
     }
 
+    cursor := ListCursor {
+        count: root.results.length;
+        moved(i) => { list.ensure-row-visible(i, ScrollBehavior.instant); }
+        activated(i) => { root.launch(i); }
+    }
+
     VerticalLayout {
         padding: 6pt;
         spacing: 6pt;
         field := TextInput {
             color: white;
-            edited => { root.cursor = 0; }
-            key-pressed(event) => {
-                if event.text == Key.DownArrow { root.cursor = min(root.cursor + 1, root.results.length - 1); return accept; }
-                if event.text == Key.UpArrow { root.cursor = max(root.cursor - 1, 0); return accept; }
-                if event.text == Key.Return { root.launch(root.cursor); return accept; }
-                reject
-            }
+            edited => { cursor.reset(); }
+            key-pressed(event) => { cursor.press(event) }
         }
         if root.answer != "": Text { text: "= " + root.answer; color: white; }
-        ListView {
+        list := ListView {
             for item[index] in root.results: Rectangle {
                 height: 32px;
-                background: index == root.cursor ? #505050 : transparent;
+                background: index == cursor.index ? #505050 : transparent;
                 HorizontalLayout {
                     spacing: 6px;
                     Image { width: 24px; source: Icons.icon(item.icon, 24px); }
