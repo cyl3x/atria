@@ -116,6 +116,138 @@ mod library {
         assert_eq!(count(&instance, "clicked"), 1);
     }
 
+    const MARQUEE: &str = r#"
+    import { Marquee, Surface } from "@atria/window.slint";
+    export { Surface }
+
+    export component Test inherits Window {
+        width: 100px;
+        height: 20px;
+        in-out property <length> content: 300px;
+        in-out property <bool> running: true;
+        out property <length> moved: -box.absolute-position.x;
+        Marquee {
+            width: 100px;
+            running: root.running;
+            pause: 1s;
+            speed: 50;
+            box := Rectangle { width: root.content; height: 20px; }
+        }
+    }
+    "#;
+
+    fn marquee(content: f32) -> ComponentInstance {
+        let instance = instance(MARQUEE);
+        instance
+            .set_property("content", Value::Number(content.into()))
+            .expect("content");
+        instance
+            .set_global_property("Surface", "visible", Value::Bool(true))
+            .expect("Surface.visible");
+        instance
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "a few hundred pixels")]
+    fn moved(instance: &ComponentInstance) -> f32 {
+        match instance.get_property("moved") {
+            Ok(Value::Number(number)) => number as f32,
+            other => panic!("`moved` is not a number: {other:?}"),
+        }
+    }
+
+    fn assert_moved(instance: &ComponentInstance, expected: f32, when: &str) {
+        let got = moved(instance);
+        assert!((got - expected).abs() < 0.01, "{when}: {got} != {expected}");
+    }
+
+    /// Mock time fires a timer once per step however far it jumps, so time passes in 10 ms steps.
+    fn advance(millis: u64) {
+        for _ in 0..millis / 10 {
+            pass(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn content_that_fits_never_moves() {
+        let instance = marquee(100.0);
+        for _ in 0..200 {
+            advance(100);
+            assert_moved(&instance, 0.0, "fitting content");
+        }
+    }
+
+    #[test]
+    fn wide_content_rests_scrolls_rests_and_comes_back() {
+        // each event lands within 10 ms after its nominal time
+        let instance = marquee(300.0);
+        advance(990);
+        assert_moved(&instance, 0.0, "in the start rest");
+        advance(10 + 10);
+        assert_moved(&instance, 0.0, "the rest's one fire only starts the move");
+        advance(60);
+        assert_moved(&instance, 3.0, "one step, 50 px/s over 60 ms");
+        advance(60 * 65);
+        assert_moved(&instance, 198.0, "one step short of the end");
+        advance(60);
+        assert_moved(&instance, 200.0, "clamped at the end");
+        advance(970);
+        assert_moved(&instance, 200.0, "in the end rest");
+        advance(30 + 60);
+        assert_moved(&instance, 197.0, "moving back");
+        advance(60 * 65);
+        assert_moved(&instance, 2.0, "one step short of the start");
+        advance(60);
+        assert_moved(&instance, 0.0, "back at the start");
+        advance(970);
+        assert_moved(&instance, 0.0, "in the start rest again");
+        advance(30 + 60);
+        assert_moved(&instance, 3.0, "moving again");
+    }
+
+    #[test]
+    fn a_content_change_returns_to_the_start() {
+        let instance = marquee(300.0);
+        advance(1100 + 60 * 10);
+        assert!(moved(&instance) > 0.0);
+        instance
+            .set_property("content", Value::Number(400.0))
+            .expect("content");
+        advance(10);
+        assert_moved(&instance, 0.0, "after the change");
+        advance(960);
+        assert_moved(&instance, 0.0, "resting again");
+        advance(130);
+        assert!(moved(&instance) > 0.0, "moving again");
+    }
+
+    #[test]
+    fn not_running_returns_to_the_start_and_stays() {
+        let instance = marquee(300.0);
+        advance(1100 + 60 * 10);
+        assert!(moved(&instance) > 0.0);
+        instance
+            .set_property("running", Value::Bool(false))
+            .expect("running");
+        advance(10);
+        assert_moved(&instance, 0.0, "after running turned false");
+        advance(5000);
+        assert_moved(&instance, 0.0, "a while later");
+    }
+
+    #[test]
+    fn hiding_returns_to_the_start() {
+        let instance = marquee(300.0);
+        advance(1100 + 60 * 10);
+        assert!(moved(&instance) > 0.0);
+        instance
+            .set_global_property("Surface", "visible", Value::Bool(false))
+            .expect("Surface.visible");
+        advance(10);
+        assert_moved(&instance, 0.0, "hidden");
+        advance(5000);
+        assert_moved(&instance, 0.0, "still hidden");
+    }
+
     #[test]
     fn the_window_types_compile() {
         // the placement globals every window type fills, and the elements around them
