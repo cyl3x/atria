@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Read an item's geometry without building a struct
+
+## Problem
+`item_geometry` evaluates the lowered geometry, an `Expression::Struct` of x, y, width and height, into a `Value::Struct` (field names normalized and hashed into a map) only to read the four numbers back. It runs for every rendered item of every frame, and accounts for about 99.9 % of the struct values the interpreter builds: about 12.5k a second for a shell at rest.
+
+## Proposal
+When the geometry expression is an `Expression::Struct`, evaluate its four fields one by one and return the rectangle. Any other expression shape takes the previous path.
+
+## Measurements
+Instructions per 20 s on one P-core, three runs each, `release-quick`: a shell at rest 6.01 G to 5.08 G (-15 %), 1.61 M to 1.35 M per frame; a shell with a dashboard open 4.53 G to 3.54 G (-22 %), 6.38 M to 5.02 M per frame.
+
+## Notes / risks
+A field that does not evaluate to a number reads as 0, as before.
+
+## Status
+Carried in vendor/slint-interpreter (`item_tree_vtable.rs`). Not filed upstream.
+---
+ item_tree_vtable.rs | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/item_tree_vtable.rs b/item_tree_vtable.rs
+index 7131543..f85f515 100644
+--- a/item_tree_vtable.rs
++++ b/item_tree_vtable.rs
+@@ -291,6 +291,19 @@ impl i_slint_core::item_tree::ItemTree for Instance {
+         };
+         let expr = expr_cell.borrow();
+         let mut ctx = crate::eval::EvalContext::new(ctx_owner);
++        // Runs for every item of every frame: read the four fields without building a struct value.
++        if let i_slint_compiler::llr::Expression::Struct { values, .. } = &*expr {
++            let mut field = |name: &str| -> f32 {
++                match values.get(name).map(|value| crate::eval::eval_expression(&mut ctx, value)) {
++                    Some(Value::Number(n)) => n as f32,
++                    _ => 0.0,
++                }
++            };
++            return LogicalRect::new(
++                i_slint_core::lengths::LogicalPoint::new(field("x"), field("y")),
++                i_slint_core::lengths::LogicalSize::new(field("width"), field("height")),
++            );
++        }
+         let Value::Struct(s) = crate::eval::eval_expression(&mut ctx, &expr) else {
+             return LogicalRect::default();
+         };
