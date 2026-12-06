@@ -1,6 +1,6 @@
 // The calendar dropdown under the clock: a month with ISO week numbers, paged by the arrows.
 
-import { Clock } from "@atria/clock.slint";
+import { Clock, ClockDay } from "@atria/clock.slint";
 import { Strings } from "@atria/strings.slint";
 import { Card, CardHeader } from "../lib/card.slint";
 import { Button } from "../lib/controls.slint";
@@ -18,17 +18,10 @@ export component CalendarPanel inherits Card {
     property <int> year: floor(root.index / 12);
     property <int> month: Math.mod(root.index, 12) + 1;
     property <float> first: Clock.date(root.year, root.month, 1);
-    // days from the locale's first weekday on or before the 1st
-    property <int> offset: Math.mod(Clock.parts(root.first + 43200).weekday - Clock.first-weekday + 7, 7);
-    property <string> today: Clock.format(Clock.now, "%F");
+    property <[ClockDay]> grid: Clock.month-grid(root.year, root.month, Clock.first-weekday);
     // one caption character for the week column, two for each day: 15 across
     property <length> week-cell: (Style.panel-width - 2 * 20px - 7 * 2px) / 15;
     property <length> cell: 2 * self.week-cell;
-
-    // noon: a day boundary moved by daylight saving time stays within the day
-    pure function day(index: int) -> float {
-        return root.first + (index - root.offset) * 86400 + 43200;
-    }
 
     function shift(by: int) {
         root.shifted += by;
@@ -39,7 +32,7 @@ export component CalendarPanel inherits Card {
 
     CardHeader {
         glyph: "\u{f133}";
-        title: Clock.format(root.first + 43200, "%B %Y");
+        title: Clock.format(root.first, "%B %Y");
         accent: root.accent;
         Button {
             id: "previous";
@@ -95,26 +88,25 @@ export component CalendarPanel inherits Card {
                 width: root.week-cell;
                 height: 26px;
                 Label {
-                    text: Clock.format(root.day(week * 7), "%-V");
+                    text: Clock.format(root.grid[week * 7].date, "%-V");
                     color: root.accent;
                     opacity: 0.6;
                     font-size: Theme.caption-size;
                 }
             }
             for weekday in 7: Rectangle {
-                property <float> time: root.day(week * 7 + weekday);
-                property <bool> is-today: Clock.format(self.time, "%F") == root.today;
+                property <ClockDay> day: root.grid[week * 7 + weekday];
                 width: root.cell;
                 height: 26px;
                 // today, marked as the shell marks what's current
-                background: self.is-today ? root.accent.with-alpha(0.18) : transparent;
-                border-width: self.is-today ? 1px : 0;
+                background: self.day.today ? root.accent.with-alpha(0.18) : transparent;
+                border-width: self.day.today ? 1px : 0;
                 border-color: root.accent.with-alpha(0.35);
                 border-radius: Theme.radius;
                 Label {
-                    text: Clock.format(parent.time, "%-d");
-                    color: parent.is-today ? root.accent : Theme.foreground;
-                    opacity: Clock.format(parent.time, "%m").to-float() == root.month ? 1 : 0.3;
+                    text: "\{parent.day.day}";
+                    color: parent.day.today ? root.accent : Theme.foreground;
+                    opacity: parent.day.in-month ? 1 : 0.3;
                     font-size: Theme.font-size;
                 }
             }

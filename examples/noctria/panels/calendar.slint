@@ -1,5 +1,5 @@
 // The control center's Calendar tab: the time and date card over a month, with no events. The clock opens it.
-import { Clock, ClockParts } from "@atria/clock.slint";
+import { Clock, ClockDay, ClockParts } from "@atria/clock.slint";
 import { Settings } from "../settings.slint";
 import { Theme } from "../theme.slint";
 import { Card } from "../widgets/frames.slint";
@@ -46,14 +46,9 @@ export component CalendarTab inherits VerticalLayout {
     property <int> year: 2000;
     property <int> month: 1;
     property <float> picked;
-    // noon of the month's first day, and its distance from the locale's first weekday
-    property <float> first: Clock.date(self.year, self.month, 1) + 43200;
-    property <int> offset: Math.mod(Clock.parts(self.first).weekday - Clock.first-weekday + 7, 7);
+    property <float> first: Clock.date(self.year, self.month, 1);
+    property <[ClockDay]> grid: Clock.month-grid(self.year, self.month, Clock.first-weekday);
 
-    // noon of a cell, which no change of the clock can move to another day
-    pure function cell(index: int) -> float {
-        return root.first + (index - root.offset) * 86400;
-    }
     function go(by: int) {
         let m = root.month + by;
         root.year = m < 1 ? root.year - 1 : m > 12 ? root.year + 1 : root.year;
@@ -62,7 +57,7 @@ export component CalendarTab inherits VerticalLayout {
     function today() {
         root.year = root.now.year;
         root.month = root.now.month;
-        root.picked = Clock.date(root.now.year, root.now.month, root.now.day) + 43200;
+        root.picked = Clock.date(root.now.year, root.now.month, root.now.day);
     }
     init => { root.today(); }
 
@@ -90,8 +85,8 @@ export component CalendarTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 for column in 7: Text {
-                    text: Clock.format(root.cell(column), "%a");
-                    color: Clock.parts(root.cell(column)).weekday >= 6 ? Theme.secondary : Theme.on-surface-variant;
+                    text: Clock.format(root.grid[column].date, "%a");
+                    color: root.grid[column].weekday >= 6 ? Theme.secondary : Theme.on-surface-variant;
                     font-size: Theme.text-caption;
                     horizontal-alignment: center;
                     // equal columns: no width of its own, so the text's doesn't widen it
@@ -105,20 +100,20 @@ export component CalendarTab inherits VerticalLayout {
                 spacing: 2px;
                 for column in 7: Day {
                     property <int> index: week * 7 + column;
-                    property <ClockParts> parts: Clock.parts(root.cell(self.index));
+                    property <ClockDay> cell: root.grid[self.index];
                     horizontal-stretch: 1;
                     min-width: 0px;
                     preferred-width: 0px;
-                    day: self.parts.day;
-                    inside: self.parts.month == root.month;
-                    today: self.parts.year == root.now.year && self.parts.month == root.now.month && self.parts.day == root.now.day;
-                    picked: self.parts.year == Clock.parts(root.picked).year && self.parts.month == Clock.parts(root.picked).month && self.parts.day == Clock.parts(root.picked).day;
+                    day: self.cell.day;
+                    inside: self.cell.in-month;
+                    today: self.cell.today;
+                    picked: self.cell.date == root.picked;
                     id: "calendar/day/" + self.index;
                     clicked => {
-                        root.picked = root.cell(self.index);
+                        root.picked = self.cell.date;
                         if !self.inside {
-                            root.year = self.parts.year;
-                            root.month = self.parts.month;
+                            root.year = Clock.parts(self.cell.date).year;
+                            root.month = Clock.parts(self.cell.date).month;
                         }
                     }
                 }
