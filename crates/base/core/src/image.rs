@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fmt,
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 /// Decoded pixels: 8 bits per channel, RGBA, premultiplied, `width * height * 4` bytes.
@@ -234,10 +234,44 @@ impl PartialEq for ImageAnswer {
 impl Eq for ImageAnswer {}
 
 impl ImageAnswer {
-    /// The picture of the pixels, a new one on each call: whoever shows an answer keeps the
-    /// picture while the answer stays. UI thread.
+    /// The picture of the pixels, the one made before while someone still holds it: whoever
+    /// shows an answer keeps the picture while the answer stays. UI thread.
     pub fn picture(&self) -> Option<Picture> {
-        self.0.clone().map(Picture::new)
+        let pixels = self.0.as_ref()?;
+        Some(MADE.with(|made| made.borrow_mut().picture(pixels)))
+    }
+}
+
+thread_local! {
+    static MADE: RefCell<Made> = RefCell::new(Made::default());
+}
+
+/// The pictures made from answers, once per pixel buffer: a buffer is found by its address, and
+/// its picture lives as long as whoever shows it holds it, so the pixels go with the last
+/// answer's value (a dead entry is pruned at the next new picture).
+#[derive(Default)]
+struct Made {
+    by_buffer: BTreeMap<usize, (Weak<[u8]>, std::rc::Weak<PictureInner>)>,
+}
+
+impl Made {
+    fn picture(&mut self, pixels: &Pixels) -> Picture {
+        let address = Arc::as_ptr(&pixels.rgba).cast::<u8>() as usize;
+        if let Some((buffer, picture)) = self.by_buffer.get(&address)
+            && buffer.strong_count() > 0
+            && let Some(picture) = picture.upgrade()
+            && (picture.width, picture.height) == (pixels.width, pixels.height)
+        {
+            return Picture(picture);
+        }
+        self.by_buffer
+            .retain(|_, (buffer, picture)| buffer.strong_count() > 0 && picture.strong_count() > 0);
+        let picture = Picture::new(pixels.clone());
+        self.by_buffer.insert(
+            address,
+            (Arc::downgrade(&pixels.rgba), Rc::downgrade(&picture.0)),
+        );
+        picture
     }
 }
 
@@ -345,6 +379,28 @@ mod tests {
 
     fn pixels(shade: u8) -> Pixels {
         Pixels::new(1, 1, &[shade; 4]).unwrap()
+    }
+
+    #[test]
+    fn answers_with_the_same_buffer_make_equal_pictures() {
+        let first = pixels(7);
+        let again = ImageAnswer(Some(first.clone()));
+        let answer = ImageAnswer(Some(first));
+        let picture = answer.picture();
+        assert_eq!(picture, again.picture());
+        assert_ne!(picture, ImageAnswer(Some(pixels(7))).picture());
+    }
+
+    #[test]
+    fn a_picture_goes_with_the_last_that_holds_it() {
+        let pixels = pixels(9);
+        let buffer = Arc::downgrade(&pixels.rgba);
+        let answer = ImageAnswer(Some(pixels));
+        let picture = answer.picture();
+        drop(answer);
+        assert_eq!(buffer.strong_count(), 1, "the picture holds the pixels");
+        drop(picture);
+        assert_eq!(buffer.strong_count(), 0, "nothing keeps them once it goes");
     }
 
     #[test]
