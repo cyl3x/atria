@@ -28,8 +28,9 @@ use std::rc::Rc;
 use atria_core::definition::{
     Answer, AnyQuery, AttemptKey, AttemptValue, Demanded, Failed, PropertyId, TargetValue, Value,
 };
+use atria_framework::models::sync_rows;
 use i_slint_core::Property;
-use slint::VecModel;
+use slint::{Model as _, VecModel};
 
 /// A property a window's binding may read, with what a read counts as.
 pub(crate) struct Read {
@@ -357,6 +358,7 @@ impl Use {
         available: bool,
     ) {
         let mut woken = Vec::new();
+        let mut in_place = Vec::new();
         for probe in self.probes.borrow_mut().values_mut().flatten() {
             if let Some(held) = &probe.attempt {
                 let now = query_attempt(probe.ask.as_ref(), answers, failures, available);
@@ -373,10 +375,27 @@ impl Use {
             let now = answers.get(ask);
             if now != probe.last.as_ref() {
                 probe.last = now.cloned();
-                // the value shown is made again from the new answer
-                probe.value = None;
+                // made before the old value goes, so an unchanged picture is found, not made again
+                let value = now.map(|answer| Rc::new(answer.to_value()));
+                if let (Some(value), Some(model)) = (&value, &probe.model)
+                    && let Value::List(items) = &**value
+                {
+                    let rows: Vec<_> = items
+                        .iter()
+                        .map(|item| super::convert::to_slint(item, None))
+                        .collect();
+                    in_place.push((Rc::clone(model), rows));
+                }
+                probe.value = value;
                 probe.count = probe.count.wrapping_add(1);
                 woken.push((Pin::clone(&probe.version), probe.count));
+            }
+        }
+        // outside the borrow and outside any binding: a row set here changes the row's item in
+        // place, where one set while the binding that reads the list evaluates panics
+        for (model, rows) in in_place {
+            if model.row_count() == rows.len() {
+                sync_rows(&model, &rows, |_| (), crate::bridge::same);
             }
         }
         // outside the borrow: a set can reach into the toolkit
