@@ -85,12 +85,14 @@ pub(crate) fn list(rows: Vec<slint_interpreter::Value>) -> slint_interpreter::Va
     slint_interpreter::Value::Model(ModelRc::new(VecModel::from(rows)))
 }
 
-/// `rows`, synced into `model` in place by position, as the model of a list answer.
-pub(crate) fn rows_into(
+/// `rows`, synced into `model` as the model of a list answer evaluated inside a binding: a row
+/// that changed is replaced, never set, since setting one notifies a `for` that is evaluating
+/// this very binding.
+pub(crate) fn replacing_rows_into(
     model: &Rc<VecModel<slint_interpreter::Value>>,
     rows: &[slint_interpreter::Value],
 ) -> slint_interpreter::Value {
-    sync_rows(model, rows, |_| (), same);
+    sync_rows(model, rows, Clone::clone, |_, _| true);
     slint_interpreter::Value::Model(ModelRc::from(Rc::clone(model)))
 }
 

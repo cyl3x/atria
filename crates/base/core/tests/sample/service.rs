@@ -405,6 +405,8 @@ pub(crate) struct Backend {
     calls: Mutex<Vec<&'static str>>,
     /// Whether `set-level` keeps its call open until [`Release`].
     holding: AtomicBool,
+    /// The lookups answered, which a level change answers again.
+    lookups: Mutex<Vec<Lookup>>,
     /// The calls kept open.
     parked: Mutex<Vec<Attempt<SampleFailureReason>>>,
 }
@@ -568,6 +570,15 @@ impl Sample {
         });
         if changed {
             ctx.emit(LevelChanged { id, level });
+            let lookups = self
+                .backend
+                .lookups
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            for lookup in &lookups {
+                self.look_up(lookup, ctx);
+            }
         }
         if self.backend.holding.load(Ordering::SeqCst) {
             let pending = ctx.attempt();
@@ -675,6 +686,14 @@ impl Sample {
             .cloned()
             .collect();
         ctx.answer(lookup, found);
+        let mut lookups = self
+            .backend
+            .lookups
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !lookups.contains(lookup) {
+            lookups.push(lookup.clone());
+        }
     }
 
     fn forget(&mut self, _lookup: &Lookup, _ctx: &mut Ctx<Self>) {
