@@ -67,6 +67,16 @@ pub struct Dispatch {
     pub command: String,
 }
 
+/// Sends a request as `hyprctl` does, in `language`: `eval hl.config({ general = { gaps_out = 0 } })`
+/// (Lua) or `keyword general:gaps_out 0` (hyprlang); `reload`, or a `[[BATCH]]` of them.
+/// `dispatch(x)` is `run("dispatch " + x)`.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(command)]
+pub struct Run {
+    /// The request, as written after `hyprctl`.
+    pub request: String,
+}
+
 /// Shows the special workspace `special-workspace-id` on the focused monitor, or hides it where
 /// it is shown; Hyprland makes it when it doesn't exist. Nothing happens when it is as wanted.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]

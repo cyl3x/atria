@@ -27,7 +27,7 @@ use atria_core::definition::{Demanded, FunctionOver, Service as _, Value};
 use atria_core::{Availability, UnavailableReason};
 use atria_hyprland::{
     Dispatch, Hyprland, HyprlandConfig, HyprlandLanguage, HyprlandView, MoveToSpecial, Refresh,
-    SetSpecialShown, Sockets,
+    Run, SetSpecialShown, Sockets,
 };
 use atria_test_support::{Properties, Running, until};
 use tempfile::TempDir;
@@ -1956,6 +1956,28 @@ async fn dispatch_runs_the_text_as_written_and_reads_the_state_again() {
             );
             running.shutdown().await;
         }
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_sends_the_request_as_written_and_reads_the_state_again() {
+    local!(async {
+        let fake = FakeHyprland::listening("0.55");
+        fake.reply("keyword general:gaps_out 0", b"ok");
+        let running = started(&fake).await;
+        let before = reads(&fake);
+        running.mailbox.act(Run {
+            request: "keyword general:gaps_out 0".into(),
+        });
+        fake.wait_for_requests("keyword general:gaps_out 0", 1)
+            .await;
+        fake.wait_for_requests("j/monitors", before[2] + 1).await;
+        assert_eq!(reads(&fake), [before[0] + 1, before[1] + 1, before[2] + 1]);
+        assert_eq!(
+            running.availability.borrow().clone(),
+            Availability::Available
+        );
+        running.shutdown().await;
     });
 }
 

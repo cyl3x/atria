@@ -23,6 +23,7 @@
 The global for what only Hyprland has. It compiles on every session; on sway its `availability` is `not-configured`, as `Sway`'s is on Hyprland.
 
 - **`dispatch(command)`** runs a dispatcher as written in the language `Hyprland.language` says.
+- **`run(request)`** sends a request as `hyprctl` does (`keyword general:gaps_out 0`, `reload`, a `[[BATCH]]`); `dispatch(x)` is `run("dispatch x")`.
 - **`submap`** is the submap the keyboard is in; empty in the default one.
 - **`special-workspaces`** lists the special workspaces that have windows, shown or hidden, and one that is shown without windows. `set-special-shown(special-workspace-id, shown)` toggles only when the workspace is not as wanted, and `move-to-special(window-id, special-workspace-id)` moves a window to one.
 - **A name** with a control character, an empty one, and for hyprlang one with a comma or spaces at its end are refused with a `warn` line.
