@@ -20,6 +20,7 @@ mod bindings;
 mod cost;
 mod demand;
 mod events;
+mod input;
 mod library_elements;
 mod tree;
 mod view;
@@ -106,6 +107,7 @@ pub(crate) enum Group {
     Cost,
     Bindings,
     LibraryElements,
+    Input,
 }
 
 impl Group {
@@ -117,6 +119,7 @@ impl Group {
             Self::Cost => "Cost",
             Self::Bindings => "Bindings and lists",
             Self::LibraryElements => "Library elements",
+            Self::Input => "Input",
         }
     }
 }
@@ -147,6 +150,7 @@ pub(crate) const RULES: &[Rule] = &[
     allows::ALLOW_UNUSED,
     library_elements::SECRET_FIELD_HANDLER_REPLACED,
     library_elements::CLICK_AREA_HANDLER_REPLACED,
+    input::FOCUS_SCOPE_OVER_AREAS,
 ];
 
 const REFERENCE_INTRO: &str = "Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each is a warning that `atria check --deny-warnings` turns into exit code 1. What each finds, an example and the fix are in the [lints guide](../lints.md); the names are stable like the rest of the public interface.";
@@ -810,6 +814,14 @@ mod tests {
         assert_eq!(
             label,
             Some("`dismiss` argument 1 (`notification-id`) is a number, not a valid `int`")
+        );
+    }
+
+    #[test]
+    fn a_focus_scope_over_areas_is_flagged() {
+        assert_eq!(
+            found("focus-scope-over-areas"),
+            ["focus-scope-over-areas 9:5", "focus-scope-over-areas 16:5"]
         );
     }
 

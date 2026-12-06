@@ -28,3 +28,4 @@ Every rule of `atria check`, by the name `// atria: allow(<rule>)` takes. Each i
 | [`allow-unused`](../lints.md#allow-unused) | Bindings and lists | An `allow` comment names no rule, or silences nothing. |
 | [`secret-field-handler-replaced`](../lints.md#secret-field-handler-replaced) | Library elements | An `accepted` or `edited` handler on a `SecretField` replaces its clearing, and the secret stays in the field. |
 | [`click-area-handler-replaced`](../lints.md#click-area-handler-replaced) | Library elements | A `pointer-event` or `scroll-event` handler on a `ClickArea` replaces what makes its callbacks work. |
+| [`focus-scope-over-areas`](../lints.md#focus-scope-over-areas) | Input | A `FocusScope` that fills its parent lies over the areas before it and takes their first press. |

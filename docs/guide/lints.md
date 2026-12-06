@@ -40,6 +40,7 @@ An allow also works on a declaration that holds the findings: on a property for 
 - [Cost](#cost): `timer-while-hidden`, `timer-restarted-while-stopped`, `size-animated`, `for-long`, `measure-while-hidden`, `rate-overridden`, `transform-not-drawn`, `backdrop-blur-not-drawn`
 - [Bindings and lists](#bindings-and-lists): `bound-assigned`, `list-field-unknown`, `list-pattern-invalid`, `allow-unused`
 - [Library elements](#library-elements): `secret-field-handler-replaced`, `click-area-handler-replaced`
+- [Input](#input): `focus-scope-over-areas`
 
 ## Demand
 
@@ -522,3 +523,22 @@ warning[click-area-handler-replaced]: `pointer-event` replaces `ClickArea`'s own
 ```
 
 Fix: use the callbacks, or a `TouchArea` where the handler is the point.
+
+## Input
+
+### `focus-scope-over-areas`
+
+A `FocusScope` that fills its parent lies over the areas before it. Its `focus-on-click` takes the focus on the first press and accepts it there, so the area under it gets an exit and no press: the first click after the pointer arrives is lost. A `FocusScope` with a size of its own, with an area inside, or with `focus-on-click: false` is not reported.
+
+```text
+warning[focus-scope-over-areas]: this `FocusScope` takes the first press of the areas under it
+ --> shell.slint:9:5
+  |
+9 |     FocusScope { }
+  |     ^^^^^^^^^^
+  |
+  = note: it lies over the areas before it, and the press that gives it the focus is accepted there and never reaches them
+  = help: wrap the content in it, or set `focus-on-click: false`
+```
+
+Fix: wrap the content in the `FocusScope`, or set `focus-on-click: false` where it only handles keys.
