@@ -124,7 +124,7 @@ On a compositor that is not sway the scratchpad and binding-mode modules go: `ba
 
 ## Drawing
 
-`atria msg call drawing toggle` draws on the screen: the left button with the tool, the middle button erases, the right button opens a picker of colours and tools (hold, move and let go, or click its middle and then a tool or colour), and the wheel sets the size, with Ctrl the opacity and with Shift the roundness. Escape drops what is being drawn, and ends drawing when there is none. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes, F fills the shapes, W switches the board, and Space freezes the screen under the drawing.
+`atria msg call drawing toggle` draws on the screen: the left button with the tool, the middle button erases, the right button opens a picker of colours and tools (hold, move and let go, or click its middle and then a tool or colour), and the wheel sets the size, with Ctrl the opacity and with Shift the roundness. Escape drops what is being drawn, and ends drawing when there is none. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes, Ctrl+A selects all, Delete or Backspace deletes the selection, F fills the shapes, W switches the board, and Space freezes the screen under the drawing.
 
 `drawing` also takes `activate`, `deactivate`, `clear`, `clear-and-deactivate`, `board-show`, `board-hide`, `board-toggle`, `board-clear`, `annotations-show`, `annotations-hide` and `annotations-toggle`, and `is-active` prints `true` or `false`. A freeze keeps a picture of the output (4 bytes a pixel) until it is lifted.
 
