@@ -68,4 +68,4 @@ A window gets an event by declaring its handler as a public callback.
 import { Sketch } from "@atria/sketch.slint";
 ```
 
-Shown in `examples/features/sketch`.
+Shown in `examples/features/sketch`, `examples/cytria`.

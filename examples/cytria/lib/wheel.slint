@@ -17,7 +17,8 @@ export global WheelAim {
 }
 
 /// The wedge of slice `index` of `count`, between `inner` and `outer` round (`cx`, `cy`) of its
-/// own box: give it its parent's size to draw over it.
+/// own box: give it its parent's size to draw over it. Slice 0 is centred at `origin` clockwise
+/// from the top.
 export component WheelWedge inherits Path {
     in property <int> index;
     in property <int> count;
@@ -26,8 +27,9 @@ export component WheelWedge inherits Path {
     in property <length> inner;
     in property <length> outer;
     in property <color> color;
+    in property <angle> origin;
 
-    property <angle> at: root.index / max(root.count, 1) * 360deg;
+    property <angle> at: root.origin + root.index / max(root.count, 1) * 360deg;
     property <angle> half: 180deg / max(root.count, 1);
     property <float> x0: root.cx / 1px;
     property <float> y0: root.cy / 1px;

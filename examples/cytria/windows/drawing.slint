@@ -1,0 +1,422 @@
+// The drawing overlay: `atria msg call drawing toggle` starts and ends it, and what was drawn stays
+// shown until it is erased. Left button: the tool; middle button: the eraser; right button: the
+// picker of colours and tools (hold, move, release; or a quick click in its middle, then a left
+// click); the wheel: the size, with Ctrl the opacity, with Shift the roundness. Keys: Ctrl+Z undo,
+// Ctrl+Shift+Z or Ctrl+Y redo, F fill, W the board, Space freezes the screen, Escape drops what is
+// being drawn, then ends drawing.
+//
+// `atria msg call drawing ACTION` takes toggle, activate, deactivate, clear, clear-and-deactivate,
+// board-show, board-hide, board-toggle, board-clear, annotations-show, annotations-hide and
+// annotations-toggle, and answers true or false to is-active. The options are `[draw]` and
+// `[atria.sketch]` in settings.toml.
+//
+// The freeze is a picture of the output under the drawing (Capture.preview), asked once a frame
+// without the drawing has been shown, so it holds none of it. It holds a still of the output
+// (4 bytes a pixel) until it is lifted.
+
+import { Appear, ExclusiveZone, Ipc, Keyboard, KeyboardFocus, Layer, Pointer, PointerInput, Screen } from "@atria/lib.slint";
+import { Capture, CaptureKind } from "@atria/capture.slint";
+import { Sketch, SketchBrushKind, SketchCanvas, SketchProperty } from "@atria/sketch.slint";
+import { Label } from "../lib/text.slint";
+import { Theme } from "../lib/theme.slint";
+import { ThemedWindow } from "../lib/window.slint";
+import { DrawOn, Settings } from "../settings.slint";
+import { State } from "../state.slint";
+import { Style } from "../style.slint";
+import { Radial, RadialPicker } from "drawing-picker.slint";
+
+global Drawings {
+    // the setting, flipped by the `annotations-*` calls until the next start
+    out property <bool> annotations-shown: Settings.draw.annotations-visible != State.annotations-flipped;
+
+    public function show-annotations(shown: bool) {
+        State.annotations-flipped = shown != Settings.draw.annotations-visible;
+    }
+
+    public function activate(output: string, board: bool) {
+        State.drawing = true;
+        State.frozen = false;
+        State.draw-output = "";
+        Sketch.set-canvas(board ? SketchCanvas.board : SketchCanvas.desktop);
+        Sketch.set-active(true);
+        if !board && Settings.draw.freeze-on-activate {
+            Drawings.freeze(output);
+        }
+    }
+
+    public function deactivate() {
+        State.drawing = false;
+        State.frozen = false;
+        State.draw-output = "";
+        Sketch.set-active(false);
+        Sketch.set-canvas(SketchCanvas.desktop);
+    }
+
+    public function show-board(output: string) {
+        if State.drawing {
+            State.frozen = false;
+            Sketch.set-canvas(SketchCanvas.board);
+        } else {
+            Drawings.activate(output, true);
+        }
+    }
+
+    public function hide-board() {
+        Sketch.set-canvas(SketchCanvas.desktop);
+    }
+
+    public function toggle-board(output: string) {
+        if State.drawing && Sketch.canvas == SketchCanvas.board {
+            Drawings.hide-board();
+        } else {
+            Drawings.show-board(output);
+        }
+    }
+
+    public function freeze(output: string) {
+        State.freeze-output = output;
+        State.frozen = true;
+        // the output that is frozen is the one that takes the pen
+        if Settings.draw.on == DrawOn.current && State.draw-output == "" {
+            State.draw-output = output;
+        }
+    }
+
+    public function toggle-freeze(output: string) {
+        if State.frozen {
+            State.frozen = false;
+        } else if Sketch.canvas != SketchCanvas.board {
+            Drawings.freeze(output);
+        }
+    }
+}
+
+// the drawing's tiles of this output
+component TileLayer inherits Rectangle {
+    for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image {
+        x: tile.x;
+        y: tile.y;
+        width: tile.width;
+        height: tile.height;
+        source: tile.image;
+    }
+}
+
+// The output as it was. It exists while the freeze does, so each freeze takes a new picture, and the
+// picture is dropped with it.
+component FrozenView inherits Rectangle {
+    callback arrived();
+    callback timed-out();
+
+    property <image> empty;
+    property <bool> ready: picture.source.width > 0;
+    changed ready => {
+        if self.ready { root.arrived(); }
+    }
+
+    // asked only after a frame without the drawing was shown
+    appear := Appear { }
+    picture := Image {
+        source: appear.appeared ? Capture.preview({ kind: CaptureKind.output, id: Screen.name }, Screen.width, Screen.height) : root.empty;
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+        accessible-role: image;
+        accessible-label: @tr("Frozen screen");
+    }
+
+    Timer {
+        interval: 3s;
+        running: !root.ready;
+        triggered => { root.timed-out(); }
+    }
+}
+
+export component Drawing inherits ThemedWindow {
+    namespace: "atria-drawing";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+    exclusive-zone: ExclusiveZone.ignore;
+    per-output: true;
+    starts-hidden: true;
+    shown-while: State.drawing || (Sketch.annotated && Drawings.annotations-shown);
+    pointer-input: root.own ? PointerInput.all : PointerInput.none;
+    keyboard-focus: root.own && area.has-hover ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    forward-focus: keys;
+
+    // this output takes the pen: with `current`, the first one the pointer entered
+    property <bool> own: State.drawing
+        && (Settings.draw.on == DrawOn.all || State.draw-output == "" || State.draw-output == Screen.name);
+    property <bool> board: State.drawing && Sketch.canvas == SketchCanvas.board
+        && (Settings.draw.on == DrawOn.all || State.draw-output == Screen.name);
+    property <bool> frozen: State.drawing && State.frozen && (Settings.draw.freeze-all || State.freeze-output == Screen.name);
+    property <bool> picture-ready;
+    // from the freeze's start until its picture is taken, nothing of the drawing shows
+    property <bool> freezing: root.frozen && !root.picture-ready;
+
+    property <bool> picker-open;
+    property <bool> picker-latched;
+    // the right button is up again within 300 ms: a click, which latches the picker
+    property <bool> picker-short;
+    property <length> picker-x;
+    property <length> picker-y;
+    property <int> picker-hover: root.picker-open
+        ? Radial.choice(area.mouse-x - root.picker-x, area.mouse-y - root.picker-y, Settings.draw.colors.length) : -1;
+    // the up of a press the picker took isn't the drawing's
+    property <bool> swallow-up;
+
+    property <string> feedback;
+    property <length> feedback-x;
+    property <length> feedback-y;
+
+    // IPC handler: `atria msg call drawing ACTION`, called on the focused output's window
+    callback drawing(action: string) -> string;
+    drawing(action) => {
+        if action == "toggle" {
+            if State.drawing { Drawings.deactivate(); } else { Drawings.activate(Screen.name, false); }
+        } else if action == "activate" {
+            if !State.drawing { Drawings.activate(Screen.name, false); }
+        } else if action == "deactivate" {
+            Drawings.deactivate();
+        } else if action == "clear" {
+            Sketch.clear(Sketch.canvas);
+        } else if action == "clear-and-deactivate" {
+            Sketch.clear(Sketch.canvas);
+            Drawings.deactivate();
+        } else if action == "board-show" {
+            Drawings.show-board(Screen.name);
+        } else if action == "board-hide" {
+            Drawings.hide-board();
+        } else if action == "board-toggle" {
+            Drawings.toggle-board(Screen.name);
+        } else if action == "board-clear" {
+            Sketch.clear(SketchCanvas.board);
+        } else if action == "annotations-show" {
+            Drawings.show-annotations(true);
+        } else if action == "annotations-hide" {
+            Drawings.show-annotations(false);
+        } else if action == "annotations-toggle" {
+            Drawings.show-annotations(!Drawings.annotations-shown);
+        } else if action == "is-active" {
+            return State.drawing ? "true" : "false";
+        } else {
+            Ipc.fail(Ipc.defer(), "unknown action `" + action + "`");
+        }
+        return "";
+    }
+
+    // an escape with nothing to drop ends drawing
+    callback sketch-nothing-to-cancel();
+    sketch-nothing-to-cancel => {
+        if Settings.draw.clear-on-escape {
+            Sketch.clear(Sketch.canvas);
+        }
+        Drawings.deactivate();
+    }
+
+    callback sketch-adjusted(property: SketchProperty, value: float, default: bool);
+    sketch-adjusted(property, value, default) => {
+        if Settings.draw.feedback <= 0ms { return; }
+        // the label stays where the first change put it while it shows
+        if root.feedback == "" {
+            root.feedback-x = area.mouse-x + Style.pointer-offset;
+            root.feedback-y = area.mouse-y + Style.pointer-offset;
+        }
+        root.feedback = (property == SketchProperty.size ? value + " px"
+            : property == SketchProperty.fill ? (value > 0.5 ? "Fill · solid" : "Fill · outline")
+            : property == SketchProperty.background ? (value > 0.5 ? "Background · on" : "Background · off")
+            : Math.round(value * 100) + " %") + (default ? " · default" : "");
+        if feedback-timer.running { feedback-timer.restart(); } else { feedback-timer.start(); }
+    }
+
+    // Shift and Alt held during a drag change the shape at once
+    property <KeyboardModifiers> modifiers: Keyboard.modifiers;
+    changed modifiers => {
+        if root.own && area.has-hover { Sketch.set-modifiers(self.modifiers); }
+    }
+
+    property <bool> hovered: area.has-hover;
+    changed hovered => {
+        if self.hovered && State.drawing && Settings.draw.on == DrawOn.current && State.draw-output == "" {
+            State.draw-output = Screen.name;
+        }
+    }
+    changed own => {
+        if !self.own { root.close-picker(); }
+    }
+    changed frozen => {
+        if !self.frozen { root.picture-ready = false; }
+    }
+
+    // whether it was open
+    function close-picker() -> bool {
+        let was = root.picker-open;
+        root.picker-open = false;
+        root.picker-latched = false;
+        root.picker-short = false;
+        short-click.running = false;
+        return was;
+    }
+
+    function open-picker(x: length, y: length) {
+        root.picker-x = x;
+        root.picker-y = y;
+        root.picker-open = true;
+        root.picker-latched = false;
+        root.picker-short = true;
+        short-click.start();
+    }
+
+    function pick(choice: int) {
+        root.close-picker();
+        if choice >= 0 && choice < Settings.draw.colors.length {
+            Sketch.set-color(Settings.draw.colors[choice]);
+        } else if choice >= Settings.draw.colors.length {
+            Sketch.set-tool(Radial.tool(choice - Settings.draw.colors.length));
+        }
+    }
+
+    function picker-pointer(e: PointerEvent, x: length, y: length) {
+        let choice = Radial.choice(x - root.picker-x, y - root.picker-y, Settings.draw.colors.length);
+        if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && !root.picker-latched {
+            if root.picker-short && choice < 0 {
+                root.picker-latched = true;
+            } else {
+                root.pick(choice);
+            }
+        } else if e.kind == PointerEventKind.down {
+            root.swallow-up = true;
+            if e.button != PointerEventButton.left {
+                root.close-picker();
+            } else if root.picker-latched {
+                root.pick(choice);
+            }
+        }
+    }
+
+    function pointer(e: PointerEvent, x: length, y: length) {
+        if root.picker-open {
+            root.picker-pointer(e, x, y);
+        } else if e.kind == PointerEventKind.up && root.swallow-up {
+            root.swallow-up = false;
+        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            root.open-picker(x, y);
+        } else {
+            Sketch.pointer-event(e.kind, e.button, x, y, e.modifiers);
+        }
+    }
+
+    // the drawing's own board, under everything
+    if root.board: Rectangle {
+        background: Settings.draw.board;
+    }
+
+    if root.frozen: FrozenView {
+        arrived => { root.picture-ready = true; }
+        timed-out => { State.frozen = false; }
+    }
+
+    if !root.freezing: TileLayer { }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            let key = e.text.to-lowercase();
+            if e.text == Key.Escape {
+                if !root.close-picker() { Sketch.cancel(); }
+                return accept;
+            }
+            if e.modifiers.control {
+                if key == "z" {
+                    root.close-picker();
+                    if e.modifiers.shift { Sketch.redo(); } else { Sketch.undo(); }
+                    return accept;
+                }
+                if key == "y" {
+                    root.close-picker();
+                    Sketch.redo();
+                    return accept;
+                }
+                return reject;
+            }
+            if e.modifiers.alt || e.modifiers.meta { return reject; }
+            if key == "f" {
+                root.close-picker();
+                Sketch.set-filled(!Sketch.filled);
+                return accept;
+            }
+            if key == "w" {
+                root.close-picker();
+                Drawings.toggle-board(Screen.name);
+                return accept;
+            }
+            if e.text == " " {
+                // not while the picker is open or a button is held
+                if !root.close-picker() && !area.pressed { Drawings.toggle-freeze(Screen.name); }
+                return accept;
+            }
+            reject
+        }
+
+        area := TouchArea {
+            mouse-cursor: root.picker-open ? MouseCursor.crosshair : Sketch.cursor;
+            pointer-event(e) => { root.pointer(e, self.mouse-x, self.mouse-y); }
+            scroll-event(e) => {
+                if !root.picker-open {
+                    Sketch.scroll-event(e.delta-y, Pointer.scroll-source, Pointer.scroll-stopped, e.modifiers);
+                }
+                accept
+            }
+
+            // what stands in for the system cursor while the tool hides it
+            if Sketch.brush.kind != SketchBrushKind.none && self.has-hover && !root.picker-open && !root.freezing: Rectangle {
+                x: area.mouse-x - self.width / 2;
+                y: area.mouse-y - self.height / 2;
+                width: Sketch.brush.size * 1px;
+                height: self.width;
+                border-radius: Sketch.brush.kind == SketchBrushKind.eraser ? self.width / 2 : self.width / 2 * Sketch.brush.roundness;
+                border-width: 1px;
+                border-color: Theme.foreground;
+                background: Sketch.brush.color.with-alpha(0.5);
+            }
+        }
+    }
+
+    if root.feedback != "" && !root.freezing: Rectangle {
+        x: root.feedback-x;
+        y: root.feedback-y;
+        width: label.preferred-width + 14px;
+        height: 20px;
+        border-radius: self.height / 2;
+        background: Theme.background.with-alpha(0.85);
+        accessible-role: text;
+        accessible-label: root.feedback;
+        label := Label {
+            text: root.feedback;
+            horizontal-alignment: center;
+        }
+    }
+
+    if root.picker-open: RadialPicker {
+        x: root.picker-x - self.width / 2;
+        y: root.picker-y - self.height / 2;
+        hover: root.picker-hover;
+    }
+
+    short-click := Timer {
+        interval: 300ms;
+        running: false;
+        triggered => {
+            root.picker-short = false;
+            self.running = false;
+        }
+    }
+
+    feedback-timer := Timer {
+        interval: Settings.draw.feedback;
+        running: false;
+        triggered => {
+            root.feedback = "";
+            self.running = false;
+        }
+    }
+}

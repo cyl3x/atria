@@ -20,4 +20,4 @@ of no distance and `scroll-stopped` true, which a `TouchArea` reports like any o
 import { Pointer } from "@atria/lib.slint";
 ```
 
-Shown in `examples/features/pointer`, `examples/features/sketch`.
+Shown in `examples/features/pointer`, `examples/cytria`, `examples/features/sketch`.
