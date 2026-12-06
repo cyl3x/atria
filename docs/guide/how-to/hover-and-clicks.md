@@ -41,6 +41,7 @@ export component VolumeChip inherits LayerWindow {
 - **Leave `pointer-event` and `scroll-event` to it.** A handler set there replaces the one that makes the callbacks work ([`click-area-handler-replaced`](../lints.md#click-area-handler-replaced) warns about it). A vertical scroll is the area's, so a list beneath does not also move.
 - **Cost.** An idle area costs no wakeup: its timer runs only while a button is down.
 - **Order matters.** Of overlapping elements, what comes later in the tree gets the pointer first: a `Tooltip` or a popup goes after the area.
+- **Hover belongs to the area on top.** An area under another one loses `has-hover` while the pointer is on the upper one. To keep a panel open while the pointer is on its content, make the content children of the area that opens it: an area inside still gets its own clicks, and the outer one keeps `has-hover`.
 - **A window's hover** is `Surface.pointer-over`, true while the pointer is on the window or one of its popups. A touch screen sets nothing: a finger is not a hovering pointer.
 - **Tooltips** are Slint's `Tooltip`: [tooltips](tooltips.md).
 

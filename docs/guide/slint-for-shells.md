@@ -116,7 +116,7 @@ A callback's handler cannot declare properties of its own, and Slint reports a s
 
 `HorizontalLayout` and `VerticalLayout` place their children and give a window its size; `padding` and `spacing` exist only on them. Use `x` and `y` for overlays only ([layouts](https://docs.slint.dev/docs/slint/guide/language/coding/positioning-and-layouts/)). A window is as large as its content, and a layout made by `if` or `for` counts like any other.
 
-Measuring an element and a size that reads its own layout have [a trap](#measuring-and-binding-loops), and so do [equal columns](#equal-columns).
+Where an element goes without `x`, `y` or a size has [a trap](#where-an-element-goes); measuring an element and a size that reads its own layout have [another](#measuring-and-binding-loops), and so do [equal columns](#equal-columns).
 
 ## Globals
 
@@ -145,6 +145,11 @@ What goes wrong once a config grows, with the fix of each. A Slint error that [t
 ### `parent` is lexical
 
 In a child written where a component is used, `parent` names the element that holds the child in that file, not the frame inside the component where `@children` puts it. A panel component that sizes its children by `parent.width` therefore measures the wrong element. Name the frame and read `list.width`, as the `column` of `examples/cytria/lib/layout.slint` does.
+
+### Where an element goes
+
+- **Outside a layout,** an element without `x` or `y` is centred in its parent, and a `Rectangle`, a layout or a component without `width` or `height` takes its parent's size. A layout inside a `Rectangle` therefore fills it, and `x: (parent.width - self.width) / 2` on it is 0: give it `width: self.preferred-width` first.
+- **Inside a layout,** the layout sets every child's `x` and `y`; an `x` written there is overwritten. Across the layout, a child of fixed size sits at the start: `cross-axis-alignment: center` on the layout, or `cross-axis-self-alignment` on the child, places it without a wrapper.
 
 ### Limits of `for` and `if`
 
