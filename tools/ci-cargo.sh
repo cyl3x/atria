@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The pull requests' cargo checks (.github/workflows/ci.yml), in `nix develop .#ci`, on a target restored from `main`'s run:
-#   tools/ci-cargo.sh clippy | tests | e2e | docs | warm
+#   tools/ci-cargo.sh clippy | tests | e2e | docs | docs-tests | warm
 # `warm` is `main`'s run, which builds all four's artefacts for the cache. A step reads the same code as the Nix check of its name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,10 +38,15 @@ tests() {
     cargo test --locked --workspace --profile "$profile"
 }
 
-# the tests the Nix `docs` check runs, and the guide's snippets through the built binary
-docs() {
-    cargo test --locked --profile "$profile" -p atria --lib --bins --test reference -- --ignored the_committed the_crate_diagram the_environment_page the_guide_and_the_reference
+# the tests that compare the docs with the code; the Nix `docs` check runs this step too, so the two can't differ
+docs_tests() {
+    cargo test --locked --profile "$profile" -p atria --lib --bins --test reference -- --ignored the_committed the_crate_diagram the_environment_page the_guide_and_the_reference the_guide_samples
     cargo test --locked --profile "$profile" -p atria-ipc --lib -- --ignored the_reference_page
+}
+
+# and the guide's snippets through the built binary
+docs() {
+    docs_tests
     python3 -I tools/check-docs.py --atria "$target/$profile/atria"
 }
 
@@ -87,5 +92,6 @@ warm() {
 step=${1:-}
 case $step in
     clippy | tests | e2e | docs | warm) prepare; "$step" ;;
-    *) echo "usage: $0 clippy|tests|e2e|docs|warm" >&2; exit 2 ;;
+    docs-tests) docs_tests ;;
+    *) echo "usage: $0 clippy|tests|e2e|docs|docs-tests|warm" >&2; exit 2 ;;
 esac
