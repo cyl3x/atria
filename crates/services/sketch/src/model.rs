@@ -246,6 +246,15 @@ impl Model {
         }
     }
 
+    /// Takes new options: the tools start from their defaults again. What is drawn stays.
+    pub(crate) fn set_options(&mut self, options: Options) {
+        if options == self.options {
+            return;
+        }
+        self.props = ToolMap::from_fn(|tool| initial(&options, tool));
+        self.options = options;
+    }
+
     fn document(&mut self) -> &mut Document {
         self.documents.get_mut(self.canvas)
     }

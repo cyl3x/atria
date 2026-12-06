@@ -51,7 +51,7 @@ animation-duration = "150ms"
 
 ## Drawing options
 
-`[atria.sketch]` sets how [`Sketch`](library/Sketch.md) draws. It is read once per process: a reload doesn't change it. A value that doesn't fit is logged and keeps its default.
+`[atria.sketch]` sets how [`Sketch`](library/Sketch.md) draws. A reload sets it again: a running drawing takes the new defaults and steps at its next event. A value that doesn't fit is logged and keeps its default.
 
 | Key | Default | |
 |---|---|---|
