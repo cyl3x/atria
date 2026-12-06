@@ -13,6 +13,6 @@ import { SketchBrush } from "@atria/sketch.slint";
 | Field | Type | Description |
 |---|---|---|
 | `kind` | [`SketchBrushKind`](SketchBrushKind.md) | What to draw; `none` when the system cursor shows. |
-| `size` | `float` | The diameter or side in logical pixels. |
+| `size` | `length` | The diameter or side. |
 | `roundness` | `float` | How round a pen's nib is, 0 to 1. |
 | `color` | `color` | The drawing colour, with the opacity as its alpha. |
