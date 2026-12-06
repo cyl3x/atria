@@ -37,7 +37,7 @@ while no window asks for tiles, and the document stays.
 | Signature | Kind | Description |
 |---|---|---|
 | `callback pointer-event(kind: PointerEventKind, button: PointerEventButton, x: length, y: length, modifiers: KeyboardModifiers)` | command | A pointer event at a point of the calling window.<br><br>The point is in the layout's coordinates, which the runtime computes from the window's own. |
-| `callback scroll-event(delta: float, source: PointerScrollSource, stopped: bool, modifiers: KeyboardModifiers)` | command | A scroll event: steps the property the modifiers name (none: the size, control: the opacity, shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every ten pixels, and a quick wheel steps more. The scroll stops at the default and at each stop until it pauses, reverses, changes its modifiers or ends. |
+| `callback scroll-event(delta: length, source: PointerScrollSource, stopped: bool, modifiers: KeyboardModifiers)` | command | A scroll event: steps the property the modifiers name (none: the size, control: the opacity, shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every ten pixels, and a quick wheel steps more. The scroll stops at the default and at each stop until it pauses, reverses, changes its modifiers or ends. |
 | `callback set-modifiers(modifiers: KeyboardModifiers)` | setter | Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and Alt pressed during a drag change the shape at once. |
 | `callback undo()` | command | Takes back the last step of the shown document, dropping a stroke in progress. |
 | `callback redo()` | command | Does again the step that was taken back. |
