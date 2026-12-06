@@ -71,6 +71,7 @@ pub(crate) fn to_slint(
                 .collect(),
         ),
         Value::Enum { name, variant } if name == MOUSE_CURSOR => {
+            // `MouseCursor`'s variants are Slint's names, so the default is never reached
             let cursor = BuiltInMouseCursor::try_from(slint_interpreter::Value::EnumerationValue(
                 BUILT_IN_MOUSE_CURSOR.to_owned(),
                 variant.to_string(),
