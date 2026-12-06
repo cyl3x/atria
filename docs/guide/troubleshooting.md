@@ -76,6 +76,8 @@ bar
 
 A layout's `padding`, `spacing` and `alignment` are not in the tree; read them from the children. Here the first child is 6 from the row's edge (the padding) and the second starts 10 after the first ends (the spacing, from `56 - (6 + 40)`). Free space at an end of the row is the alignment, but fixed-size children leave the same space with the default `stretch` as with `start`, so the tree can't tell those two apart. An element with opacity under 1, or one that a parent clips away (`visible: false`, a hidden parent), says so on its line (`opacity 0.5`, `hidden`); an element outside the window's bounds is not marked. It works without test mode. Typed text, text content and values are left out, but accessible labels are shown and can carry data such as a notification's summary or a window's title: read the dump before you share it.
 
+An element that sits somewhere unexpected without an error is usually one of two traps: [where an element goes](slint-for-shells.md#where-an-element-goes) and [`parent` is lexical](slint-for-shells.md#parent-is-lexical).
+
 ## A value that stays empty
 
 A service works for what a counting window reads, queries and places ([counting windows](concepts.md#counting-windows)). `atria msg why <Global>` prints which windows reference the global and what each counting window reads, queries and places of it:

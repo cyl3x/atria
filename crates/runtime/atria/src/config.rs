@@ -138,7 +138,54 @@ fn from_slint(diagnostic: &slint_interpreter::Diagnostic, dir: &Path) -> Diagnos
             .note(format!("this binary's library has no `@atria/{file}`"))
             .help("check the config with the shell that registers its service, or fix the name");
     }
-    found
+    match trap_section(diagnostic) {
+        Some(section) => found.help(format!("see {TRAPS_GUIDE}#{section}")),
+        None => found,
+    }
+}
+
+/// The versioned page that explains the Slint traps of a shell.
+const TRAPS_GUIDE: &str = concat!(
+    "https://github.com/cyl3x/atria/blob/v",
+    env!("CARGO_PKG_VERSION"),
+    "/docs/guide/slint-for-shells.md"
+);
+
+/// Slint's message part and the section of [`TRAPS_GUIDE`] that explains it.
+const TRAPS: [(&str, &str); 6] = [
+    ("Cannot access id ", "limits-of-for-and-if"),
+    ("is part of a binding loop", "measuring-and-binding-loops"),
+    (
+        "A global component cannot have animations",
+        "a-global-cannot-animate",
+    ),
+    (
+        "The property is not changed as part of this transition",
+        "animations-inside-states",
+    ),
+    (
+        "Cannot convert string to AccessibleRole",
+        "accessible-role-text",
+    ),
+    // a syntax error of any kind says this; it is the trap when the line has `: if`
+    ("Syntax error: expected '{'", "limits-of-for-and-if"),
+];
+
+fn trap_section(diagnostic: &slint_interpreter::Diagnostic) -> Option<&'static str> {
+    let message = diagnostic.message();
+    let (part, section) = TRAPS.iter().find(|(part, _)| message.contains(part))?;
+    if part.starts_with("Syntax error")
+        && !line_of(diagnostic).is_some_and(|line| line.contains(": if "))
+    {
+        return None;
+    }
+    Some(section)
+}
+
+fn line_of(diagnostic: &slint_interpreter::Diagnostic) -> Option<String> {
+    let text = std::fs::read_to_string(diagnostic.source_file()?).ok()?;
+    let (line, _) = diagnostic.line_column();
+    text.lines().nth(line.checked_sub(1)?).map(str::to_owned)
 }
 
 /// Compiles the config in `dir` against `library`.
@@ -1250,6 +1297,104 @@ mod tests {
         std::fs::write(dir.path().join(ENTRY), source).unwrap();
         let found = compile(dir.path(), &library()).err().unwrap();
         (dir, found)
+    }
+
+    const TRAP_CASES: [(&str, &str, &str, &str); 6] = [
+        (
+            "",
+            "for x in [1, 2]: if x > 1: Text { }",
+            "Syntax error",
+            "limits-of-for-and-if",
+        ),
+        (
+            "",
+            "if true: t := Text { } Text { text: t.text; }",
+            "Cannot access id",
+            "limits-of-for-and-if",
+        ),
+        (
+            "",
+            "property <length> a: b; property <length> b: a; Text { x: a; }",
+            "binding loop",
+            "measuring-and-binding-loops",
+        ),
+        (
+            "global G { in-out property <float> f; animate f { duration: 1s; } }",
+            "Text { text: \"\\{G.f}\"; }",
+            "cannot have animations",
+            "a-global-cannot-animate",
+        ),
+        (
+            "",
+            "in property <bool> o; r := Rectangle { states [ s when o: { r.opacity: 1; in { animate r.background { duration: 1s; } } } ] }",
+            "not changed as part of this transition",
+            "animations-inside-states",
+        ),
+        (
+            "component N inherits Rectangle { in property <string> text; accessible-role: text; }",
+            "N { }",
+            "Cannot convert string to AccessibleRole",
+            "accessible-role-text",
+        ),
+    ];
+
+    fn trap_source(prelude: &str, body: &str) -> String {
+        format!(
+            "import {{ LayerWindow }} from \"@atria/lib.slint\";\n\
+             {prelude}\n\
+             export component A inherits LayerWindow {{ namespace: \"a\"; {body} }}\n"
+        )
+    }
+
+    #[test]
+    fn a_known_slint_trap_links_its_guide_section() {
+        for (prelude, body, message, section) in TRAP_CASES {
+            let source = trap_source(prelude, body);
+            let (_dir, found) = compile_in(&source);
+            let linked: Vec<_> = found
+                .iter()
+                .filter(|error| error.message.contains(message))
+                .collect();
+            assert!(!linked.is_empty(), "{message}: {found:?}");
+            let help = format!("see {TRAPS_GUIDE}#{section}");
+            for error in linked {
+                assert_eq!(error.help.as_deref(), Some(help.as_str()), "{error:?}");
+                assert!(!help.ends_with('.'));
+            }
+        }
+    }
+
+    #[test]
+    fn an_error_that_is_no_known_trap_has_no_guide_link() {
+        let (_dir, found) = compile_in(&trap_source("", "Text { text: nothing; }"));
+        assert_ne!(found.len(), 0);
+        assert!(found.iter().all(|error| error.help.is_none()), "{found:?}");
+        let (_dir, found) = compile_in(&trap_source("", "Text { text: \"a\" "));
+        assert!(found.iter().all(|error| error.help.is_none()), "{found:?}");
+    }
+
+    #[test]
+    #[ignore = "needs docs/guide"]
+    fn the_trap_table_names_sections_of_the_guide() {
+        let guide = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/slint-for-shells.md"),
+        )
+        .unwrap();
+        let headings: Vec<String> = guide
+            .lines()
+            .filter_map(|line| line.strip_prefix("### "))
+            .map(|heading| {
+                heading
+                    .chars()
+                    .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-'))
+                    .collect::<String>()
+                    .to_lowercase()
+                    .replace(' ', "-")
+            })
+            .collect();
+        for (_, section) in TRAPS {
+            assert!(headings.iter().any(|h| h == section), "{section}");
+        }
     }
 
     #[test]
