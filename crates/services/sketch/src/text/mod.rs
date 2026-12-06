@@ -7,7 +7,11 @@ pub(crate) mod edit;
 pub(crate) mod layout;
 pub(crate) mod raster;
 
-use kurbo::{Rect, Vec2};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use kurbo::{Point, Rect, Vec2};
+
+use layout::{Fonts, TextLayout};
 
 /// The most characters a text holds; the house's bound for user text (ADR 0033).
 pub(crate) const MAX_CHARS: usize = atria_core::MAX_TEXT_CHARS;
@@ -17,6 +21,96 @@ pub(crate) const SIZE_RANGE: (f64, f64) = (1.0, 4096.0);
 const FACTOR_RANGE: (f64, f64) = (1.0e-3, 1.0e3);
 /// The line height as a multiple of the font size.
 pub(crate) const LINE_HEIGHT: f64 = 1.25;
+
+/// The fonts every text of a service is laid out with.
+pub(crate) type SharedFonts = Arc<Mutex<Fonts>>;
+
+pub(crate) fn lock(fonts: &SharedFonts) -> MutexGuard<'_, Fonts> {
+    fonts.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A text annotation: a laid-out text at a place, stretched by a scale.
+///
+/// The layout is made at `size`, so a text of another size is another `Text`.
+#[derive(Debug, Clone)]
+pub(crate) struct Text {
+    pub layout: Arc<TextLayout>,
+    /// The top-left corner of the text in layout space.
+    pub origin: Point,
+    pub scale: Vec2,
+    pub size: f64,
+    fonts: SharedFonts,
+}
+
+impl PartialEq for Text {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.layout, &other.layout)
+            && self.origin == other.origin
+            && self.scale == other.scale
+            && self.size == other.size
+    }
+}
+
+impl Text {
+    /// `content` laid out at `size`, which is kept within [`SIZE_RANGE`].
+    pub(crate) fn new(
+        fonts: &SharedFonts,
+        content: &str,
+        origin: Point,
+        scale: Vec2,
+        size: f64,
+    ) -> Self {
+        let size = layout::clamp_size(size);
+        Self {
+            layout: lock(fonts).layout(content, size),
+            origin,
+            scale,
+            size,
+            fonts: Arc::clone(fonts),
+        }
+    }
+
+    pub(crate) fn content(&self) -> &str {
+        self.layout.text()
+    }
+
+    /// The same text laid out at another size.
+    pub(crate) fn with_size(&self, size: f64) -> Self {
+        Self::new(&self.fonts, self.content(), self.origin, self.scale, size)
+    }
+
+    /// The same text at another place and stretch.
+    pub(crate) fn placed(&self, origin: Point, scale: Vec2) -> Self {
+        Self {
+            origin,
+            scale,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn translated(&self, by: Vec2) -> Self {
+        Self {
+            origin: self.origin + by,
+            ..self.clone()
+        }
+    }
+
+    /// `None` when the origin, the scale or the size is not one a text can have.
+    pub(crate) fn placement(&self) -> Option<Placement> {
+        Placement::new(self.origin.x, self.origin.y, self.scale, self.size)
+    }
+
+    /// The box of the text alone, scaled: no padding.
+    pub(crate) fn extent(&self) -> Rect {
+        Rect::new(
+            self.origin.x,
+            self.origin.y,
+            self.origin.x + self.layout.width() * self.scale.x,
+            self.origin.y + self.layout.height() * self.scale.y,
+        )
+        .abs()
+    }
+}
 
 /// Where a text sits: its top-left corner in layout space, the stretch that scales it, and its
 /// font size.
@@ -82,16 +176,16 @@ impl Placement {
     }
 
     /// A point of layout space in text space.
-    pub(crate) fn to_text(self, point: kurbo::Point) -> kurbo::Point {
-        kurbo::Point::new(
+    pub(crate) fn to_text(self, point: Point) -> Point {
+        Point::new(
             (point.x - self.left) / self.scale.x,
             (point.y - self.top) / self.scale.y,
         )
     }
 
     /// A point of text space in layout space.
-    pub(crate) fn to_layout(self, x: f64, y: f64) -> kurbo::Point {
-        kurbo::Point::new(self.left + x * self.scale.x, self.top + y * self.scale.y)
+    pub(crate) fn to_layout(self, x: f64, y: f64) -> Point {
+        Point::new(self.left + x * self.scale.x, self.top + y * self.scale.y)
     }
 }
 
@@ -221,7 +315,7 @@ mod tests {
     fn a_point_goes_to_text_space_and_back() {
         let place = place(Vec2::new(2.0, -4.0));
         let point = place.to_layout(3.0, 5.0);
-        assert_eq!(point, kurbo::Point::new(106.0, 30.0));
-        assert_eq!(place.to_text(point), kurbo::Point::new(3.0, 5.0));
+        assert_eq!(point, Point::new(106.0, 30.0));
+        assert_eq!(place.to_text(point), Point::new(3.0, 5.0));
     }
 }

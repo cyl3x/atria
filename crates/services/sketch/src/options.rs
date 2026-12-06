@@ -3,6 +3,7 @@
 
 use toml::{Table, Value};
 
+use crate::text::layout::{FontSpec, Slant};
 use crate::tool::{Tool, ToolMap};
 
 /// What a tool starts with and how its properties step.
@@ -50,6 +51,8 @@ pub struct Options {
     pub cursor_visible: Option<bool>,
     /// By tool, in the order of [`Tool::ALL`].
     pub(crate) tools: ToolMap<ToolOptions>,
+    /// The font of texts.
+    pub(crate) font: FontSpec,
 }
 
 pub(crate) const MIN_OPACITY: f64 = 0.05;
@@ -96,6 +99,7 @@ impl Default for Options {
             default_fill_shapes: false,
             cursor_visible: None,
             tools,
+            font: FontSpec::default(),
         }
     }
 }
@@ -158,10 +162,13 @@ impl Options {
                     continue;
                 };
                 let slot = options.tools.get_mut(tool);
-                Reader {
+                let reading = Reader {
                     path: "atria.sketch.tools",
+                };
+                reading.tool(own, slot, Scope::Own);
+                if tool == Tool::Text {
+                    reading.font(own, &mut options.font);
                 }
-                .tool(own, slot, Scope::Own);
             }
         }
         options
@@ -239,6 +246,46 @@ impl Reader {
             }
         }
         Some(stops)
+    }
+
+    /// The font keys of the text tool: `font-family` (a CSS list), `font-weight` (1 to 1000),
+    /// `font-style` and `font-features`, a table of four-letter tags and values.
+    fn font(&self, table: &Table, font: &mut FontSpec) {
+        if let Some(families) = self.string(table, "font-family") {
+            if families.trim().is_empty() {
+                self.warn("font-family", "is empty");
+            } else {
+                font.families = families;
+            }
+        }
+        if let Some(weight) = self.number(table, "font-weight", 1.0, 1000.0) {
+            #[expect(clippy::cast_possible_truncation, reason = "1 to 1000")]
+            {
+                font.weight = weight as f32;
+            }
+        }
+        if let Some(style) = self.string(table, "font-style") {
+            match style.as_str() {
+                "normal" => font.slant = Slant::Normal,
+                "italic" => font.slant = Slant::Italic,
+                "oblique" => font.slant = Slant::Oblique,
+                _ => self.warn("font-style", "is not normal, italic or oblique"),
+            }
+        }
+        match table.get("font-features") {
+            None => {}
+            Some(Value::Table(features)) => {
+                font.features.clear();
+                for (tag, value) in features {
+                    let valid = tag.len() == 4 && tag.bytes().all(|b| (0x20..0x7f).contains(&b));
+                    match value.as_integer().and_then(|v| u16::try_from(v).ok()) {
+                        Some(value) if valid => font.features.push((tag.clone(), value)),
+                        _ => self.warn("font-features", "has an entry that is not a four-letter tag and a value from 0 to 65535"),
+                    }
+                }
+            }
+            Some(_) => self.warn("font-features", "is not a table"),
+        }
     }
 
     /// The keys one tool takes; the shared keys are those that don't name a starting value.
@@ -361,6 +408,29 @@ mod tests {
         let rectangle = options.tool(Tool::Rectangle);
         assert_eq!((rectangle.size, rectangle.roundness), (12.0, 0.3));
         assert!(!options.cursor_visible(Tool::Rectangle));
+    }
+
+    #[test]
+    fn the_text_tool_takes_a_font() {
+        let options = read(
+            r#"
+            [tools.text]
+            font-family = "Inter, sans-serif"
+            font-weight = 600
+            font-style = "italic"
+            font-features = { zero = 1, ss01 = 1, bad = 1 }
+            [tools.line]
+            font-family = "Mono"
+            "#,
+        );
+        assert_eq!(options.font.families, "Inter, sans-serif");
+        assert_eq!(options.font.weight, 600.0);
+        assert_eq!(options.font.slant, Slant::Italic);
+        assert_eq!(options.font.features.len(), 2);
+        let bad = read(
+            "[tools.text]\nfont-family = \" \"\nfont-weight = 5000\nfont-style = \"wide\"\nfont-features = 3",
+        );
+        assert_eq!(bad.font, FontSpec::default());
     }
 
     #[test]

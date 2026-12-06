@@ -314,6 +314,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SketchBrush`](SketchBrush.md): What the config draws at the pointer while the tool hides the system cursor.
 - [`SketchPoint`](SketchPoint.md): A point in the layout's coordinates.
 - [`SketchSelection`](SketchSelection.md): What to draw of the selection, in the layout's coordinates.
+- [`SketchRect`](SketchRect.md): A rectangle in the layout's coordinates.
 - [`SketchTile`](SketchTile.md): One tile of the drawing, in the asking output's logical pixels.
 - [`SketchProperty`](SketchProperty.md): A property of what is drawn that a scroll or a key changes.
 - [`Sketch`](Sketch.md): Annotations drawn over the desktop or on a board.

@@ -3,6 +3,7 @@
 
 use std::f64::consts::{FRAC_PI_4, PI};
 
+use crate::text::Text;
 use kurbo::{
     BezPath, Cap, Join, PathEl, Point, Rect, RoundedRect, Shape as _, Stroke, StrokeOpts, Vec2,
 };
@@ -35,10 +36,22 @@ pub(crate) struct Style {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Kind {
     Freehand(Vec<Point>),
-    Segment { from: Point, to: Point, arrow: bool },
+    Segment {
+        from: Point,
+        to: Point,
+        arrow: bool,
+    },
     Triangle([Point; 3]),
-    Rectangle { min: Point, max: Point },
-    Ellipse { center: Point, radii: Vec2 },
+    Rectangle {
+        min: Point,
+        max: Point,
+    },
+    Ellipse {
+        center: Point,
+        radii: Vec2,
+    },
+    /// Its box and hit test come from the layout, not from an outline.
+    Text(Text),
 }
 
 impl Kind {
@@ -60,6 +73,7 @@ impl Kind {
                 center: *center + by,
                 radii: *radii,
             },
+            Self::Text(text) => Self::Text(text.translated(by)),
         }
     }
 
@@ -78,6 +92,7 @@ impl Kind {
             Self::Ellipse { center, radii } => {
                 Rect::from_center_size(*center, (radii.x.abs() * 2.0, radii.y.abs() * 2.0))
             }
+            Self::Text(text) => text.extent(),
         }
     }
 }
@@ -156,6 +171,7 @@ fn within_reach(kind: &Kind) -> bool {
         Kind::Ellipse { center, radii } => {
             sane(center) && radii.x.abs() <= MAX_REACH && radii.y.abs() <= MAX_REACH
         }
+        Kind::Text(text) => sane(&text.origin),
     }
 }
 
@@ -196,6 +212,7 @@ pub(crate) fn outline(kind: &Kind, style: &Style) -> Outline {
             rectangle(min, max, style, roundness)
         }
         Kind::Ellipse { center, radii } => ellipse(*center, *radii, style),
+        Kind::Text(_) => Outline::empty(),
     }
 }
 

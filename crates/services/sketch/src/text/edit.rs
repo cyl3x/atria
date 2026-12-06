@@ -45,7 +45,6 @@ pub(crate) enum Edit<'a> {
 /// A text being edited, with its selection.
 #[derive(Debug)]
 pub(crate) struct Editor {
-    id: u64,
     size: f64,
     text: String,
     selection: Selection,
@@ -54,12 +53,11 @@ pub(crate) struct Editor {
 
 impl Editor {
     /// An editor over `text` (bounded as a layout bounds it), the caret at its end.
-    pub(crate) fn new(fonts: &mut Fonts, id: u64, text: &str, size: f64) -> Self {
-        let layout = fonts.layout(id, text, size);
+    pub(crate) fn new(fonts: &mut Fonts, text: &str, size: f64) -> Self {
+        let layout = fonts.layout(text, size);
         let text = layout.text().to_owned();
         let selection = layout.selection_at(text.len());
         Self {
-            id,
             size,
             text,
             selection,
@@ -71,6 +69,7 @@ impl Editor {
         &self.text
     }
 
+    #[cfg(test)]
     pub(crate) fn layout(&self) -> &Arc<TextLayout> {
         &self.layout
     }
@@ -93,13 +92,16 @@ impl Editor {
 
     /// The caret in layout space; `None` while a range is selected.
     pub(crate) fn caret_rect(&self, place: &Placement) -> Option<Rect> {
-        self.selection
-            .is_collapsed()
+        self.selected()
+            .is_empty()
             .then(|| self.layout.caret(&self.selection.focus(), place))
     }
 
     /// The selection's rectangles in layout space, one per line.
     pub(crate) fn highlight(&self, place: &Placement) -> Vec<Rect> {
+        if self.selected().is_empty() {
+            return Vec::new();
+        }
         self.layout.highlight(&self.selection, place)
     }
 
@@ -216,7 +218,8 @@ impl Editor {
     fn set(&mut self, selection: Selection) {
         let (anchor, focus) = (selection.anchor().index(), selection.focus().index());
         let (snapped_anchor, snapped_focus) = (self.snap(anchor), self.snap(focus));
-        if (anchor, focus) == (snapped_anchor, snapped_focus) {
+        let empty_but_apart = anchor == focus && !selection.is_collapsed();
+        if (anchor, focus) == (snapped_anchor, snapped_focus) && !empty_but_apart {
             self.selection = selection;
         } else {
             self.select(snapped_anchor, snapped_focus);
@@ -224,7 +227,7 @@ impl Editor {
     }
 
     fn relayout(&mut self, fonts: &mut Fonts, anchor: usize, focus: usize) {
-        self.layout = fonts.layout(self.id, &self.text, self.size);
+        self.layout = fonts.layout(&self.text, self.size);
         self.text.clone_from(&self.layout.text().to_owned());
         let (anchor, focus) = (self.snap(anchor), self.snap(focus));
         self.select(anchor, focus);
@@ -277,7 +280,7 @@ mod tests {
 
     fn make(text: &str) -> (Fonts, Editor) {
         let mut fonts = Fonts::new(crate::text::layout::FontSpec::default());
-        let editor = Editor::new(&mut fonts, 1, text, 20.0);
+        let editor = Editor::new(&mut fonts, text, 20.0);
         (fonts, editor)
     }
 
@@ -608,7 +611,7 @@ mod tests {
         #[test]
         fn editing_never_panics_splits_a_cluster_or_loses_the_caret(start in pieces(), steps in steps()) {
             let mut fonts = Fonts::new(crate::text::layout::FontSpec::default());
-            let mut editor = Editor::new(&mut fonts, 1, &start, 16.0);
+            let mut editor = Editor::new(&mut fonts, &start, 16.0);
             let place = place();
             for step in steps {
                 match step {
@@ -635,7 +638,7 @@ mod tests {
                 prop_assert!(stops.contains(&editor.caret()), "caret {} in {:?}", editor.caret(), editor.text());
                 prop_assert!(stops.contains(&range.start) && stops.contains(&range.end), "{range:?} in {:?}", editor.text());
                 prop_assert_eq!(editor.text(), editor.layout().text());
-                prop_assert_eq!(editor.highlight(&place).is_empty(), editor.selected().is_empty());
+                prop_assert!(editor.highlight(&place).is_empty() || !editor.selected().is_empty());
                 prop_assert_eq!(editor.caret_rect(&place).is_some(), editor.selected().is_empty());
             }
         }

@@ -66,6 +66,15 @@ animation-duration = "150ms"
 
 `[atria.sketch.tools.<tool>]` takes the same keys for one tool, and besides them `size`, `opacity` (0.05 to 1), `roundness` (0 to 1) and `filled`, the values the tool starts with and the defaults its scroll stops at.
 
+`[atria.sketch.tools.text]` also sets the font of texts. A text drawn already keeps the font it was laid out with.
+
+| Key | Default | |
+|---|---|---|
+| `font-family` | `"sans-serif"` | a CSS `font-family` list, resolved through the system's fonts |
+| `font-weight` | `400` | 1 to 1000 |
+| `font-style` | `"normal"` | `normal`, `italic` or `oblique` |
+| `font-features` | none | a table of OpenType features: `{ zero = 1, ss01 = 1 }` |
+
 ```toml
 [atria.sketch]
 stroke-size = 4
@@ -76,6 +85,10 @@ roundness = 0.2
 
 [atria.sketch.tools.pen]
 size-stops = [2, 4, 8]
+
+[atria.sketch.tools.text]
+font-family = "Inter, sans-serif"
+font-weight = 600
 ```
 
 ## Problems

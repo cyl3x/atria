@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn a_glyph_lands_in_its_tile_and_only_there() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "I", 20.0);
+        let layout = fonts.layout("I", 20.0);
         let text = painted(
             &layout,
             120.0 + 10.0,
@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn a_tile_scale_makes_more_pixels() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "I", 20.0);
+        let layout = fonts.layout("I", 20.0);
         let text = painted(
             &layout,
             10.0,
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn a_text_off_the_tile_draws_nothing() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, &"W".repeat(MAX_CHARS_FOR_TEST), 20.0);
+        let layout = fonts.layout(&"W".repeat(MAX_CHARS_FOR_TEST), 20.0);
         let mut tile = Pixmap::new(64, 64).unwrap();
         let far = painted(
             &layout,
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn the_text_has_the_colours_opacity() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "WWWW", 40.0);
+        let layout = fonts.layout("WWWW", 40.0);
         let mut full = Pixmap::new(200, 80).unwrap();
         let mut half = Pixmap::new(200, 80).unwrap();
         draw(
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn a_background_is_the_contrasting_pill_with_the_texts_alpha() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "ab", 20.0);
+        let layout = fonts.layout("ab", 20.0);
         let text = painted(
             &layout,
             10.0,
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn a_negative_scale_mirrors_the_text() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "L", 40.0);
+        let layout = fonts.layout("L", 40.0);
         let mut straight = Pixmap::new(100, 80).unwrap();
         let mut mirrored = Pixmap::new(100, 80).unwrap();
         draw(
@@ -726,7 +726,7 @@ mod tests {
     #[test]
     fn glyphs_stand_upright() {
         let mut fonts = Fonts::new(FontSpec::default());
-        let layout = fonts.layout(1, "L", 40.0);
+        let layout = fonts.layout("L", 40.0);
         let mut tile = Pixmap::new(100, 80).unwrap();
         draw(
             &mut tile,
@@ -752,7 +752,7 @@ mod tests {
     fn an_italic_leans_and_a_bold_is_heavier() {
         let ink = |spec: FontSpec| {
             let mut fonts = Fonts::new(spec);
-            let layout = fonts.layout(1, "lll", 30.0);
+            let layout = fonts.layout("lll", 30.0);
             let mut tile = Pixmap::new(120, 60).unwrap();
             draw(
                 &mut tile,
@@ -818,7 +818,7 @@ mod tests {
             families: "Noto Color Emoji".to_owned(),
             ..FontSpec::default()
         });
-        let layout = fonts.layout(1, "\u{1F600}", 48.0);
+        let layout = fonts.layout("\u{1F600}", 48.0);
         let has_strike = layout.layout.lines().any(|line| {
             line.items().any(|item| match item {
                 PositionedLayoutItem::GlyphRun(run) => {

@@ -7134,3 +7134,46 @@ fn a_selected_rectangle_is_resized_by_dragging_its_corner() {
     eventually("the new right edge to be drawn", || drawn_at(300, 150));
     eventually("the old right edge to be gone", || !drawn_at(200, 125));
 }
+
+/// A text typed with the text tool is drawn into the tiles, and undo clears it.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_typed_text_is_drawn_into_the_tiles_and_undo_clears_it() {
+    let session = Session::require();
+    let output = session.outputs().remove(0);
+    let shell = Shell::start(SHELL, repo("examples/features/sketch"));
+    let window = shell.window("test-sketch");
+    shell.call("draw", &[]);
+    expect(&window).to_be_shown();
+
+    let pointer = shell.pointer();
+    let keyboard = shell.keyboard();
+    pointer.move_to(100, 100);
+    expect(&window).to_have_keyboard();
+    keyboard.chord("x");
+    pointer.press(Button::Left);
+    pointer.release(Button::Left);
+    // the keys go to the text once the config knows it is typed
+    expect(window.id("caret")).to_be_visible();
+    keyboard.type_text("HHHH");
+    keyboard.key("Return");
+
+    // the text's default colour, in the box around (100, 100) that its first line fills
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let to_pixel = |logical: i32| (f64::from(logical) * scale).round() as u32;
+    let drawn = || {
+        (100..140).any(|x| {
+            (90..110)
+                .any(|y| session.pixel(&output, to_pixel(x), to_pixel(y)) == [0xe8, 0x40, 0x46])
+        })
+    };
+    eventually("the text to be drawn", drawn);
+
+    keyboard.chord("Ctrl+z");
+    eventually("the text to be gone", || !drawn());
+}

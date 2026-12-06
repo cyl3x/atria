@@ -5,6 +5,7 @@ use atria_core::definition::{
     Action, Color, Event, KeyboardModifiers, Length, MouseCursor, PointerEventButton,
     PointerEventKind, PointerScrollSource, Project, Query, Shape, View,
 };
+use kurbo::Rect;
 
 use crate::model::{BrushKind, Canvas, Cursor, Property, Selected, Snapshot};
 use crate::tool::Tool;
@@ -55,6 +56,30 @@ pub struct SketchPoint {
     pub x: Length,
     /// Vertically.
     pub y: Length,
+}
+
+/// A rectangle in the layout's coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Shape)]
+pub struct SketchRect {
+    /// Left edge.
+    pub x: Length,
+    /// Top edge.
+    pub y: Length,
+    /// Width.
+    pub width: Length,
+    /// Height.
+    pub height: Length,
+}
+
+impl From<Rect> for SketchRect {
+    fn from(rect: Rect) -> Self {
+        Self {
+            x: Length(rect.x0),
+            y: Length(rect.y0),
+            width: Length(rect.width()),
+            height: Length(rect.height()),
+        }
+    }
 }
 
 /// What to draw of the selection, in the layout's coordinates.
@@ -123,6 +148,10 @@ pub struct SketchTile {
 /// The drawing is one document for every window and output. Points and rectangles are in the
 /// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is
 /// held while no window asks for tiles, and the document stays.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a view's flags are independent facts"
+)]
 #[derive(Debug, Clone, PartialEq, View)]
 #[view(global = "Sketch")]
 pub struct SketchView {
@@ -154,6 +183,14 @@ pub struct SketchView {
     pub active: bool,
     /// The selection: drawn by the config.
     pub selection: SketchSelection,
+    /// Whether a text is being typed; the keys go to `key-event`.
+    pub editing_text: bool,
+    /// The caret of the text being typed, 2 pixels wide and centred in its line; empty while a
+    /// range is selected.
+    pub caret: SketchRect,
+    /// The selected range of the text being typed: a rectangle per line.
+    #[view(by_position)]
+    pub text_highlight: Vec<SketchRect>,
 }
 
 impl Default for SketchBrush {
@@ -184,6 +221,9 @@ impl Default for SketchView {
             modifiers: KeyboardModifiers::default(),
             active: false,
             selection: SketchSelection::default(),
+            editing_text: false,
+            caret: SketchRect::from(Rect::ZERO),
+            text_highlight: Vec::new(),
         }
     }
 }
@@ -229,6 +269,14 @@ impl Project<Snapshot> for SketchView {
             },
             active: state.active,
             selection: SketchSelection::from(&state.selection),
+            editing_text: state.editing_text,
+            caret: state.caret.into(),
+            text_highlight: state
+                .highlight
+                .iter()
+                .copied()
+                .map(SketchRect::from)
+                .collect(),
         }
     }
 }
@@ -298,6 +346,20 @@ pub struct ScrollEvent {
     /// Whether this event ends the scroll, as the fingers lifting from a touchpad does.
     pub stopped: bool,
     /// The modifiers held at the event.
+    pub modifiers: KeyboardModifiers,
+}
+
+/// A key pressed while a text is typed, which `editing-text` says. The caret moves with the
+/// arrow keys, Home and End (Control: by word, to the ends of the text), Shift extends the
+/// selection, Backspace and Delete remove a character or the selection (Control with Backspace:
+/// a word), Control+A selects all, Shift+Enter inserts a line, Enter ends the text and Escape
+/// drops it. Any other key without Control or Alt types its text.
+#[derive(Debug, Action)]
+#[action(command, repeat)]
+pub struct KeyEvent {
+    /// The key's text, a `KeyEvent.text`.
+    pub text: String,
+    /// The modifiers held.
     pub modifiers: KeyboardModifiers,
 }
 

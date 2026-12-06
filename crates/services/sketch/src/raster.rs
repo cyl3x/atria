@@ -8,8 +8,10 @@ use kurbo::{PathEl, Rect};
 use tiny_skia::{Color, FillRule as SkiaRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::document::Element;
-use crate::geometry::{self, FillRule, Outline};
+use crate::geometry::{self, FillRule, Kind, Outline};
 use crate::model::Preview;
+use crate::text::raster::Painted;
+use crate::text::{self, Text};
 
 /// A tile's side in logical pixels, a multiple of 120 so that it lands on whole device pixels at
 /// every fractional scale step.
@@ -134,6 +136,8 @@ pub(crate) fn path_of(outline: &Outline) -> Option<tiny_skia::Path> {
 /// What a tile shows: the elements, and the preview over them.
 pub(crate) struct Scene<'a> {
     pub elements: &'a [Arc<Element>],
+    /// A text being typed, on top of the elements.
+    pub typing: Option<&'a Arc<Element>>,
     pub preview: Option<&'a (tiny_skia::Path, Preview, FillRule, Rect)>,
 }
 
@@ -157,6 +161,25 @@ fn paint(
         FillRule::EvenOdd => SkiaRule::EvenOdd,
     };
     pixmap.fill_path(path, &paint, rule, transform, None);
+}
+
+fn draw_text(pixmap: &mut Pixmap, transform: Transform, element: &Element, text: &Text) {
+    let Some(place) = text.placement() else {
+        return;
+    };
+    let [red, green, blue] = element.style.rgb.map(|c| f32::from(c) / 255.0);
+    #[expect(clippy::cast_possible_truncation, reason = "a colour channel is f32")]
+    let alpha = element.style.opacity.clamp(0.0, 1.0) as f32;
+    text::raster::draw(
+        pixmap,
+        transform,
+        &Painted {
+            layout: &text.layout,
+            place,
+            color: [red, green, blue, alpha],
+            background: element.style.filled.then_some(element.style.roundness),
+        },
+    );
 }
 
 /// The pixels of one tile, `None` when nothing reaches it.
@@ -183,6 +206,7 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
     let touching: Vec<&Arc<Element>> = scene
         .elements
         .iter()
+        .chain(scene.typing)
         .filter(|element| touches(element.bounds, area))
         .collect();
     let preview = scene
@@ -208,7 +232,9 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
         )
     };
     for element in touching {
-        if let Some(path) = &element.path {
+        if let Kind::Text(text) = &element.kind {
+            draw_text(&mut pixmap, transform, element, text);
+        } else if let Some(path) = &element.path {
             paint(
                 &mut pixmap,
                 path,
@@ -249,7 +275,7 @@ pub(crate) fn drawn_preview(
 /// The cells a scene reaches on `grid`.
 pub(crate) fn reached(scene: &Scene<'_>, grid: &Grid) -> BTreeSet<Cell> {
     let mut cells = BTreeSet::new();
-    for element in scene.elements {
+    for element in scene.elements.iter().chain(scene.typing) {
         grid.cells_of(element.bounds, &mut cells);
     }
     if let Some((_, _, _, bounds)) = scene.preview {
@@ -305,6 +331,62 @@ mod tests {
         assert!(Grid::new(0.0, 0.0, 10.0, 10.0, 1.0e9).is_none());
     }
 
+    fn text_element(content: &str, x: f64) -> Arc<Element> {
+        let fonts: text::SharedFonts = Arc::new(std::sync::Mutex::new(text::layout::Fonts::new(
+            text::layout::FontSpec::default(),
+        )));
+        let text = Text::new(
+            &fonts,
+            content,
+            kurbo::Point::new(x, 20.0),
+            kurbo::Vec2::new(1.0, 1.0),
+            24.0,
+        );
+        let style = geometry::Style {
+            size: 24.0,
+            rgb: [255, 0, 0],
+            opacity: 1.0,
+            roundness: 0.1,
+            filled: false,
+        };
+        Arc::new(Element::new(&Kind::Text(text), style).expect("an element"))
+    }
+
+    #[test]
+    fn a_text_is_in_the_tile_it_falls_in_and_a_typing_text_is_drawn_too() {
+        let grid = Grid::new(0.0, 0.0, 480.0, 240.0, 1.0).expect("sane");
+        let near = text_element("Hi", 10.0);
+        let far = text_element("Hi", 300.0);
+        let scene = Scene {
+            elements: std::slice::from_ref(&near),
+            typing: Some(&far),
+            preview: None,
+        };
+        let made = rasterise(&scene, &grid, None, &BTreeSet::new());
+        assert_eq!(
+            made.tiles.keys().copied().collect::<Vec<_>>(),
+            [(0, 0), (1, 0)]
+        );
+        for pixels in made.tiles.values() {
+            assert!(
+                pixels
+                    .rgba()
+                    .chunks(4)
+                    .any(|p| p[3] == 255 && p[0] == 255 && p[1] == 0)
+            );
+        }
+        let none = Scene {
+            elements: &[],
+            typing: None,
+            preview: None,
+        };
+        assert!(
+            rasterise(&none, &grid, None, &BTreeSet::new())
+                .tiles
+                .is_empty()
+        );
+    }
+
     proptest! {
         #[test]
         fn a_hostile_rectangle_touches_a_bounded_number_of_cells(
@@ -321,7 +403,7 @@ mod tests {
             x in any::<f64>(), y in any::<f64>(), width in any::<f64>(), height in any::<f64>(), scale in any::<f32>(),
         ) {
             if let Some(grid) = Grid::new(x, y, width, height, scale) {
-                let scene = Scene { elements: &[], preview: None };
+                let scene = Scene { elements: &[], typing: None, preview: None };
                 let made = rasterise(&scene, &grid, None, &BTreeSet::new());
                 prop_assert!(made.tiles.is_empty());
             }

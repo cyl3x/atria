@@ -1,11 +1,12 @@
-//! Fonts and layouts: the system's fonts by a CSS family list, a layout per (id, content, size),
+//! Fonts and layouts: the system's fonts by a CSS family list, a layout per (content, size),
 //! and the caret and selection rectangles of a layout.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use kurbo::{Point, Rect};
+use kurbo::Rect;
 use parley::fontique::{FontStyle, FontWeight};
 use parley::setting::{FontFeature, Tag};
 use parley::style::{FontFamily, FontFeatures, LineHeight, StyleProperty};
@@ -143,15 +144,6 @@ impl TextLayout {
             })
             .collect()
     }
-
-    /// The cursor at a point of text space.
-    pub(crate) fn cursor_at(&self, point: Point) -> Cursor {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "parley's coordinates are f32"
-        )]
-        Cursor::from_point(&self.layout, point.x as f32, point.y as f32)
-    }
 }
 
 struct Cached {
@@ -161,8 +153,8 @@ struct Cached {
 
 /// The system's fonts and the layouts made from them.
 ///
-/// A layout is cached by (id, size) and kept while its content stays; [`Fonts::sweep`] drops
-/// those not asked for since the last sweep.
+/// A layout is cached by its text and size; [`Fonts::sweep`] drops those not asked for since
+/// the last sweep.
 pub(crate) struct Fonts {
     system: FontContext,
     layouts: LayoutContext<()>,
@@ -179,14 +171,24 @@ impl std::fmt::Debug for Fonts {
     }
 }
 
+fn hash(text: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// A font size a layout is made at: a number that isn't one is the smallest.
+pub(crate) fn clamp_size(size: f64) -> f64 {
+    if size.is_finite() {
+        size.clamp(SIZE_RANGE.0, SIZE_RANGE.1)
+    } else {
+        SIZE_RANGE.0
+    }
+}
+
 #[expect(clippy::cast_possible_truncation, reason = "bounded to the size range")]
 fn clamped(size: f64) -> f32 {
-    if size.is_finite() {
-        size.clamp(SIZE_RANGE.0, SIZE_RANGE.1) as f32
-    } else {
-        SIZE_RANGE.0 as f32
-    }
+    clamp_size(size) as f32
 }
 
 impl Fonts {
@@ -200,19 +202,20 @@ impl Fonts {
         }
     }
 
-    /// The layout of `content` at `size` for the text `id`: the cached one while the content is
-    /// the same. The content is cut to [`MAX_CHARS`] and loses its control characters except
+    /// The layout of `content` at `size`: the cached one when the same text was laid out at that
+    /// size. The content is cut to [`MAX_CHARS`] and loses its control characters except
     /// newlines and tabs.
-    pub(crate) fn layout(&mut self, id: u64, content: &str, size: f64) -> Arc<TextLayout> {
+    pub(crate) fn layout(&mut self, content: &str, size: f64) -> Arc<TextLayout> {
         let size = clamped(size);
-        let key = (id, size.to_bits());
+        let content = atria_core::bounded(content, MAX_CHARS);
+        let key = (hash(&content), size.to_bits());
         if let Some(cached) = self.cache.get_mut(&key)
-            && cached.layout.text == atria_core::bounded(content, MAX_CHARS)
+            && cached.layout.text == content
         {
             cached.used = true;
             return Arc::clone(&cached.layout);
         }
-        let layout = Arc::new(self.build(content, size));
+        let layout = Arc::new(self.build(&content, size));
         if self.cache.len() >= MAX_LAYOUTS {
             self.sweep();
         }
@@ -228,6 +231,14 @@ impl Fonts {
         layout
     }
 
+    /// Takes a new font for the texts laid out from now on; the cache is dropped.
+    pub(crate) fn set_spec(&mut self, spec: FontSpec) {
+        if spec != self.spec {
+            self.spec = spec;
+            self.cache.clear();
+        }
+    }
+
     /// Drops the layouts not asked for since the last sweep.
     pub(crate) fn sweep(&mut self) {
         self.cache
@@ -235,6 +246,7 @@ impl Fonts {
     }
 
     /// How many layouts are cached.
+    #[cfg(test)]
     pub(crate) fn cached(&self) -> usize {
         self.cache.len()
     }
@@ -278,22 +290,22 @@ mod tests {
     #[test]
     fn a_layout_is_shared_while_its_content_stays() {
         let mut fonts = fonts();
-        let first = fonts.layout(1, "hello", 16.0);
-        assert!(Arc::ptr_eq(&first, &fonts.layout(1, "hello", 16.0)));
-        let other = fonts.layout(1, "hello!", 16.0);
+        let first = fonts.layout("hello", 16.0);
+        assert!(Arc::ptr_eq(&first, &fonts.layout("hello", 16.0)));
+        let other = fonts.layout("hello!", 16.0);
         assert!(!Arc::ptr_eq(&first, &other));
-        assert!(!Arc::ptr_eq(&other, &fonts.layout(1, "hello", 18.0)));
-        assert_eq!(fonts.cached(), 2, "one layout per id and size");
+        assert!(!Arc::ptr_eq(&other, &fonts.layout("hello", 18.0)));
+        assert_eq!(fonts.cached(), 3, "one layout per text and size");
     }
 
     #[test]
     fn a_sweep_drops_the_layouts_nobody_asked_for() {
         let mut fonts = fonts();
-        fonts.layout(1, "a", 16.0);
-        fonts.layout(2, "b", 16.0);
+        fonts.layout("a", 16.0);
+        fonts.layout("b", 16.0);
         fonts.sweep();
         assert_eq!(fonts.cached(), 2, "asked for since the start");
-        fonts.layout(2, "b", 16.0);
+        fonts.layout("b", 16.0);
         fonts.sweep();
         assert_eq!(fonts.cached(), 1);
         fonts.sweep();
@@ -304,7 +316,7 @@ mod tests {
     fn the_cache_is_bounded() {
         let mut fonts = fonts();
         for id in 0..(MAX_LAYOUTS as u64 * 2) {
-            fonts.layout(id, "x", 12.0);
+            fonts.layout(&id.to_string(), 12.0);
         }
         assert!(fonts.cached() <= MAX_LAYOUTS);
     }
@@ -312,17 +324,17 @@ mod tests {
     #[test]
     fn lines_are_one_and_a_quarter_times_the_size_and_do_not_wrap() {
         let mut fonts = fonts();
-        let one = fonts.layout(1, "ab", 20.0);
+        let one = fonts.layout("ab", 20.0);
         assert!((one.height() - 25.0).abs() < 0.01, "{}", one.height());
-        let two = fonts.layout(2, "ab\ncd", 20.0);
+        let two = fonts.layout("ab\ncd", 20.0);
         assert!((two.height() - 50.0).abs() < 0.01);
-        let long = fonts.layout(3, &"w".repeat(2000), 20.0);
+        let long = fonts.layout(&"w".repeat(2000), 20.0);
         assert!((long.height() - 25.0).abs() < 0.01, "one line, no wrapping");
     }
 
     #[test]
     fn an_empty_text_has_a_line() {
-        let layout = fonts().layout(1, "", 20.0);
+        let layout = fonts().layout("", 20.0);
         assert!((layout.height() - 25.0).abs() < 0.01, "{}", layout.height());
         assert_eq!(layout.width(), 0.0);
     }
@@ -331,13 +343,10 @@ mod tests {
     fn hostile_content_and_sizes_are_bounded() {
         let mut fonts = fonts();
         let huge = "a".repeat(MAX_CHARS * 3);
-        assert_eq!(
-            fonts.layout(1, &huge, 16.0).text().chars().count(),
-            MAX_CHARS
-        );
-        assert_eq!(fonts.layout(2, "a\u{0}\r\u{202e}b", 16.0).text(), "ab");
+        assert_eq!(fonts.layout(&huge, 16.0).text().chars().count(), MAX_CHARS);
+        assert_eq!(fonts.layout("a\u{0}\r\u{202e}b", 16.0).text(), "ab");
         for size in [f64::NAN, f64::INFINITY, -5.0, 0.0, 1.0e30] {
-            let layout = fonts.layout(3, "ab", size);
+            let layout = fonts.layout("ab", size);
             assert!(layout.height().is_finite() && layout.height() <= SIZE_RANGE.1 * 1.25 + 1.0);
         }
     }
@@ -350,7 +359,7 @@ mod tests {
             slant: Slant::Oblique,
             features: vec![("zero".to_owned(), 1), ("not a tag".to_owned(), 1)],
         });
-        assert!(fonts.layout(1, "0", 16.0).width() > 0.0);
+        assert!(fonts.layout("0", 16.0).width() > 0.0);
     }
 
     #[test]
@@ -362,7 +371,7 @@ mod tests {
     #[test]
     fn the_caret_is_centred_in_the_line_and_the_highlight_has_a_rectangle_per_line() {
         let mut fonts = fonts();
-        let layout = fonts.layout(1, "ab\ncd", 20.0);
+        let layout = fonts.layout("ab\ncd", 20.0);
         let place = Placement::new(10.0, 100.0, kurbo::Vec2::new(1.0, 1.0), 20.0).unwrap();
         let caret = layout.caret(&layout.selection_at(0).focus(), &place);
         assert_eq!(caret.width(), CARET_WIDTH);
