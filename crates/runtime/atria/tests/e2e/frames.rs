@@ -114,3 +114,37 @@ fn a_window_whose_new_size_is_never_answered_draws_at_the_size_it_has() {
     drop(frozen);
     assert_eq!(drawn, 1, "one frame at the old size, once the wait is over");
 }
+
+fn drawn(window: &Window) -> u64 {
+    window.stats().map_or(0, |stats| stats.frames.drawn)
+}
+
+/// A `Marquee` draws nothing while its content fits, nor during a rest, and frames while it moves.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_marquee_draws_no_frames_while_it_rests() {
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/marquee"));
+    let fits = shell.window("test-marquee-fits");
+    let wide = shell.window("test-marquee-wide");
+    expect(&fits).to_be_shown();
+    expect(&wide).to_be_shown();
+    wait(Duration::from_millis(500));
+    let fits_before = drawn(&fits);
+    let wide_before = drawn(&wide);
+    // inside the 3 s start rest, which began when the window was shown
+    wait(Duration::from_secs(2));
+    let fits_resting = drawn(&fits) - fits_before;
+    let wide_resting = drawn(&wide) - wide_before;
+    eprintln!("e2e marquee: frames in 2 s: fits {fits_resting}, wide at rest {wide_resting}");
+    assert_eq!(fits_resting, 0, "the fitting content drew");
+    assert!(wide_resting <= 2, "the rest drew {wide_resting} frames");
+
+    // the rest ends about 3 s after the window was shown
+    wait(Duration::from_millis(1200));
+    let moving_before = drawn(&wide);
+    wait(Duration::from_secs(1));
+    let moving = drawn(&wide) - moving_before;
+    eprintln!("e2e marquee: frames in 1 s while moving: {moving}");
+    assert!(moving >= 8, "the content moved with {moving} frames");
+    assert_eq!(drawn(&fits) - fits_before, 0, "the fitting content drew");
+}

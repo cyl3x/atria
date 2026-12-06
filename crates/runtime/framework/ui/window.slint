@@ -367,6 +367,73 @@ export component Appear {
     }
 }
 
+/// Moves its children back and forth inside its own width while they are wider than it, and holds
+/// them still while they fit. It draws nothing itself and clips to the width its layout gives it:
+/// `Marquee { width: 200px; Text { text: Media.active.track.title; } }` in a bar scrolls a long
+/// title and shows a short one as it is.
+///
+/// The content rests `pause` at the start, moves `speed` logical pixels a second until its end is
+/// in view, rests `pause`, and moves back. It moves in steps every 60 ms, so a moving marquee
+/// draws about 16 frames a second; a rest draws none, and content that fits or a hidden window
+/// never starts the timer. Two marquees in one window step out of phase and double its frames,
+/// so give a window one. A change of the content's width or of the window's visibility returns
+/// to the start rest.
+export component Marquee inherits Rectangle {
+    /// Whether the content moves while it is wider. False returns it to the start and keeps it there.
+    in property <bool> running: true;
+    /// How long the content rests at each end.
+    in property <duration> pause: 2s;
+    /// How far the content moves, in logical pixels a second.
+    in property <float> speed: 40;
+
+    // 0 rests at the start, 1 moves forward, 2 rests at the end, 3 moves back
+    property <int> phase;
+    property <length> offset;
+    property <length> overflow: max(0px, inner.preferred-width - root.width);
+    property <bool> active: root.running && Surface.visible && root.overflow > 0;
+
+    clip: true;
+
+    inner := HorizontalLayout {
+        x: -root.offset;
+        width: self.preferred-width;
+        height: root.height;
+        cache-rendering-hint: true;
+        @children
+    }
+
+    changed active => { root.restart(); }
+    changed overflow => { root.restart(); }
+
+    function restart() {
+        root.phase = 0;
+        root.offset = 0;
+        timer.restart();
+    }
+
+    timer := Timer {
+        interval: root.phase == 0 || root.phase == 2 ? root.pause : 60ms;
+        running: root.active;
+        triggered => {
+            if (root.phase == 0) {
+                root.phase = 1;
+            } else if (root.phase == 2) {
+                root.phase = 3;
+            } else {
+                // 60 ms of travel, in logical pixels
+                root.offset += root.speed * 0.06 * 1px * (root.phase == 1 ? 1 : -1);
+                if (root.phase == 1 && root.offset >= root.overflow) {
+                    root.offset = root.overflow;
+                    root.phase = 2;
+                } else if (root.phase == 3 && root.offset <= 0) {
+                    root.offset = 0;
+                    root.phase = 0;
+                }
+            }
+        }
+    }
+}
+
 /// Says when a consent window may act: `armed` is false while the window is hidden and for `delay`
 /// after its first frame is on screen, then true. A window that asks the user to approve something
 /// (a screen-share chooser, a password prompt, a confirmation) takes the keyboard when it appears,

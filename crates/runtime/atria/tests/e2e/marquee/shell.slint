@@ -1,0 +1,31 @@
+// Two windows with a `Marquee` for the frame test in tests/e2e/frames.rs: one whose content fits,
+// one whose content is wider and rests 3 s at each end. Test hook: the namespaces
+// `test-marquee-fits` and `test-marquee-wide`.
+
+import { LayerWindow, Marquee } from "@atria/lib.slint";
+
+export component Fits inherits LayerWindow {
+    namespace: "test-marquee-fits";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    Marquee {
+        Rectangle { width: 50px; background: #fb4934; }
+    }
+}
+
+export component Wide inherits LayerWindow {
+    namespace: "test-marquee-wide";
+    anchors: { bottom: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    Marquee {
+        pause: 3s;
+        speed: 40;
+        Rectangle { width: 300px; background: #fb4934; }
+    }
+}

@@ -3,7 +3,7 @@
 The track, the buttons and a position bar of the player that is playing.
 
 ```slint
-import { LayerWindow, SliderArea } from "@atria/lib.slint";
+import { LayerWindow, Marquee, SliderArea } from "@atria/lib.slint";
 import { Media, MediaPlaybackStatus } from "@atria/media.slint";
 
 export component Player inherits LayerWindow {
@@ -17,7 +17,8 @@ export component Player inherits LayerWindow {
     if !Media.has-active: Text { text: @tr("nothing playing"); color: gray; }
     if Media.has-active: VerticalLayout {
         padding: 6pt;
-        Text { text: Media.active.track.title; color: white; overflow: elide; }
+        // a title wider than the window scrolls back and forth, one that fits stays put
+        Marquee { Text { text: Media.active.track.title; color: white; } }
         Text { text: Media.active.track.album; color: #bbbbbb; overflow: elide; }
         Text {
             text: Media.active.status == MediaPlaybackStatus.playing ? "pause" : "play";
