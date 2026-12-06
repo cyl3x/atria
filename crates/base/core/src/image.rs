@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fmt,
     rc::Rc,
-    sync::{Arc, Weak},
+    sync::Arc,
 };
 
 /// Decoded pixels: 8 bits per channel, RGBA, premultiplied, `width * height * 4` bytes.
@@ -143,11 +143,14 @@ pub struct Picture(Rc<PictureInner>);
 struct PictureInner {
     width: u32,
     height: u32,
+    /// Keeps the buffer's address from being reused while the picture lives, which is what
+    /// [`Made`] finds pictures by.
+    buffer: Arc<[u8]>,
     content: RefCell<Content>,
 }
 
 enum Content {
-    Pixels(Arc<[u8]>),
+    Pixels,
     Made(Box<dyn Any>),
 }
 
@@ -157,7 +160,8 @@ impl Picture {
         Self(Rc::new(PictureInner {
             width: pixels.width,
             height: pixels.height,
-            content: RefCell::new(Content::Pixels(pixels.rgba)),
+            buffer: pixels.rgba,
+            content: RefCell::new(Content::Pixels),
         }))
     }
 
@@ -175,13 +179,13 @@ impl Picture {
     /// first time. `None` when the picture was made into something else of another type.
     pub fn made<T: Clone + 'static>(&self, build: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
         let mut content = self.0.content.borrow_mut();
-        if let Content::Pixels(rgba) = &*content {
-            let native = build(self.0.width, self.0.height, rgba);
+        if let Content::Pixels = &*content {
+            let native = build(self.0.width, self.0.height, &self.0.buffer);
             *content = Content::Made(Box::new(native));
         }
         match &*content {
             Content::Made(native) => native.downcast_ref::<T>().cloned(),
-            Content::Pixels(_) => None,
+            Content::Pixels => None,
         }
     }
 }
@@ -248,29 +252,35 @@ thread_local! {
 
 /// The pictures made from answers, once per pixel buffer: a buffer is found by its address, and
 /// its picture lives as long as whoever shows it holds it, so the pixels go with the last
-/// answer's value (a dead entry is pruned at the next new picture).
+/// answer's value. A dead entry costs a few bytes until the map has doubled since the last prune.
 #[derive(Default)]
 struct Made {
-    by_buffer: BTreeMap<usize, (Weak<[u8]>, std::rc::Weak<PictureInner>)>,
+    by_buffer: BTreeMap<usize, std::rc::Weak<PictureInner>>,
+    pruned_at: usize,
 }
+
+/// The map's size below which it is never pruned.
+const MADE_PRUNE_FLOOR: usize = 16;
 
 impl Made {
     fn picture(&mut self, pixels: &Pixels) -> Picture {
         let address = Arc::as_ptr(&pixels.rgba).cast::<u8>() as usize;
-        if let Some((buffer, picture)) = self.by_buffer.get(&address)
-            && buffer.strong_count() > 0
-            && let Some(picture) = picture.upgrade()
+        if let Some(picture) = self
+            .by_buffer
+            .get(&address)
+            .and_then(std::rc::Weak::upgrade)
+            && Arc::ptr_eq(&picture.buffer, &pixels.rgba)
             && (picture.width, picture.height) == (pixels.width, pixels.height)
         {
             return Picture(picture);
         }
-        self.by_buffer
-            .retain(|_, (buffer, picture)| buffer.strong_count() > 0 && picture.strong_count() > 0);
+        if self.by_buffer.len() >= self.pruned_at.saturating_mul(2).max(MADE_PRUNE_FLOOR) {
+            self.by_buffer
+                .retain(|_, picture| picture.strong_count() > 0);
+            self.pruned_at = self.by_buffer.len();
+        }
         let picture = Picture::new(pixels.clone());
-        self.by_buffer.insert(
-            address,
-            (Arc::downgrade(&pixels.rgba), Rc::downgrade(&picture.0)),
-        );
+        self.by_buffer.insert(address, Rc::downgrade(&picture.0));
         picture
     }
 }
@@ -401,6 +411,43 @@ mod tests {
         assert_eq!(buffer.strong_count(), 1, "the picture holds the pixels");
         drop(picture);
         assert_eq!(buffer.strong_count(), 0, "nothing keeps them once it goes");
+    }
+
+    #[test]
+    fn a_buffer_is_freed_once_its_picture_goes() {
+        let pixels = pixels(9);
+        let buffer = Arc::downgrade(&pixels.rgba);
+        let picture = ImageAnswer(Some(pixels)).picture();
+        picture.as_ref().unwrap().made(|_, _, _| 0_u8);
+        drop(picture);
+        assert_eq!(buffer.strong_count(), 0);
+        // the map holds no Weak to the buffer, which would keep its allocation
+        assert_eq!(buffer.weak_count(), 0);
+    }
+
+    #[test]
+    fn the_made_map_stays_bounded() {
+        let mut made = Made::default();
+        for shade in 0..1000_u32 {
+            let pixels = Pixels::new(1, 1, &shade.to_le_bytes()).unwrap();
+            made.picture(&pixels);
+        }
+        assert!(
+            made.by_buffer.len() <= MADE_PRUNE_FLOOR,
+            "{}",
+            made.by_buffer.len()
+        );
+    }
+
+    #[test]
+    fn a_reused_address_makes_a_new_picture() {
+        let mut made = Made::default();
+        let first = pixels(1);
+        let address = Arc::as_ptr(&first.rgba).cast::<u8>() as usize;
+        // a live picture of another buffer under this address, as a reused address leaves it
+        let stale = Picture::new(pixels(1));
+        made.by_buffer.insert(address, Rc::downgrade(&stale.0));
+        assert_ne!(made.picture(&first), stale);
     }
 
     #[test]
