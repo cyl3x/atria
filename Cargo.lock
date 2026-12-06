@@ -945,6 +945,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "atria-sketch"
+version = "0.3.0"
+dependencies = [
+ "atria-core",
+ "atria-test-support",
+ "kurbo",
+ "proptest",
+ "tiny-skia",
+ "tokio",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "atria-sources"
 version = "0.3.0"
 dependencies = [
