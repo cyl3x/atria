@@ -376,7 +376,7 @@ warning[transform-not-drawn]: `transform-rotation` is not drawn by the software 
   = help: animate the size, the position or the opacity instead, or draw the shape with a `Path`
 ```
 
-Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform runs the shell and the check with `--renderer gpu` ([performance](performance.md#the-renderer)) and allows the lint where it is meant.
+Fix: animate `width` and `height`, `x`, `y` or `opacity`, or draw the shape with a `Path`. A config that needs the transform runs the shell and the check with `--renderer gpu` ([frames and animations](performance/frames.md#the-renderer)) and allows the lint where it is meant.
 
 ### `backdrop-blur-not-drawn`
 
@@ -394,7 +394,7 @@ warning[backdrop-blur-not-drawn]: `backdrop-blur` is not drawn by the software r
   = help: draw a translucent `background` without the blur
 ```
 
-Fix: a translucent `background` alone, or `--renderer gpu` ([performance](performance.md#the-renderer)) with the lint allowed where the blur is meant.
+Fix: a translucent `background` alone, or `--renderer gpu` ([frames and animations](performance/frames.md#the-renderer)) with the lint allowed where the blur is meant.
 
 ## Bindings and lists
 

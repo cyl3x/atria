@@ -28,7 +28,7 @@ Read these once, then come back when something surprises you:
 
 - **[Slint for shells](slint-for-shells.md).** The parts of Slint a shell uses.
 - **[Concepts](concepts.md).** The five verbs (read, query, call, place, handle), the words of the guide, counting windows, lifetime by reference and work by use, `Logic` windows, `State`, `Saved` and `Settings`, script globals, availability, styling.
-- **[Performance for config authors](performance.md).** `msg stats`, `check --stats`, what costs and what to do instead.
+- **[Performance](performance.md).** What wakes the shell, what a frame costs, and the rules by topic: [frames and animations](performance/frames.md), [commands and scripts](performance/commands-and-scripts.md), [services and demand](performance/services.md), [lists and memory](performance/lists-and-memory.md). [Find what costs](how-to/find-what-costs.md) goes by symptom.
 - **The system around the shell:** [the architecture](../architecture.md) and the [decisions](../decisions.md); the ones that shape a config are [lifetime and work](../decisions/0014-lifetime-by-reference-work-by-use.md), [the five verbs](../decisions/0015-five-verbs-read-ask-call-place-handle.md), [activities in `Logic` windows](../decisions/0016-activities-in-logic-windows.md), [linked globals](../decisions/0017-linked-globals-and-shared-state.md), [the window lifecycle](../decisions/0019-window-lifecycle-by-runtime.md) and [`settings.toml`](../decisions/0021-settings-toml-fills-globals.md).
 
 ## Look up

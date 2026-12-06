@@ -265,7 +265,7 @@ impl Bench<'_> {
         Ok(())
     }
 
-    /// The shell's numbers as one JSON value (docs/guide/performance.md, "Measure first").
+    /// The shell's numbers as one JSON value (docs/guide/how-to/find-what-costs.md, "Find what costs").
     fn stats(&self) -> Result<Value, Error> {
         let mut command = self.session.command(&self.bin)?;
         let output = command

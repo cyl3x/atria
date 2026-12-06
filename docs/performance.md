@@ -38,7 +38,7 @@ echo "wakeups: $(( $(wakeups) - w )), cpu ticks: $(( $(cpu) - c ))"
 ## What the shell provides
 
 - **Milestone log lines** at `info`: process start, first frame per surface, each service available, with the elapsed time.
-- **`atria msg stats` and `atria check --stats`:** the shell's own numbers; [the guide](guide/performance.md#measure-first) says how to read them, and [the counters' cost](#what-the-counters-cost) is below.
+- **`atria msg stats` and `atria check --stats`:** the shell's own numbers; [the guide](guide/how-to/find-what-costs.md) says how to read them, and [the counters' cost](#what-the-counters-cost) is below.
 - **`atria msg why <Global>` and `atria msg status`:** why a service runs and what it waits for, from what the shell already holds.
 - **The build profiles** above.
 

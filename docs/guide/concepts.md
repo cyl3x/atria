@@ -217,7 +217,7 @@ export component NetworkPanel inherits LayerWindow {
 }
 ```
 
-A bar is always shown, so what it reads is read all day: [performance](performance.md) says where costly data goes. An element hidden with `visible: false` inside a layout still reads, because a layout measures its children; an element that shows costly data only sometimes is an `if` ([slint for shells](slint-for-shells.md#for-and-if)).
+A bar is always shown, so what it reads is read all day: [demand](performance/services.md#demand-only-while-shown) says where costly data goes. An element hidden with `visible: false` inside a layout still reads, because a layout measures its children; an element that shows costly data only sometimes is an `if` ([slint for shells](slint-for-shells.md#for-and-if)).
 
 ## `Logic` windows
 
@@ -387,5 +387,5 @@ The library has no style: no theme, no styled text or frames. A style is the she
 
 - [Windows in detail](window-behaviour.md), [lists](lists.md), [script services](script-services.md) and [compositors](compositors.md).
 - The [how-to pages](how-to/README.md), one per job.
-- [Performance for config authors](performance.md) and [troubleshooting](troubleshooting.md).
+- [Performance](performance.md), [find what costs](how-to/find-what-costs.md) and [troubleshooting](troubleshooting.md).
 - The decisions behind this page: [lifetime and work](../decisions/0014-lifetime-by-reference-work-by-use.md), [the five verbs](../decisions/0015-five-verbs-read-ask-call-place-handle.md), [activities in `Logic` windows](../decisions/0016-activities-in-logic-windows.md), [linked globals](../decisions/0017-linked-globals-and-shared-state.md) and [`settings.toml`](../decisions/0021-settings-toml-fills-globals.md).

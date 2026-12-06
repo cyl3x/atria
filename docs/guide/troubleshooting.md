@@ -34,7 +34,7 @@ Run `atria check` to see them all, with file, line and column. It also compiles 
 | `No exported type called 'Audi' found in "@atria/audio.slint"` | a misspelt import: look the name up in the [library reference](reference/library/README.md) |
 | `Cannot access id 'Audio'` | a global used but not imported |
 | `Unknown property colour in LayerWindow` | a property that does not exist on that element (the reference page of the window or component lists them) |
-| `... is part of a binding loop (root.a -> root.b -> root.a)` | two bindings read each other ([performance](performance.md#binding-loops)) |
+| `... is part of a binding loop (root.a -> root.b -> root.a)` | two bindings read each other ([lists and memory](performance/lists-and-memory.md#binding-loops)) |
 | `Cannot access id`, `A global component cannot have animations`, `The property is not changed as part of this transition`, `Cannot convert string to AccessibleRole` | a Slint rule of a shell's config: [Slint traps in a shell](slint-for-shells.md#slint-traps-in-a-shell) |
 | `` `Settings` has no property `colour` `` | a plain key in `settings.toml` that `Settings` does not declare |
 | `` `theme.colour` names no property of `Theme` `` | a field of a table that the global it fills does not declare |
@@ -104,24 +104,11 @@ The values and what each means are on the [`ServiceAvailability`](reference/libr
 
 ## A high idle cost
 
-An idle shell uses no CPU and wakes the machine no times. [Performance](performance.md#measure-first) shows what `atria msg stats` prints; to find what does not stay idle:
-
-1. **Watch it:** `atria msg stats --watch`, and touch nothing. CPU and context switches in **Process** should stay put.
-2. **Which window draws?** The frames of **Windows**: a window with frames in the last minute while nothing changes has an animation or a `Timer` running, or a binding that changes every tick ([`timer-while-hidden`](lints.md#timer-while-hidden)). `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console atria` prints a line per redraw; while the shell is idle, nothing should print.
-3. **Which service updates?** The updates and last-update columns of **Services**: a count that climbs with nothing changing means the service publishes the same state again.
-4. **What is read?** **Demand** lists what each window reads, queries and places, **Service demand** each service and who uses it. Anything a bar holds is read all day: move the data into a window that starts hidden, or stop showing it ([performance](performance.md#demand-only-while-shown)).
-5. **Which sources and timers run?** Every `Sources.output` query with an `interval` that a shown window draws, every [script global](script-services.md) that prints or has a `script-interval`, every `-every` query for a short interval, and every `Timer` that is not tied to `Surface.shown` is a wakeup.
-6. **Whose is the CPU?** When `--watch` does not say, leave the desktop idle and run `atria msg stats --sample 60`. It asks twice, 60 s apart, and prints the services' costs per minute, with the suspects: a blocking job that recurs and takes more than 5 ms, more than 2 wakeups a second for one service, more than 30 ms of CPU a minute for a service no counting window uses, and CPU on the services' threads that no service accounts for. The budgets are for an idle shell: during use, a service that works is listed. A suspect that is a service nothing uses: remove what the counting windows query of it, or hide the window.
-
-A suspect job named `system` is usually a sensor (`System.sensors(…)`): some hardware sensors take tens of milliseconds and kernel time to read. The shell reads such a device (all its sensors together) every 15 s at most; selecting `*` or a device you do not show reads every sensor of it, so name the one you display.
-
-The journal's warning `a poll held the services thread` names a service whose own code kept every service waiting for more than 50 ms, at most once a minute per service. With `cpu_ms` close to `poll_ms` it computed; with much less it waited, for a blocking call or for memory paged back in. What happened then (a device plugged in, a window opened) usually points to the cause.
-
-If memory is the problem, `msg stats` shows the heap per window and `check --stats` per window kind before the config runs. [Performance](performance.md) has what costs and what to do instead.
+An idle shell uses no CPU and wakes the machine no times. [Find what costs](how-to/find-what-costs.md) goes from what you see to the meter and the rule that fixes it.
 
 ## Animations that stutter
 
-A full-screen window that drops frames at a high resolution: start the shell with `--renderer gpu` and compare the frame times in `msg stats` ([performance](performance.md#the-renderer)).
+[Frames and animations](performance/frames.md) has the rules and when `--renderer gpu` pays.
 
 ## `atria msg` cannot reach the shell
 
