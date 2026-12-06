@@ -10,7 +10,7 @@
 //   /             the providers
 // `atria msg call dmenu "$lines"` shows the lines (one per line of the argument) as the choice and answers the
 // caller with the picked one.
-import { AttemptStatus, Ipc, Lists, Shell, Surface } from "@atria/lib.slint";
+import { AttemptStatus, Ipc, Lists, ListCursor, Shell, Surface } from "@atria/lib.slint";
 import { Applications } from "@atria/applications.slint";
 import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
 import { Clipboard } from "@atria/clipboard.slint";
@@ -182,7 +182,6 @@ export component Launcher inherits Panel {
     property <string> view: "recent";
     property <string> category;
     property <bool> grid: false;
-    property <int> selected;
     property <length> glyph: Settings.launcher-compact ? 28px * Settings.scale : 40px * Settings.scale;
     property <length> pitch: self.glyph + 12px * Settings.scale;
     property <int> columns: 5;
@@ -237,7 +236,7 @@ export component Launcher inherits Panel {
     property <[string]> choices: self.choosing ? Strings.filter(Strings.split(self.lines, "\n"), self.text) : [];
     property <int> listed-count: self.choosing ? self.choices.length : self.overview ? 5 : self.provider == 4 ? self.windows.length : self.listed.length;
     property <int> count: self.first + (self.calculating ? 0 : self.listed-count);
-    property <int> cursor: max(0, min(self.selected, self.count - 1));
+    property <int> cursor: keys.index;
     property <[string]> categories: Lists.sorted(Lists.distinct-application-entry(Applications.applications, [Lists.differs("generic-name", "")], "generic-name"));
 
     pure function provider-row(index: int) -> Result {
@@ -269,10 +268,10 @@ export component Launcher inherits Panel {
         if top < -list.content-y { list.content-y = -top; }
         if top + self.pitch > -list.content-y + list.visible-height { list.content-y = -(top + self.pitch - list.visible-height); }
     }
-    function move(by: int) {
-        if self.count == 0 { return; }
-        self.selected = Math.mod(self.cursor + by + self.count, self.count);
-        self.reveal();
+    keys := ListCursor {
+        count: root.count;
+        columns: root.per-row;
+        wraps: true;
     }
     function act(index: int) {
         if index < 0 || index >= self.count { return; }
@@ -283,7 +282,7 @@ export component Launcher inherits Panel {
             Surface.hide();
         } else if r.kind == "provider" {
             field.text = r.id;
-            self.selected = 0;
+            keys.reset();
         } else if r.kind == "calc" || r.kind == "emoji" {
             Clipboard.set-text(r.id);
             Surface.hide();
@@ -323,7 +322,7 @@ export component Launcher inherits Panel {
         self.waiting = Ipc.defer();
         self.lines = items;
         field.text = "";
-        self.selected = 0;
+        keys.reset();
         Shell.show("noctria-launcher");
         return "";
     }
@@ -334,7 +333,7 @@ export component Launcher inherits Panel {
             self.grid = Settings.launcher-grid;
             self.category = "";
         }
-        self.selected = 0;
+        keys.reset();
         field.focus-input();
     }
     // a fresh visit each time; a dmenu call nobody picked from is cancelled
@@ -346,7 +345,7 @@ export component Launcher inherits Panel {
         }
         self.lines = "";
         field.text = "";
-        self.selected = 0;
+        keys.reset();
     }
     property <bool> has-keyboard: Surface.keyboard-focused;
     changed has-keyboard => { if self.has-keyboard { field.focus-input(); } }
@@ -378,18 +377,12 @@ export component Launcher inherits Panel {
                     y: (parent.height - self.height) / 2;
                     placeholder: root.choosing ? @tr("Choose") : @tr("Search");
                     id: "launcher/field";
-                    edited(text) => { root.selected = 0; list.content-y = 0px; }
+                    edited(text) => { keys.reset(); list.content-y = 0px; }
                     accepted(text) => { root.act(root.cursor); }
                     key(event) => {
                         if event.text == Key.Return && event.modifiers.shift { root.pin(root.cursor); return accept; }
-                        if event.text == Key.DownArrow { root.move(root.grid ? root.columns : 1); return accept; }
-                        if event.text == Key.UpArrow { root.move(root.grid ? -root.columns : -1); return accept; }
-                        if event.text == Key.Tab { root.move(1); return accept; }
-                        if event.text == Key.Backtab { root.move(-1); return accept; }
-                        if root.grid && event.text == Key.RightArrow && field.text == "" { root.move(1); return accept; }
-                        if root.grid && event.text == Key.LeftArrow && field.text == "" { root.move(-1); return accept; }
-                        if event.text == Key.PageDown { root.move(8); return accept; }
-                        if event.text == Key.PageUp { root.move(-8); return accept; }
+                        if (event.text == Key.LeftArrow || event.text == Key.RightArrow) && field.text != "" { return reject; }
+                        if event.text != Key.Return && keys.press(event) == accept { root.reveal(); return accept; }
                         reject
                     }
                 }
@@ -397,17 +390,17 @@ export component Launcher inherits Panel {
                     spacing: 2px;
                     height: Theme.control-sm;
                     y: (parent.height - self.height) / 2;
-                    Tab { icon: "history"; text: @tr("Recent"); labelled: self.selected; selected: root.view == "recent"; id: "launcher/view/recent"; clicked => { root.view = "recent"; root.selected = 0; } }
-                    Tab { icon: "pinned"; text: @tr("Pinned"); labelled: self.selected; selected: root.view == "pinned"; id: "launcher/view/pinned"; clicked => { root.view = "pinned"; root.selected = 0; } }
-                    Tab { icon: "apps"; text: @tr("All"); labelled: self.selected; selected: root.view == "all"; id: "launcher/view/all"; clicked => { root.view = "all"; root.selected = 0; } }
-                    Tab { icon: "list"; text: @tr("Categories"); labelled: self.selected; selected: root.view == "categories"; id: "launcher/view/categories"; clicked => { root.view = "categories"; root.selected = 0; } }
-                    Tab { icon: "layout-dashboard"; text: @tr("Providers"); labelled: self.selected; selected: root.view == "providers"; id: "launcher/view/providers"; clicked => { root.view = "providers"; root.selected = 0; } }
+                    Tab { icon: "history"; text: @tr("Recent"); labelled: self.selected; selected: root.view == "recent"; id: "launcher/view/recent"; clicked => { root.view = "recent"; keys.reset(); } }
+                    Tab { icon: "pinned"; text: @tr("Pinned"); labelled: self.selected; selected: root.view == "pinned"; id: "launcher/view/pinned"; clicked => { root.view = "pinned"; keys.reset(); } }
+                    Tab { icon: "apps"; text: @tr("All"); labelled: self.selected; selected: root.view == "all"; id: "launcher/view/all"; clicked => { root.view = "all"; keys.reset(); } }
+                    Tab { icon: "list"; text: @tr("Categories"); labelled: self.selected; selected: root.view == "categories"; id: "launcher/view/categories"; clicked => { root.view = "categories"; keys.reset(); } }
+                    Tab { icon: "layout-dashboard"; text: @tr("Providers"); labelled: self.selected; selected: root.view == "providers"; id: "launcher/view/providers"; clicked => { root.view = "providers"; keys.reset(); } }
                 }
                 if !root.simple && !root.choosing: HorizontalLayout {
                     spacing: Theme.space-xs;
                     height: Theme.control-sm;
                     y: (parent.height - self.height) / 2;
-                    IconButton { icon: root.grid ? "list" : "layout-grid"; framed: false; id: "launcher/grid"; label: @tr("Grid"); clicked => { root.grid = !root.grid; root.selected = 0; } }
+                    IconButton { icon: root.grid ? "list" : "layout-grid"; framed: false; id: "launcher/grid"; label: @tr("Grid"); clicked => { root.grid = !root.grid; keys.reset(); } }
                     IconButton { icon: "settings"; framed: false; id: "launcher/settings"; label: @tr("Settings"); clicked => { Actions.settings(); } }
                     IconButton { icon: "power"; framed: false; id: "launcher/session"; label: @tr("Session"); clicked => { Actions.session(); } }
                 }
@@ -421,13 +414,13 @@ export component Launcher inherits Panel {
             HorizontalLayout {
                 spacing: Theme.space-sm;
                 alignment: start;
-                Tab { chip: true; text: @tr("All"); selected: root.category == ""; id: "launcher/category/all"; clicked => { root.category = ""; root.selected = 0; } }
+                Tab { chip: true; text: @tr("All"); selected: root.category == ""; id: "launcher/category/all"; clicked => { root.category = ""; keys.reset(); } }
                 for c in root.categories: Tab {
                     chip: true;
                     text: c;
                     selected: root.category == c;
                     id: "launcher/category/" + c;
-                    clicked => { root.category = c; root.selected = 0; }
+                    clicked => { root.category = c; keys.reset(); }
                 }
             }
         }
@@ -457,13 +450,13 @@ export component Launcher inherits Panel {
                             subtitle: self.result.detail;
                             selected: parent.index == root.cursor;
                             id: "launcher/result/" + parent.index;
-                            clicked => { root.selected = parent.index; root.act(parent.index); }
+                            clicked => { keys.point(parent.index); root.act(parent.index); }
                         }
                         if self.index < root.count && root.cells: Cell {
                             result: root.result-at(parent.index);
                             selected: parent.index == root.cursor;
                             icon-size: root.glyph;
-                            clicked => { root.selected = parent.index; root.act(parent.index); }
+                            clicked => { keys.point(parent.index); root.act(parent.index); }
                         }
                     }
                 }
