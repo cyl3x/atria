@@ -124,7 +124,7 @@ struct Surface {
     size: (u32, u32),
     scale: f64,
     configured: bool,
-    /// Whether the compositor answered a frame: only then does it count the surface's idle inhibitor.
+    /// Whether the compositor put the surface on an output: only then does it count the surface's idle inhibitor.
     mapped: bool,
     frame_pending: bool,
     /// The outputs the compositor says the surface is on (`wl_surface.enter`), the last entered

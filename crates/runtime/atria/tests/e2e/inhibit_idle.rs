@@ -14,8 +14,8 @@ const PAST_TIMEOUT: Duration = Duration::from_secs(4);
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn a_window_that_inhibits_idle_from_its_first_frame_holds_the_session_awake() {
-    // TODO: Hyprland counts an inhibitor made right after the first frame callback only after a
-    // later one; the session idles until then
+    // TODO: Hyprland checks a layer's visibility only when an inhibitor is made, destroyed or the
+    // focus changes; a layer that maps after the request is not rechecked
     if Session::require().compositor() == Compositor::Hyprland {
         return;
     }
