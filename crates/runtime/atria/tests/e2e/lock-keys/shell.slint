@@ -1,0 +1,18 @@
+// A bar for the `Keyboard.caps-lock` and `num-lock` test in tests/e2e.rs: it never has the
+// keyboard, so the locks come from the keyboards in `ATRIA_TEST_KEYBOARDS`.
+
+import { Keyboard, LayerWindow } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-lock-keys";
+    anchors: { top: true, left: true };
+    width: 200px;
+    height: 20px;
+    background: white;
+
+    Text {
+        text: "caps " + (Keyboard.caps-lock ? "on" : "off") + " num " + (Keyboard.num-lock ? "on" : "off");
+        accessible-role: text;
+        accessible-id: "locks";
+    }
+}

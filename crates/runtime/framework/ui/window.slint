@@ -462,14 +462,17 @@ export component BlurArea inherits Rectangle {
 
 /// The keyboard's state, the same in every window, set by the runtime, and the keys a config sends
 /// to its own windows, for navigation without a keyboard: a controller's D-pad, a wheel, a touch
-/// button. The compositor reports the state only to the window that has the keyboard.
+/// button. The compositor reports the locks only to the window that has the keyboard; see `caps-lock`.
 export global Keyboard {
-    /// Caps Lock is on. The compositor reports it only to the window that has the keyboard, so it is
-    /// right in a window that has it (a lock screen, a password or search field) and stale in one that
-    /// doesn't (a bar, an OSD): it keeps the last value from when a window last had the keyboard, and
-    /// is off until then.
+    /// Caps Lock is on, in every window when the shell can read the keyboards' event devices
+    /// (`/dev/input/event*`, usually through the `input` group, which also lets every program of the
+    /// user read what is typed): on while any keyboard's LED is. Otherwise the compositor reports it
+    /// only to the window that has the keyboard, so it is right in a window that has it (a lock
+    /// screen, a password or search field) and stale in one that doesn't (a bar, an OSD): it keeps
+    /// the last value from when a window last had the keyboard, and is off until then.
     in property <bool> caps-lock;
-    /// Num Lock is on. Unknown (off) until a window has had the keyboard, and the last value after.
+    /// Num Lock is on, as `caps-lock` is. Off until a keyboard's LEDs are read or a
+    /// window has had the keyboard.
     in property <bool> num-lock;
     /// The modifiers held while a window of the shell has the keyboard; all false while none has
     /// it. A window that gets the keyboard sees the modifiers that came with it before

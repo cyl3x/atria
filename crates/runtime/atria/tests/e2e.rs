@@ -6993,3 +6993,12 @@ fn a_hundred_requests_for_a_dragged_text_are_answered_within_the_limit() {
     rest.assert_kept(&shell);
     assert_a_normal_drag_out_works(&session, &shell, &window);
 }
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn the_locks_are_off_in_a_window_without_the_keyboard_where_no_keyboard_is_readable() {
+    let _session = Session::require();
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/lock-keys"));
+    // the session's keyboard directory is empty: only the compositor could set the locks
+    expect(shell.window("test-lock-keys").id("locks")).to_have_text("caps off num off");
+}

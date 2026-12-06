@@ -32,6 +32,6 @@ export component LayoutChip inherits LayerWindow {
 - **`Compositor.set-keyboard-layout(layout-id)`** switches every keyboard; an id that is not in the list is ignored.
 - **The next layout** is a position from [`Lists.find-compositor-keyboard-layout`](../lists.md) with a modulo, computed in a binding.
 - **The layout of an on-screen keyboard** is a setting of the config ([settings](theme.md)).
-- **`Keyboard.caps-lock` and `num-lock`** are the lock keys' state, right only in a window that has had the keyboard ([`Keyboard`](../reference/library/Keyboard.md)).
+- **`Keyboard.caps-lock` and `num-lock`** are the lock keys' state: right in every window when the shell can read the keyboards' event devices (the `input` group), otherwise only in a window that has had the keyboard ([`Keyboard`](../reference/library/Keyboard.md)).
 
 Reference: [`Compositor`](../reference/library/Compositor.md).

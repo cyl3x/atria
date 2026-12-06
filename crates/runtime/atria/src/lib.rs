@@ -25,6 +25,7 @@ mod helper;
 mod keys;
 mod library;
 mod lints;
+mod lock_keys;
 pub mod logging;
 mod navigation;
 mod recent_log;

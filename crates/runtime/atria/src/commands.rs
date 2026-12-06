@@ -8,6 +8,7 @@ use std::fmt;
 use atria_core::ui::Job;
 use atria_framework::Changes;
 use atria_ipc as ipc;
+use atria_wayland::KeyLocks;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::services::Update;
@@ -41,6 +42,8 @@ pub(crate) enum Command {
     Attempts(usize),
     /// A service's request of the UI thread's platform.
     Ui(Job),
+    /// The lock keys the keyboards' LEDs show.
+    KeyLocks(KeyLocks),
     /// A reload's windows have drawn: send the demand held since the swap of the freeze with
     /// this number, unless a later reload froze it again.
     Thaw(u64),
@@ -98,6 +101,7 @@ impl fmt::Debug for Command {
                 .finish(),
             Self::Attempts(service) => f.debug_tuple("Attempts").field(service).finish(),
             Self::Ui(_) => f.write_str("Ui"),
+            Self::KeyLocks(locks) => f.debug_tuple("KeyLocks").field(locks).finish(),
             Self::Thaw(freeze) => f.debug_tuple("Thaw").field(freeze).finish(),
             Self::FinishLoad => f.write_str("FinishLoad"),
             Self::Walk => f.write_str("Walk"),

@@ -31,6 +31,7 @@ use crate::elements;
 use crate::error_surface::{self, ErrorSurface};
 use crate::library::{Library, RUNTIME_GLOBALS};
 use crate::lints;
+use crate::lock_keys;
 use crate::reference::{self, Page};
 use crate::registry::Registry;
 use crate::services::{Activation, CALL_BOUND, Delivery, Held, Hold, Services, Use};
@@ -638,6 +639,7 @@ fn run(shell: Shell) -> Result<(), Error> {
     let (ipc_requests, ipc_incoming) = tokio::sync::mpsc::channel(16);
     start_ipc(thread.runtime(), end.child_token(), ipc_requests)?;
     quit_on_signals(thread.runtime(), end.child_token());
+    lock_keys::start(thread.runtime(), end.child_token(), commands.clone());
 
     let paths = WatchPaths {
         settings: dir.join("settings.toml"),
@@ -1119,6 +1121,7 @@ impl Runtime {
             Command::Service { .. }
                 | Command::Attempts(_)
                 | Command::Ui(_)
+                | Command::KeyLocks(_)
                 | Command::Thaw(_)
                 | Command::Walk
                 | Command::Release(_)
@@ -1169,6 +1172,11 @@ impl Runtime {
                 commands: &self.commands,
                 watchdog: &self.watchdog,
             }),
+            Command::KeyLocks(locks) => {
+                if self.platform.set_locks(locks) {
+                    self.surfaces.keyboard_changed();
+                }
+            }
             Command::Thaw(freeze) => {
                 debug!("the reload's windows settled: demand thawed");
                 self.services.thaw(freeze);

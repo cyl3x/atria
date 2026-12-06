@@ -301,6 +301,7 @@ dependencies = [
  "atria-wayland",
  "clap",
  "clap_complete",
+ "evdev",
  "futures-core",
  "i-slint-backend-testing",
  "i-slint-compiler",

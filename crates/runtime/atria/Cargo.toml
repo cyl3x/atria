@@ -49,12 +49,13 @@ atria-wayland.workspace = true
 annotate-snippets = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 clap_complete = { workspace = true, optional = true }
+evdev.workspace = true
 # Slint's element search, for the end-to-end tests' element queries (`ATRIA_TEST_MODE=1`)
 i-slint-backend-testing.workspace = true
 i-slint-compiler.workspace = true
 i-slint-core.workspace = true
 regex-lite.workspace = true
-rustix = { workspace = true, features = ["param", "time"] }
+rustix = { workspace = true, features = ["fs", "param", "time"] }
 serde_json.workspace = true
 # renderer-software: windows that render nothing, for `atria check`
 slint = { workspace = true, features = ["renderer-software"] }
@@ -63,7 +64,7 @@ slint = { workspace = true, features = ["renderer-software"] }
 slint-interpreter = { workspace = true, features = ["internal", "internal-json"] }
 spin_on.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "signal", "sync", "time"] }
 tokio-util.workspace = true
 toml.workspace = true
 tracing.workspace = true
