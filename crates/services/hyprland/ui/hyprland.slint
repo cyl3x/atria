@@ -64,8 +64,9 @@ export global Hyprland {
     ///
     /// A command.
     callback dispatch(command: string);
-    /// Sends a request as `hyprctl` does: `keyword general:gaps_out 0`, `reload`, or a `[[BATCH]]`
-    /// of them; `eval …` where `language` is Lua. `dispatch(x)` is `run("dispatch " + x)`.
+    /// Sends a request as `hyprctl` does, in `language`:
+    /// `eval hl.config({ general = { gaps_out = 0 } })` (Lua) or `keyword general:gaps_out 0`
+    /// (hyprlang); `reload`, or a `[[BATCH]]` of them. `dispatch(x)` is `run("dispatch " + x)`.
     ///
     /// A command.
     callback run(request: string);

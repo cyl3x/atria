@@ -67,8 +67,9 @@ pub struct Dispatch {
     pub command: String,
 }
 
-/// Sends a request as `hyprctl` does: `keyword general:gaps_out 0`, `reload`, or a `[[BATCH]]`
-/// of them; `eval …` where `language` is Lua. `dispatch(x)` is `run("dispatch " + x)`.
+/// Sends a request as `hyprctl` does, in `language`: `eval hl.config({ general = { gaps_out = 0 } })`
+/// (Lua) or `keyword general:gaps_out 0` (hyprlang); `reload`, or a `[[BATCH]]` of them.
+/// `dispatch(x)` is `run("dispatch " + x)`.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(command)]
 pub struct Run {
