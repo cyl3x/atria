@@ -1655,8 +1655,10 @@ const REPEATED_QUERY: &str = r#"
     import { LayerWindow } from "@atria/lib.slint";
     import { Sample, SampleLevel } from "@atria/sample.slint";
     export component Repeated inherits LayerWindow {
+        in-out property <int> made;
         VerticalLayout {
             for item in Sample.lookup(""): Text {
+                init => { root.made += 1; }
                 text: item.level == SampleLevel.loud ? "loud" : "quiet";
             }
         }
@@ -1695,6 +1697,8 @@ fn a_for_over_a_query_survives_a_row_changed_in_place() {
         frame(&window);
         texts(&window) == ["loud", "quiet"]
     });
+    // the changed row's item is kept, not made again
+    assert_eq!(number(&window, "made"), 2.0);
 }
 
 const NARROWED: &str = r#"
