@@ -2,7 +2,7 @@
 //! projection and the `Sway` view are made from. Plain data: no type of sway's replies appears
 //! here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use atria_core::definition::Shape;
 use atria_core::{MAX_NAME_CHARS, bounded_line};
@@ -145,8 +145,14 @@ pub(crate) fn snapshot(tree: &Node, workspaces: &[WorkspaceReply], history: &His
     let in_tree: HashMap<i64, &Node> = tree::workspaces(tree)
         .map(|(_, workspace)| (workspace.id, workspace))
         .collect();
+    let shown: HashSet<i64> = workspaces
+        .iter()
+        .filter(|workspace| workspace.visible)
+        .map(|workspace| workspace.id)
+        .collect();
     let mut windows: Vec<Window> = tree::workspaces(tree)
         .flat_map(|(output, workspace)| {
+            let is_shown = shown.contains(&workspace.id);
             let name = workspace.name.as_deref().unwrap_or_default();
             let drawn = tree::drawn(workspace);
             tree::windows(workspace)
@@ -157,7 +163,7 @@ pub(crate) fn snapshot(tree: &Node, workspaces: &[WorkspaceReply], history: &His
                         workspace: name,
                         output,
                         origin: workspace.rect,
-                        visible: drawn.contains(&node.id),
+                        visible: is_shown && drawn.contains(&node.id),
                         z: i32::try_from(z).unwrap_or(i32::MAX),
                     };
                     window(node, scope, &place)
@@ -404,6 +410,34 @@ mod tests {
     }
 
     #[test]
+    fn a_window_of_a_hidden_workspace_isnt_visible() {
+        let state = recorded(History::seed);
+        let shown: Vec<&str> = state
+            .workspaces
+            .iter()
+            .filter(|workspace| workspace.visible)
+            .map(|workspace| workspace.name.as_str())
+            .collect();
+        assert_eq!(shown, ["1", "5"]);
+        let hidden: Vec<_> = state
+            .windows
+            .iter()
+            .filter(|window| !shown.contains(&window.workspace.as_str()))
+            .collect();
+        assert!(hidden.len() > 1);
+        assert!(hidden.iter().all(|window| !window.visible));
+        let visible = |app_id: &str| {
+            state
+                .windows
+                .iter()
+                .find(|window| window.app_id == app_id)
+                .unwrap()
+                .visible
+        };
+        assert!(visible("right") && visible("other"));
+    }
+
+    #[test]
     fn windows_come_in_the_seeded_order_without_the_scratchpad() {
         let state = recorded(History::seed);
         assert_eq!(
@@ -584,7 +618,13 @@ mod tests {
 
     #[test]
     fn only_the_front_tab_is_visible_and_a_fullscreen_window_hides_the_rest() {
-        let state = recorded(History::seed);
+        let tree: Node = reply::parse("get_tree", TREE).unwrap();
+        let mut workspaces: Vec<WorkspaceReply> =
+            reply::parse("get_workspaces", WORKSPACES).unwrap();
+        for workspace in &mut workspaces {
+            workspace.visible = true;
+        }
+        let state = snapshot(&tree, &workspaces, &History::seed(&tree));
         let visible = |name: &str| -> Vec<String> {
             boxes(&state, name)
                 .into_iter()
