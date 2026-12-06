@@ -31,6 +31,10 @@ const BTN_SIDE: u32 = 0x113;
 
 const BTN_EXTRA: u32 = 0x114;
 
+const BTN_FORWARD: u32 = 0x115;
+
+const BTN_BACK: u32 = 0x116;
+
 /// The pointer, and the surface of this platform it's in.
 pub(super) struct SeatPointer {
     pub(super) wl_pointer: WlPointer,
@@ -45,8 +49,8 @@ fn pointer_button(code: u32) -> PointerEventButton {
         BTN_LEFT => PointerEventButton::Left,
         BTN_RIGHT => PointerEventButton::Right,
         BTN_MIDDLE => PointerEventButton::Middle,
-        BTN_SIDE => PointerEventButton::Back,
-        BTN_EXTRA => PointerEventButton::Forward,
+        BTN_SIDE | BTN_BACK => PointerEventButton::Back,
+        BTN_EXTRA | BTN_FORWARD => PointerEventButton::Forward,
         _ => PointerEventButton::Other,
     }
 }
@@ -248,6 +252,18 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_back_button_is_back_whichever_code_the_mouse_sends() {
+        assert_eq!(pointer_button(BTN_SIDE), PointerEventButton::Back);
+        assert_eq!(pointer_button(BTN_BACK), PointerEventButton::Back);
+    }
+
+    #[test]
+    fn the_forward_button_is_forward_whichever_code_the_mouse_sends() {
+        assert_eq!(pointer_button(BTN_EXTRA), PointerEventButton::Forward);
+        assert_eq!(pointer_button(BTN_FORWARD), PointerEventButton::Forward);
+    }
 
     #[test]
     fn a_wheel_notch_scrolls_sixty_pixels_and_a_touchpad_its_own_distance() {
