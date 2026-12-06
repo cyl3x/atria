@@ -2,8 +2,8 @@
 // shown until it is erased. Left button: the tool; middle button: the eraser; right button: the
 // picker of colours and tools (hold, move, release; or a quick click in its middle, then a left
 // click); the wheel: the size, with Ctrl the opacity, with Shift the roundness. Keys: Ctrl+Z undo,
-// Ctrl+Shift+Z or Ctrl+Y redo, F fill, W the board, Space freezes the screen, Escape drops what is
-// being drawn, then ends drawing.
+// Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+A selects all, Delete deletes the selection, F fill, W the
+// board, Space freezes the screen, Escape drops what is being drawn, then ends drawing.
 //
 // `atria msg call drawing ACTION` takes toggle, activate, deactivate, clear, clear-and-deactivate,
 // board-show, board-hide, board-toggle, board-clear, annotations-show, annotations-hide and
@@ -318,6 +318,28 @@ export component Drawing inherits ThemedWindow {
 
     if !root.freezing: TileLayer { }
 
+    // the selection is in layout space; this window shows one output
+    if Sketch.selection.visible && Sketch.selection.outline && !root.freezing: Rectangle {
+        x: Sketch.selection.x - Screen.x;
+        y: Sketch.selection.y - Screen.y;
+        width: Sketch.selection.width;
+        height: Sketch.selection.height;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+    if Sketch.selection.visible && !root.freezing: Rectangle {
+        for handle in Sketch.selection.handles: Rectangle {
+            x: handle.x - Screen.x - self.width / 2;
+            y: handle.y - Screen.y - self.height / 2;
+            width: Style.handle-size;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1.5px;
+            border-color: Theme.accent;
+            background: Theme.background;
+        }
+    }
+
     keys := FocusScope {
         key-pressed(e) => {
             let key = e.text.to-lowercase();
@@ -326,6 +348,11 @@ export component Drawing inherits ThemedWindow {
                 return accept;
             }
             if e.modifiers.control {
+                if key == "a" {
+                    root.close-picker();
+                    Sketch.select-all();
+                    return accept;
+                }
                 if key == "z" {
                     root.close-picker();
                     if e.modifiers.shift { Sketch.redo(); } else { Sketch.undo(); }
@@ -337,6 +364,11 @@ export component Drawing inherits ThemedWindow {
                     return accept;
                 }
                 return reject;
+            }
+            if e.text == Key.Delete || e.text == Key.Backspace {
+                root.close-picker();
+                Sketch.delete-selection();
+                return accept;
             }
             if e.modifiers.alt || e.modifiers.meta { return reject; }
             if key == "f" {
@@ -371,7 +403,7 @@ export component Drawing inherits ThemedWindow {
             if Sketch.brush.kind != SketchBrushKind.none && self.has-hover && !root.picker-open && !root.freezing: Rectangle {
                 x: area.mouse-x - self.width / 2;
                 y: area.mouse-y - self.height / 2;
-                width: Sketch.brush.size * 1px;
+                width: Sketch.brush.size;
                 height: self.width;
                 border-radius: Sketch.brush.kind == SketchBrushKind.eraser ? self.width / 2 : self.width / 2 * Sketch.brush.roundness;
                 border-width: 1px;
