@@ -3,7 +3,7 @@
 
 use toml::{Table, Value};
 
-use crate::tool::Tool;
+use crate::tool::{Tool, ToolMap};
 
 /// What a tool starts with and how its properties step.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +49,7 @@ pub struct Options {
     /// The global cursor option, below a tool's own.
     pub cursor_visible: Option<bool>,
     /// By tool, in the order of [`Tool::ALL`].
-    pub tools: [ToolOptions; 9],
+    pub(crate) tools: ToolMap<ToolOptions>,
 }
 
 pub(crate) const MIN_OPACITY: f64 = 0.05;
@@ -71,7 +71,7 @@ impl Default for Options {
             opacity_stops: Vec::new(),
             roundness_stops: Vec::new(),
         };
-        let tools = Tool::ALL.map(|tool| {
+        let tools = ToolMap::from_fn(|tool| {
             let mut options = base.clone();
             match tool {
                 Tool::Pen => options.roundness = 1.0,
@@ -103,7 +103,7 @@ impl Default for Options {
 impl Options {
     /// The options of `tool`.
     pub(crate) fn tool(&self, tool: Tool) -> &ToolOptions {
-        &self.tools[tool.index()]
+        self.tools.get(tool)
     }
 
     /// Whether the system cursor shows over the drawing with `tool`.
@@ -119,12 +119,14 @@ impl Options {
     #[must_use]
     pub fn from_settings(table: &Table) -> Self {
         let mut options = Self::default();
-        let reading = Reader { path: "atria.sketch" };
+        let reading = Reader {
+            path: "atria.sketch",
+        };
         if let Some(size) = reading.number(table, "stroke-size", 1.0, 1000.0) {
             options.stroke_size = size;
             for tool in Tool::ALL {
                 if !matches!(tool, Tool::Text | Tool::Eraser) {
-                    options.tools[tool.index()].size = size;
+                    options.tools.get_mut(tool).size = size;
                 }
             }
         }
@@ -141,13 +143,13 @@ impl Options {
             options.default_fill_shapes = fill;
             for tool in Tool::ALL {
                 if tool.fills() {
-                    options.tools[tool.index()].filled = fill;
+                    options.tools.get_mut(tool).filled = fill;
                 }
             }
         }
         options.cursor_visible = reading.boolean(table, "cursor-visible");
         for tool in Tool::ALL {
-            reading.tool(table, &mut options.tools[tool.index()], Scope::Shared(tool));
+            reading.tool(table, options.tools.get_mut(tool), Scope::Shared(tool));
         }
         if let Some(Value::Table(tools)) = table.get("tools") {
             for (name, value) in tools {
@@ -155,7 +157,7 @@ impl Options {
                     reading.warn(&format!("tools.{name}"), "is not a tool's table");
                     continue;
                 };
-                let slot = &mut options.tools[tool.index()];
+                let slot = options.tools.get_mut(tool);
                 Reader {
                     path: "atria.sketch.tools",
                 }
@@ -173,6 +175,17 @@ enum Scope {
     Own,
 }
 
+/// A TOML number as a finite float.
+fn as_number(value: &Value) -> Option<f64> {
+    #[expect(clippy::cast_precision_loss, reason = "a setting is far below 2^52")]
+    let number = match value {
+        Value::Integer(number) => *number as f64,
+        Value::Float(number) => *number,
+        _ => return None,
+    };
+    number.is_finite().then_some(number)
+}
+
 struct Reader {
     path: &'static str,
 }
@@ -184,40 +197,29 @@ impl Reader {
 
     fn number(&self, table: &Table, key: &str, min: f64, max: f64) -> Option<f64> {
         let value = table.get(key)?;
-        let number = match value {
-            Value::Integer(number) => Some(*number as f64),
-            Value::Float(number) => Some(*number),
-            _ => None,
-        };
-        match number.filter(|number| number.is_finite() && (min..=max).contains(number)) {
-            Some(number) => Some(number),
-            None => {
-                self.warn(key, &format!("is not a number from {min} to {max}"));
-                None
-            }
+        let number = as_number(value).filter(|number| (min..=max).contains(number));
+        if number.is_none() {
+            self.warn(key, &format!("is not a number from {min} to {max}"));
         }
+        number
     }
 
     fn boolean(&self, table: &Table, key: &str) -> Option<bool> {
         let value = table.get(key)?;
-        match value.as_bool() {
-            Some(flag) => Some(flag),
-            None => {
-                self.warn(key, "is not true or false");
-                None
-            }
+        let flag = value.as_bool();
+        if flag.is_none() {
+            self.warn(key, "is not true or false");
         }
+        flag
     }
 
     fn string(&self, table: &Table, key: &str) -> Option<String> {
         let value = table.get(key)?;
-        match value.as_str() {
-            Some(text) => Some(text.to_owned()),
-            None => {
-                self.warn(key, "is not a string");
-                None
-            }
+        let text = value.as_str().map(str::to_owned);
+        if text.is_none() {
+            self.warn(key, "is not a string");
         }
+        text
     }
 
     fn stops(&self, table: &Table, key: &str, min: f64, max: f64) -> Option<Vec<f64>> {
@@ -228,24 +230,21 @@ impl Reader {
         };
         let mut stops = Vec::new();
         for item in list {
-            let number = match item {
-                Value::Integer(number) => Some(*number as f64),
-                Value::Float(number) => Some(*number),
-                _ => None,
-            };
-            match number.filter(|number| number.is_finite() && (min..=max).contains(number)) {
+            match as_number(item).filter(|number| (min..=max).contains(number)) {
                 Some(number) => stops.push(number),
-                None => self.warn(key, &format!("has a stop that is not a number from {min} to {max}")),
+                None => self.warn(
+                    key,
+                    &format!("has a stop that is not a number from {min} to {max}"),
+                ),
             }
         }
         Some(stops)
     }
 
-    /// The keys one tool takes; they are also the keys that set every tool.
+    /// The keys one tool takes; the shared keys are those that don't name a starting value.
     fn tool(&self, table: &Table, tool: &mut ToolOptions, scope: Scope) {
         // the text has its own size range and step, which the shared keys leave alone
-        let sizes = scope != Scope::Shared(Tool::Text);
-        if sizes {
+        if scope != Scope::Shared(Tool::Text) {
             let (mut low, mut high) = tool.size_range;
             if let Some(min) = self.number(table, "size-min", 1.0, 1000.0) {
                 low = min;
@@ -261,36 +260,137 @@ impl Reader {
             if let Some(step) = self.number(table, "size-step", 0.001, 1000.0) {
                 tool.size_step = step;
             }
+            if let Some(held) =
+                self.stops(table, "size-stops", tool.size_range.0, tool.size_range.1)
+            {
+                tool.size_stops = held;
+            }
+        }
+        if let Some(step) = self.number(table, "opacity-step", 0.001, 1.0) {
+            tool.opacity_step = step;
+        }
+        if let Some(step) = self.number(table, "roundness-step", 0.001, 1.0) {
+            tool.roundness_step = step;
+        }
+        if let Some(held) = self.stops(table, "opacity-stops", MIN_OPACITY, 1.0) {
+            tool.opacity_stops = held;
+        }
+        if let Some(held) = self.stops(table, "roundness-stops", 0.0, 1.0) {
+            tool.roundness_stops = held;
         }
         if scope == Scope::Own {
             if let Some(size) = self.number(table, "size", 1.0, 1000.0) {
                 tool.size = size;
             }
+            if let Some(opacity) = self.number(table, "opacity", MIN_OPACITY, 1.0) {
+                tool.opacity = opacity;
+            }
+            if let Some(roundness) = self.number(table, "roundness", 0.0, 1.0) {
+                tool.roundness = roundness;
+            }
+            if let Some(filled) = self.boolean(table, "filled") {
+                tool.filled = filled;
+            }
+            if let Some(visible) = self.boolean(table, "cursor-visible") {
+                tool.cursor_visible = Some(visible);
+            }
         }
         tool.size = tool.size.clamp(tool.size_range.0, tool.size_range.1);
-        if let Some(step) = self.number(table, "opacity-step", 0.001, 1.0) {
-            tool.opacity_step = step;
-        }
-        if let Some(roundness) = self.number(table, "roundness", 0.0, 1.0) {
-            tool.roundness = roundness;
-        }
-        if let Some(step) = self.number(table, "roundness-step", 0.001, 1.0) {
-            tool.roundness_step = step;
-        }
-        if let Some(filled) = self.boolean(table, "filled") {
-            tool.filled = filled;
-        }
-        if let Some(visible) = self.boolean(table, "cursor-visible") {
-            tool.cursor_visible = Some(visible);
-        }
-        if let Some(stops) = self.stops(table, "size-stops", tool.size_range.0, tool.size_range.1) {
-            tool.size_stops = stops;
-        }
-        if let Some(stops) = self.stops(table, "opacity-stops", MIN_OPACITY, 1.0) {
-            tool.opacity_stops = stops;
-        }
-        if let Some(stops) = self.stops(table, "roundness-stops", 0.0, 1.0) {
-            tool.roundness_stops = stops;
-        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Options {
+        Options::from_settings(&text.parse().expect("toml"))
+    }
+
+    #[test]
+    fn the_defaults_are_the_tools_own() {
+        let options = Options::default();
+        assert_eq!(options.tool(Tool::Eraser).size, 10.0);
+        assert_eq!(options.tool(Tool::Text).size, 16.0);
+        assert_eq!(options.tool(Tool::Text).size_range, (8.0, 500.0));
+        assert_eq!(options.tool(Tool::Line).roundness, 0.5);
+        assert_eq!(options.tool(Tool::Pen).roundness, 1.0);
+        assert!(!options.cursor_visible(Tool::Pen) && !options.cursor_visible(Tool::Arrow));
+        assert!(options.cursor_visible(Tool::Line));
+        assert_eq!(read(""), options);
+    }
+
+    #[test]
+    fn keys_set_every_tool_and_a_tools_table_sets_one() {
+        let options = read(
+            r#"
+            stroke-size = 8
+            default-tool = "arrow"
+            remember-last-tool = false
+            default-fill-shapes = true
+            size-max = 50
+            size-step = 2
+            opacity-step = 0.05
+            size-stops = [10, 20]
+            [tools.rectangle]
+            size = 12
+            roundness = 0.3
+            cursor-visible = false
+            [tools.text]
+            size-step = 1
+            "#,
+        );
+        assert_eq!(options.default_tool, Tool::Arrow);
+        assert!(!options.remember_last_tool);
+        assert_eq!(options.tool(Tool::Line).size, 8.0);
+        assert_eq!(
+            options.tool(Tool::Eraser).size,
+            10.0,
+            "the eraser keeps its own size"
+        );
+        assert!(options.tool(Tool::Triangle).filled && options.tool(Tool::Ellipse).filled);
+        assert_eq!(options.tool(Tool::Line).size_range, (1.0, 50.0));
+        assert_eq!(options.tool(Tool::Line).size_step, 2.0);
+        assert_eq!(options.tool(Tool::Text).size_step, 1.0);
+        assert_eq!(
+            options.tool(Tool::Text).size_range,
+            (8.0, 500.0),
+            "the text keeps its own range"
+        );
+        assert_eq!(options.tool(Tool::Line).size_stops, [10.0, 20.0]);
+        let rectangle = options.tool(Tool::Rectangle);
+        assert_eq!((rectangle.size, rectangle.roundness), (12.0, 0.3));
+        assert!(!options.cursor_visible(Tool::Rectangle));
+    }
+
+    #[test]
+    fn bad_values_keep_the_defaults() {
+        let options = read(
+            r#"
+            stroke-size = "big"
+            default-tool = "brush"
+            size-min = 90
+            size-max = 10
+            opacity-step = 5
+            size-stops = [500, "x", 7]
+            [tools]
+            lasso = { size = 3 }
+            pen = 4
+            [tools.line]
+            roundness = 2
+            opacity = 0
+            "#,
+        );
+        let default = Options::default();
+        assert_eq!(options.stroke_size, 5.0);
+        assert_eq!(options.default_tool, Tool::Pen);
+        assert_eq!(options.tool(Tool::Line).size_range, (1.0, 100.0));
+        assert_eq!(options.tool(Tool::Line).opacity_step, 0.01);
+        assert_eq!(options.tool(Tool::Line).size_stops, [7.0]);
+        assert_eq!(
+            options.tool(Tool::Line).roundness,
+            default.tool(Tool::Line).roundness
+        );
+        assert_eq!(options.tool(Tool::Line).opacity, 1.0);
     }
 }

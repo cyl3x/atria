@@ -1,6 +1,7 @@
 //! The drawing model: documents, tools, the pointer's interaction and the properties a scroll
 //! steps. Plain code with no runtime; the service feeds it events and reads what changed.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use atria_core::definition::Shape;
@@ -11,7 +12,7 @@ use crate::freehand::Live;
 use crate::geometry::{self, Kind, Style};
 use crate::options::{MIN_OPACITY, Options};
 use crate::stepping::{Scroller, Source, stepped_with_stops};
-use crate::tool::Tool;
+use crate::tool::{Tool, ToolMap};
 
 /// A middle press that moves further than this many pixels is a drag.
 const DRAG_SLOP: f64 = 6.0;
@@ -74,7 +75,7 @@ impl Modifiers {
 
 /// A button of the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
+pub(crate) enum Button {
     Left,
     Middle,
     Back,
@@ -84,7 +85,7 @@ pub enum Button {
 
 /// What happened to a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     Down,
     Up,
     Move,
@@ -93,7 +94,7 @@ pub enum Action {
 
 /// How a property was changed by a step, for the feedback a config shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Adjusted {
+pub(crate) struct Adjusted {
     pub property: Property,
     pub value: f64,
     /// Whether the value is the tool's default.
@@ -102,7 +103,7 @@ pub struct Adjusted {
 
 /// What `cancel` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cancelled {
+pub(crate) enum Cancelled {
     /// An interaction was dropped.
     Interaction,
     /// There was nothing to cancel.
@@ -147,9 +148,18 @@ struct Props {
 #[derive(Debug)]
 enum Interaction {
     Idle,
-    Stroke { live: Box<Live>, style: Style },
-    Shape { tool: Tool, start: Point, current: Point },
-    Erasing { previous: Point },
+    Stroke {
+        live: Box<Live>,
+        style: Style,
+    },
+    Shape {
+        tool: Tool,
+        start: Point,
+        current: Point,
+    },
+    Erasing {
+        previous: Point,
+    },
 }
 
 #[derive(Debug)]
@@ -164,25 +174,46 @@ struct Middle {
 pub(crate) struct Preview {
     pub kind: Kind,
     pub style: Style,
-    pub complete: bool,
+}
+
+#[derive(Debug, Default)]
+struct Documents {
+    desktop: Document,
+    board: Document,
+}
+
+impl Documents {
+    #[cfg(test)]
+    fn get(&self, canvas: Canvas) -> &Document {
+        match canvas {
+            Canvas::Desktop => &self.desktop,
+            Canvas::Board => &self.board,
+        }
+    }
+
+    fn get_mut(&mut self, canvas: Canvas) -> &mut Document {
+        match canvas {
+            Canvas::Desktop => &mut self.desktop,
+            Canvas::Board => &mut self.board,
+        }
+    }
 }
 
 /// The two documents and the machine that edits them.
 #[derive(Debug)]
 pub(crate) struct Model {
     options: Options,
-    documents: [Document; 2],
+    documents: Documents,
     canvas: Canvas,
     tool: Tool,
     last_non_eraser: Tool,
-    props: [Props; 9],
+    props: ToolMap<Props>,
     rgb: [u8; 3],
     override_tool: Option<Tool>,
     interaction: Interaction,
     middle: Option<Middle>,
     modifiers: Modifiers,
     active: bool,
-    next_id: u64,
     damage: Vec<Rect>,
     all_damaged: bool,
     scroller: Scroller,
@@ -190,13 +221,17 @@ pub(crate) struct Model {
 
 impl Model {
     pub(crate) fn new(options: Options) -> Self {
-        let props = Tool::ALL.map(|tool| initial(&options, tool));
+        let props = ToolMap::from_fn(|tool| initial(&options, tool));
         let tool = options.default_tool;
         Self {
-            documents: [Document::default(), Document::default()],
+            documents: Documents::default(),
             canvas: Canvas::Desktop,
             tool,
-            last_non_eraser: if tool == Tool::Eraser { Tool::Pen } else { tool },
+            last_non_eraser: if tool == Tool::Eraser {
+                Tool::Pen
+            } else {
+                tool
+            },
             props,
             rgb: [0xE8, 0x40, 0x46],
             override_tool: None,
@@ -204,7 +239,6 @@ impl Model {
             middle: None,
             modifiers: Modifiers::default(),
             active: false,
-            next_id: 1,
             damage: Vec::new(),
             all_damaged: false,
             scroller: Scroller::default(),
@@ -213,11 +247,11 @@ impl Model {
     }
 
     fn document(&mut self) -> &mut Document {
-        &mut self.documents[self.canvas as usize]
+        self.documents.get_mut(self.canvas)
     }
 
     fn props(&self, tool: Tool) -> Props {
-        self.props[tool.index()]
+        *self.props.get(tool)
     }
 
     fn effective_tool(&self) -> Tool {
@@ -244,13 +278,18 @@ impl Model {
         Snapshot {
             tool: self.tool,
             rgb: self.rgb,
-            size: if brush == BrushKind::None { props.size } else { shown.size },
+            size: if brush == BrushKind::None {
+                props.size
+            } else {
+                shown.size
+            },
             opacity: self.target_alpha(),
             roundness: props.roundness,
             filled: props.filled,
-            fills: [Tool::Triangle, Tool::Rectangle, Tool::Ellipse].map(|tool| self.props(tool).filled),
+            fills: [Tool::Triangle, Tool::Rectangle, Tool::Ellipse]
+                .map(|tool| self.props(tool).filled),
             canvas: self.canvas,
-            annotated: !self.documents[Canvas::Desktop as usize].is_empty(),
+            annotated: !self.documents.desktop.is_empty(),
             cursor,
             brush,
             modifiers: self.modifiers,
@@ -260,7 +299,11 @@ impl Model {
 
     /// The colour alpha of the current target: its opacity, or opaque for a tool without one.
     pub(crate) fn target_alpha(&self) -> f64 {
-        if self.tool.has_opacity() { self.props(self.tool).opacity } else { 1.0 }
+        if self.tool.has_opacity() {
+            self.props(self.tool).opacity
+        } else {
+            1.0
+        }
     }
 
     // ----- damage and what a job draws
@@ -289,12 +332,8 @@ impl Model {
     }
 
     /// Everything on the shown canvas, as a job draws it.
-    pub(crate) fn scene(&mut self) -> std::sync::Arc<Vec<std::sync::Arc<Element>>> {
+    pub(crate) fn scene(&mut self) -> Arc<[Arc<Element>]> {
         self.document().snapshot()
-    }
-
-    pub(crate) fn shown_is_empty(&self) -> bool {
-        self.documents[self.canvas as usize].is_empty() && self.preview().is_none()
     }
 
     /// The stroke or shape in progress.
@@ -303,7 +342,6 @@ impl Model {
             Interaction::Stroke { live, style } => Some(Preview {
                 kind: Kind::Freehand(live.points().to_vec()),
                 style: *style,
-                complete: false,
             }),
             Interaction::Shape {
                 tool,
@@ -312,7 +350,6 @@ impl Model {
             } => Some(Preview {
                 kind: self.shape_kind(*tool, *start, *current),
                 style: self.style_of(*tool),
-                complete: false,
             }),
             _ => None,
         }
@@ -336,7 +373,11 @@ impl Model {
         Style {
             size: props.size,
             rgb: self.rgb,
-            opacity: if tool.has_opacity() { props.opacity } else { 1.0 },
+            opacity: if tool.has_opacity() {
+                props.opacity
+            } else {
+                1.0
+            },
             roundness: props.roundness,
             filled: props.filled,
         }
@@ -374,7 +415,14 @@ impl Model {
 
     // ----- pointer
 
-    pub(crate) fn pointer(&mut self, action: Action, button: Button, at: Point, modifiers: Modifiers, now: Instant) {
+    pub(crate) fn pointer(
+        &mut self,
+        action: Action,
+        button: Button,
+        at: Point,
+        modifiers: Modifiers,
+        now: Instant,
+    ) {
         if !(at.x.is_finite() && at.y.is_finite()) {
             return;
         }
@@ -437,21 +485,32 @@ impl Model {
     }
 
     fn moved(&mut self, at: Point) {
-        if let Some(middle) = &mut self.middle {
-            if !middle.dragging && (at - middle.origin).hypot() > DRAG_SLOP {
-                middle.dragging = true;
-                let origin = middle.origin;
-                let tool = if self.tool == Tool::Eraser { Tool::Pen } else { Tool::Eraser };
-                self.override_tool = Some(tool);
-                self.begin(tool, origin);
-            }
+        if let Some(middle) = &mut self.middle
+            && !middle.dragging
+            && (at - middle.origin).hypot() > DRAG_SLOP
+        {
+            middle.dragging = true;
+            let origin = middle.origin;
+            let tool = if self.tool == Tool::Eraser {
+                Tool::Pen
+            } else {
+                Tool::Eraser
+            };
+            self.override_tool = Some(tool);
+            self.begin(tool, origin);
         }
         match &mut self.interaction {
             Interaction::Stroke { live, .. } => live.sample(at),
-            Interaction::Shape { tool, start, current } => {
+            Interaction::Shape {
+                tool,
+                start,
+                current,
+            } => {
                 let (tool, start, before) = (*tool, *start, *current);
                 *current = at;
-                let reach = self.shape_reach(tool, start, before).union(self.shape_reach(tool, start, at));
+                let reach = self
+                    .shape_reach(tool, start, before)
+                    .union(self.shape_reach(tool, start, at));
                 self.dirty(reach);
             }
             Interaction::Erasing { previous } => {
@@ -485,24 +544,22 @@ impl Model {
                     roundness,
                     ..style
                 };
-                self.insert(Kind::Freehand(points), style);
+                self.insert(&Kind::Freehand(points), style);
             }
             Interaction::Shape { tool, start, .. } => {
                 let kind = self.shape_kind(tool, start, at);
                 let style = self.style_of(tool);
                 let reach = self.shape_reach(tool, start, at);
                 self.dirty(reach);
-                self.insert(kind, style);
+                self.insert(&kind, style);
             }
             Interaction::Erasing { previous } => self.erase(previous, at),
             Interaction::Idle => {}
         }
     }
 
-    fn insert(&mut self, kind: Kind, style: Style) {
-        let id = self.next_id;
-        self.next_id += 1;
-        if let Some(element) = Element::new(id, kind, style) {
+    fn insert(&mut self, kind: &Kind, style: Style) {
+        if let Some(element) = Element::new(kind, style) {
             let bounds = self.document().insert(element);
             self.dirty(bounds.inflate(2.0, 2.0));
         }
@@ -529,7 +586,11 @@ impl Model {
                 self.dirty(bounds);
                 true
             }
-            Interaction::Shape { tool, start, current } => {
+            Interaction::Shape {
+                tool,
+                start,
+                current,
+            } => {
                 let reach = self.shape_reach(*tool, *start, *current);
                 self.dirty(reach);
                 true
@@ -558,7 +619,11 @@ impl Model {
                 live.set_snap(modifiers.shift);
                 None
             }
-            Interaction::Shape { tool, start, current } => Some((*tool, *start, *current)),
+            Interaction::Shape {
+                tool,
+                start,
+                current,
+            } => Some((*tool, *start, *current)),
             _ => None,
         };
         if let Some((tool, start, current)) = reach {
@@ -588,7 +653,7 @@ impl Model {
         if canvas == self.canvas {
             self.cancel_interaction();
         }
-        let bounds = self.documents[canvas as usize].clear();
+        let bounds = self.documents.get_mut(canvas).clear();
         if canvas == self.canvas {
             self.dirty_all(bounds.into_iter().map(|b| b.inflate(2.0, 2.0)));
         }
@@ -617,7 +682,11 @@ impl Model {
 
     /// The eraser, or back to the tool before it.
     pub(crate) fn toggle_eraser(&mut self) {
-        let next = if self.tool == Tool::Eraser { self.last_non_eraser } else { Tool::Eraser };
+        let next = if self.tool == Tool::Eraser {
+            self.last_non_eraser
+        } else {
+            Tool::Eraser
+        };
         self.set_tool(next);
     }
 
@@ -629,7 +698,11 @@ impl Model {
         self.cancel_interaction();
         if active && !self.options.remember_last_tool {
             self.tool = self.options.default_tool;
-            self.last_non_eraser = if self.tool == Tool::Eraser { Tool::Pen } else { self.tool };
+            self.last_non_eraser = if self.tool == Tool::Eraser {
+                Tool::Pen
+            } else {
+                self.tool
+            };
         }
     }
 
@@ -638,7 +711,7 @@ impl Model {
         self.rgb = rgb;
         if self.tool.has_opacity() {
             let opacity = alpha.clamp(MIN_OPACITY, 1.0);
-            self.props[self.tool.index()].opacity = opacity;
+            self.props.get_mut(self.tool).opacity = opacity;
         }
         self.sync_stroke();
     }
@@ -664,7 +737,7 @@ impl Model {
     pub(crate) fn step(&mut self, property: Property, steps: i32) -> Option<(Adjusted, bool)> {
         let tool = self.tool;
         let own = self.options.tool(tool);
-        let (current, default, increment, range, stops) = match property {
+        let (current, default, increment, range, held) = match property {
             Property::Size if tool.sized() => (
                 self.props(tool).size,
                 own.size,
@@ -688,8 +761,8 @@ impl Model {
             ),
             _ => return None,
         };
-        let stepped = stepped_with_stops(current, default, steps, increment, range, &stops);
-        let slot = &mut self.props[tool.index()];
+        let stepped = stepped_with_stops(current, default, steps, increment, range, &held);
+        let slot = self.props.get_mut(tool);
         match property {
             Property::Size => slot.size = stepped.value,
             Property::Opacity => slot.opacity = stepped.value,
@@ -712,7 +785,7 @@ impl Model {
         if !tool.fills() {
             return None;
         }
-        self.props[tool.index()].filled = filled;
+        self.props.get_mut(tool).filled = filled;
         Some(Adjusted {
             property: Property::Fill,
             value: f64::from(u8::from(filled)),
@@ -730,7 +803,9 @@ impl Model {
         now: Instant,
     ) -> Option<Adjusted> {
         self.set_modifiers(modifiers);
-        let steps = self.scroller.steps(delta, source, stopped, modifiers.bits(), now);
+        let steps = self
+            .scroller
+            .steps(delta, source, stopped, modifiers.bits(), now);
         if steps == 0 {
             return None;
         }
@@ -751,12 +826,12 @@ impl Model {
     /// The number of annotations on the shown canvas.
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
-        self.documents[self.canvas as usize].len()
+        self.documents.get(self.canvas).len()
     }
 
     #[cfg(test)]
     pub(crate) fn document_ref(&self, canvas: Canvas) -> &Document {
-        &self.documents[canvas as usize]
+        self.documents.get(canvas)
     }
 }
 
@@ -776,12 +851,10 @@ fn overlaps(a: Rect, b: Rect) -> bool {
 
 /// The damage a stroke's last points make: the end of the line and its cap.
 fn tail_bounds(live: &Live) -> Rect {
-    let points = live.points();
-    let tail = &points[points.len().saturating_sub(6)..];
-    whole_bounds(tail, live.size())
+    whole_bounds(live.points().iter().rev().take(6), live.size())
 }
 
-fn whole_bounds(points: &[Point], size: f64) -> Rect {
+fn whole_bounds<'a>(points: impl IntoIterator<Item = &'a Point>, size: f64) -> Rect {
     let mut bounds = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for point in points {
         bounds = bounds.union_pt(*point);
@@ -791,4 +864,394 @@ fn whole_bounds(points: &[Point], size: f64) -> Rect {
         return Rect::ZERO;
     }
     bounds.inflate(reach, reach)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Mouse {
+        model: Model,
+        now: Instant,
+    }
+
+    impl Mouse {
+        fn new() -> Self {
+            Self {
+                model: Model::new(Options::default()),
+                now: Instant::now(),
+            }
+        }
+
+        fn event(&mut self, action: Action, button: Button, x: f64, y: f64) {
+            self.now += Duration::from_millis(5);
+            self.model.pointer(
+                action,
+                button,
+                Point::new(x, y),
+                Modifiers::default(),
+                self.now,
+            );
+            self.model.flush();
+        }
+
+        fn drag(&mut self, tool: Tool, from: (f64, f64), to: (f64, f64)) {
+            self.model.set_tool(tool);
+            self.event(Action::Down, Button::Left, from.0, from.1);
+            self.event(
+                Action::Move,
+                Button::Other,
+                f64::midpoint(from.0, to.0),
+                f64::midpoint(from.1, to.1),
+            );
+            self.event(Action::Move, Button::Other, to.0, to.1);
+            self.event(Action::Up, Button::Left, to.0, to.1);
+        }
+    }
+
+    fn count(mouse: &Mouse) -> usize {
+        mouse.model.count()
+    }
+
+    #[test]
+    fn a_pen_stroke_is_one_annotation_and_undo_and_redo_take_it_back_and_return_it() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Pen, (10.0, 10.0), (200.0, 120.0));
+        assert_eq!(count(&mouse), 1);
+        assert!(mouse.model.snapshot().annotated);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 0);
+        assert!(!mouse.model.snapshot().annotated);
+        mouse.model.redo();
+        assert_eq!(count(&mouse), 1);
+    }
+
+    #[test]
+    fn a_click_with_the_pen_draws_a_dot() {
+        let mut mouse = Mouse::new();
+        mouse.event(Action::Down, Button::Left, 30.0, 30.0);
+        mouse.event(Action::Up, Button::Left, 30.0, 30.0);
+        assert_eq!(count(&mouse), 1);
+    }
+
+    #[test]
+    fn every_shape_tool_makes_an_annotation_even_a_zero_size_one() {
+        for tool in [
+            Tool::Line,
+            Tool::Arrow,
+            Tool::Triangle,
+            Tool::Rectangle,
+            Tool::Ellipse,
+        ] {
+            let mut mouse = Mouse::new();
+            mouse.drag(tool, (10.0, 10.0), (90.0, 60.0));
+            assert_eq!(count(&mouse), 1, "{tool:?}");
+        }
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Rectangle, (10.0, 10.0), (10.0, 10.0));
+        assert_eq!(
+            count(&mouse),
+            1,
+            "a zero-size rectangle stays an annotation"
+        );
+    }
+
+    #[test]
+    fn the_shift_held_at_the_release_decides_the_shape() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Rectangle);
+        mouse.event(Action::Down, Button::Left, 10.0, 10.0);
+        mouse.event(Action::Move, Button::Other, 100.0, 50.0);
+        mouse.model.set_modifiers(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        });
+        mouse.model.pointer(
+            Action::Up,
+            Button::Left,
+            Point::new(100.0, 50.0),
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+            mouse.now,
+        );
+        let bounds = mouse
+            .model
+            .document_ref(Canvas::Desktop)
+            .elements()
+            .first()
+            .map(|element| element.bounds);
+        assert!(
+            bounds.is_some_and(|b| (b.width() - b.height()).abs() < 1e-6),
+            "{bounds:?}"
+        );
+    }
+
+    #[test]
+    fn the_eraser_removes_whole_annotations_in_one_step_and_a_hollow_shape_only_on_its_outline() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Rectangle, (10.0, 10.0), (210.0, 110.0));
+        mouse.drag(Tool::Line, (300.0, 10.0), (400.0, 10.0));
+        mouse.drag(Tool::Eraser, (110.0, 60.0), (115.0, 60.0));
+        assert_eq!(
+            count(&mouse),
+            2,
+            "the inside of a hollow rectangle is not hit"
+        );
+        mouse.model.set_tool(Tool::Eraser);
+        mouse.event(Action::Down, Button::Left, 250.0, 200.0);
+        mouse.event(Action::Move, Button::Other, 350.0, 10.0);
+        mouse.event(Action::Move, Button::Other, 100.0, 10.0);
+        mouse.event(Action::Up, Button::Left, 100.0, 10.0);
+        assert_eq!(count(&mouse), 0);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 1, "a sweep that hit is one step");
+    }
+
+    #[test]
+    fn a_filled_shape_is_erased_from_inside() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Rectangle);
+        mouse.model.set_filled(true);
+        mouse.drag(Tool::Rectangle, (10.0, 10.0), (210.0, 110.0));
+        mouse.drag(Tool::Eraser, (110.0, 60.0), (112.0, 60.0));
+        assert_eq!(count(&mouse), 0);
+    }
+
+    #[test]
+    fn a_middle_click_toggles_the_eraser_and_a_long_press_does_not() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Line);
+        mouse.event(Action::Down, Button::Middle, 5.0, 5.0);
+        mouse.event(Action::Up, Button::Middle, 5.0, 5.0);
+        assert_eq!(mouse.model.snapshot().tool, Tool::Eraser);
+        mouse.event(Action::Down, Button::Middle, 5.0, 5.0);
+        mouse.event(Action::Up, Button::Middle, 5.0, 5.0);
+        assert_eq!(
+            mouse.model.snapshot().tool,
+            Tool::Line,
+            "back to the tool before it"
+        );
+        mouse.event(Action::Down, Button::Middle, 5.0, 5.0);
+        mouse.now += Duration::from_millis(400);
+        mouse.event(Action::Up, Button::Middle, 5.0, 5.0);
+        assert_eq!(mouse.model.snapshot().tool, Tool::Line);
+    }
+
+    #[test]
+    fn a_middle_drag_erases_from_the_press_point_and_leaves_the_tool() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
+        mouse.model.set_tool(Tool::Pen);
+        mouse.event(Action::Down, Button::Middle, 50.0, 20.0);
+        mouse.event(Action::Move, Button::Other, 60.0, 60.0);
+        mouse.event(Action::Up, Button::Middle, 60.0, 60.0);
+        assert_eq!(count(&mouse), 0, "erased from where the press was");
+        assert_eq!(mouse.model.snapshot().tool, Tool::Pen);
+        let mut eraser = Mouse::new();
+        eraser.model.set_tool(Tool::Eraser);
+        eraser.event(Action::Down, Button::Middle, 50.0, 20.0);
+        eraser.event(Action::Move, Button::Other, 120.0, 60.0);
+        eraser.event(Action::Up, Button::Middle, 120.0, 60.0);
+        assert_eq!(
+            count(&eraser),
+            1,
+            "with the eraser tool a middle drag draws with the pen"
+        );
+    }
+
+    #[test]
+    fn back_and_forward_undo_and_redo() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
+        mouse.event(Action::Down, Button::Back, 0.0, 0.0);
+        assert_eq!(count(&mouse), 0);
+        mouse.event(Action::Down, Button::Forward, 0.0, 0.0);
+        assert_eq!(count(&mouse), 1);
+        mouse.event(Action::Down, Button::Other, 0.0, 0.0);
+        assert_eq!(count(&mouse), 1, "another button does nothing");
+    }
+
+    #[test]
+    fn cancel_drops_what_is_in_progress_and_then_says_there_is_nothing() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Line);
+        mouse.event(Action::Down, Button::Left, 0.0, 0.0);
+        mouse.event(Action::Move, Button::Other, 50.0, 50.0);
+        assert!(mouse.model.preview().is_some());
+        assert_eq!(mouse.model.cancel(), Cancelled::Interaction);
+        mouse.event(Action::Up, Button::Left, 50.0, 50.0);
+        assert_eq!((count(&mouse), mouse.model.preview().is_none()), (0, true));
+        assert_eq!(mouse.model.cancel(), Cancelled::Nothing);
+    }
+
+    #[test]
+    fn ending_the_session_or_changing_the_tool_drops_the_stroke_and_a_new_one_resets_the_tool() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_active(true);
+        mouse.event(Action::Down, Button::Left, 0.0, 0.0);
+        mouse.model.set_active(false);
+        assert!(mouse.model.preview().is_none());
+        let mut forgetful = Model::new(Options {
+            remember_last_tool: false,
+            ..Options::default()
+        });
+        forgetful.set_active(true);
+        forgetful.set_tool(Tool::Arrow);
+        forgetful.set_active(false);
+        forgetful.set_active(true);
+        assert_eq!(forgetful.snapshot().tool, Tool::Pen);
+        let mut remembering = Model::new(Options::default());
+        remembering.set_active(true);
+        remembering.set_tool(Tool::Arrow);
+        remembering.set_active(false);
+        remembering.set_active(true);
+        assert_eq!(remembering.snapshot().tool, Tool::Arrow);
+    }
+
+    #[test]
+    fn the_two_canvases_have_their_own_documents_and_histories() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
+        mouse.model.set_canvas(Canvas::Board);
+        assert_eq!(count(&mouse), 0);
+        mouse.drag(Tool::Line, (0.0, 40.0), (100.0, 40.0));
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 0);
+        assert!(
+            mouse.model.snapshot().annotated,
+            "the desktop document is untouched"
+        );
+        mouse.model.set_canvas(Canvas::Desktop);
+        assert_eq!(count(&mouse), 1);
+        mouse.model.clear(Canvas::Desktop);
+        assert!(!mouse.model.snapshot().annotated);
+        mouse.model.undo();
+        assert!(mouse.model.snapshot().annotated, "a clear is one step");
+    }
+
+    #[test]
+    fn a_wheel_notch_steps_the_size_and_control_and_shift_name_the_others() {
+        let mut mouse = Mouse::new();
+        let none = Modifiers::default();
+        let adjusted = mouse
+            .model
+            .scroll(-60.0, Source::Wheel, false, none, mouse.now);
+        assert_eq!(
+            adjusted.map(|a| (a.property, a.value, a.default)),
+            Some((Property::Size, 6.0, false))
+        );
+        mouse.now += Duration::from_secs(1);
+        let ctrl = Modifiers {
+            control: true,
+            ..none
+        };
+        let adjusted = mouse
+            .model
+            .scroll(60.0, Source::Wheel, false, ctrl, mouse.now);
+        assert_eq!(adjusted.map(|a| a.property), Some(Property::Opacity));
+        mouse.now += Duration::from_secs(1);
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
+        let adjusted = mouse
+            .model
+            .scroll(60.0, Source::Wheel, false, shift, mouse.now);
+        assert_eq!(adjusted.map(|a| a.property), Some(Property::Roundness));
+    }
+
+    #[test]
+    fn the_scroll_stops_at_the_default_until_it_pauses() {
+        let mut mouse = Mouse::new();
+        let none = Modifiers::default();
+        mouse.model.set_tool(Tool::Line);
+        let scroll = |mouse: &mut Mouse, delta: f64, ms: u64| {
+            mouse.now += Duration::from_millis(ms);
+            mouse
+                .model
+                .scroll(delta, Source::Finger, false, none, mouse.now)
+        };
+        assert_eq!(scroll(&mut mouse, -30.0, 0).map(|a| a.value), Some(8.0));
+        let mut sizes = Vec::new();
+        for _ in 0..6 {
+            sizes.extend(scroll(&mut mouse, 10.0, 20).map(|a| a.value));
+        }
+        assert_eq!(
+            sizes,
+            [7.0, 6.0, 5.0],
+            "held at the default while the scroll goes on"
+        );
+        assert_eq!(
+            scroll(&mut mouse, 10.0, 300).map(|a| a.value),
+            Some(4.0),
+            "a pause releases it"
+        );
+    }
+
+    #[test]
+    fn a_colour_with_an_alpha_sets_the_tools_opacity_and_the_eraser_keeps_none() {
+        let mut model = Model::new(Options::default());
+        model.set_color([1, 2, 3], 0.5);
+        let snapshot = model.snapshot();
+        assert_eq!((snapshot.rgb, snapshot.opacity), ([1, 2, 3], 0.5));
+        model.set_tool(Tool::Eraser);
+        assert_eq!(model.snapshot().opacity, 1.0);
+        assert!(model.step(Property::Opacity, 1).is_none());
+        assert!(model.step(Property::Roundness, 1).is_none());
+    }
+
+    #[test]
+    fn the_fill_is_each_shape_tools_own_and_other_tools_have_none() {
+        let mut model = Model::new(Options::default());
+        assert!(model.set_filled(true).is_none(), "the pen has no fill");
+        model.set_tool(Tool::Ellipse);
+        let adjusted = model.set_filled(true).expect("an ellipse fills");
+        assert_eq!(
+            (adjusted.property, adjusted.value, adjusted.default),
+            (Property::Fill, 1.0, false)
+        );
+        assert_eq!(model.snapshot().fills, [false, false, true]);
+    }
+
+    #[test]
+    fn the_cursor_and_the_brush_follow_the_tool_and_the_options() {
+        let mut model = Model::new(Options::default());
+        let pen = model.snapshot();
+        assert_eq!((pen.cursor, pen.brush), (Cursor::Hidden, BrushKind::Pen));
+        model.set_tool(Tool::Rectangle);
+        let rectangle = model.snapshot();
+        assert_eq!(
+            (rectangle.cursor, rectangle.brush),
+            (Cursor::Crosshair, BrushKind::None)
+        );
+        model.set_tool(Tool::Text);
+        assert_eq!(model.snapshot().cursor, Cursor::Text);
+        let mut shown = Model::new(Options::from_settings(
+            &"cursor-visible = true".parse().expect("toml"),
+        ));
+        assert_eq!(
+            (shown.snapshot().cursor, shown.snapshot().brush),
+            (Cursor::Crosshair, BrushKind::None)
+        );
+        shown.set_tool(Tool::Eraser);
+        assert_eq!(shown.snapshot().cursor, Cursor::Crosshair);
+    }
+
+    #[test]
+    fn hostile_points_are_ignored() {
+        let mut mouse = Mouse::new();
+        mouse.event(Action::Down, Button::Left, f64::NAN, 0.0);
+        mouse.event(Action::Move, Button::Other, f64::INFINITY, 0.0);
+        mouse.event(Action::Up, Button::Left, 1.0e300, -1.0e300);
+        assert_eq!(count(&mouse), 0);
+        mouse.drag(Tool::Rectangle, (0.0, 0.0), (1.0e300, 1.0e300));
+        assert!(
+            mouse
+                .model
+                .take_damage()
+                .is_none_or(|rects| rects.iter().all(Rect::is_finite))
+        );
+    }
 }

@@ -17,19 +17,20 @@ pub(crate) struct Stepped {
 pub(crate) fn stepped_with_stops(
     value: f64,
     default: f64,
-    steps: i32,
+    count: i32,
     increment: f64,
     (min, max): (f64, f64),
-    stops: &[f64],
+    held: &[f64],
 ) -> Stepped {
-    let steps = f64::from(steps);
-    if !(value.is_finite() && increment.is_finite() && increment > 0.0) || steps == 0.0 {
+    if !(value.is_finite() && increment.is_finite() && increment > 0.0) || count == 0 {
         return Stepped {
             value,
             hit_stop: false,
         };
     }
-    let on_stop = value == default || stops.contains(&value);
+    let steps = f64::from(count);
+    let same = |a: f64, b: f64| (a - b).abs() < increment * 1e-6;
+    let on_stop = same(value, default) || held.iter().any(|stop| same(*stop, value));
     let target = if on_stop {
         (value + steps * increment).clamp(min, max)
     } else {
@@ -42,7 +43,7 @@ pub(crate) fn stepped_with_stops(
         (default + (aligned + steps) * increment).clamp(min, max)
     };
     let tolerance = increment * 1e-4;
-    let all = stops.iter().copied().chain(std::iter::once(default));
+    let all = held.iter().copied().chain(std::iter::once(default));
     let stop = if target > value {
         all.filter(|stop| *stop > value && *stop <= target + tolerance)
             .min_by(f64::total_cmp)
@@ -96,8 +97,16 @@ impl Scroller {
         now: Instant,
     ) -> i32 {
         let delta = if delta.is_finite() { delta } else { 0.0 };
-        let direction = if delta < 0.0 { 1 } else if delta > 0.0 { -1 } else { 0 };
-        let paused = self.last.is_none_or(|last| now.saturating_duration_since(last) > BURST_TIMEOUT);
+        let direction = if delta < 0.0 {
+            1
+        } else if delta > 0.0 {
+            -1
+        } else {
+            0
+        };
+        let paused = self
+            .last
+            .is_none_or(|last| now.saturating_duration_since(last) > BURST_TIMEOUT);
         let reversed = direction != 0 && self.direction != 0 && direction != self.direction;
         if paused || reversed || modifiers != self.modifiers {
             self.intervals.clear();
@@ -133,7 +142,10 @@ impl Scroller {
         let total = self.remainder + units;
         let steps = total.trunc();
         self.remainder = total - steps;
-        #[expect(clippy::cast_possible_truncation, reason = "a scroll delta is far below i32")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a scroll delta is far below i32"
+        )]
         {
             steps.clamp(-1000.0, 1000.0) as i32
         }
@@ -150,7 +162,7 @@ impl Scroller {
             return 1.0;
         }
         let total: f64 = self.intervals.iter().map(Duration::as_secs_f64).sum();
-        let average = total / self.intervals.len() as f64;
+        let average = total / f64::from(u32::try_from(self.intervals.len()).unwrap_or(1));
         (11.5 * (1.0 + 12.0 * average).powi(-3)).clamp(1.0, 8.0)
     }
 }
@@ -170,10 +182,36 @@ mod tests {
     #[test]
     fn steps_move_by_the_increment_and_stop_at_the_default() {
         let up = |value, steps| stepped_with_stops(value, 5.0, steps, 1.0, RANGE, &[]);
-        assert_eq!(up(3.0, 1), Stepped { value: 4.0, hit_stop: false });
-        assert_eq!(up(4.0, 3), Stepped { value: 5.0, hit_stop: true }, "the default holds");
-        assert_eq!(up(5.0, 3), Stepped { value: 8.0, hit_stop: false }, "from the default it goes on");
-        assert_eq!(up(7.0, -4), Stepped { value: 5.0, hit_stop: true });
+        assert_eq!(
+            up(3.0, 1),
+            Stepped {
+                value: 4.0,
+                hit_stop: false
+            }
+        );
+        assert_eq!(
+            up(4.0, 3),
+            Stepped {
+                value: 5.0,
+                hit_stop: true
+            },
+            "the default holds"
+        );
+        assert_eq!(
+            up(5.0, 3),
+            Stepped {
+                value: 8.0,
+                hit_stop: false
+            },
+            "from the default it goes on"
+        );
+        assert_eq!(
+            up(7.0, -4),
+            Stepped {
+                value: 5.0,
+                hit_stop: true
+            }
+        );
         assert_eq!(up(99.5, 5).value, 100.0, "the range clamps");
     }
 
@@ -190,7 +228,13 @@ mod tests {
     fn a_configured_stop_holds_like_the_default() {
         let stops = [20.0];
         let reached = stepped_with_stops(18.0, 5.0, 10, 1.0, RANGE, &stops);
-        assert_eq!(reached, Stepped { value: 20.0, hit_stop: true });
+        assert_eq!(
+            reached,
+            Stepped {
+                value: 20.0,
+                hit_stop: true
+            }
+        );
         let beyond = stepped_with_stops(20.0, 5.0, 3, 1.0, RANGE, &stops);
         assert_eq!(beyond.value, 23.0);
     }
@@ -200,12 +244,23 @@ mod tests {
         let mut scroller = Scroller::default();
         let now = Instant::now();
         assert_eq!(scroller.steps(-60.0, Source::Wheel, false, 0, now), 1);
-        assert_eq!(scroller.steps(60.0, Source::Wheel, false, 0, at(now, 500)), -1);
+        assert_eq!(
+            scroller.steps(60.0, Source::Wheel, false, 0, at(now, 500)),
+            -1
+        );
         let mut finger = Scroller::default();
         assert_eq!(finger.steps(-4.0, Source::Finger, false, 0, now), 0);
         assert_eq!(finger.steps(-4.0, Source::Finger, false, 0, at(now, 8)), 0);
-        assert_eq!(finger.steps(-4.0, Source::Finger, false, 0, at(now, 16)), 1, "12 px so far");
-        assert_eq!(finger.steps(-9.0, Source::Continuous, false, 0, at(now, 24)), 1, "2 + 9 px");
+        assert_eq!(
+            finger.steps(-4.0, Source::Finger, false, 0, at(now, 16)),
+            1,
+            "12 px so far"
+        );
+        assert_eq!(
+            finger.steps(-9.0, Source::Continuous, false, 0, at(now, 24)),
+            1,
+            "2 + 9 px"
+        );
     }
 
     #[test]
@@ -217,7 +272,10 @@ mod tests {
             total += scroller.steps(-60.0, Source::Wheel, false, 0, at(now, tick * 10));
         }
         assert!(total > 8, "acceleration: {total} steps for 8 notches");
-        assert_eq!(scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 2000)), 1);
+        assert_eq!(
+            scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 2000)),
+            1
+        );
     }
 
     #[test]
@@ -230,14 +288,36 @@ mod tests {
             scroller
         };
         let mut scroller = blocked();
-        assert_eq!(scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 50)), 0);
-        assert_eq!(scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 100)), 0);
-        assert_eq!(scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 400)), 1, "a pause");
-        assert_eq!(blocked().steps(60.0, Source::Wheel, false, 0, at(now, 50)), -1, "a reversal");
-        assert_eq!(blocked().steps(-60.0, Source::Wheel, false, 4, at(now, 50)), 1, "a modifier");
+        assert_eq!(
+            scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 50)),
+            0
+        );
+        assert_eq!(
+            scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 100)),
+            0
+        );
+        assert_eq!(
+            scroller.steps(-60.0, Source::Wheel, false, 0, at(now, 400)),
+            1,
+            "a pause"
+        );
+        assert_eq!(
+            blocked().steps(60.0, Source::Wheel, false, 0, at(now, 50)),
+            -1,
+            "a reversal"
+        );
+        assert_eq!(
+            blocked().steps(-60.0, Source::Wheel, false, 4, at(now, 50)),
+            1,
+            "a modifier"
+        );
         let mut ended = blocked();
         assert_eq!(ended.steps(0.0, Source::Finger, true, 0, at(now, 50)), 0);
-        assert_eq!(ended.steps(-60.0, Source::Wheel, false, 0, at(now, 60)), 1, "after the end");
+        assert_eq!(
+            ended.steps(-60.0, Source::Wheel, false, 0, at(now, 60)),
+            1,
+            "after the end"
+        );
     }
 
     #[test]
@@ -245,7 +325,10 @@ mod tests {
         let mut scroller = Scroller::default();
         let now = Instant::now();
         assert_eq!(scroller.steps(f64::NAN, Source::Wheel, false, 0, now), 0);
-        assert!(scroller.steps(f64::INFINITY, Source::Finger, false, 0, now) == 0);
+        assert_eq!(
+            scroller.steps(f64::INFINITY, Source::Finger, false, 0, now),
+            0
+        );
         assert!(scroller.steps(-1e300, Source::Finger, false, 0, now).abs() <= 1000);
     }
 

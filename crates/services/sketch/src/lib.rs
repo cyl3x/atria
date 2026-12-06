@@ -19,4 +19,8 @@ pub use model::{BrushKind, Canvas, Property};
 pub use options::{Options, ToolOptions};
 pub use service::{Sketch, SketchConfig};
 pub use tool::Tool;
-pub use view::{SketchBrush, SketchFills, SketchTile, SketchView, Tiles};
+pub use view::{
+    Adjusted, Cancel, Clear, NothingToCancel, PointerEvent, Redo, ScrollEvent, SetActive,
+    SetCanvas, SetColor, SetFilled, SetModifiers, SetTool, SketchBrush, SketchFills, SketchTile,
+    SketchView, Tiles, ToggleEraser, Undo,
+};

@@ -18,8 +18,6 @@ const MAX_SIZE: f64 = 4096.0;
 const MAX_REACH: f64 = 1.0e6;
 /// The most points of a freehand stroke an outline is made from.
 const MAX_POINTS: usize = 1 << 20;
-/// Added to a hit test's distance, so a thin shape can be hit.
-pub(crate) const HIT_SLOP: f64 = 5.0;
 
 /// How an annotation looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,7 +78,10 @@ fn aligned(value: f64, width: f64) -> f64 {
 
 /// The offset that puts a freehand stroke's first point on the pixel grid.
 pub(crate) fn alignment_offset(first: Point, size: f64) -> Vec2 {
-    Vec2::new(aligned(first.x, size) - first.x, aligned(first.y, size) - first.y)
+    Vec2::new(
+        aligned(first.x, size) - first.x,
+        aligned(first.y, size) - first.y,
+    )
 }
 
 fn aligned_segment(from: Point, to: Point, size: f64) -> (Point, Point) {
@@ -119,9 +120,8 @@ fn within_reach(kind: &Kind) -> bool {
 
 /// The outline of `kind` drawn in `style`; empty for a size that draws nothing.
 pub(crate) fn outline(kind: &Kind, style: &Style) -> Outline {
-    if !(style.size.is_finite() && style.size > f64::EPSILON && style.size <= MAX_SIZE)
-        || !within_reach(kind)
-    {
+    let sized = style.size.is_finite() && style.size > f64::EPSILON && style.size <= MAX_SIZE;
+    if !sized || !within_reach(kind) {
         return Outline::empty();
     }
     let roundness = style.roundness.clamp(0.0, 1.0);
@@ -189,7 +189,11 @@ fn capsule(from: Point, to: Point, size: f64, roundness: f64) -> BezPath {
     );
     path.line_to(at(cap, radius));
     path.curve_to(at(cap - k * cap, radius), at(0.0, k * radius), at(0.0, 0.0));
-    path.curve_to(at(0.0, -k * radius), at(cap - k * cap, -radius), at(cap, -radius));
+    path.curve_to(
+        at(0.0, -k * radius),
+        at(cap - k * cap, -radius),
+        at(cap, -radius),
+    );
     path.close_path();
     path
 }
@@ -202,9 +206,13 @@ fn corner(vertices: &[Point], at: usize, roundness: f64) -> (Point, Point) {
         .get((at + count - 1) % count.max(1))
         .copied()
         .unwrap_or(here);
-    let after = vertices.get((at + 1) % count.max(1)).copied().unwrap_or(here);
+    let after = vertices
+        .get((at + 1) % count.max(1))
+        .copied()
+        .unwrap_or(here);
     let cut = 0.3 * roundness * (before - here).hypot().min((after - here).hypot());
-    let towards = |other: Point| unit(other - here).map_or(here, |direction| here + direction * cut);
+    let towards =
+        |other: Point| unit(other - here).map_or(here, |direction| here + direction * cut);
     (towards(before), towards(after))
 }
 
@@ -268,10 +276,8 @@ fn triangle(vertices: &[Point; 3], style: &Style, roundness: f64) -> Outline {
         vertices.swap(1, 2);
     }
     let mut path = rounded_polygon(&vertices, roundness);
-    if !style.filled {
-        if let Some(inner) = inset(&vertices, style.size) {
-            path.extend(rounded_polygon(&inner, roundness));
-        }
+    if let (false, Some(inner)) = (style.filled, inset(&vertices, style.size)) {
+        path.extend(rounded_polygon(&inner, roundness));
     }
     Outline {
         path,
@@ -307,8 +313,20 @@ fn rectangle(min: Point, max: Point, style: &Style, roundness: f64) -> Outline {
     let outer = (100.0 * roundness).min(widest);
     let inner = (outer - style.size).max(0.0);
     let contours = [
-        (min.x - half, min.y - half, max.x + half, max.y + half, outer),
-        (min.x + half, min.y + half, max.x - half, max.y - half, inner),
+        (
+            min.x - half,
+            min.y - half,
+            max.x + half,
+            max.y + half,
+            outer,
+        ),
+        (
+            min.x + half,
+            min.y + half,
+            max.x - half,
+            max.y - half,
+            inner,
+        ),
     ];
     let mut path = BezPath::new();
     for (x0, y0, x1, y1, radius) in contours.into_iter().take(if style.filled { 1 } else { 2 }) {
@@ -352,23 +370,27 @@ fn ellipse(center: Point, radii: Vec2, style: &Style) -> Outline {
 pub(crate) fn contours(outline: &Outline) -> Vec<Vec<Point>> {
     let mut all: Vec<Vec<Point>> = Vec::new();
     let mut current: Vec<Point> = Vec::new();
-    kurbo::flatten(outline.path.elements().iter().copied(), TOLERANCE, |element| match element {
-        PathEl::MoveTo(point) => {
-            if current.len() > 1 {
-                all.push(std::mem::take(&mut current));
+    kurbo::flatten(
+        outline.path.elements().iter().copied(),
+        TOLERANCE,
+        |element| match element {
+            PathEl::MoveTo(point) => {
+                if current.len() > 1 {
+                    all.push(std::mem::take(&mut current));
+                }
+                current.clear();
+                current.push(point);
             }
-            current.clear();
-            current.push(point);
-        }
-        PathEl::LineTo(point) => current.push(point),
-        PathEl::ClosePath => {
-            if current.len() > 1 {
-                all.push(std::mem::take(&mut current));
+            PathEl::LineTo(point) => current.push(point),
+            PathEl::ClosePath => {
+                if current.len() > 1 {
+                    all.push(std::mem::take(&mut current));
+                }
+                current.clear();
             }
-            current.clear();
-        }
-        PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
-    });
+            PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+        },
+    );
     if current.len() > 1 {
         all.push(current);
     }
@@ -434,15 +456,15 @@ fn segments_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
         .min(segment_distance(c, d, b))
 }
 
-/// Whether `point` is within `slop` of the filled area.
-pub(crate) fn near(contours: &[Vec<Point>], rule: FillRule, point: Point, slop: f64) -> bool {
-    inside(contours, rule, point)
-        || edges(contours).any(|(a, b)| segment_distance(a, b, point) <= slop)
-}
-
 /// Whether the capsule from `a` to `b` with `radius` touches the filled area: the real outline,
 /// so the hollow inside of an outline is not touched.
-pub(crate) fn swept(contours: &[Vec<Point>], rule: FillRule, a: Point, b: Point, radius: f64) -> bool {
+pub(crate) fn swept(
+    contours: &[Vec<Point>],
+    rule: FillRule,
+    a: Point,
+    b: Point,
+    radius: f64,
+) -> bool {
     inside(contours, rule, a)
         || inside(contours, rule, b)
         || edges(contours).any(|(c, d)| segments_distance(a, b, c, d) <= radius)
@@ -460,17 +482,36 @@ pub(crate) fn snapped(vector: Vec2, step: f64) -> Vec2 {
 
 /// `to` with its direction from `from` snapped to a multiple of 45 degrees when `snap` holds.
 pub(crate) fn constrained_endpoint(from: Point, to: Point, snap: bool) -> Point {
-    if snap { from + snapped(to - from, FRAC_PI_4) } else { to }
+    if snap {
+        from + snapped(to - from, FRAC_PI_4)
+    } else {
+        to
+    }
 }
 
 /// The corners of the box a drag from `start` to `current` draws: Shift makes it square, Alt
 /// grows it from the centre.
-pub(crate) fn constrained_box(start: Point, current: Point, shift: bool, alt: bool) -> (Point, Point) {
+pub(crate) fn constrained_box(
+    start: Point,
+    current: Point,
+    shift: bool,
+    alt: bool,
+) -> (Point, Point) {
     let mut delta = current - start;
     if shift {
         let side = delta.x.abs().max(delta.y.abs());
-        delta = Vec2::new(side.copysign(if delta.x.is_sign_negative() { -1.0 } else { 1.0 }),
-            side.copysign(if delta.y.is_sign_negative() { -1.0 } else { 1.0 }));
+        delta = Vec2::new(
+            side.copysign(if delta.x.is_sign_negative() {
+                -1.0
+            } else {
+                1.0
+            }),
+            side.copysign(if delta.y.is_sign_negative() {
+                -1.0
+            } else {
+                1.0
+            }),
+        );
     }
     if alt {
         let reach = Vec2::new(delta.x.abs(), delta.y.abs());
@@ -501,7 +542,10 @@ pub(crate) fn drawn_triangle(start: Point, current: Point, shift: bool, alt: boo
 
 fn rotated(vector: Vec2, angle: f64) -> Vec2 {
     let (sin, cos) = angle.sin_cos();
-    Vec2::new(vector.x * cos - vector.y * sin, vector.x * sin + vector.y * cos)
+    Vec2::new(
+        vector.x * cos - vector.y * sin,
+        vector.x * sin + vector.y * cos,
+    )
 }
 
 #[cfg(test)]
@@ -548,9 +592,17 @@ mod tests {
             to: Point::new(50.0, to_y),
             arrow: false,
         };
-        let flat = outline(&line(10.3), &style(4.0, 0.0, false)).bounds().expect("flat");
-        assert!((flat.y0 - flat.y0.round()).abs() < 1e-9, "the edge is on a pixel: {}", flat.y0);
-        let slanted = outline(&line(20.0), &style(4.0, 0.0, false)).bounds().expect("slanted");
+        let flat = outline(&line(10.3), &style(4.0, 0.0, false))
+            .bounds()
+            .expect("flat");
+        assert!(
+            (flat.y0 - flat.y0.round()).abs() < 1e-9,
+            "the edge is on a pixel: {}",
+            flat.y0
+        );
+        let slanted = outline(&line(20.0), &style(4.0, 0.0, false))
+            .bounds()
+            .expect("slanted");
         assert!(slanted.y0 < 10.3);
     }
 
@@ -564,8 +616,14 @@ mod tests {
         let (long, contours) = drawn(&arrow(100.0), &style(4.0, 0.0, false));
         let bounds = long.bounds().expect("bounds");
         assert!(bounds.height() > 15.0, "the head spans {}", bounds.height());
-        assert!(inside(&contours, FillRule::NonZero, Point::new(10.0, 0.0)), "the shaft");
-        assert!(!inside(&contours, FillRule::NonZero, Point::new(10.0, 6.0)), "beside the shaft");
+        assert!(
+            inside(&contours, FillRule::NonZero, Point::new(10.0, 0.0)),
+            "the shaft"
+        );
+        assert!(
+            !inside(&contours, FillRule::NonZero, Point::new(10.0, 6.0)),
+            "beside the shaft"
+        );
         let (short, _) = drawn(&arrow(8.0), &style(4.0, 0.0, false));
         assert!(short.bounds().is_some_and(|b| b.x1 <= 8.0 + 1e-6));
     }
@@ -580,10 +638,14 @@ mod tests {
         let (hollow, hollow_contours) = drawn(&kind, &style(4.0, 0.0, false));
         let (_, solid_contours) = drawn(&kind, &style(4.0, 0.0, true));
         assert!(!swept(&hollow_contours, hollow.rule, centre, centre, 5.0));
-        assert!(swept(&hollow_contours, hollow.rule, centre, Point::new(60.0, 10.0), 5.0));
+        assert!(swept(
+            &hollow_contours,
+            hollow.rule,
+            centre,
+            Point::new(60.0, 10.0),
+            5.0
+        ));
         assert!(swept(&solid_contours, hollow.rule, centre, centre, 1.0));
-        assert!(near(&hollow_contours, hollow.rule, Point::new(60.0, 13.0), HIT_SLOP));
-        assert!(!near(&hollow_contours, hollow.rule, centre, HIT_SLOP));
     }
 
     #[test]
@@ -594,33 +656,70 @@ mod tests {
         };
         let (hollow, hollow_contours) = drawn(&kind, &style(4.0, 0.0, false));
         let (filled, filled_contours) = drawn(&kind, &style(4.0, 0.0, true));
-        assert!(!inside(&hollow_contours, hollow.rule, Point::new(50.0, 50.0)));
-        assert!(inside(&hollow_contours, hollow.rule, Point::new(90.0, 50.0)));
-        assert!(inside(&filled_contours, filled.rule, Point::new(50.0, 50.0)));
-        assert!(inside(&filled_contours, filled.rule, Point::new(91.5, 50.0)));
+        assert!(!inside(
+            &hollow_contours,
+            hollow.rule,
+            Point::new(50.0, 50.0)
+        ));
+        assert!(inside(
+            &hollow_contours,
+            hollow.rule,
+            Point::new(90.0, 50.0)
+        ));
+        assert!(inside(
+            &filled_contours,
+            filled.rule,
+            Point::new(50.0, 50.0)
+        ));
+        assert!(inside(
+            &filled_contours,
+            filled.rule,
+            Point::new(91.5, 50.0)
+        ));
     }
 
     #[test]
     fn a_triangle_outline_leaves_the_middle_open_and_a_thick_one_is_solid() {
-        let vertices = [Point::new(0.0, 0.0), Point::new(100.0, 0.0), Point::new(50.0, 87.0)];
+        let vertices = [
+            Point::new(0.0, 0.0),
+            Point::new(100.0, 0.0),
+            Point::new(50.0, 87.0),
+        ];
         let (thin, contours) = drawn(&Kind::Triangle(vertices), &style(4.0, 0.0, false));
         assert!(!inside(&contours, thin.rule, Point::new(50.0, 30.0)));
         assert!(inside(&contours, thin.rule, Point::new(50.0, 1.0)));
         let (thick, contours) = drawn(&Kind::Triangle(vertices), &style(60.0, 0.0, false));
-        assert!(inside(&contours, thick.rule, Point::new(50.0, 30.0)), "no room for an inside");
+        assert!(
+            inside(&contours, thick.rule, Point::new(50.0, 30.0)),
+            "no room for an inside"
+        );
     }
 
     #[test]
     fn degenerate_shapes_make_no_panic_and_a_zero_size_draws_nothing() {
         let point = Point::new(5.0, 5.0);
         for kind in [
-            Kind::Segment { from: point, to: point, arrow: false },
-            Kind::Segment { from: point, to: point, arrow: true },
+            Kind::Segment {
+                from: point,
+                to: point,
+                arrow: false,
+            },
+            Kind::Segment {
+                from: point,
+                to: point,
+                arrow: true,
+            },
             Kind::Triangle([point; 3]),
-            Kind::Rectangle { min: point, max: point },
-            Kind::Ellipse { center: point, radii: Vec2::ZERO },
+            Kind::Rectangle {
+                min: point,
+                max: point,
+            },
+            Kind::Ellipse {
+                center: point,
+                radii: Vec2::ZERO,
+            },
         ] {
-            let _ = outline(&kind, &style(4.0, 0.5, false));
+            drop(outline(&kind, &style(4.0, 0.5, false)));
             assert!(outline(&kind, &style(0.0, 0.5, false)).bounds().is_none());
         }
     }
@@ -635,7 +734,11 @@ mod tests {
         let (min, max) = constrained_box(start, Point::new(60.0, 30.0), true, false);
         assert_eq!((max.x - min.x, max.y - min.y), (50.0, 50.0));
         let (min, max) = constrained_box(start, Point::new(-10.0, -30.0), true, false);
-        assert_eq!((min, max), (Point::new(-30.0, -30.0), start), "each axis keeps its sign");
+        assert_eq!(
+            (min, max),
+            (Point::new(-30.0, -30.0), start),
+            "each axis keeps its sign"
+        );
         let (min, max) = constrained_box(start, Point::new(30.0, 20.0), false, true);
         assert_eq!((min, max), (Point::new(-10.0, 0.0), Point::new(30.0, 20.0)));
     }
@@ -657,10 +760,47 @@ mod tests {
     fn a_size_or_a_reach_beyond_the_limits_makes_no_outline() {
         let near = Point::new(1.0, 1.0);
         let far = Point::new(1.0e9, 1.0e9);
-        let by = |size| Style { size, rgb: [0; 3], opacity: 1.0, roundness: 1.0, filled: false };
-        assert!(outline(&Kind::Freehand(vec![near, near + Vec2::new(9.0, 9.0)]), &by(1.0e12)).bounds().is_none());
-        assert!(outline(&Kind::Freehand(vec![near, far]), &by(4.0)).bounds().is_none());
-        assert!(outline(&Kind::Ellipse { center: near, radii: Vec2::new(1.0e12, 1.0) }, &by(4.0)).bounds().is_none());
-        assert!(outline(&Kind::Rectangle { min: Point::new(f64::NAN, 0.0), max: near }, &by(4.0)).bounds().is_none());
+        let by = |size| Style {
+            size,
+            rgb: [0; 3],
+            opacity: 1.0,
+            roundness: 1.0,
+            filled: false,
+        };
+        assert!(
+            outline(
+                &Kind::Freehand(vec![near, near + Vec2::new(9.0, 9.0)]),
+                &by(1.0e12)
+            )
+            .bounds()
+            .is_none()
+        );
+        assert!(
+            outline(&Kind::Freehand(vec![near, far]), &by(4.0))
+                .bounds()
+                .is_none()
+        );
+        assert!(
+            outline(
+                &Kind::Ellipse {
+                    center: near,
+                    radii: Vec2::new(1.0e12, 1.0)
+                },
+                &by(4.0)
+            )
+            .bounds()
+            .is_none()
+        );
+        assert!(
+            outline(
+                &Kind::Rectangle {
+                    min: Point::new(f64::NAN, 0.0),
+                    max: near
+                },
+                &by(4.0)
+            )
+            .bounds()
+            .is_none()
+        );
     }
 }

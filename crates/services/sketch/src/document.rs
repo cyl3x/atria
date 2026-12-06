@@ -13,8 +13,6 @@ pub(crate) const HISTORY_LIMIT: usize = 256;
 /// One annotation, with what drawing and hit tests need computed once.
 #[derive(Debug)]
 pub(crate) struct Element {
-    pub id: u64,
-    pub kind: Kind,
     pub style: Style,
     pub bounds: Rect,
     pub rule: FillRule,
@@ -24,13 +22,11 @@ pub(crate) struct Element {
 
 impl Element {
     /// `None` when nothing would be drawn.
-    pub(crate) fn new(id: u64, kind: Kind, style: Style) -> Option<Self> {
-        let outline = geometry::outline(&kind, &style);
+    pub(crate) fn new(kind: &Kind, style: Style) -> Option<Self> {
+        let outline = geometry::outline(kind, &style);
         let bounds = outline.bounds()?;
         let path = crate::raster::path_of(&outline);
         Some(Self {
-            id,
-            kind,
             style,
             bounds,
             rule: outline.rule,
@@ -54,7 +50,7 @@ pub(crate) struct Document {
     elements: Vec<Arc<Element>>,
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
-    shared: Option<Arc<Vec<Arc<Element>>>>,
+    shared: Option<Arc<[Arc<Element>]>>,
 }
 
 impl Document {
@@ -62,22 +58,25 @@ impl Document {
         self.elements.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.elements.len()
     }
 
+    #[cfg(test)]
     pub(crate) fn elements(&self) -> &[Arc<Element>] {
         &self.elements
     }
 
     /// The elements as a job takes them; the same `Arc` until the document changes.
-    pub(crate) fn snapshot(&mut self) -> Arc<Vec<Arc<Element>>> {
+    pub(crate) fn snapshot(&mut self) -> Arc<[Arc<Element>]> {
         Arc::clone(
             self.shared
-                .get_or_insert_with(|| Arc::new(self.elements.clone())),
+                .get_or_insert_with(|| Arc::from(self.elements.clone())),
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn undoable(&self) -> usize {
         self.undo.len()
     }
@@ -171,10 +170,14 @@ impl Document {
     }
 }
 
-/// What a document looked like, for tests: ids in z-order.
+/// What a document holds, for tests: the ids the squares were made with, in z-order.
 #[cfg(test)]
 pub(crate) fn ids(document: &Document) -> Vec<u64> {
-    document.elements.iter().map(|element| element.id).collect()
+    document
+        .elements
+        .iter()
+        .map(|element| tests::id_of(element))
+        .collect()
 }
 
 #[cfg(test)]
@@ -183,7 +186,8 @@ mod tests {
 
     use super::*;
 
-    fn square(id: u64, x: f64) -> Element {
+    /// A square that `id_of` reads the `id` back from.
+    pub(super) fn square(id: u64) -> Element {
         let style = Style {
             size: 4.0,
             rgb: [0; 3],
@@ -191,20 +195,32 @@ mod tests {
             roundness: 0.0,
             filled: false,
         };
+        let x = f64::from(u32::try_from(id).unwrap_or(0)) * 20.0;
         let kind = Kind::Rectangle {
             min: Point::new(x, 0.0),
             max: Point::new(x + 10.0, 10.0),
         };
-        Element::new(id, kind, style).expect("an element")
+        Element::new(&kind, style).expect("an element")
+    }
+
+    pub(super) fn id_of(element: &Element) -> u64 {
+        // the left edge is the square's x less half the stroke
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a small test value"
+        )]
+        let id = ((element.bounds.x0 + 2.0) / 20.0).round() as u64;
+        id
     }
 
     #[test]
     fn undo_puts_an_erased_element_back_at_its_place_in_the_z_order() {
         let mut document = Document::default();
         for id in 1..=4 {
-            document.insert(square(id, f64::from(u32::try_from(id).unwrap_or(0)) * 20.0));
+            document.insert(square(id));
         }
-        document.remove_where(|element| element.id == 2 || element.id == 3);
+        document.remove_where(|element| matches!(id_of(element), 2 | 3));
         assert_eq!(ids(&document), [1, 4]);
         document.undo();
         assert_eq!(ids(&document), [1, 2, 3, 4]);
@@ -216,7 +232,7 @@ mod tests {
     fn a_new_step_ends_the_redo_and_the_history_holds_256_steps() {
         let mut document = Document::default();
         for id in 0..300 {
-            document.insert(square(id, 0.0));
+            document.insert(square(id));
         }
         assert_eq!(document.undoable(), HISTORY_LIMIT);
         for _ in 0..HISTORY_LIMIT {
@@ -224,7 +240,7 @@ mod tests {
         }
         assert!(document.undo().is_none());
         assert_eq!(document.len(), 300 - HISTORY_LIMIT);
-        document.insert(square(1000, 0.0));
+        document.insert(square(1000));
         assert!(document.redo().is_none());
     }
 
@@ -232,7 +248,7 @@ mod tests {
     fn a_clear_is_one_step() {
         let mut document = Document::default();
         for id in 1..=3 {
-            document.insert(square(id, 0.0));
+            document.insert(square(id));
         }
         assert_eq!(document.clear().len(), 3);
         assert!(document.is_empty());
@@ -263,11 +279,11 @@ mod tests {
                 match op {
                     Op::Insert => {
                         next += 1;
-                        document.insert(square(next, 0.0));
+                        document.insert(square(next));
                         steps += 1;
                     }
                     Op::Erase(modulus) => {
-                        let removed = document.remove_where(|e| e.id % (u64::from(modulus) + 2) == 0);
+                        let removed = document.remove_where(|e| id_of(e).is_multiple_of(u64::from(modulus) + 2));
                         steps += usize::from(!removed.is_empty());
                     }
                     Op::Clear => {

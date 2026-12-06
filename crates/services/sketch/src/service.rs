@@ -20,7 +20,7 @@ use atria_core::{ImageAnswer, Pixels};
 use kurbo::Point;
 use tokio::sync::oneshot;
 
-use crate::model::{Action, Adjusted as Change, Button, Cancelled, Modifiers, Model, Snapshot};
+use crate::model::{Action, Adjusted as Change, Button, Cancelled, Model, Modifiers, Snapshot};
 use crate::options::Options;
 use crate::raster::{self, Cell, Grid, Scene};
 use crate::stepping::Source;
@@ -74,6 +74,8 @@ impl SketchConfig {
 }
 
 type Key = (u64, u64, u64, u64, u32);
+/// The tiles an ask had before a job, `None` when the job draws them all.
+type Previous = Option<BTreeMap<Cell, Pixels>>;
 
 fn key(asked: &Tiles) -> Key {
     (
@@ -86,7 +88,13 @@ fn key(asked: &Tiles) -> Key {
 }
 
 fn grid_of(asked: &Tiles) -> Option<Grid> {
-    Grid::new(asked.x.0, asked.y.0, asked.width.0, asked.height.0, asked.scale)
+    Grid::new(
+        asked.x.0,
+        asked.y.0,
+        asked.width.0,
+        asked.height.0,
+        asked.scale,
+    )
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,7 +146,10 @@ impl Service for Sketch {
             .action(Self::clear);
     }
 
-    fn start(config: &SketchConfig, ctx: &mut Ctx<Self>) -> impl Future<Output = Result<Self, Infallible>> {
+    fn start(
+        config: &SketchConfig,
+        ctx: &mut Ctx<Self>,
+    ) -> impl Future<Output = Result<Self, Infallible>> {
         let model = Model::new(config.options());
         ctx.publish(model.snapshot());
         ready(Ok(Self {
@@ -169,6 +180,10 @@ fn modifiers_of(modifiers: KeyboardModifiers) -> Modifiers {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "an action handler takes its action by value"
+)]
 impl Sketch {
     fn asked(&mut self, asks: &Asks, ctx: &mut Ctx<Self>) {
         self.asks.clone_from(&asks.0);
@@ -207,8 +222,13 @@ impl Sketch {
             PointerEventButton::Right | PointerEventButton::Other => Button::Other,
         };
         let at = Point::new(event.x.0, event.y.0);
-        self.model
-            .pointer(action, button, at, modifiers_of(event.modifiers), Instant::now());
+        self.model.pointer(
+            action,
+            button,
+            at,
+            modifiers_of(event.modifiers),
+            Instant::now(),
+        );
         self.after(ctx);
     }
 
@@ -279,8 +299,10 @@ impl Sketch {
 
     fn set_color(&mut self, set: SetColor, ctx: &mut Ctx<Self>) {
         let color = set.color;
-        self.model
-            .set_color([color.red, color.green, color.blue], f64::from(color.alpha) / 255.0);
+        self.model.set_color(
+            [color.red, color.green, color.blue],
+            f64::from(color.alpha) / 255.0,
+        );
         self.after(ctx);
     }
 
@@ -301,7 +323,11 @@ impl Sketch {
 
     /// Starts a job when none runs, the gate is open and something is to draw.
     fn kick(&mut self, ctx: &mut Ctx<Self>) {
-        if self.running || self.gating || !(self.model.has_damage() || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a)))) {
+        if self.running
+            || self.gating
+            || !(self.model.has_damage()
+                || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a))))
+        {
             return;
         }
         if self.asks.is_empty() {
@@ -313,11 +339,13 @@ impl Sketch {
         let scene = self.model.scene();
         let preview = self.model.preview();
         let damage = self.model.take_damage();
-        let asks: Vec<(Key, Tiles, Option<BTreeMap<Cell, Pixels>>)> = self
+        let asks: Vec<(Key, Tiles, Previous)> = self
             .asks
             .iter()
             .map(|asked| {
-                let previous = damage.as_ref().and_then(|_| self.tiles.get(&key(asked)).cloned());
+                let previous = damage
+                    .as_ref()
+                    .and_then(|_| self.tiles.get(&key(asked)).cloned());
                 (key(asked), asked.clone(), previous)
             })
             .collect();
@@ -407,15 +435,417 @@ async fn gate(ui: Ui) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::collections::VecDeque;
+    use std::ops::ControlFlow;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
 
+    use atria_core::actor::{Demand, Needs};
     use atria_core::definition::{Service as _, check_generated};
+    use atria_core::ui::{LockScreen, LockState, Platform, Presented};
+    use atria_test_support::{Running, until};
+    use tokio::task::LocalSet;
 
     use super::*;
+    use crate::model::{Canvas, Property};
+    use crate::view::{PointerEvent, Tiles};
+
+    /// A platform whose frames are presented at once (`present`), or never (`hold`).
+    type Done = Box<dyn FnOnce(Presented) + Send>;
+
+    struct Frames {
+        presents: bool,
+        asked: Mutex<usize>,
+        held: Mutex<VecDeque<Done>>,
+    }
+
+    impl Frames {
+        fn ui(presents: bool) -> (Ui, Arc<Self>) {
+            let frames = Arc::new(Self {
+                presents,
+                asked: Mutex::new(0),
+                held: Mutex::default(),
+            });
+            let platform = Arc::clone(&frames);
+            (Ui::new(move |job| job(&*platform)), frames)
+        }
+    }
+
+    impl Platform for Frames {
+        fn lock_supported(&self) -> bool {
+            false
+        }
+        fn lock_session(&self) -> Result<(), String> {
+            Err("a fake".into())
+        }
+        fn unlock_session(&self) {}
+        fn watch_lock(&self, _report: Box<dyn FnMut(LockState) -> ControlFlow<()> + Send>) {}
+        fn watch_lock_screen(&self, _report: Box<dyn FnMut(LockScreen) -> ControlFlow<()> + Send>) {
+        }
+        fn watch_lock_activity(&self, _report: Box<dyn FnMut() -> ControlFlow<()> + Send>) {}
+        fn watchdog_while_locked(&self) {}
+        fn set_lock_window_kind(&self, _present: bool) {}
+        fn request(&self, _line: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn after_presented(&self, global: &'static str, done: Done) {
+            assert_eq!(global, "Sketch");
+            *self.asked.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+            if self.presents {
+                done(Presented::Presented);
+            } else {
+                self.held
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push_back(done);
+            }
+        }
+        fn quit(&self) {}
+        fn runtime_dir(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    fn ask() -> Tiles {
+        Tiles {
+            x: Length(0.0),
+            y: Length(0.0),
+            width: Length(960.0),
+            height: Length(480.0),
+            scale: 2.0,
+        }
+    }
+
+    fn event(kind: PointerEventKind, x: f64, y: f64) -> PointerEvent {
+        PointerEvent {
+            kind,
+            button: PointerEventButton::Left,
+            x: Length(x),
+            y: Length(y),
+            modifiers: KeyboardModifiers::default(),
+        }
+    }
+
+    fn running(presents: bool) -> (Running<Sketch>, Arc<Frames>) {
+        let (ui, frames) = Frames::ui(presents);
+        let running = Running::<Sketch>::start(SketchConfig::new(Options::default(), ui));
+        running.mailbox.demand(Demand::default().query(ask()));
+        (running, frames)
+    }
+
+    fn tiles_of(state: &Snapshot, running: &Running<Sketch>) -> Vec<SketchTile> {
+        let _ = state;
+        running
+            .snapshot
+            .borrow()
+            .answer_of(&ask())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn stroke(running: &Running<Sketch>) {
+        running
+            .mailbox
+            .act(event(PointerEventKind::Down, 20.0, 20.0));
+        for step in 1..=20 {
+            running.mailbox.act(PointerEvent {
+                button: PointerEventButton::Other,
+                ..event(PointerEventKind::Move, 20.0 + f64::from(step) * 10.0, 20.0)
+            });
+        }
+        running
+            .mailbox
+            .act(event(PointerEventKind::Up, 220.0, 20.0));
+    }
 
     #[test]
     fn the_generated_file_is_the_committed_one() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
         check_generated(&Sketch::definition(), &dir).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn work_follows_the_asks_and_nothing_else() {
+        let sketch = |needs: &Needs<Sketch>| {
+            let model = Model::new(Options::default());
+            let (ui, _) = Frames::ui(true);
+            Sketch {
+                model,
+                ui,
+                asks: Vec::new(),
+                tiles: HashMap::new(),
+                running: false,
+                gating: false,
+            }
+            .work(needs)
+            .described()
+        };
+        assert!(
+            sketch(&Needs::default()).is_empty(),
+            "nothing runs while no window asks"
+        );
+        assert_eq!(sketch(&Needs::default().query(ask())).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_stroke_is_answered_as_tiles_with_the_pen_colour_and_undo_clears_them() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                stroke(&running);
+                let state = until(&mut running.snapshot, |state| {
+                    state.annotated
+                        && state
+                            .answer_of(&ask())
+                            .is_some_and(|tiles| !tiles.is_empty())
+                })
+                .await;
+                running.settled().await;
+                let tiles = tiles_of(&state, &running);
+                let first = tiles.first().expect("a tile");
+                assert_eq!(
+                    (first.x.0, first.y.0, first.width.0, first.height.0),
+                    (0.0, 0.0, 240.0, 240.0)
+                );
+                let pixels = first.image.0.clone().expect("pixels");
+                assert_eq!((pixels.width(), pixels.height()), (480, 480), "scale 2");
+                // the middle of the stroke at (100, 20): the default colour, opaque
+                let at = ((40 * 480 + 200) * 4) as usize;
+                assert_eq!(pixels.rgba().get(at + 3), Some(&255));
+                assert!(pixels.rgba().get(at).is_some_and(|red| *red > 150));
+                running.mailbox.act(Undo);
+                until(&mut running.snapshot, |state| {
+                    !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_tile_keeps_its_pixels_when_another_changes() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                stroke(&running);
+                until(&mut running.snapshot, |state| state.annotated).await;
+                running.settled().await;
+                let before = running
+                    .snapshot
+                    .borrow()
+                    .answer_of(&ask())
+                    .cloned()
+                    .unwrap_or_default();
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 700.0, 400.0));
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 700.0, 400.0));
+                let after = until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask())
+                        .is_some_and(|tiles| tiles.len() > before.len())
+                })
+                .await
+                .answer_of(&ask())
+                .cloned()
+                .unwrap_or_default();
+                for tile in &before {
+                    assert!(
+                        after.iter().any(|other| other == tile),
+                        "the tile at {} is the same",
+                        tile.x.0
+                    );
+                }
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_press_and_its_release_during_a_stalled_job_are_not_dropped() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(false);
+                // 1000 moves arrive behind a job that waits for a frame that never presents
+                running.mailbox.act(event(PointerEventKind::Down, 5.0, 5.0));
+                for step in 0..1000 {
+                    if step % 50 == 0 {
+                        tokio::task::yield_now().await;
+                    }
+                    running.mailbox.act(PointerEvent {
+                        button: PointerEventButton::Other,
+                        ..event(
+                            PointerEventKind::Move,
+                            5.0 + f64::from(step) * 0.5,
+                            5.0 + f64::from(step % 90),
+                        )
+                    });
+                }
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 400.0, 100.0));
+                until(&mut running.snapshot, |state| state.annotated).await;
+                running.settled().await;
+                running.mailbox.act(Undo);
+                until(&mut running.snapshot, |state| !state.annotated).await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_job_never_waits_beyond_the_fallback_for_a_frame_that_never_comes() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, frames) = running(false);
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 20.0, 20.0));
+                until(&mut running.snapshot, |_| {
+                    !frames
+                        .held
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_empty()
+                })
+                .await;
+                running.settled().await;
+                let before = running.snapshot.borrow().answer_of(&ask()).cloned();
+                running.mailbox.act(PointerEvent {
+                    button: PointerEventButton::Other,
+                    ..event(PointerEventKind::Move, 300.0, 300.0)
+                });
+                let started = tokio::time::Instant::now();
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask()).cloned() != before
+                })
+                .await;
+                assert!(
+                    started.elapsed() <= GATE + Duration::from_millis(5),
+                    "{:?}",
+                    started.elapsed()
+                );
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_presented_frame_opens_the_gate_before_the_fallback() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, frames) = running(true);
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 20.0, 20.0));
+                running.settled().await;
+                let before = running.snapshot.borrow().answer_of(&ask()).cloned();
+                let started = tokio::time::Instant::now();
+                running.mailbox.act(PointerEvent {
+                    button: PointerEventButton::Other,
+                    ..event(PointerEventKind::Move, 300.0, 300.0)
+                });
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask()).cloned() != before
+                })
+                .await;
+                assert!(started.elapsed() < GATE, "{:?}", started.elapsed());
+                assert!(*frames.asked.lock().unwrap_or_else(PoisonError::into_inner) >= 1);
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn the_tiles_go_with_the_ask_and_the_document_stays() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                stroke(&running);
+                until(&mut running.snapshot, |state| state.annotated).await;
+                running.settled().await;
+                running.mailbox.demand(Demand::default());
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask()).is_none()
+                })
+                .await;
+                running.mailbox.demand(Demand::default().query(ask()));
+                until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask())
+                        .is_some_and(|tiles| !tiles.is_empty())
+                })
+                .await;
+                assert!(running.snapshot.borrow().annotated);
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn clear_answers_an_empty_list_and_a_hostile_ask_answers_one_too() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                let hostile = Tiles {
+                    x: Length(f64::NAN),
+                    y: Length(0.0),
+                    width: Length(-5.0),
+                    height: Length(1.0e12),
+                    scale: f32::INFINITY,
+                };
+                running
+                    .mailbox
+                    .demand(Demand::default().query(ask()).query(hostile.clone()));
+                stroke(&running);
+                until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask())
+                        .is_some_and(|tiles| !tiles.is_empty())
+                })
+                .await;
+                assert!(
+                    running
+                        .snapshot
+                        .borrow()
+                        .answer_of(&hostile)
+                        .is_none_or(Vec::is_empty)
+                );
+                running.mailbox.act(Clear {
+                    canvas: Canvas::Desktop,
+                });
+                until(&mut running.snapshot, |state| {
+                    !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_escape_with_nothing_to_drop_is_an_event_and_a_scroll_reports_the_property() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                running.mailbox.act(Cancel);
+                let _nothing: NothingToCancel = running.event().await;
+                running.mailbox.act(ScrollEvent {
+                    delta: -60.0,
+                    source: PointerScrollSource::Wheel,
+                    stopped: false,
+                    modifiers: KeyboardModifiers::default(),
+                });
+                let adjusted: Adjusted = running.event().await;
+                assert_eq!(
+                    (adjusted.property, adjusted.value, adjusted.default),
+                    (Property::Size, 6.0, false)
+                );
+                running.shutdown().await;
+            })
+            .await;
     }
 }
