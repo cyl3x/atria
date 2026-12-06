@@ -3,13 +3,13 @@
 use atria_core::definition::{Callable as Declared, QueryDef};
 
 use super::view::{Code, CodeKind, Component, Config, Use, UseKind, WindowKind};
-use super::{Group, Rule, Sink};
+use super::{Group, Renderers, Rule, Sink};
 
 pub(crate) const ACTIVITY_MISSING: Rule = Rule {
     name: "activity-missing",
     group: Group::Demand,
     summary: "A list that is filled only while a window places an element stays empty: no window places it.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: activity_missing,
 };
 
@@ -60,7 +60,7 @@ pub(crate) const ACTIVITY_OUTSIDE_LOGIC: Rule = Rule {
     name: "activity-outside-logic",
     group: Group::Demand,
     summary: "A server or an agent is placed in a window that is not a `Logic` window and stops when that window hides.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: activity_outside_logic,
 };
 
@@ -97,7 +97,7 @@ pub(crate) const QUERY_IN_HANDLER: Rule = Rule {
     name: "query-in-handler",
     group: Group::Demand,
     summary: "A query is made in a handler, directly or through a property only handlers read, and gives its pending value.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: query_in_handler,
 };
 
@@ -238,7 +238,7 @@ pub(crate) const ACTION_ARGUMENT_REFUSED: Rule = Rule {
     name: "action-argument-refused",
     group: Group::Demand,
     summary: "An action is called with literal arguments its definition refuses, so the call does nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: action_argument_refused,
 };
 

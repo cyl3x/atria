@@ -31,10 +31,29 @@ pub(crate) struct Rule {
     pub(crate) name: &'static str,
     pub(crate) group: Group,
     pub(crate) summary: &'static str,
-    /// The GPU renderer draws what the software one leaves out, so `check --renderer gpu` skips
-    /// the rule.
-    pub(crate) software_renderer: bool,
+    pub(crate) renderers: Renderers,
     pub(crate) run: fn(&Config<'_>, &mut Sink<'_>),
+}
+
+/// The renderers a rule is about: `check --renderer gpu` skips a software rule, and the default
+/// check skips a GPU one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Renderers {
+    Both,
+    /// The GPU renderer draws what the software one leaves out.
+    Software,
+    /// The cost is the GPU renderer's.
+    Gpu,
+}
+
+impl Renderers {
+    pub(crate) fn runs(self, gpu: bool) -> bool {
+        match self {
+            Self::Both => true,
+            Self::Software => !gpu,
+            Self::Gpu => gpu,
+        }
+    }
 }
 
 /// Where a rule reports into: the findings, named after the rule.
@@ -144,6 +163,8 @@ pub(crate) const RULES: &[Rule] = &[
     cost::RATE_OVERRIDDEN,
     cost::TRANSFORM_NOT_DRAWN,
     cost::BACKDROP_BLUR_NOT_DRAWN,
+    cost::CALL_PER_FRAME,
+    cost::TEXT_TRANSFORM_UNCACHED,
     bindings::BOUND_ASSIGNED,
     bindings::LIST_FIELD_UNKNOWN,
     bindings::LIST_PATTERN_INVALID,
@@ -192,7 +213,7 @@ pub(crate) fn run<'a>(
         return Vec::new();
     };
     let mut found = Vec::new();
-    for rule in RULES.iter().filter(|rule| !(gpu && rule.software_renderer)) {
+    for rule in RULES.iter().filter(|rule| rule.renderers.runs(gpu)) {
         let mut sink = Sink {
             rule: rule.name,
             found: &mut found,
@@ -361,16 +382,37 @@ mod tests {
 
     /// The built-in services and the test service, on the config in `dir`.
     fn shell(dir: &Path) -> Shell {
+        shell_for(dir, false)
+    }
+
+    fn shell_for(dir: &Path, gpu: bool) -> Shell {
+        let renderer = if gpu {
+            crate::Renderer::Gpu
+        } else {
+            crate::Renderer::default()
+        };
         Shell::builder()
             .service::<Sample>(Arc::new(Backend::default()))
+            .renderer(renderer)
             .config_dir(dir)
             .build()
             .unwrap()
     }
 
+    /// Whether the check of `rule` runs only with the GPU renderer.
+    fn gpu_only(rule: &str) -> bool {
+        RULES
+            .iter()
+            .any(|each| each.name == rule && each.renderers == Renderers::Gpu)
+    }
+
     /// The lints of the config in `dir`, which must check clean.
     fn all_in(dir: &Path) -> Vec<Diagnostic> {
-        let shell = shell(dir);
+        all_in_for(dir, false)
+    }
+
+    fn all_in_for(dir: &Path, gpu: bool) -> Vec<Diagnostic> {
+        let shell = shell_for(dir, gpu);
         let checked = shell.check().unwrap();
         assert!(
             !checked.failed(),
@@ -378,13 +420,13 @@ mod tests {
             dir.display(),
             checked.diagnostics
         );
-        shell.lint_for(false).unwrap()
+        shell.lint_for(gpu).unwrap()
     }
 
     /// The `rule` lints of the config in `dir`, as `rule line:column`: a rule added later may
     /// fire on the same config.
     fn found_in(dir: &Path, rule: &str) -> Vec<String> {
-        all_in(dir)
+        all_in_for(dir, gpu_only(rule))
             .iter()
             .filter(|lint| lint.code == Some(rule))
             .map(|lint| {
@@ -401,7 +443,7 @@ mod tests {
 
     /// The printed `rule` lints of `tests/configs/lint-<rule>`, help lines included.
     fn printed(rule: &str) -> String {
-        all_in(&fixtures().join(format!("lint-{rule}")))
+        all_in_for(&fixtures().join(format!("lint-{rule}")), gpu_only(rule))
             .iter()
             .filter(|lint| lint.code == Some(rule))
             .map(|lint| {
@@ -430,7 +472,7 @@ mod tests {
     #[test]
     fn every_fixture_shows_only_its_rule() {
         for rule in RULES.iter().map(|rule| rule.name) {
-            let lints = all_in(&fixtures().join(format!("lint-{rule}")));
+            let lints = all_in_for(&fixtures().join(format!("lint-{rule}")), gpu_only(rule));
             let others: Vec<_> = lints
                 .iter()
                 .filter(|lint| lint.code != Some(rule))
@@ -468,7 +510,7 @@ mod tests {
     /// What `atria check` prints for `tests/configs/lint-<rule>`, without colour.
     #[cfg(feature = "cli")]
     fn human_of(rule: &str) -> String {
-        let checked = shell(&fixtures().join(format!("lint-{rule}")))
+        let checked = shell_for(&fixtures().join(format!("lint-{rule}")), gpu_only(rule))
             .check()
             .unwrap();
         crate::check::text::human(&checked.diagnostics, &checked.dir, false)
@@ -699,6 +741,54 @@ mod tests {
         };
         assert_eq!(lints(false), 2);
         assert_eq!(lints(true), 0);
+    }
+
+    #[test]
+    fn a_pure_call_with_constant_arguments_in_a_binding_that_reads_the_tick_is_flagged() {
+        assert_eq!(
+            found("call-per-frame"),
+            [
+                "call-per-frame 19:17",
+                "call-per-frame 20:17",
+                "call-per-frame 38:17"
+            ]
+        );
+        let text = printed("call-per-frame");
+        assert!(
+            text.contains("`sway(…)` runs every frame with arguments that don't change"),
+            "{text}"
+        );
+        assert!(
+            text.contains("help: move it into a property of its own, which runs once"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_text_under_an_animated_transform_without_a_layer_is_flagged_by_the_gpu_check_only() {
+        assert_eq!(
+            found("text-transform-uncached"),
+            [
+                "text-transform-uncached 16:9",
+                "text-transform-uncached 20:26",
+                "text-transform-uncached 24:29",
+                "text-transform-uncached 29:9",
+                "text-transform-uncached 32:9"
+            ]
+        );
+        let text = printed("text-transform-uncached");
+        assert!(
+            text.contains("this text is drawn again on every frame of its rotation"),
+            "{text}"
+        );
+        assert!(text.contains("its scale"), "{text}");
+        let dir = fixtures().join("lint-text-transform-uncached");
+        let lints = shell(&dir).lint_for(false).unwrap();
+        assert!(
+            lints
+                .iter()
+                .all(|lint| lint.code != Some("text-transform-uncached"))
+        );
     }
 
     #[test]

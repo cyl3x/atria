@@ -6,13 +6,13 @@ use std::ops::Range;
 use atria_core::Place;
 
 use super::view::{At, Config};
-use super::{Group, RULES, Rule, Sink, Used, allow_comment};
+use super::{Group, RULES, Renderers, Rule, Sink, Used, allow_comment};
 
 pub(crate) const ALLOW_UNUSED: Rule = Rule {
     name: "allow-unused",
     group: Group::Bindings,
     summary: "An `allow` comment names no rule, or silences nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: |_, _| {},
 };
 
@@ -67,7 +67,7 @@ pub(super) fn unused(config: &Config<'_>, used: &Used, gpu: bool, out: &mut Sink
                         .help("remove it, or spell a rule from the lints page of `atria docs`");
                     continue;
                 };
-                let ran = !(gpu && rule.software_renderer);
+                let ran = rule.renderers.runs(gpu);
                 if ran
                     && rule.name != ALLOW_UNUSED.name
                     && !used.contains(&(file, number, rule.name))

@@ -1,0 +1,59 @@
+// The lint `text-transform-uncached`: with the GPU renderer, a `Text` under an animated
+// `transform-rotation` or `transform-scale` is drawn again on every frame, unless a
+// `cache-rendering-hint: true` layer holds it. A static transform, a layer on the element that turns
+// or on one between it and the text, and a turning element without text are quiet.
+
+import { LayerWindow } from "@atria/lib.slint";
+
+component Badge inherits Rectangle {
+    Text { text: "badge"; }
+}
+
+export component Turned inherits LayerWindow {
+    property <angle> spin: animation-tick() / 1s * 360deg;
+
+    Rectangle {
+        animate transform-rotation { duration: 1s; }
+        Text { text: "rotates"; }
+    }
+    Rectangle {
+        transform-scale: 1 + Math.sin(animation-tick() / 1s * 1deg);
+        Text { text: "scales"; }
+    }
+    Rectangle {
+        transform-rotation: root.spin;
+        Rectangle { Text { text: "follows"; } }
+    }
+    Text {
+        text: "itself";
+        animate transform-rotation { duration: 1s; }
+    }
+    Badge {
+        animate transform-rotation { duration: 1s; }
+    }
+    Rectangle {
+        cache-rendering-hint: true;
+        animate transform-rotation { duration: 1s; }
+        Text { text: "cached"; }
+    }
+    Rectangle {
+        animate transform-rotation { duration: 1s; }
+        Rectangle {
+            cache-rendering-hint: true;
+            Text { text: "cached inside"; }
+        }
+    }
+    Rectangle {
+        transform-rotation: 45deg;
+        Text { text: "static"; }
+    }
+    Rectangle {
+        animate transform-rotation { duration: 1s; }
+        Rectangle { }
+    }
+    Rectangle {
+        // atria: allow(text-transform-uncached)
+        animate transform-rotation { duration: 1s; }
+        Text { text: "allowed"; }
+    }
+}

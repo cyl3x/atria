@@ -1,17 +1,18 @@
 //! The cost rules.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use atria_core::definition::{PropertyId, RateAskDef};
 
-use super::view::{At, Base, Config, Literal, Repeat, Showing, TimerKind, Use, UseKind};
-use super::{Group, Rule, Sink};
+use super::view::{At, Base, CodeKind, Config, Literal, Repeat, Showing, TimerKind, Use, UseKind};
+use super::{Group, Renderers, Rule, Sink};
 
 pub(crate) const TIMER_WHILE_HIDDEN: Rule = Rule {
     name: "timer-while-hidden",
     group: Group::Cost,
     summary: "A `Timer` or an endless animation keeps running while its window is hidden.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: timer_while_hidden,
 };
 
@@ -69,7 +70,7 @@ pub(crate) const TIMER_RESTARTED_WHILE_STOPPED: Rule = Rule {
     name: "timer-restarted-while-stopped",
     group: Group::Cost,
     summary: "`restart()` on a timer that nothing starts does nothing.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: timer_restarted_while_stopped,
 };
 
@@ -114,7 +115,7 @@ pub(crate) const SIZE_ANIMATED: Rule = Rule {
     name: "size-animated",
     group: Group::Cost,
     summary: "`width` or `height` of an element in a layout is animated, directly or through a property it follows, so the layout runs again every frame.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: size_animated,
 };
 
@@ -174,7 +175,7 @@ pub(crate) const FOR_LONG: Rule = Rule {
     name: "for-long",
     group: Group::Cost,
     summary: "A plain `for` builds a row for every entry of a list that can grow long, outside a `ListView`.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: for_long,
 };
 
@@ -222,7 +223,7 @@ pub(crate) const MEASURE_WHILE_HIDDEN: Rule = Rule {
     name: "measure-while-hidden",
     group: Group::Cost,
     summary: "An invisible element kept only to measure it holds its parent at least as large as itself.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: measure_while_hidden,
 };
 
@@ -259,7 +260,7 @@ pub(crate) const RATE_OVERRIDDEN: Rule = Rule {
     name: "rate-overridden",
     group: Group::Cost,
     summary: "A rate ask `<property>-every(interval)` has no effect: another read of the property in its window asks a shorter interval.",
-    software_renderer: false,
+    renderers: Renderers::Both,
     run: rate_overridden,
 };
 
@@ -441,7 +442,7 @@ pub(crate) const TRANSFORM_NOT_DRAWN: Rule = Rule {
     name: "transform-not-drawn",
     group: Group::Cost,
     summary: "`transform-rotation` or `transform-scale` is bound, and the software renderer, the default, does not draw it.",
-    software_renderer: true,
+    renderers: Renderers::Software,
     run: transform_not_drawn,
 };
 
@@ -476,7 +477,7 @@ pub(crate) const BACKDROP_BLUR_NOT_DRAWN: Rule = Rule {
     name: "backdrop-blur-not-drawn",
     group: Group::Cost,
     summary: "`backdrop-blur` is bound, and the software renderer, the default, does not draw it.",
-    software_renderer: true,
+    renderers: Renderers::Software,
     run: backdrop_blur_not_drawn,
 };
 
@@ -496,5 +497,149 @@ fn backdrop_blur_not_drawn(config: &Config<'_>, out: &mut Sink<'_>) {
             .note("the GPU renderer blurs only what the same window drew under it")
             .help("draw a translucent `background` without the blur");
         }
+    }
+}
+
+pub(crate) const CALL_PER_FRAME: Rule = Rule {
+    name: "call-per-frame",
+    group: Group::Cost,
+    summary: "A binding that reads `animation-tick()` calls a `pure function` with arguments that don't change, which runs on every frame for nothing.",
+    renderers: Renderers::Both,
+    run: call_per_frame,
+};
+
+/// A call of a pure function of the config, none of whose arguments depends on the tick, in a
+/// binding that runs on every frame.
+fn call_per_frame(config: &Config<'_>, out: &mut Sink<'_>) {
+    for (index, element) in config.elements.iter().enumerate() {
+        let per_frame = (element.codes.iter())
+            .filter(|code| code.kind == CodeKind::Binding && config.is_ticking(index, &code.name));
+        for call in per_frame.flat_map(|code| &code.calls) {
+            let varies = call.ticks
+                || (call.callee.iter().chain(&call.reads))
+                    .any(|read| config.is_ticking(read.element, &read.name));
+            if call.pure && !varies {
+                out.warning(
+                    call.at,
+                    format!(
+                        "`{}(…)` runs every frame with arguments that don't change",
+                        call.name
+                    ),
+                )
+                .help("move it into a property of its own, which runs once");
+            }
+        }
+    }
+}
+
+pub(crate) const TEXT_TRANSFORM_UNCACHED: Rule = Rule {
+    name: "text-transform-uncached",
+    group: Group::Cost,
+    summary: "A `Text` under an animated `transform-rotation` or `transform-scale` is drawn again on every frame, as no `cache-rendering-hint: true` layer holds it.",
+    renderers: Renderers::Gpu,
+    run: text_transform_uncached,
+};
+
+/// An element whose `transform-rotation` or `transform-scale` is animated, with where.
+#[derive(Clone)]
+struct Turn {
+    element: usize,
+    property: &'static str,
+    at: Option<At>,
+}
+
+/// A `Text` below an animated transform and below no `cache-rendering-hint: true` layer that is
+/// inside it: a layer above the turning element is drawn again with it. The finding sits at the
+/// `animate` or the binding, where the author decides.
+struct TurnWalk<'c, 'd, 's, 'o> {
+    config: &'c Config<'d>,
+    out: &'o mut Sink<'s>,
+    reported: BTreeSet<(usize, &'static str)>,
+}
+
+impl TurnWalk<'_, '_, '_, '_> {
+    fn element(&mut self, index: usize, mut turns: Vec<Turn>) {
+        let config = self.config;
+        let cached = (config.chain(index))
+            .find_map(|each| config.element(each)?.binding("cache-rendering-hint"))
+            .is_some_and(|binding| matches!(binding.literal, Some(Literal::Bool(true))));
+        if cached {
+            turns.clear();
+        } else {
+            turns.extend(self.turning(index));
+        }
+        let text = config.chain(index).any(|each| {
+            matches!(
+                config.element(each).map(|element| &element.base),
+                Some(Base::Builtin(name)) if name == "Text"
+            )
+        });
+        if text {
+            let at = config.element(index).and_then(|element| element.at);
+            for turn in &turns {
+                if self.reported.insert((turn.element, turn.property)) {
+                    let kind = turn.property.trim_start_matches("transform-");
+                    self.out
+                        .warning(
+                            turn.at,
+                            format!("this text is drawn again on every frame of its {kind}"),
+                        )
+                        .label(at, "drawn again")
+                        .help(
+                            "set `cache-rendering-hint: true` on it or on the element that turns, \
+                             and compare its edges",
+                        );
+                }
+            }
+        }
+        let children: Vec<usize> = config
+            .chain(index)
+            .filter_map(|each| config.element(each))
+            .flat_map(|each| each.children.clone())
+            .collect();
+        for child in children {
+            self.element(child, turns.clone());
+        }
+    }
+
+    /// The transforms of `index` that are animated: by an `animate`, or by a binding that runs on
+    /// every frame; the first of the element and the components it inherits.
+    fn turning(&self, index: usize) -> Vec<Turn> {
+        let config = self.config;
+        let mut turns = Vec::new();
+        for property in ["transform-rotation", "transform-scale"] {
+            let found = config.chain(index).find_map(|each| {
+                let element = config.element(each)?;
+                if let Some(animate) = element
+                    .animations
+                    .iter()
+                    .find(|animate| animate.own && animate.property == property)
+                {
+                    return Some(animate.statement.or(animate.at));
+                }
+                let binding = element.binding(property)?;
+                config.is_ticking(each, property).then_some(binding.at)
+            });
+            if let Some(at) = found {
+                turns.push(Turn {
+                    element: index,
+                    property,
+                    at,
+                });
+            }
+        }
+        turns
+    }
+}
+
+/// `Text` that turns or scales without a layer to hold it.
+fn text_transform_uncached(config: &Config<'_>, out: &mut Sink<'_>) {
+    let mut walk = TurnWalk {
+        config,
+        out,
+        reported: BTreeSet::new(),
+    };
+    for window in &config.windows {
+        walk.element(window.root, Vec::new());
     }
 }

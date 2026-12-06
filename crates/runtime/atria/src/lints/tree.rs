@@ -29,9 +29,9 @@ use atria_core::definition::GlobalDef;
 use atria_core::runtime::Tables;
 
 use super::view::{
-    Animate, Arg, Assign, At, Base, Callback, Code, CodeKind, Component as ViewComponent, Config,
-    Element, File, Literal, Pattern, Reached, Ref, Removed, Repeat, Row, Showing, Timer, TimerCall,
-    TimerKind, TimerState, Use, UseKind, Window, WindowKind,
+    Animate, Arg, Assign, At, Base, Call, Callback, Code, CodeKind, Component as ViewComponent,
+    Config, Element, File, Literal, Pattern, Reached, Ref, Removed, Repeat, Row, Showing, Timer,
+    TimerCall, TimerKind, TimerState, Use, UseKind, Window, WindowKind,
 };
 use crate::config::{self, Resolved};
 
@@ -230,6 +230,7 @@ pub(super) fn view<'d>(
         timers: builder.timers,
         placed: BTreeSet::new(),
         followed: Vec::new(),
+        ticking: BTreeSet::new(),
     };
     config.index();
     Some(config)
@@ -578,12 +579,18 @@ impl Builder {
         let mut assigns = Vec::new();
         let mut timers = Vec::new();
         let mut refs = Vec::new();
+        let mut calls = Vec::new();
+        let mut ticks = false;
         let mut assignments = Vec::new();
         assignments_in(expression, &mut Vec::new(), &mut assignments);
         for (target, node, guards) in assignments {
             assigns.push(self.assign(&target, node.as_ref(), at, guards));
         }
         expression.visit_recursive(&mut |inner| {
+            ticks |= reads_tick(inner);
+            if let Some(call) = self.call(inner, at) {
+                calls.push(call);
+            }
             if let Expression::PropertyReference(target) = inner
                 && let Some(reference) = self.reference_to(target, false)
             {
@@ -614,7 +621,51 @@ impl Builder {
             timers,
             refs,
             follows: false,
+            ticks,
+            calls,
         }
+    }
+
+    /// `inner` as a call of a function or callback the config declares.
+    fn call(&mut self, inner: &Expression, code_at: Option<At>) -> Option<Call> {
+        let Expression::FunctionCall {
+            function: function @ (Callable::Function(target) | Callable::Callback(target)),
+            arguments,
+            source_location,
+        } = inner
+        else {
+            return None;
+        };
+        if library_global(target).is_some() {
+            return None;
+        }
+        let owner = target.element();
+        let declared = owner
+            .borrow()
+            .lookup_property(target.name(), PropertyLookupMode::InternalName)
+            .declared_pure
+            == Some(true);
+        let implemented = matches!(function, Callable::Function(_))
+            || owner.borrow().binding(target.name()).is_some();
+        let mut reads = Vec::new();
+        let mut ticks = false;
+        for argument in arguments {
+            argument.visit_recursive(&mut |each| {
+                ticks |= reads_tick(each);
+                if let Some(read) = reference(each).and_then(|read| self.reference_to(read, false))
+                {
+                    reads.push(read);
+                }
+            });
+        }
+        Some(Call {
+            name: target.name().to_string(),
+            at: self.place_or(source_location.as_ref(), code_at),
+            pure: declared && implemented,
+            callee: self.reference_to(target, false),
+            reads,
+            ticks,
+        })
     }
 
     /// `target` as a property of one of the view's elements.
@@ -992,6 +1043,17 @@ fn condition_pattern(expression: &Expression) -> Option<(String, Option<SourceLo
     }
     let pattern = literal(arguments.get(1)?)?.text()?.to_owned();
     Some((pattern, source_location.clone()))
+}
+
+/// Whether `expression` is a call of `animation-tick()`.
+fn reads_tick(expression: &Expression) -> bool {
+    matches!(
+        expression,
+        Expression::FunctionCall {
+            function: Callable::Builtin(BuiltinFunction::AnimationTick),
+            ..
+        }
+    )
 }
 
 /// The property or callback an expression reads or calls.

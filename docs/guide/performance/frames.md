@@ -4,7 +4,7 @@ While anything in a window moves, the window draws every frame (the GPU renderer
 
 ## Animations
 
-- **A binding that reads `animation-tick()` runs whole on every frame.** Move what doesn't change into a property of its own, which runs once: a raindrop's random offset, a `sin` of constants. In a wallpaper of 80 raindrops this took the frame from 0.9-1.1 ms to 0.65-0.78 ms and 32 G to 23-26 G instructions per 20 s.
+- **A binding that reads `animation-tick()` runs whole on every frame.** Move what doesn't change into a property of its own, which runs once: a raindrop's random offset, a `sin` of constants. In a wallpaper of 80 raindrops this took the frame from 0.9-1.1 ms to 0.65-0.78 ms and 32 G to 23-26 G instructions per 20 s. [`call-per-frame`](../lints.md#call-per-frame) finds the calls.
 - **A `Timer` that moves something marks the window changed on every tick,** also while what it moves rests. Step at the rate the motion needs, every 60 ms for a scrolling title, not every frame; and stop the timer for the rests. A title that scrolled every frame drew 908 frames in 15 s against 26 with the scroll off (1.9 s of CPU a minute against 0.9 s once stepped at 60 ms); its 60 ms timer through the rests still drew 344 frames per 20 s, three quarters of them for nothing, and 127 once the timer waited out each rest. A property that is set draws a frame whether or not its value changed visibly: step a state machine, not a clock.
 - **Cache what stays still next to what moves.** With the GPU renderer, `cache-rendering-hint: true` draws an element and its children once into a layer and reuses it until they change. A bar of 1 150 items redrew all of them for each step of one title: its static rows as layers took 2.16 G to 0.79 G instructions per 20 s. A dashboard's cards as layers took 7.2 G to 4.7 G for the open dashboard, and the bar as one layer another 18 %. One layer per group, not per item: four row layers cost 0.72 G where a layer per pill cost 1.11 G.
 - **Layers that move together are one picture.** Four wave layers with one speed and one phase, drawn as eight images, became one pre-composed image: 26.0 G to 23.4 G.
@@ -14,7 +14,7 @@ While anything in a window moves, the window draws every frame (the GPU renderer
 
 ## Rotated or scaled text
 
-Text under `transform-rotation` or `transform-scale` is tessellated again every frame (and the software renderer doesn't draw the transform at all: [`transform-not-drawn`](../lints.md#transform-not-drawn)). Two 30 px glyphs in a rotated capsule were 0.45 ms of its 0.69 ms frame; with `cache-rendering-hint: true` the frame took 0.27 ms. A row of text that scrolls as a whole is the same: put both copies in one cached rectangle and move the rectangle's `x`, and the glyphs are laid out once: 0.27 ms to 0.09 ms.
+Text under `transform-rotation` or `transform-scale` is tessellated again every frame (and the software renderer doesn't draw the transform at all: [`transform-not-drawn`](../lints.md#transform-not-drawn)). Two 30 px glyphs in a rotated capsule were 0.45 ms of its 0.69 ms frame; with `cache-rendering-hint: true` the frame took 0.27 ms ([`text-transform-uncached`](../lints.md#text-transform-uncached) finds them). A row of text that scrolls as a whole is the same: put both copies in one cached rectangle and move the rectangle's `x`, and the glyphs are laid out once: 0.27 ms to 0.09 ms.
 
 ## Opacity and clip nesting
 

@@ -27,6 +27,9 @@ pub(crate) struct Config<'d> {
     /// The watched or rate-driven properties a `Logic` window reads or keeps read through a
     /// function call, which stay followed while every other window is hidden.
     pub(crate) followed: Vec<(&'d str, PropertyId)>,
+    /// The bindings, as (element, property), that run again on every frame: those that read
+    /// `animation-tick()`, a property of this set or a function that does.
+    pub(crate) ticking: BTreeSet<(usize, String)>,
 }
 
 /// A place in one of the config's files, which `Files` indexes.
@@ -162,6 +165,24 @@ pub(crate) struct Code {
     pub(crate) refs: Vec<Ref>,
     /// A binding, no `<=>`, that reads a property.
     pub(crate) follows: bool,
+    /// It reads `animation-tick()`.
+    pub(crate) ticks: bool,
+    /// Every call of a function or callback of the config inside, in visit order.
+    pub(crate) calls: Vec<Call>,
+}
+
+/// A call of a function or callback that the config declares.
+pub(crate) struct Call {
+    pub(crate) name: String,
+    pub(crate) at: Option<At>,
+    /// Declared `pure` (a callback: and implemented).
+    pub(crate) pure: bool,
+    /// What the call runs.
+    pub(crate) callee: Option<Ref>,
+    /// The properties and callees its arguments read.
+    pub(crate) reads: Vec<Ref>,
+    /// An argument reads `animation-tick()`.
+    pub(crate) ticks: bool,
 }
 
 /// A property of one of the view's elements.
@@ -561,8 +582,45 @@ impl<'d> Config<'d> {
         })
     }
 
-    /// Fills `Window::kind`, `placed` and `followed` from the rest.
+    pub(crate) fn is_ticking(&self, element: usize, name: &str) -> bool {
+        self.ticking.contains(&(element, name.to_owned()))
+    }
+
+    /// The bindings that run on every frame: the closure of the reads of `animation-tick()`.
+    fn tick_closure(&self) -> BTreeSet<(usize, String)> {
+        let bindings = || {
+            self.elements
+                .iter()
+                .enumerate()
+                .flat_map(|(index, element)| {
+                    (element.codes.iter())
+                        .filter(|code| code.kind == CodeKind::Binding)
+                        .map(move |code| (index, code))
+                })
+        };
+        let mut ticking: BTreeSet<(usize, String)> = bindings()
+            .filter(|(_, code)| code.ticks)
+            .map(|(index, code)| (index, code.name.clone()))
+            .collect();
+        loop {
+            let before = ticking.len();
+            for (index, code) in bindings() {
+                let reads = (code.refs.iter())
+                    .chain(code.calls.iter().filter_map(|call| call.callee.as_ref()))
+                    .any(|read| ticking.contains(&(read.element, read.name.clone())));
+                if reads {
+                    ticking.insert((index, code.name.clone()));
+                }
+            }
+            if ticking.len() == before {
+                return ticking;
+            }
+        }
+    }
+
+    /// Fills `Window::kind`, `placed`, `followed` and `ticking` from the rest.
     pub(crate) fn index(&mut self) {
+        self.ticking = self.tick_closure();
         let kinds: Vec<WindowKind> = self
             .windows
             .iter()
