@@ -168,7 +168,7 @@ impl Session {
         if program.components().count() > 1 {
             return program.is_file();
         }
-        self.path()
+        self.path(None)
             .and_then(|path| std::env::split_paths(&path).find(|dir| dir.join(program).is_file()))
             .is_some()
             || which(&program.to_string_lossy()).is_some()

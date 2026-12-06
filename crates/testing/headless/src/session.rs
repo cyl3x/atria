@@ -127,22 +127,29 @@ impl Session {
         self.compositor().is_some_and(|kind| kind.answers(self))
     }
 
-    /// `PATH` for the session's processes: the tool directories, then the caller's.
-    pub(crate) fn path(&self) -> Option<OsString> {
-        if self.tool_dirs.is_empty() {
+    /// `PATH` for the session's processes: `hyprctl_dir`, the tool directories, then the caller's.
+    pub(crate) fn path(&self, hyprctl_dir: Option<&Path>) -> Option<OsString> {
+        let mut dirs: Vec<PathBuf> = hyprctl_dir.map(Path::to_path_buf).into_iter().collect();
+        dirs.extend(self.tool_dirs.iter().cloned());
+        if dirs.is_empty() {
             return None;
         }
-        let mut dirs: Vec<PathBuf> = self.tool_dirs.clone();
         if let Some(path) = std::env::var_os("PATH") {
             dirs.extend(std::env::split_paths(&path));
         }
         std::env::join_paths(dirs).ok()
     }
 
-    /// The environment a process of the session has, for the compositor `kind`.
-    pub(crate) fn services_env(&self, kind: Compositor, short: Option<&Path>) -> Environment {
+    /// The environment a process of the session has, for the compositor `kind`; `hyprctl_dir`
+    /// is the directory of a Hyprland session's `hyprctl`.
+    pub(crate) fn services_env(
+        &self,
+        kind: Compositor,
+        short: Option<&Path>,
+        hyprctl_dir: Option<&Path>,
+    ) -> Environment {
         let mut env = Environment::services(&self.dir, kind, short);
-        if let Some(path) = self.path() {
+        if let Some(path) = self.path(hyprctl_dir) {
             env = env.with("PATH", path);
         }
         env
@@ -162,7 +169,9 @@ impl Session {
             self.short_runtime().as_deref(),
             &self.recorded(),
         );
-        if let Some(path) = self.path() {
+        let hyprctl = self.recorded_value("ATRIA_TEST_HYPRCTL").map(PathBuf::from);
+        let hyprctl_dir = hyprctl.as_deref().and_then(Path::parent);
+        if let Some(path) = self.path(hyprctl_dir.filter(|_| kind == Compositor::Hyprland)) {
             env = env.with("PATH", path);
         }
         // a command with the machine's system bus could lock, suspend or approve things on it
@@ -212,13 +221,28 @@ mod tests {
         let session = Session::new("/r", "t")
             .expect("session")
             .with_tool_dirs([PathBuf::from("/t/debug")]);
-        let env = session.services_env(Compositor::Sway, None);
+        let env = session.services_env(Compositor::Sway, None, None);
         let path = env.get("PATH").expect("a path");
         let first = std::env::split_paths(path).next();
         assert_eq!(first, Some(PathBuf::from("/t/debug")));
         // none given: the caller's path is left alone
         let plain = Session::new("/r", "t").expect("session");
-        assert_eq!(plain.services_env(Compositor::Sway, None).get("PATH"), None);
+        assert_eq!(
+            plain.services_env(Compositor::Sway, None, None).get("PATH"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_hyprland_sessions_hyprctl_directory_comes_first_on_the_path() {
+        let session = Session::new("/r", "t")
+            .expect("session")
+            .with_tool_dirs([PathBuf::from("/t/debug")]);
+        let env = session.services_env(Compositor::Hyprland, None, Some(Path::new("/h/bin")));
+        let dirs: Vec<PathBuf> = std::env::split_paths(env.get("PATH").expect("a path"))
+            .take(2)
+            .collect();
+        assert_eq!(dirs, [PathBuf::from("/h/bin"), PathBuf::from("/t/debug")]);
     }
 
     #[test]
