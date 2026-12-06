@@ -143,6 +143,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`ClickArea`](ClickArea.md): A TouchArea that reports clicks with any button, presses, releases, a press that lasts, and wheel steps.
 - [`SliderArea`](SliderArea.md): Turns presses, drags, the wheel and accessible increments into a value from 0 to `maximum` (1 by default), without drawing anything and without assigning its own `value`, so `value` can stay bound to a service.
 - [`SecretField`](SecretField.md): A text field for a secret that doesn't stay: a password, a passphrase, a PIN.
+- [`HoverGroup`](HoverGroup.md): Keeps the state and the timer of panels that open when the pointer rests on their trigger and close when it leaves, with delays.
 
 ## inputmethod.slint
 
