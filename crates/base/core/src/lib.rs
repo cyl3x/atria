@@ -52,7 +52,9 @@ pub use file::write_file_atomically;
 pub use file_watch::{
     Detail, EntryChange, FileEvent, FileWatch, FileWatchError, WatchId, wait_for_socket,
 };
-pub use image::{CacheStats, Cached, Image, ImageAnswer, ImageCache, Picture, Pixels};
+pub use image::{
+    CacheStats, Cached, Image, ImageAnswer, ImageCache, LARGE_PICTURE, Picture, Pixels,
+};
 pub use memory::{lock_pages, protect_memory};
 pub use metrics::{
     EventCounter, OTHER, PartMetrics, ServiceMetrics, WorkState, counted, ended_blocking_cpu,

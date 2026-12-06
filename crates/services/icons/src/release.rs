@@ -6,9 +6,7 @@
 //! rules"). One `malloc_trim` after such a decode returns it; `mallopt` would change every
 //! allocation of 1 MiB or more in the process, so it isn't used.
 
-/// The decoded bytes from which a decode is followed by a trim: a picture of 4 million pixels
-/// (2560 by 1600), smaller ones free into the heap and are reused by the next.
-const TRIM_FROM: u64 = 16 << 20;
+use atria_core::LARGE_PICTURE as TRIM_FROM;
 
 /// Releases the freed memory of the decode that held `held` bytes, when that was large. Call it
 /// on the blocking pool, after the decode's buffers are dropped: it takes the allocator's lock

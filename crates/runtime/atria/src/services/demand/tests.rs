@@ -294,3 +294,43 @@ fn a_hold_ended_in_a_window_not_yet_visible_keeps_its_count_until_the_window_set
     assert_eq!(usage.counted().0.len(), 0);
     assert!(!usage.handing_over());
 }
+
+#[test]
+fn dropping_a_probe_with_a_large_picture_asks_for_one_trim() {
+    use atria_core::{ImageAnswer, LARGE_PICTURE, Pixels};
+
+    let side = 2048_u32;
+    assert_eq!(u64::from(side) * u64::from(side) * 4, LARGE_PICTURE);
+    let ask = |text: &str| {
+        AnyQuery::new(Lookup {
+            text: text.to_owned(),
+        })
+    };
+    let (large, small) = (ask("large"), ask("small"));
+    let mut answers: HashMap<AnyQuery, Answer> = HashMap::new();
+    let pixels = Pixels::new(
+        side,
+        side,
+        &vec![0; usize::try_from(LARGE_PICTURE).unwrap()],
+    );
+    answers.insert(large.clone(), Answer::new(ImageAnswer(pixels)));
+    answers.insert(
+        small.clone(),
+        Answer::new(ImageAnswer(Pixels::new(1, 1, &[0; 4]))),
+    );
+
+    let usage = Use::new(0, "Sample", Vec::new());
+    // nobody reads the probes' versions, so a settle drops them
+    for (callback, query) in [("large", &large), ("small", &small)] {
+        usage.ask(callback, &[], 1.0, || Some(query.clone()), Some(&answers));
+    }
+    let trims = Cell::new(0);
+    usage.settle_trimming(false, || trims.update(|n| n + 1));
+    assert_eq!(trims.get(), 1, "one large picture dropped");
+    usage.settle_trimming(false, || trims.update(|n| n + 1));
+    assert_eq!(trims.get(), 1, "nothing left to drop");
+
+    usage.ask("small", &[], 1.0, || Some(small.clone()), Some(&answers));
+    usage.settle_trimming(false, || trims.update(|n| n + 1));
+    assert_eq!(trims.get(), 1, "a small picture dropped");
+}

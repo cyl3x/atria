@@ -25,6 +25,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::pin::Pin;
 use std::rc::Rc;
 
+use atria_core::LARGE_PICTURE;
 use atria_core::definition::{
     Answer, AnyQuery, AttemptKey, AttemptValue, Demanded, Failed, PropertyId, TargetValue, Value,
 };
@@ -397,10 +398,27 @@ impl Use {
     /// hold counted as it is: a reader in an `if` on `visible` isn't there at the first frame, and
     /// the work it needs would stop and start again.
     pub(crate) fn settle_while(&self, unsettled: bool) -> bool {
+        self.settle_trimming(unsettled, crate::heap::release_freed_soon)
+    }
+
+    /// [`settle_while`](Self::settle_while); `trim` runs once for each dropped probe whose
+    /// answer was a large picture: the freed buffer stays resident in the heap until trimmed.
+    fn settle_trimming(&self, unsettled: bool, mut trim: impl FnMut()) -> bool {
         let mut stale = self.stale.replace(false);
         self.probes.borrow_mut().retain(|_, same| {
             let before = same.len();
-            same.retain(|probe| probe.version.as_ref().has_dependents());
+            same.retain(|probe| {
+                let keep = probe.version.as_ref().has_dependents();
+                if !keep
+                    && matches!(
+                        probe.value.as_deref(),
+                        Some(Value::Image(Some(picture))) if picture.bytes() >= LARGE_PICTURE
+                    )
+                {
+                    trim();
+                }
+                keep
+            });
             stale |= same.len() != before;
             !same.is_empty()
         });

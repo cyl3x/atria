@@ -132,6 +132,10 @@ impl Pixels {
     }
 }
 
+/// The decoded bytes from which freeing a picture is followed by a heap trim: 4 million pixels
+/// (2560 by 1600). Smaller ones free into the heap and are reused by the next.
+pub const LARGE_PICTURE: u64 = 16 << 20;
+
 /// Pixels as the UI thread holds them.
 ///
 /// The runtime makes its own image from them the first time the picture is an answer, keeps that
