@@ -110,7 +110,7 @@ export component Drawing inherits LayerWindow {
             if Sketch.brush.kind != SketchBrushKind.none && self.has-hover: Rectangle {
                 x: area.mouse-x - self.width / 2;
                 y: area.mouse-y - self.height / 2;
-                width: Sketch.brush.size * 1px;
+                width: Sketch.brush.size;
                 height: self.width;
                 border-radius: Sketch.brush.kind == SketchBrushKind.eraser ? self.width / 2 : self.width / 2 * Sketch.brush.roundness;
                 border-width: 1px;

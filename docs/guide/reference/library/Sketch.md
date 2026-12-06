@@ -14,7 +14,7 @@ while no window asks for tiles, and the document stays.
 |---|---|---|---|
 | `tool` | `in` | [`SketchTool`](SketchTool.md) | The tool the pointer draws with. |
 | `color` | `in` | `color` | The colour of the current target: the tool's colour, with its opacity as the alpha. |
-| `size` | `in` | `float` | The tool's size in logical pixels. |
+| `size` | `in` | `length` | The tool's size. |
 | `opacity` | `in` | `float` | The tool's opacity, 0.05 to 1. |
 | `roundness` | `in` | `float` | The tool's roundness, 0 to 1. |
 | `filled` | `in` | `bool` | Whether the tool fills its shapes. |

@@ -62,8 +62,8 @@ export enum SketchBrushKind {
 export struct SketchBrush {
     /// What to draw; `none` when the system cursor shows.
     kind: SketchBrushKind,
-    /// The diameter or side in logical pixels.
-    size: float,
+    /// The diameter or side.
+    size: length,
     /// How round a pen's nib is, 0 to 1.
     roundness: float,
     /// The drawing colour, with the opacity as its alpha.
@@ -120,8 +120,8 @@ export global Sketch {
     in property <SketchTool> tool;
     /// The colour of the current target: the tool's colour, with its opacity as the alpha.
     in property <color> color;
-    /// The tool's size in logical pixels.
-    in property <float> size;
+    /// The tool's size.
+    in property <length> size;
     /// The tool's opacity, 0.05 to 1.
     in property <float> opacity;
     /// The tool's roundness, 0 to 1.

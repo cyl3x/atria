@@ -36,12 +36,12 @@ pub struct SketchFills {
 }
 
 /// What the config draws at the pointer while the tool hides the system cursor.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Shape)]
+#[derive(Debug, Clone, Copy, PartialEq, Shape)]
 pub struct SketchBrush {
     /// What to draw; `none` when the system cursor shows.
     pub kind: BrushKind,
-    /// The diameter or side in logical pixels.
-    pub size: f64,
+    /// The diameter or side.
+    pub size: Length,
     /// How round a pen's nib is, 0 to 1.
     pub roundness: f64,
     /// The drawing colour, with the opacity as its alpha.
@@ -68,15 +68,15 @@ pub struct SketchTile {
 /// The drawing is one document for every window and output. Points and rectangles are in the
 /// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is
 /// held while no window asks for tiles, and the document stays.
-#[derive(Debug, Clone, Default, PartialEq, View)]
+#[derive(Debug, Clone, PartialEq, View)]
 #[view(global = "Sketch")]
 pub struct SketchView {
     /// The tool the pointer draws with.
     pub tool: Tool,
     /// The colour of the current target: the tool's colour, with its opacity as the alpha.
     pub color: Color,
-    /// The tool's size in logical pixels.
-    pub size: f64,
+    /// The tool's size.
+    pub size: Length,
     /// The tool's opacity, 0.05 to 1.
     pub opacity: f64,
     /// The tool's roundness, 0 to 1.
@@ -99,13 +99,44 @@ pub struct SketchView {
     pub active: bool,
 }
 
+impl Default for SketchBrush {
+    fn default() -> Self {
+        Self {
+            kind: BrushKind::default(),
+            size: Length(0.0),
+            roundness: 0.0,
+            color: Color::default(),
+        }
+    }
+}
+
+impl Default for SketchView {
+    fn default() -> Self {
+        Self {
+            tool: Tool::default(),
+            color: Color::default(),
+            size: Length(0.0),
+            opacity: 0.0,
+            roundness: 0.0,
+            filled: false,
+            fills: SketchFills::default(),
+            canvas: Canvas::default(),
+            annotated: false,
+            cursor: MouseCursor::default(),
+            brush: SketchBrush::default(),
+            modifiers: KeyboardModifiers::default(),
+            active: false,
+        }
+    }
+}
+
 impl Project<Snapshot> for SketchView {
     fn project(state: &Snapshot, (): &()) -> Self {
         let color = color_of(state.rgb, state.opacity);
         Self {
             tool: state.tool,
             color,
-            size: state.size,
+            size: Length(state.size),
             opacity: state.opacity,
             roundness: state.roundness,
             filled: state.filled,
@@ -123,7 +154,7 @@ impl Project<Snapshot> for SketchView {
             },
             brush: SketchBrush {
                 kind: state.brush,
-                size: state.size,
+                size: Length(state.size),
                 roundness: state.roundness,
                 color,
             },
