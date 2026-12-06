@@ -207,7 +207,7 @@ export component Locker inherits LockWindow {
                     accessible-label: "password";
                     accessible-id: "password";
                     key: Lock.phase == LockPhase.locked ? "" : "away";
-                    submitted(secret) => { Lock.answer(secret); }
+                    submitted(secret) => { if secret != "" { Lock.answer(secret); } }
                 }
             }
         }

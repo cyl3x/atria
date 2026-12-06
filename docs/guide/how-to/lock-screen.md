@@ -56,7 +56,8 @@ export component Locker inherits LockWindow {
                 // clears the field when the session is not locked
                 key: Lock.phase == LockPhase.locked ? "" : "away";
                 input-type: Lock.prompt-secret ? InputType.password : InputType.text;
-                submitted(secret) => { Lock.answer(secret); }
+                // an empty Return would count as a wrong password; drop the check for an account without one
+                submitted(secret) => { if secret != "" { Lock.answer(secret); } }
             }
         }
     }
