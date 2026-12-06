@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 
 use atria_core::actor::{ActionKind, Demand};
 use atria_core::definition::{
-    ActionDef, AnyQuery, AttemptKey, AttemptValue, Callable, Contexts, Definition, Demanded,
+    ActionDef, AnyQuery, AttemptKey, AttemptValue, Callable, Color, Contexts, Definition, Demanded,
     GlobalDef, Needed, PropertyId, Shared as Why, Shown, TargetValue, Value, Wants,
     availability_value,
 };
@@ -2098,6 +2098,12 @@ fn typed_text(value: &Value, ty: &str) -> String {
         }
         Value::Enum { name, variant } => format!("{name}.{variant}"),
         Value::Image(_) => "image".to_owned(),
+        Value::Color(Color {
+            red,
+            green,
+            blue,
+            alpha,
+        }) => format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}"),
     }
 }
 

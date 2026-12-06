@@ -23,6 +23,7 @@
 
 pub(crate) mod attempt_types;
 pub(crate) mod attempts;
+mod builtin;
 mod check;
 mod demand;
 mod kinds;
@@ -52,6 +53,7 @@ pub use attempt_types::{
 };
 pub use attempts::{AttemptKey, AttemptStatus, AttemptValue, Failed, Shared, TargetValue};
 pub(crate) use attempts::{Attempts, Call, Ended};
+pub use builtin::{Color, KeyboardModifiers, MouseCursor, PointerEventButton, PointerEventKind};
 pub use check::{GeneratedError, check_generated};
 pub use demand::{Answer, AnyQuery, Demanded, Wants};
 pub use kinds::{

@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use super::{
-    ActionDef, ActivityDef, FunctionDef, GlobalDef, Join, ParameterDef, PropertyDef, RateAskDef,
-    Value, shape,
+    ActionDef, ActivityDef, Color, FunctionDef, GlobalDef, Join, ParameterDef, PropertyDef,
+    RateAskDef, Value, shape,
 };
 use crate::actor::ActionKind;
 
@@ -259,6 +259,13 @@ fn literal(value: &Value, ty: &str) -> Option<String> {
     match value {
         Value::Bool(false) | Value::Image(_) | Value::Struct(_) => None,
         Value::Bool(true) => Some("true".into()),
+        Value::Color(color) if *color == Color::default() => None,
+        Value::Color(Color {
+            red,
+            green,
+            blue,
+            alpha,
+        }) => Some(format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")),
         Value::Number(number) if *number == 0.0 => None,
         Value::Number(number) => {
             let text = match shape::integral(*number) {
