@@ -47,7 +47,7 @@ Run `msg stats --watch` and touch nothing: CPU and context switches under **Proc
 - LINES that climb are a stream, and each line wakes the UI thread.
 - CPU with few runs is the program itself.
 
-`--watch` shows the three per second. The fixes are in [commands and scripts](../performance/commands-and-scripts.md): follow an event, print on change, read a file with `Source.file`.
+The log (`warn`) names a program that starts 30 runs in a minute or prints over 60 lines a second. `--watch` shows the three per second. The fixes are in [commands and scripts](../performance/commands-and-scripts.md): follow an event, print on change, read a file with `Source.file`.
 
 ## Memory
 

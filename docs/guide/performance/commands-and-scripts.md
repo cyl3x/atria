@@ -8,7 +8,7 @@ Measured in configs that filled gaps with programs:
 - A loop that forked `sleep 0.5` to read one file: 394 M instructions per 20 s. The same loop waiting inside the shell: 11 M.
 - `ls` every 10 s for a folder's file list, `hyprctl` and `cat` polls: the largest cost of the config at rest.
 
-`msg stats` shows the programs: **Helpers** has one row per `Source` command, one per script global and one for all `Exec.run` calls. The columns are HELPER, KIND (`source`, `script`, `exec`), RUNS (processes started), RUNNING, LINES (printed) and CPU, the CPU of the program and the programs it started. `--watch` shows runs, lines and CPU per second, `--sample 60` per minute. A row whose RUNS climb at rest is a poll; [find what costs](../how-to/find-what-costs.md#a-costly-program) goes through it.
+`msg stats` shows the programs: **Helpers** has one row per `Source` command, one per script global and one for all `Exec.run` calls. The columns are HELPER, KIND (`source`, `script`, `exec`), RUNS (processes started), RUNNING, LINES (printed) and CPU, the CPU of the program and the programs it started. `--watch` shows runs, lines and CPU per second, `--sample 60` per minute. The log names a row once when it starts 30 programs in a minute or prints more than 60 lines a second for 5 s. A row whose RUNS climb at rest is a poll; [find what costs](../how-to/find-what-costs.md#a-costly-program) goes through it.
 
 ## Rules
 

@@ -12,23 +12,102 @@
 //! which includes the descendants it waited for. The reap is synchronous (the pidfd is readable,
 //! then `try_wait`); a child reaped by someone else in between is counted with it. A run killed
 //! by its limit or by a drop is reaped in the background and its CPU isn't counted.
+//!
+//! **Warnings:** a row that starts [`POLL_RUNS`] programs within a minute, or prints more than
+//! [`STREAM_LINES`] lines a second for [`STREAM_SECS`] seconds in a row, is named once in the log.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::Instant;
 
 use nix::sys::resource::{UsageWho, getrusage};
 use rustix::process::Pid;
 use tokio::process::Child;
+use tracing::warn;
 
 use super::pid_exited;
 
 /// The most processes one row's running CPU reads: what a program's tree can't grow past.
 const MAX_TREE: usize = 256;
+
+/// Runs within [`POLL_WINDOW_MS`] that make a row a poll.
+const POLL_RUNS: usize = 30;
+const POLL_WINDOW_MS: u64 = 60_000;
+/// Lines a second a window can't draw, and for how many seconds in a row they are a stream.
+const STREAM_LINES: u64 = 60;
+const STREAM_SECS: u64 = 5;
+
+/// When the rows last started programs and how fast they print; decides each warning once.
+#[derive(Debug, Default)]
+struct Rates {
+    starts: Mutex<VecDeque<u64>>,
+    polled: AtomicBool,
+    /// The second `second_lines` counts, and the seconds in a row above [`STREAM_LINES`].
+    second: AtomicU64,
+    second_lines: AtomicU64,
+    fast_seconds: AtomicU64,
+    streamed: AtomicBool,
+}
+
+impl Rates {
+    /// Counts a start at `now_ms`; true once, at the [`POLL_RUNS`]th start within a minute.
+    fn start(&self, now_ms: u64) -> bool {
+        let mut starts = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
+        starts.push_back(now_ms);
+        if starts.len() > POLL_RUNS {
+            starts.pop_front();
+        }
+        starts.len() == POLL_RUNS
+            && starts
+                .front()
+                .is_some_and(|first| now_ms.saturating_sub(*first) < POLL_WINDOW_MS)
+            && !self.polled.swap(true, Ordering::Relaxed)
+    }
+
+    /// Counts `count` lines at second `now_s`; true once, when a closed second makes
+    /// [`STREAM_SECS`] fast ones in a row. Atomics only: the second rolls over on one thread.
+    fn lines(&self, now_s: u64, count: u64) -> bool {
+        let current = self.second.load(Ordering::Relaxed);
+        if now_s != current
+            && self
+                .second
+                .compare_exchange(current, now_s, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            let closed = self.second_lines.swap(0, Ordering::Relaxed);
+            if closed > STREAM_LINES && now_s == current + 1 {
+                self.fast_seconds.fetch_add(1, Ordering::Relaxed);
+            } else {
+                self.fast_seconds.store(0, Ordering::Relaxed);
+            }
+        }
+        self.second_lines.fetch_add(count, Ordering::Relaxed);
+        self.fast_seconds.load(Ordering::Relaxed) >= STREAM_SECS
+            && !self.streamed.swap(true, Ordering::Relaxed)
+    }
+}
+
+/// Seconds and milliseconds since the first call.
+fn clock() -> (u64, u64) {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let ms = u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(0);
+    (ms / 1000, ms)
+}
+
+impl HelperKind {
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::Script => "script",
+            Self::Exec => "exec",
+        }
+    }
+}
 
 /// Which kind of program a row counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,6 +148,7 @@ struct Row {
     finished_ns: AtomicU64,
     /// The running processes, which stats read the CPU of.
     pids: Mutex<BTreeSet<u32>>,
+    rates: Rates,
 }
 
 impl Row {
@@ -110,6 +190,7 @@ impl Counted {
             lines: AtomicU64::new(0),
             finished_ns: AtomicU64::new(0),
             pids: Mutex::new(BTreeSet::new()),
+            rates: Rates::default(),
         });
         rows.push((kind, key, Arc::downgrade(&row)));
         Self(row)
@@ -120,6 +201,14 @@ impl Counted {
     pub fn start(&self, pid: Option<u32>) -> Run {
         self.0.runs.fetch_add(1, Ordering::Relaxed);
         self.0.running.fetch_add(1, Ordering::Relaxed);
+        if self.0.rates.start(clock().1) {
+            warn!(
+                "the {} `{}` started {POLL_RUNS} programs in a minute: a program that follows \
+                 events costs nothing between them (docs/guide/performance/commands-and-scripts.md)",
+                self.0.kind.noun(),
+                self.0.name
+            );
+        }
         if let Some(pid) = pid {
             self.0.pids().insert(pid);
         }
@@ -143,6 +232,14 @@ impl Run {
     /// Counts `count` lines printed.
     pub fn lines(&self, count: u64) {
         self.row.lines.fetch_add(count, Ordering::Relaxed);
+        if self.row.rates.lines(clock().0, count) {
+            warn!(
+                "the {} `{}` prints more than {STREAM_LINES} lines a second, faster than a window \
+                 draws: print on change (docs/guide/performance/commands-and-scripts.md)",
+                self.row.kind.noun(),
+                self.row.name
+            );
+        }
     }
 
     /// Ends the run: it isn't running any more, and `cpu_ns` is its CPU time if known.
@@ -298,6 +395,51 @@ fn children(pid: u32) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thirtieth_start_within_a_minute_warns_once() {
+        let rates = Rates::default();
+        let warned: Vec<bool> = (0..40).map(|run| rates.start(run * 1000)).collect();
+        assert!(warned[..29].iter().all(|warn| !warn));
+        assert!(warned[29]);
+        assert!(warned[30..].iter().all(|warn| !warn));
+    }
+
+    #[test]
+    fn starts_spread_over_two_minutes_do_not_warn() {
+        let rates = Rates::default();
+        assert!((0..100).all(|run| !rates.start(run * 2100)));
+    }
+
+    #[test]
+    fn five_fast_seconds_in_a_row_warn_once() {
+        let rates = Rates::default();
+        // a second counts when the next one's first batch closes it
+        let warned: Vec<bool> = (0..8).map(|second| rates.lines(second, 61)).collect();
+        assert_eq!(warned.iter().filter(|warn| **warn).count(), 1);
+        assert!(warned[5]);
+    }
+
+    #[test]
+    fn four_fast_seconds_or_exactly_sixty_lines_do_not_warn() {
+        let rates = Rates::default();
+        assert!((0..4).all(|second| !rates.lines(second, 61)));
+        assert!(!rates.lines(4, 1));
+        assert!(!rates.lines(20, 1));
+        let slow = Rates::default();
+        assert!((0..20).all(|second| !slow.lines(second, 60)));
+    }
+
+    #[test]
+    fn a_slow_or_missing_second_breaks_the_run_of_fast_ones() {
+        let rates = Rates::default();
+        assert!((0..4).all(|second| !rates.lines(second, 61)));
+        assert!(!rates.lines(4, 10));
+        assert!((5..9).all(|second| !rates.lines(second, 61)));
+        let gap = Rates::default();
+        assert!((0..3).all(|second| !gap.lines(second, 61)));
+        assert!((10..14).all(|second| !gap.lines(second, 61)));
+    }
 
     #[test]
     fn the_cpu_ticks_are_fields_14_to_17_whatever_the_name() {
