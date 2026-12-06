@@ -176,6 +176,11 @@ export global Shell {
     callback hide-on(namespace: string, output: string);
     /// Shows the instance on that output if it is hidden, hides it otherwise.
     callback toggle-on(namespace: string, output: string);
+    /// Reloads the settings and the config, as `atria msg reload` does; a config that doesn't
+    /// compile leaves the running one. It is queued, not run at once. A call that arrives while
+    /// the previous reload's windows are still settling is dropped with a warning, so a handler
+    /// that reloads when its window is created doesn't loop.
+    callback reload();
 }
 
 /// Answers an IPC call later. A handler (a public callback of a window, called by
