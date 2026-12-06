@@ -113,7 +113,10 @@ impl Project<HyprlandState> for HyprlandView {
 
 impl Project<HyprlandState> for CompositorView {
     fn project(state: &HyprlandState, (): &()) -> Self {
-        atria_compositor::view(&state.compositor)
+        CompositorView {
+            name: "hyprland".into(),
+            ..atria_compositor::view(&state.compositor)
+        }
     }
 
     fn focused_output(state: &HyprlandState) -> Option<String> {
@@ -124,5 +127,18 @@ impl Project<HyprlandState> for CompositorView {
 impl AsRef<CompositorState> for HyprlandState {
     fn as_ref(&self) -> &CompositorState {
         &self.compositor
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_compositor_is_named_hyprland() {
+        let name =
+            <CompositorView as Project<HyprlandState>>::project(&HyprlandState::default(), &())
+                .name;
+        assert_eq!(name, "hyprland");
     }
 }

@@ -17,6 +17,7 @@ false. A miniature of a workspace is
 |---|---|---|---|
 | `available` | `in` | `bool` | Whether a compositor answers; the rest is empty while none does. |
 | `availability` | `in` | [`ServiceAvailability`](ServiceAvailability.md) | `available`, or why the service doesn't reach its backend. |
+| `name` | `in` | `string` | The compositor serving the session, in lower case: `sway`, `hyprland` or `niri`. Empty where the compositor's own protocols serve it, which name no compositor. |
 | `windows` | `in` | \[[`CompositorWindow`](CompositorWindow.md)\] | Most recently focused first: the focused window, then the one before it. Windows the compositor hides away (sway's scratchpad) are left out; one it shows is in. Rows keep their place by `id`.<br><br>Kept current only while a counting window reads it. |
 | `workspaces` | `in` | \[[`CompositorWorkspace`](CompositorWorkspace.md)\] | The workspaces in the compositor's order. Rows keep their place by `id`.<br><br>Kept current only while a counting window reads it. |
 | `keyboard-layouts` | `in` | \[[`CompositorKeyboardLayout`](CompositorKeyboardLayout.md)\] | The keyboard layouts in the order of the keyboard's configuration; empty while the compositor reports none. A switcher is worth showing only while it has more than one. Rows keep their place by `id`. |

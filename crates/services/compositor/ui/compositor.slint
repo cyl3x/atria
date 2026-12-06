@@ -126,6 +126,9 @@ export global Compositor {
     in property <bool> available;
     /// `available`, or why the service doesn't reach its backend.
     in property <ServiceAvailability> availability;
+    /// The compositor serving the session, in lower case: `sway`, `hyprland` or `niri`. Empty where
+    /// the compositor's own protocols serve it, which name no compositor.
+    in property <string> name;
     /// Most recently focused first: the focused window, then the one before it. Windows the
     /// compositor hides away (sway's scratchpad) are left out; one it shows is in. Rows keep their
     /// place by `id`.

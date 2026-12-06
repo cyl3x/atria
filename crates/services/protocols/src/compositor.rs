@@ -341,6 +341,7 @@ mod tests {
         ));
         assert_eq!(shown.keyboard_layouts, []);
         assert_eq!(view(&shown).keyboard_layout, None);
+        assert_eq!(view(&shown).name, "", "the protocols name no compositor");
         let state = ProtocolsState {
             compositor: Arc::new(shown),
             ..ProtocolsState::default()

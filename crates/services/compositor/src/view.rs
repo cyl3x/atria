@@ -125,6 +125,9 @@ pub struct CompositorWorkspace {
     available_doc = "Whether a compositor answers; the rest is empty while none does."
 )]
 pub struct CompositorView {
+    /// The compositor serving the session, in lower case: `sway`, `hyprland` or `niri`. Empty
+    /// where the compositor's own protocols serve it, which name no compositor.
+    pub name: String,
     /// Most recently focused first: the focused window, then the one before it. Windows the
     /// compositor hides away (sway's scratchpad) are left out; one it shows is in. Rows keep
     /// their place by `id`.
@@ -348,6 +351,7 @@ impl Project<CompositorState> for CompositorView {
 #[must_use]
 pub fn view(state: &CompositorState) -> CompositorView {
     CompositorView {
+        name: String::new(),
         workspaces: state.workspaces.iter().map(workspace_row).collect(),
         windows: state
             .windows
