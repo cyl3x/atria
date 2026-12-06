@@ -223,6 +223,12 @@ fn connect_requests(instance: &ComponentInstance, commands: &Commands) {
         });
         log_unhandled("Shell", callback, handled);
     }
+    let reload = commands.clone();
+    let reloaded = instance.set_global_callback("Shell", "reload", move |_| {
+        reload.send(commands::Command::ReloadAsked);
+        Value::Void
+    });
+    log_unhandled("Shell", "reload", reloaded);
     let on_output: [(&str, Request); 3] = [
         ("show-on", commands::Command::Show),
         ("hide-on", commands::Command::Hide),

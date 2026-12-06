@@ -22,6 +22,7 @@ their namespace. Any window's code can call them.
 | `callback show-on(namespace: string, output: string)` | Shows the instance of the hidden `per-output` window with this namespace on the output with this name (`Screen.name`, `DP-1`) and no other: a panel on the output whose bar was clicked is `Shell.show-on("panel", Screen.name)`. Shows nothing when no instance is on that output. |
 | `callback hide-on(namespace: string, output: string)` | Hides the instance of the `per-output` window with this namespace on that output. |
 | `callback toggle-on(namespace: string, output: string)` | Shows the instance on that output if it is hidden, hides it otherwise. |
+| `callback reload()` | Reloads the settings and the config, as `atria msg reload` does; a config that doesn't compile leaves the running one. It is queued, not run at once. A call that arrives while the previous reload's windows are still settling is dropped with a warning, so a handler that reloads when its window is created doesn't loop. |
 
 ## Use
 

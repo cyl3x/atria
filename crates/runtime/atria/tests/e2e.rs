@@ -4335,6 +4335,41 @@ fn a_broken_reload_keeps_the_running_windows_and_reports_where() {
     assert_eq!(loads(&shell), loaded + 1);
 }
 
+const SHELL_RELOAD: &str = "crates/runtime/atria/tests/e2e/shell-reload";
+
+/// A reload the config asks for from a callback happens, once.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_callback_that_calls_shell_reload_reloads_the_config() {
+    let shell = Shell::start(SHELL, repo(SHELL_RELOAD));
+    expect(&shell.window("test-shell-reload")).to_be_shown();
+    let loaded = loads(&shell);
+
+    shell.call("reload-now", &[]);
+    eventually("the reload to load", || loads(&shell) == loaded + 1);
+    expect(&shell.window("test-shell-reload")).to_be_shown();
+}
+
+/// A window that reloads when it is created reloads once: the call from the new window, made
+/// while the reload settles, is dropped with a warning.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_that_reloads_when_created_reloads_once_and_logs_the_loop() {
+    let config = copied_config(SHELL_RELOAD);
+    edit_shell_slint(
+        config.path(),
+        "reload-on-init: false;",
+        "reload-on-init: true;",
+    );
+    let shell = Shell::start(SHELL, config.path());
+    expect(&shell.window("test-shell-reload")).to_be_shown();
+    eventually("the window's reload to load", || loads(&shell) == 2);
+    wait(Duration::from_millis(2500));
+    assert_eq!(loads(&shell), 2, "the reloads looped");
+    let log = fs::read_to_string(shell.dir().join("shell.log")).unwrap_or_default();
+    assert_eq!(log.matches("Shell.reload() dropped").count(), 1, "{log}");
+}
+
 /// `State` outlives a reload, a call a window deferred ends with an error when the reload takes the
 /// window, and what a reload does to the windows that start hidden: all of them start as they do
 /// at startup, so a shown one is hidden again unless its `shown-while` still holds.

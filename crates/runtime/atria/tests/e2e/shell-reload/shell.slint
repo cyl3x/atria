@@ -1,0 +1,24 @@
+// `Shell.reload()`, under the tests in tests/e2e.rs, which work on a copy: `reload-on-init` is
+// edited to true to make a window that reloads whenever it is created; `reload-now` reloads when
+// called.
+
+import { LayerWindow, Shell } from "@atria/lib.slint";
+
+export component Bar inherits LayerWindow {
+    namespace: "test-shell-reload";
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: #202020;
+
+    property <bool> reload-on-init: false;
+
+    callback reload-now();
+    reload-now => { Shell.reload(); }
+
+    init => {
+        if (root.reload-on-init) {
+            Shell.reload();
+        }
+    }
+}
