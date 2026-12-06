@@ -114,6 +114,33 @@ export struct DesktopActions {
     r1: DesktopAction,
 }
 
+/// Which outputs take the pen while drawing.
+export enum DrawOn {
+    /// Every output.
+    all,
+    /// The first output the pointer enters after drawing starts.
+    current,
+}
+
+/// The drawing overlay (windows/drawing.slint); the pen's own options are `[atria.sketch]`.
+export struct DrawSettings {
+    /// The picker's colour ring, 2 to 12.
+    colors: [color],
+    /// The board's colour, opaque.
+    board: color,
+    on: DrawOn,
+    /// Space freezes every output, not only the one the pointer is on.
+    freeze-all: bool,
+    /// Drawing starts with the screen frozen.
+    freeze-on-activate: bool,
+    /// An Escape that would end drawing erases the drawing first.
+    clear-on-escape: bool,
+    /// The drawing over the desktop stays shown after drawing ends.
+    annotations-visible: bool,
+    /// How long a changed size, opacity or fill shows beside the pointer.
+    feedback: duration,
+}
+
 export global Settings {
     in property <ThemeValues> theme: {
         background: #1E2227, raised: #252C34, highlight: #323842, selection: #364A62,
@@ -179,6 +206,13 @@ export global Settings {
         square: { kind: WheelKind.menu, target: "windows" },
         l1: { kind: WheelKind.keyboard },
         r1: { kind: WheelKind.close, hold: true },
+    };
+    in property <DrawSettings> draw: {
+        colors: [#E84046, #EF8F4F, #EED14D, #4DD54F, #0483FA, #7C58EA, #EBEBEB, #141414],
+        board: #EBEBEB,
+        on: DrawOn.all,
+        annotations-visible: true,
+        feedback: 500ms,
     };
     // the key bindings tooltips mention
     in property <Keys> keys;

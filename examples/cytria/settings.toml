@@ -122,14 +122,14 @@ tools = [
 [[toolbar]]
 tools = [{ kind = "idle-inhibitor" }, { kind = "keyboard" }]
 
+[[toolbar]]
+tools = [{ icon = "\uf1fc", label = "Draw", description = "Draw on the screen", exec = "atria msg call drawing toggle" }]
+
 # More spokes, for programs you may have:
 # a screen recorder (wf-recorder): the click starts it, and stops it when it runs; each recording
 # is a new file, since wf-recorder asks before it overwrites and has no terminal to ask on
 # [[toolbar]]
 # tools = [{ icon = "\uf03d", label = "Record", description = "Record the screen, again to stop", exec = "pkill -INT wf-recorder || wf-recorder -f ~/Videos/recording-$(date +%s).mp4" }]
-# a drawing overlay (gromit-mpx), toggled
-# [[toolbar]]
-# tools = [{ icon = "\uf1fc", label = "Draw", description = "Draw on the screen", exec = "gromit-mpx --toggle" }]
 
 # The key bindings the tooltips mention; empty: no key is named.
 [keys]
@@ -267,6 +267,44 @@ font-size = 9.0
 caption-size = 7.5
 title-size = 13.0
 animation-duration = "120ms"
+
+# The drawing overlay (`atria msg call drawing toggle`). Right button: the picker of colours and tools;
+# Escape ends it, Space freezes the screen, W switches the board, F fills, Ctrl+Z undoes.
+[draw]
+# the picker's colour ring: 2 to 12 colours
+colors = ["#E84046", "#EF8F4F", "#EED14D", "#4DD54F", "#0483FA", "#7C58EA", "#EBEBEB", "#141414"]
+# the board's colour, opaque
+board = "#EBEBEB"
+# `all` takes the pen on every output; `current` only on the first one the pointer enters
+on = "all"
+# Space freezes every output, not only the one the pointer is on
+freeze-all = false
+# drawing starts with the screen frozen
+freeze-on-activate = false
+# an Escape that would end drawing erases the drawing first
+clear-on-escape = false
+# the drawing over the desktop stays shown after drawing ends
+annotations-visible = true
+# how long a changed size, opacity or fill shows beside the pointer
+feedback = "500ms"
+
+# The pen's options, read once at startup (docs/guide/reference/settings.md lists every key).
+[atria.sketch]
+stroke-size = 5
+default-tool = "pen"
+remember-last-tool = true
+default-fill-shapes = false
+size-min = 1
+size-max = 100
+size-step = 1
+opacity-step = 0.01
+roundness-step = 0.01
+# whether the system cursor shows; by default the pen, arrow and eraser hide it
+# cursor-visible = false
+# values a scroll stops at, besides the tool's default
+# size-stops = [2, 4, 8]
+# [atria.sketch.tools.rectangle]
+# roundness = 0.2
 
 # The lock screen's authentication methods: the password is the default. A passive method, a
 # fingerprint reader for one, runs beside it while locked and needs a PAM service of its own.

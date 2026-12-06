@@ -75,6 +75,16 @@ export global State {
     // the bars stay shown while this is on; the tool disc toggles it
     in-out property <bool> idle-inhibited: true;
 
+    // drawing (windows/drawing.slint): the session is on; the screen is frozen, on `freeze-output` or
+    // every output; with draw-on `current`, the output that takes the pen, empty until the pointer
+    // enters one; the setting for showing the drawing over the desktop while no session is on is
+    // turned over
+    in-out property <bool> drawing;
+    in-out property <bool> frozen;
+    in-out property <string> freeze-output;
+    in-out property <string> draw-output;
+    in-out property <bool> annotations-flipped;
+
     // the tool disc (bar/toolbar.slint) is open, on this output
     in-out property <bool> toolbar;
     in-out property <string> toolbar-output;
