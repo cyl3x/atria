@@ -1,0 +1,62 @@
+// The lint `focus-scope-over-areas`: a `FocusScope` that fills its parent lies over the areas
+// before it and takes their first press. One around its content, one with `focus-on-click:
+// false`, one with a size of its own, one with an area inside and the silenced one are fine.
+
+import { LayerWindow, ClickArea } from "@atria/lib.slint";
+
+component Plain {
+    TouchArea { }
+    FocusScope { }
+}
+
+component OverClickArea {
+    Rectangle {
+        ClickArea { }
+    }
+    FocusScope { }
+}
+
+component Around {
+    FocusScope {
+        TouchArea { }
+    }
+}
+
+component Passive {
+    TouchArea { }
+    FocusScope { focus-on-click: false; }
+}
+
+component Sized {
+    TouchArea { }
+    FocusScope { width: 10px; }
+}
+
+component Inside {
+    TouchArea { }
+    FocusScope {
+        ClickArea { }
+    }
+}
+
+component Silenced {
+    TouchArea { }
+    // atria: allow(focus-scope-over-areas)
+    FocusScope { }
+}
+
+component Alone {
+    FocusScope { }
+    TouchArea { }
+}
+
+export component Over inherits LayerWindow {
+    Plain { }
+    OverClickArea { }
+    Around { }
+    Passive { }
+    Sized { }
+    Inside { }
+    Silenced { }
+    Alone { }
+}
