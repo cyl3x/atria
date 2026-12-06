@@ -70,6 +70,8 @@ struct Probe {
     model: Option<Rc<VecModel<slint_interpreter::Value>>>,
     /// For a query's attempt: what the binding last got.
     attempt: Option<AttemptValue>,
+    /// Whether the probe only keeps a model: it counts no call.
+    quiet: bool,
 }
 
 /// How a query is: `waiting` while the service isn't available (its demand outlives the outage,
@@ -177,6 +179,38 @@ impl Use {
     pub(crate) fn touch_scaled(&self, callback: &'static str, arguments: &[Value], scale: f32) {
         let version = self.probe(callback, arguments, scale, || None, |_| {});
         version.as_ref().get();
+    }
+
+    /// As [`touch_scaled`](Self::touch_scaled), and for a function whose answer `is_list`, the
+    /// model the rows are kept in. A function that reads nothing (`counts` false) makes a probe
+    /// that counts no call.
+    pub(crate) fn function_model(
+        &self,
+        callback: &'static str,
+        arguments: &[Value],
+        scale: f32,
+        counts: bool,
+        is_list: bool,
+    ) -> Option<Rc<VecModel<slint_interpreter::Value>>> {
+        let mut model = None;
+        let version = self.probe(
+            callback,
+            arguments,
+            scale,
+            || None,
+            |probe| {
+                probe.quiet = !counts;
+                if is_list {
+                    model = Some(Rc::clone(
+                        probe
+                            .model
+                            .get_or_insert_with(|| Rc::new(VecModel::default())),
+                    ));
+                }
+            },
+        );
+        version.as_ref().get();
+        model
     }
 
     /// Makes the running binding depend on the probe of the query `callback` with `arguments`,
@@ -302,6 +336,7 @@ impl Use {
                 value: None,
                 model: None,
                 attempt: None,
+                quiet: false,
             });
             same.len() - 1
         });
@@ -419,7 +454,11 @@ impl Use {
             return counted;
         }
         let probes = self.probes.borrow();
-        let mut calls: Vec<&Probe> = probes.values().flatten().collect();
+        let mut calls: Vec<&Probe> = probes
+            .values()
+            .flatten()
+            .filter(|probe| !probe.quiet)
+            .collect();
         calls.sort_unstable_by_key(|probe| probe.made);
         counted.calls = calls
             .into_iter()

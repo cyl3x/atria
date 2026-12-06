@@ -2234,25 +2234,41 @@ fn function_handler(
         let scale = window_scale(&window);
         let function =
             global_of(&definition, global_at).and_then(|global| global.functions.get(at));
-        if let (Some(function), Some(usage)) = (function, usage.upgrade())
-            && !function.reads.is_empty()
-        {
-            // the call counts as a read of what the answer reads
-            usage.touch_scaled(function.name, &values, scale);
-        }
         if function.is_some_and(|function| function.over_state) {
             // the binding depends on the states shown, and runs again at the next
             shared.shown.as_ref().get();
         }
         let answer = function.map(|function| function.call(&shared.contexts, &values, scale));
+        // the call counts as a read of what the answer reads; a list keeps its model, so a `for`
+        // over it keeps the rows that stay at the next state
+        let model = function
+            .filter(|function| !function.reads.is_empty() || function.over_state)
+            .zip(usage.upgrade())
+            .and_then(|(function, usage)| {
+                let is_list = matches!(answer, Some(Ok(Value::List(_))));
+                usage.function_model(
+                    function.name,
+                    &values,
+                    scale,
+                    !function.reads.is_empty(),
+                    is_list,
+                )
+            });
         convert::wipe(&mut values);
-        match answer {
-            Some(Ok(value)) => convert::to_slint(&value, None),
-            Some(Err(error)) => {
+        match (answer, model) {
+            (Some(Ok(Value::List(items))), Some(model)) => {
+                let rows: Vec<_> = items
+                    .iter()
+                    .map(|item| convert::to_slint(item, None))
+                    .collect();
+                convert::replacing_rows_into(&model, &rows)
+            }
+            (Some(Ok(value)), _) => convert::to_slint(&value, None),
+            (Some(Err(error)), _) => {
                 warn!(error = &error as &dyn std::error::Error, "a function call");
                 slint_interpreter::Value::Void
             }
-            None => slint_interpreter::Value::Void,
+            (None, _) => slint_interpreter::Value::Void,
         }
     })
 }

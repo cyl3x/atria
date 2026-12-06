@@ -298,6 +298,25 @@ impl FunctionOver<SampleState> for LoudCount {
     }
 }
 
+/// The names of the items that start with `prefix`; reads no view property.
+#[derive(Debug, Clone, PartialEq, Query)]
+#[query(answer = Vec<String>)]
+pub(crate) struct NamesFrom {
+    /// What the names start with.
+    pub(crate) prefix: String,
+}
+
+impl FunctionOver<SampleState> for NamesFrom {
+    fn answer_over(&self, state: &SampleState, (): &()) -> Vec<String> {
+        state
+            .items
+            .iter()
+            .filter(|item| item.name.starts_with(&self.prefix))
+            .map(|item| item.name.clone())
+            .collect()
+    }
+}
+
 /// How an item's name is shown in a window.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = String)]
@@ -508,7 +527,10 @@ impl Service for Sample {
             .event::<LevelChanged>()
             .event::<Opened>();
         surface.global::<LevelsView>().action(Self::set_loud);
-        surface.global::<TallyView>().function::<LoudCount, _>();
+        surface
+            .global::<TallyView>()
+            .function::<LoudCount, _>()
+            .function::<NamesFrom, _>();
         surface.internal(Self::release).internal(Self::reconnect);
     }
 

@@ -14,4 +14,9 @@ export global Tally {
     /// Answered at once from the service's latest state: a binding that calls this runs again at
     /// every new state.
     pure callback loud-count(prefix: string) -> int;
+    /// The names of the items that start with `prefix`; reads no view property.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    pure callback names-from(prefix: string) -> [string];
 }
