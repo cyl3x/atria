@@ -74,6 +74,7 @@ impl Rig {
             library: Vec::new(),
             deferrals: crate::deferrals::Deferrals::default(),
             shared: None,
+            config_dir: PathBuf::new(),
         });
         windows
             .into_iter()

@@ -154,6 +154,7 @@ fn problems(
         services,
         deferrals: Deferrals::default(),
         shared: None,
+        config_dir: dir.to_path_buf(),
     });
     let mut settings = settings.ok();
     let mut windows = Vec::new();

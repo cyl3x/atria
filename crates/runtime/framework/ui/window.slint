@@ -152,6 +152,10 @@ export global Placement {
 /// Shows and hides the windows that start hidden (`LayerWindow.starts-hidden`), by
 /// their namespace. Any window's code can call them.
 export global Shell {
+    /// The absolute path of the config directory this shell loaded (`atria --config`, or the
+    /// default), set before any binding reads it: `Shell.config-dir + "/cover.png"` is a file of
+    /// the config for `Images.cover` or a program.
+    in property <string> config-dir;
     /// Shows the hidden window with this namespace. `Surface.argument` is empty in it.
     callback show(namespace: string);
     /// Shows the hidden window with this namespace and hands it `argument`, which it reads as

@@ -72,6 +72,7 @@ fn built(
         library,
         deferrals: crate::deferrals::Deferrals::default(),
         shared,
+        config_dir: "/config".into(),
     });
     (Kind::new(definition, context).build().unwrap(), queue)
 }
@@ -167,6 +168,18 @@ mod settings {
                 .get_global_property("Placement", "key-navigation")
                 .unwrap(),
             Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn shell_names_the_config_directory() {
+        let window = window(CONFIG);
+        assert_eq!(
+            window
+                .instance()
+                .get_global_property("Shell", "config-dir")
+                .unwrap(),
+            Value::String("/config".into())
         );
     }
 
