@@ -10,7 +10,7 @@
 // the history Ctrl+P pins, Ctrl+D removes, Ctrl+Shift+D clears what isn't pinned. The menu window
 // holds the text, so it ends with the view.
 
-import { AttemptStatus, Lists, Surface } from "@atria/lib.slint";
+import { AttemptStatus, Lists, ListCursor, Surface } from "@atria/lib.slint";
 import { Applications } from "@atria/applications.slint";
 import { Calculator, CalculatorAttempt, CalculatorResult } from "@atria/calculator.slint";
 import { Clipboard, ClipboardEntry, ClipboardKind } from "@atria/clipboard.slint";
@@ -134,9 +134,8 @@ export component Launcher inherits Rectangle {
     property <int> first-row: root.calculated ? 1 : 0;
     property <int> listed-count: root.clipping ? (root.scripted ? root.clips.length : root.held.length) : root.found.length;
     property <int> count: root.first-row + root.listed-count;
-    // the row the keys moved to, within the rows there are; -1 while there are none
-    property <int> selected;
-    property <int> cursor: min(root.selected, root.count - 1);
+    // the row the keys are on; -1 while there are none
+    property <int> cursor: root.count == 0 ? -1 : keys.index;
     property <length> pitch: Style.menu-row-height + Style.menu-row-gap;
     // the calculator alone draws its value large
     property <length> calc-height: root.calculating ? 60px : Style.menu-row-height;
@@ -179,7 +178,7 @@ export component Launcher inherits Rectangle {
     changed clip-pins => { root.find(); }
 
     function restart() {
-        root.selected = 0;
+        keys.reset();
         list.content-y = 0;
         root.find();
     }
@@ -237,16 +236,11 @@ export component Launcher inherits Rectangle {
         return true;
     }
 
-    function move(by: int) {
-        if root.count == 0 { return; }
-        root.selected = Calc.wrap(root.cursor + by, root.count);
-        root.reveal();
-    }
-
-    function page-by(by: int) {
-        if root.count == 0 { return; }
-        root.selected = clamp(root.cursor + by, 0, root.count - 1);
-        root.reveal();
+    keys := ListCursor {
+        count: root.count;
+        page: root.page;
+        wraps: true;
+        moved => { root.reveal(); }
     }
 
     function reveal() {
@@ -431,22 +425,7 @@ export component Launcher inherits Rectangle {
         placeholder: root.view == "calculator" ? "Calculate" : "Search";
         placeholder-size: 11pt;
         key(event) => {
-            if event.text == Key.DownArrow || event.text == Key.Tab {
-                root.move(1);
-                return accept;
-            }
-            if event.text == Key.UpArrow || event.text == Key.Backtab {
-                root.move(-1);
-                return accept;
-            }
-            if event.text == Key.PageDown {
-                root.page-by(root.page);
-                return accept;
-            }
-            if event.text == Key.PageUp {
-                root.page-by(-root.page);
-                return accept;
-            }
+            if event.text != Key.Return && keys.press(event) == accept { return accept; }
             if root.clip-key(event) { return accept; }
             reject
         }
