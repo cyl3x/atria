@@ -4024,7 +4024,7 @@ fn a_screenshot_region_is_the_drag_times_the_scale() {
 }
 
 /// Cytria's region selection: a side, then a corner grabbed 15 px off, move the selection's edges
-/// and a click inside clears it.
+/// and a click inside keeps it.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn cytrias_region_selection_is_adjusted_by_its_handles() {
@@ -4100,7 +4100,7 @@ fn cytrias_region_selection_is_adjusted_by_its_handles() {
     pointer.move_to(800, 550);
     pointer.press(Button::Left);
     pointer.release(Button::Left);
-    expect(window.label("drag a region")).to_be_visible();
+    expect(window.label("drag a handle to adjust")).to_be_visible();
 }
 
 /// The full examples, each a whole shell; a new one adds a line.

@@ -3,7 +3,7 @@
 // or screen first. The picture is saved and copied, or opened in Settings.commands.screenshot-editor
 // when there is one. Escape cancels.
 
-import { Appear, AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Shell } from "@atria/lib.slint";
+import { Appear, AreaPicker, AttemptStatus, ExclusiveZone, KeyboardFocus, Layer, PointerInput, Screen, Shell } from "@atria/lib.slint";
 import { Capture, CaptureKind, CaptureRegion } from "@atria/capture.slint";
 import { Clock } from "@atria/clock.slint";
 import { Compositor, CompositorWorkspace } from "@atria/compositor.slint";
@@ -36,15 +36,12 @@ export component Screenshot inherits ThemedWindow {
     // the toolbar's way; without it a region captures as it's let go
     property <bool> tools;
     property <Pick> pick: Pick.region;
-    property <bool> dragging;
-    property <length> start-x;
-    property <length> start-y;
     // what gets captured, in logical pixels
-    property <bool> has-selection;
-    property <length> sel-x;
-    property <length> sel-y;
-    property <length> sel-width;
-    property <length> sel-height;
+    property <bool> has-selection: picker.has-area;
+    property <length> sel-x: picker.area-x;
+    property <length> sel-y: picker.area-y;
+    property <length> sel-width: picker.area-width;
+    property <length> sel-height: picker.area-height;
     // eight handles, sides under corners so that a corner wins where they meet: -1, 0 and 1 are
     // the near edge, the middle and the far edge of the selection on each axis
     property <[{ x: int, y: int, commands: string }]> handles: [
@@ -57,17 +54,6 @@ export component Screenshot inherits ThemedWindow {
         { x: -1, y: 1, commands: "M 2 2 L 2 14 L 14 14" },
         { x: 1, y: 1, commands: "M 14 2 L 14 14 L 2 14" },
     ];
-    // the handle being dragged, -1 for none; the selection's edges when it was grabbed, the point
-    // it opposes and the pointer, which the handle jumps to
-    property <int> grabbed: -1;
-    property <length> grab-left;
-    property <length> grab-top;
-    property <length> grab-right;
-    property <length> grab-bottom;
-    property <length> fixed-x;
-    property <length> fixed-y;
-    property <length> moving-x;
-    property <length> moving-y;
     // a clicked window stays picked; until then the one under the pointer is
     property <bool> window-held;
     // asked to save: the save's outcome hands over to the editor or the clipboard, or says why not
@@ -84,10 +70,8 @@ export component Screenshot inherits ThemedWindow {
     screenshot(action) => {
         root.tools = action == "tools";
         root.pick = Pick.region;
-        root.has-selection = false;
+        picker.clear();
         root.window-held = false;
-        root.dragging = false;
-        root.grabbed = -1;
         root.saving = false;
         root.failure = "";
         root.own = true;
@@ -109,21 +93,12 @@ export component Screenshot inherits ThemedWindow {
         Shell.hide(root.namespace);
     }
 
-    function select(x: length, y: length, width: length, height: length) {
-        root.sel-x = x;
-        root.sel-y = y;
-        root.sel-width = width;
-        root.sel-height = height;
-        root.has-selection = true;
-    }
-
     function pick-mode(pick: Pick) {
         root.pick = pick;
-        root.grabbed = -1;
-        root.has-selection = false;
+        picker.clear();
         root.window-held = false;
         root.failure = "";
-        if pick == Pick.screen { root.select(0px, 0px, root.width, root.height); }
+        if pick == Pick.screen { picker.set-area(0px, 0px, root.width, root.height); }
     }
 
     // the selection, in the still's pixels, to a file the editor opens, else to a file and the
@@ -172,6 +147,22 @@ export component Screenshot inherits ThemedWindow {
         }
     }
 
+    pure function near(point: length, low: length, high: length) -> int {
+        if abs(point - low) <= 20px && abs(point - low) <= abs(point - high) { return -1; }
+        return abs(point - high) <= 20px ? 1 : 0;
+    }
+
+    // the handle under the pointer decides the cursor; a dragged handle stays under it
+    function cursor-at(x: length, y: length) -> MouseCursor {
+        if !root.tools || !picker.has-area { return MouseCursor.crosshair; }
+        let side-x = root.near(x, picker.area-x, picker.area-x + picker.area-width);
+        let side-y = root.near(y, picker.area-y, picker.area-y + picker.area-height);
+        if side-x != 0 && side-y != 0 { return side-x * side-y > 0 ? MouseCursor.nwse-resize : MouseCursor.nesw-resize; }
+        if side-y != 0 && picker.area-width >= 64px && abs(x - picker.area-x - picker.area-width / 2) <= 20px { return MouseCursor.ns-resize; }
+        if side-x != 0 && picker.area-height >= 64px && abs(y - picker.area-y - picker.area-height / 2) <= 20px { return MouseCursor.ew-resize; }
+        MouseCursor.crosshair
+    }
+
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape {
@@ -183,6 +174,14 @@ export component Screenshot inherits ThemedWindow {
                 return accept;
             }
             reject
+        }
+
+        // under the view, whose items pass the pointer through; the handles are drawn by the view
+        picker := AreaPicker {
+            enabled: root.pick == Pick.region;
+            handle-reach: root.tools ? 20px : 0px;
+            mouse-cursor: root.pick == Pick.region ? root.cursor-at(self.mouse-x, self.mouse-y) : MouseCursor.default;
+            released => { if !root.tools { root.capture(); } }
         }
 
         if root.own && Capture.has-still: view := Rectangle {
@@ -255,70 +254,6 @@ export component Screenshot inherits ThemedWindow {
                 }
             }
 
-            // region: drag
-            if root.pick == Pick.region: TouchArea {
-                mouse-cursor: crosshair;
-                pointer-event(event) => {
-                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                        root.dragging = true;
-                        root.start-x = self.mouse-x;
-                        root.start-y = self.mouse-y;
-                        root.has-selection = false;
-                    } else if event.kind == PointerEventKind.up && root.dragging {
-                        root.dragging = false;
-                        if !root.tools { root.capture(); }
-                    }
-                }
-                moved => {
-                    if root.dragging {
-                        let x = clamp(self.mouse-x, 0px, root.width);
-                        let y = clamp(self.mouse-y, 0px, root.height);
-                        root.select(min(root.start-x, x), min(root.start-y, y), abs(x - root.start-x), abs(y - root.start-y));
-                    }
-                }
-            }
-
-            // the handles: a press within 20 px of one adjusts the selection; the toolbar's way only
-            if root.tools && root.pick == Pick.region && root.has-selection: Rectangle {
-                for handle[index] in root.handles: TouchArea {
-                    visible: (handle.x != 0 && handle.y != 0) || (handle.x == 0 ? root.sel-width >= 64px : root.sel-height >= 64px);
-                    x: root.sel-x + (handle.x + 1) * root.sel-width / 2 - 20px;
-                    y: root.sel-y + (handle.y + 1) * root.sel-height / 2 - 20px;
-                    width: 40px;
-                    height: 40px;
-                    mouse-cursor: handle.x != 0 && handle.y != 0
-                        ? ((root.grabbed == index ? (root.moving-x - root.fixed-x) / 1px * ((root.moving-y - root.fixed-y) / 1px) : handle.x * handle.y * 1.0) > 0
-                            ? MouseCursor.nwse-resize : MouseCursor.nesw-resize)
-                        : handle.x == 0 ? MouseCursor.ns-resize : MouseCursor.ew-resize;
-                    pointer-event(event) => {
-                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                            root.grabbed = index;
-                            root.grab-left = root.sel-x;
-                            root.grab-top = root.sel-y;
-                            root.grab-right = root.sel-x + root.sel-width;
-                            root.grab-bottom = root.sel-y + root.sel-height;
-                            root.fixed-x = handle.x == -1 ? root.grab-right : root.grab-left;
-                            root.fixed-y = handle.y == -1 ? root.grab-bottom : root.grab-top;
-                            root.moving-x = root.fixed-x;
-                            root.moving-y = root.fixed-y;
-                        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                            root.grabbed = -1;
-                        }
-                    }
-                    moved => {
-                        if root.grabbed == index {
-                            root.moving-x = clamp(self.x + self.mouse-x, 0px, root.width);
-                            root.moving-y = clamp(self.y + self.mouse-y, 0px, root.height);
-                            let left = handle.x == -1 ? root.moving-x : root.grab-left;
-                            let right = handle.x == 1 ? root.moving-x : root.grab-right;
-                            let top = handle.y == -1 ? root.moving-y : root.grab-top;
-                            let bottom = handle.y == 1 ? root.moving-y : root.grab-bottom;
-                            root.select(min(left, right), min(top, bottom), abs(right - left), abs(bottom - top));
-                        }
-                    }
-                }
-            }
-
             // window: the compositor's boxes by stacking order; a click holds one
             if root.pick == Pick.window: Rectangle {
                 for window in Compositor.windows: Rectangle {
@@ -331,16 +266,16 @@ export component Screenshot inherits ThemedWindow {
                     z: window.z;
                     accessible-role: button;
                     accessible-label: window.title;
-                    accessible-action-default => { root.select(self.x, self.y, self.width, self.height); }
+                    accessible-action-default => { picker.set-area(self.x, self.y, self.width, self.height); }
                     TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
                             root.window-held = true;
-                            root.select(parent.x, parent.y, parent.width, parent.height);
+                            picker.set-area(parent.x, parent.y, parent.width, parent.height);
                         }
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.move && !root.window-held {
-                                root.select(parent.x, parent.y, parent.width, parent.height);
+                                picker.set-area(parent.x, parent.y, parent.width, parent.height);
                             }
                         }
                     }
