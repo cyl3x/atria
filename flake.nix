@@ -577,20 +577,28 @@
     # build tools for CI and iteration, kept out of `nix flake show`; `nix build .#ci-deps`, `.#fast-checks` and `.#options-doc` still resolve
     legacyPackages = forEachSystem (pkgs: let
       matrixOf = skipped: let
-        # the forward checks run nightly (.github/workflows/nightly.yml)
-        all = lib.filter (name: !lib.hasPrefix "forward-" name) (lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system});
-        # each heavy build on a runner of its own: the workspace's test build (`headless`, `docs`), the release dependencies (`features`)
-        alone = [ "atria" "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" "docs" "features" "headless" ];
-        # these wait for the package's build
+        # the forward checks run nightly (.github/workflows/nightly.yml); `atria`, the package, is a job of its own
+        all = lib.filter (name: !lib.hasPrefix "forward-" name && name != "atria") (lib.attrNames self.checks.${pkgs.stdenv.hostPlatform.system});
+        # each heavy build on a runner of its own: the workspace's test build (`headless`), the release dependencies (`features`)
+        alone = [ "clippy" "tests" "e2e" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" "docs" "features" "headless" ];
+        # the package's small checks, on one runner
         package = [ "config-check" "greeter-session" "lock-auth" "pinentry" ];
-      in map (name: { inherit name; checks = [ name ]; }) (lib.subtractLists skipped alone)
-        ++ [ { name = "package"; checks = lib.subtractLists skipped package; } ]
-        ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ package ++ skipped) all; } ];
+        # the checks whose build includes the package: they wait for the `atria` job and fetch it from the binary cache instead of
+        # each building it; a check missing here still passes, building the package itself
+        onPackage = [ "package" "bench" "end-to-end" "modules" "greeter-vm" "lock-vm" "polkit-vm" "docs" ];
+        entries = map (name: { inherit name; checks = [ name ]; }) (lib.subtractLists skipped alone)
+          ++ [ { name = "package"; checks = lib.subtractLists skipped package; } ]
+          ++ [ { name = "rest"; checks = lib.subtractLists (alone ++ package ++ skipped) all; } ];
+        waits = entry: lib.elem entry.name onPackage;
+      in {
+        free = lib.filter (entry: !waits entry) entries;
+        onPackage = lib.filter waits entries;
+      };
     in {
       ci-deps = (build pkgs).ciDeps;
       # `tools/update-reference.sh --options` builds it
       options-doc = (import ./nix/options-doc.nix { inherit pkgs self; nixpkgs = nixpkgs-baseline; home-manager = home-manager-baseline; }).package;
-      # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, the package's checks share one and every other check another, so a new check lands in CI by itself
+      # CI keys its store cache on depsDrv, and runs `matrix` on `main` and `pullRequestMatrix` on pull requests: the slow checks each get a runner, the package's small checks share one and every other check another, so a new check lands in CI by itself; `free` starts at once, `onPackage` after the package's job
       ci = {
         depsDrv = (build pkgs).ciKey.drvPath;
         matrix = matrixOf [];
