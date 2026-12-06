@@ -41,6 +41,47 @@ pub(crate) enum Kind {
     Ellipse { center: Point, radii: Vec2 },
 }
 
+impl Kind {
+    /// The same kind moved by `by`.
+    pub(crate) fn translated(&self, by: Vec2) -> Self {
+        match self {
+            Self::Freehand(points) => Self::Freehand(points.iter().map(|p| *p + by).collect()),
+            Self::Segment { from, to, arrow } => Self::Segment {
+                from: *from + by,
+                to: *to + by,
+                arrow: *arrow,
+            },
+            Self::Triangle(vertices) => Self::Triangle(vertices.map(|p| p + by)),
+            Self::Rectangle { min, max } => Self::Rectangle {
+                min: *min + by,
+                max: *max + by,
+            },
+            Self::Ellipse { center, radii } => Self::Ellipse {
+                center: *center + by,
+                radii: *radii,
+            },
+        }
+    }
+
+    /// A rectangle that holds the kind's defining points, before any stroke width.
+    pub(crate) fn extent(&self) -> Rect {
+        match self {
+            Self::Freehand(points) => points
+                .iter()
+                .fold(None::<Rect>, |rect, p| {
+                    Some(rect.map_or_else(|| Rect::from_points(*p, *p), |r| r.union_pt(*p)))
+                })
+                .unwrap_or_default(),
+            Self::Segment { from, to, .. } => Rect::from_points(*from, *to),
+            Self::Triangle([a, b, c]) => Rect::from_points(*a, *b).union_pt(*c),
+            Self::Rectangle { min, max } => Rect::from_points(*min, *max),
+            Self::Ellipse { center, radii } => {
+                Rect::from_center_size(*center, (radii.x.abs() * 2.0, radii.y.abs() * 2.0))
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FillRule {
     NonZero,
@@ -158,7 +199,7 @@ pub(crate) fn outline(kind: &Kind, style: &Style) -> Outline {
     }
 }
 
-fn unit(vector: Vec2) -> Option<Vec2> {
+pub(crate) fn unit(vector: Vec2) -> Option<Vec2> {
     let length = vector.hypot();
     (length.is_finite() && length > 1e-9).then(|| vector / length)
 }
@@ -232,6 +273,44 @@ fn rounded_polygon(vertices: &[Point], roundness: f64) -> BezPath {
         path.close_path();
     }
     path
+}
+
+/// Where a triangle's corner `at` is drawn: the cut corner's curve passes through the middle of
+/// its control points, so a rounded corner lies inside its vertex.
+pub(crate) fn rendered_vertex(vertices: &[Point; 3], at: usize, roundness: f64) -> Point {
+    let here = vertices.get(at).copied().unwrap_or_default();
+    let (before, after) = corner(vertices, at, roundness.clamp(0.0, 1.0));
+    Point::new(
+        0.5 * here.x + 0.25 * (before.x + after.x),
+        0.5 * here.y + 0.25 * (before.y + after.y),
+    )
+}
+
+/// The vertex that makes corner `at` drawn at `target`: the rounding moves the drawn corner
+/// away from the vertex, by an amount that depends on the vertex itself.
+pub(crate) fn dragged_vertex(
+    vertices: &[Point; 3],
+    at: usize,
+    target: Point,
+    roundness: f64,
+) -> Point {
+    let mut moved = *vertices;
+    let mut vertex = target;
+    for _ in 0..16 {
+        if let Some(slot) = moved.get_mut(at) {
+            *slot = vertex;
+        }
+        let drawn = rendered_vertex(&moved, at, roundness);
+        let next = vertex + (target - drawn);
+        if !(next.x.is_finite() && next.y.is_finite()) {
+            return target;
+        }
+        if (next - vertex).hypot() < 1e-6 {
+            return next;
+        }
+        vertex = next;
+    }
+    vertex
 }
 
 fn arrow(from: Point, to: Point, size: f64, roundness: f64) -> BezPath {

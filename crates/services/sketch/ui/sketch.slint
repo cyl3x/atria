@@ -70,6 +70,32 @@ export struct SketchBrush {
     color: color,
 }
 
+/// A point in the layout's coordinates.
+export struct SketchPoint {
+    /// Horizontally.
+    x: length,
+    /// Vertically.
+    y: length,
+}
+
+/// What to draw of the selection, in the layout's coordinates.
+export struct SketchSelection {
+    /// Whether to draw it: something is selected and no handle is being dragged.
+    visible: bool,
+    /// Left edge of the rectangle around the selected elements, 4 pixels off their bounds.
+    x: length,
+    /// Top edge.
+    y: length,
+    /// Width.
+    width: length,
+    /// Height.
+    height: length,
+    /// Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead.
+    outline: bool,
+    /// The dots of the handles to drag, for the one selected element that has them.
+    handles: [SketchPoint],
+}
+
 /// One tile of the drawing, in the asking output's logical pixels.
 export struct SketchTile {
     /// Left edge, relative to the output.
@@ -142,6 +168,8 @@ export global Sketch {
     in property <KeyboardModifiers> modifiers;
     /// Whether the drawing session is active.
     in property <bool> active;
+    /// The selection: drawn by the config.
+    in property <SketchSelection> selection;
     /// A pointer event at a point of the calling window.
     ///
     /// The point is in the layout's coordinates, which the runtime computes from the window's own.
@@ -179,8 +207,8 @@ export global Sketch {
     ///
     /// A command.
     callback redo();
-    /// Drops the stroke or shape in progress. With none, `sketch-nothing-to-cancel` is sent to the
-    /// window.
+    /// Drops the stroke, shape or drag in progress; with none, clears the selection; with none,
+    /// `sketch-nothing-to-cancel` is sent to the window.
     ///
     /// A command.
     callback cancel();
@@ -192,7 +220,7 @@ export global Sketch {
     ///
     /// A setter.
     callback set-filled(filled: bool);
-    /// Sets the tool. A stroke in progress is dropped.
+    /// Sets the tool. A stroke in progress is dropped, and the selection is cleared.
     ///
     /// A setter.
     callback set-tool(tool: SketchTool);
@@ -209,6 +237,15 @@ export global Sketch {
     ///
     /// A setter.
     callback set-active(active: bool);
+    /// Selects every annotation of the shown document and switches to the select tool; with none,
+    /// nothing changes.
+    ///
+    /// A command.
+    callback select-all();
+    /// Removes the selected annotations, as one step that undo takes back.
+    ///
+    /// A command.
+    callback delete-selection();
     /// Removes everything on a document, as one step that undo takes back.
     ///
     /// A command.
