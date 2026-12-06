@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Borrow an item's geometry expression instead of cloning it
+
+## Problem
+`item_geometry` clones the geometry expression of every item it reads, once for the item and once for a sub-component's placement in the parent. The expression is a `RefCell<Expression>` holding a struct of four `(name, expression)` pairs, so each clone allocates a tree and drops it again. It runs for every rendered item of every frame, in both tree walks.
+
+## Proposal
+Borrow the expression from the compilation unit, which the function already holds, instead of cloning it.
+
+## Measurements
+Instructions per 20 s on one P-core, three runs each, `release-quick`: a window of 1 150 items with one moving text on the software renderer 3.20 G to 2.32 G (-27 %), 9.54 M to 6.97 M per frame; a shell at rest on the GPU renderer 5.26 G to 4.54 G (-14 %), 1.40 M to 1.21 M per frame.
+
+## Notes / risks
+None: the borrow ends with the function and the expression is only read.
+
+## Status
+Carried in vendor/slint-interpreter (`item_tree_vtable.rs`). Not filed upstream.
+---
+ item_tree_vtable.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/item_tree_vtable.rs b/item_tree_vtable.rs
+index f85f515..a32dbca 100644
+--- a/item_tree_vtable.rs
++++ b/item_tree_vtable.rs
+@@ -275,7 +275,7 @@ impl i_slint_core::item_tree::ItemTree for Instance {
+             parent_sc
+                 .geometries
+                 .get(placement_idx)
+-                .and_then(|g| g.clone())
++                .and_then(|g| g.as_ref())
+                 .map(|expr| (expr, parent_rc))
+         } else {
+             None
+@@ -285,7 +285,7 @@ impl i_slint_core::item_tree::ItemTree for Instance {
+         } else {
+             let tree_local_idx = item.index_in_tree as usize;
+             match sc.geometries.get(tree_local_idx) {
+-                Some(Some(expr)) => (expr.clone(), owner_rc),
++                Some(Some(expr)) => (expr, owner_rc),
+                 _ => return LogicalRect::default(),
+             }
+         };
