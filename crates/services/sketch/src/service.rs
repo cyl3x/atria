@@ -26,9 +26,9 @@ use crate::options::Options;
 use crate::raster::{self, Cell, Grid, Scene};
 use crate::stepping::Source;
 use crate::view::{
-    Adjusted, Cancel, Clear, NothingToCancel, PointerEvent, Redo, ScrollEvent, SetActive,
-    SetCanvas, SetColor, SetFilled, SetModifiers, SetTool, SketchTile, SketchView, Tiles,
-    ToggleEraser, Undo,
+    Adjusted, Cancel, Clear, DeleteSelection, NothingToCancel, PointerEvent, Redo, ScrollEvent,
+    SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool, SketchTile,
+    SketchView, Tiles, ToggleEraser, Undo,
 };
 
 /// The longest a raster job waits for a presented frame.
@@ -167,6 +167,8 @@ impl Service for Sketch {
             .action(Self::set_color)
             .action(Self::set_canvas)
             .action(Self::set_active)
+            .action(Self::select_all)
+            .action(Self::delete_selection)
             .action(Self::clear);
     }
 
@@ -352,6 +354,16 @@ impl Sketch {
     fn set_active(&mut self, set: SetActive, ctx: &mut Ctx<Self>) {
         self.sync();
         self.model.set_active(set.active);
+        self.after(ctx);
+    }
+
+    fn select_all(&mut self, _: SelectAll, ctx: &mut Ctx<Self>) {
+        self.model.select_all();
+        self.after(ctx);
+    }
+
+    fn delete_selection(&mut self, _: DeleteSelection, ctx: &mut Ctx<Self>) {
+        self.model.delete_selection();
         self.after(ctx);
     }
 
@@ -860,6 +872,40 @@ mod tests {
                 });
                 until(&mut running.snapshot, |state| {
                     !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn select_all_shows_the_selection_and_delete_selection_takes_it_away() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                running.mailbox.act(SetTool {
+                    tool: crate::tool::Tool::Rectangle,
+                });
+                until(&mut running.snapshot, |state| {
+                    state.tool == crate::tool::Tool::Rectangle
+                })
+                .await;
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 20.0, 20.0));
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 120.0, 80.0));
+                until(&mut running.snapshot, |state| state.annotated).await;
+                running.mailbox.act(SelectAll);
+                let state = until(&mut running.snapshot, |state| state.selection.visible).await;
+                assert_eq!(state.tool, crate::tool::Tool::Select);
+                let rect = state.selection.rect;
+                assert!(rect.x0 < 20.0 && rect.x1 > 120.0 && rect.y0 < 20.0 && rect.y1 > 80.0);
+                running.mailbox.act(DeleteSelection);
+                until(&mut running.snapshot, |state| {
+                    !state.annotated && !state.selection.visible
                 })
                 .await;
                 running.shutdown().await;

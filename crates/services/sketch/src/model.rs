@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use atria_core::definition::Shape;
-use kurbo::{Point, Rect};
+use kurbo::{Point, Rect, Vec2};
 
 use crate::document::{Document, Element};
 use crate::freehand::Live;
 use crate::geometry::{self, Kind, Style};
 use crate::options::{MIN_OPACITY, Options};
+use crate::select::{self, Handle, Resize};
 use crate::stepping::{Scroller, Source, stepped_with_stops};
 use crate::tool::{Tool, ToolMap};
 
@@ -106,6 +107,8 @@ pub(crate) struct Adjusted {
 pub(crate) enum Cancelled {
     /// An interaction was dropped.
     Interaction,
+    /// The selection was cleared.
+    Selection,
     /// There was nothing to cancel.
     Nothing,
 }
@@ -126,6 +129,18 @@ pub struct Snapshot {
     pub brush: BrushKind,
     pub modifiers: Modifiers,
     pub active: bool,
+    pub selection: Selected,
+}
+
+/// What the config draws of the selection, in layout space.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selected {
+    /// Whether to draw it: nothing is selected, or a handle is being dragged.
+    pub visible: bool,
+    pub rect: Rect,
+    /// Whether the rectangle is drawn; the kinds with dots for handles have none.
+    pub outline: bool,
+    pub handles: Vec<Point>,
 }
 
 /// The pointer shape over the canvas.
@@ -135,6 +150,11 @@ pub enum Cursor {
     Crosshair,
     Hidden,
     Text,
+    Move,
+    NwseResize,
+    NeswResize,
+    NsResize,
+    EwResize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,6 +180,28 @@ enum Interaction {
     Erasing {
         previous: Point,
     },
+    /// The selected elements follow the pointer.
+    Moving {
+        /// The elements as they were, by their index in the document.
+        originals: Vec<(usize, Arc<Element>)>,
+        start: Point,
+        current: Point,
+        /// The offset the document shows.
+        applied: Vec2,
+        /// The union of the originals' bounds.
+        bounds: Rect,
+    },
+    /// A handle of the selected element is dragged.
+    Resizing {
+        resize: Resize,
+        index: usize,
+        current: Point,
+        /// What the pointer and the modifiers make now, and what the document shows.
+        kind: Kind,
+        shown: Kind,
+        /// Where either was drawn, for the damage.
+        reach: Rect,
+    },
 }
 
 #[derive(Debug)]
@@ -183,7 +225,6 @@ struct Documents {
 }
 
 impl Documents {
-    #[cfg(test)]
     fn get(&self, canvas: Canvas) -> &Document {
         match canvas {
             Canvas::Desktop => &self.desktop,
@@ -214,6 +255,10 @@ pub(crate) struct Model {
     middle: Option<Middle>,
     modifiers: Modifiers,
     active: bool,
+    /// The ids of the selected elements of the shown canvas, ascending, and their bounds.
+    selection: Vec<u64>,
+    selected_bounds: Rect,
+    hover: Option<Point>,
     damage: Vec<Rect>,
     all_damaged: bool,
     scroller: Scroller,
@@ -239,6 +284,9 @@ impl Model {
             middle: None,
             modifiers: Modifiers::default(),
             active: false,
+            selection: Vec::new(),
+            selected_bounds: Rect::ZERO,
+            hover: None,
             damage: Vec::new(),
             all_damaged: false,
             scroller: Scroller::default(),
@@ -275,6 +323,7 @@ impl Model {
         let custom = matches!(effective, Tool::Pen | Tool::Eraser);
         let cursor = match effective {
             Tool::Text => Cursor::Text,
+            Tool::Select => self.select_cursor(),
             _ if !visible && (custom || drawing) => Cursor::Hidden,
             _ => Cursor::Crosshair,
         };
@@ -303,6 +352,56 @@ impl Model {
             brush,
             modifiers: self.modifiers,
             active: self.active,
+            selection: self.selected(),
+        }
+    }
+
+    fn selected_element(&self) -> Option<&Arc<Element>> {
+        match self.selection.as_slice() {
+            [id] => self.documents.get(self.canvas).get(*id),
+            _ => None,
+        }
+    }
+
+    /// The selection as the config draws it, following a live move.
+    fn selected(&self) -> Selected {
+        if self.selection.is_empty() {
+            return Selected::default();
+        }
+        let (offset, visible, idle) = match &self.interaction {
+            Interaction::Idle => (Vec2::ZERO, true, true),
+            Interaction::Moving { start, current, .. } => (*current - *start, true, false),
+            _ => (Vec2::ZERO, false, false),
+        };
+        let element = self.selected_element();
+        Selected {
+            visible,
+            rect: (self.selected_bounds + offset).inflate(select::OUTLINE_GAP, select::OUTLINE_GAP),
+            outline: element.is_none_or(|e| select::dots(e).is_empty()),
+            handles: element
+                .filter(|_| idle)
+                .map(|e| select::dots(e))
+                .unwrap_or_default(),
+        }
+    }
+
+    fn select_cursor(&self) -> Cursor {
+        match &self.interaction {
+            Interaction::Moving { .. } => Cursor::Move,
+            Interaction::Resizing { resize, .. } => handle_cursor(resize.handle),
+            Interaction::Idle => {
+                let (Some(point), Some(element)) = (self.hover, self.selected_element()) else {
+                    return Cursor::Crosshair;
+                };
+                if let Some(handle) = select::handle_at(element, point) {
+                    handle_cursor(handle)
+                } else if select::hit(element, point) {
+                    Cursor::Move
+                } else {
+                    Cursor::Crosshair
+                }
+            }
+            _ => Cursor::Crosshair,
         }
     }
 
@@ -366,12 +465,45 @@ impl Model {
 
     /// Applies the pen samples taken since the last call, once per raster job.
     pub(crate) fn flush(&mut self) {
-        let Interaction::Stroke { live, .. } = &mut self.interaction else {
-            return;
-        };
-        if live.flush() {
-            let bounds = tail_bounds(live);
-            self.dirty(bounds);
+        let document = self.documents.get_mut(self.canvas);
+        match &mut self.interaction {
+            Interaction::Stroke { live, .. } => {
+                if live.flush() {
+                    let bounds = tail_bounds(live);
+                    self.dirty(bounds);
+                }
+            }
+            Interaction::Moving {
+                originals,
+                start,
+                current,
+                applied,
+                ..
+            } => {
+                let offset = *current - *start;
+                if offset != *applied {
+                    *applied = offset;
+                    for (at, original) in originals.iter() {
+                        let kind = original.kind.translated(offset);
+                        if let Some(moved) = original.with_kind(&kind) {
+                            document.replace(*at, Arc::new(moved));
+                        }
+                    }
+                }
+            }
+            Interaction::Resizing {
+                resize,
+                index,
+                kind,
+                shown,
+                ..
+            } if kind != shown => {
+                if let Some(made) = resize.original.with_kind(kind) {
+                    document.replace(*index, Arc::new(made));
+                }
+                shown.clone_from(kind);
+            }
+            _ => {}
         }
     }
 
@@ -436,6 +568,7 @@ impl Model {
             return;
         }
         self.set_modifiers(modifiers);
+        self.hover = Some(at);
         match (action, button) {
             (Action::Down, Button::Left) => {
                 let tool = self.effective_tool();
@@ -489,6 +622,7 @@ impl Model {
                 let reach = self.shape_reach(tool, at, at);
                 self.dirty(reach);
             }
+            Tool::Select => self.select_press(at),
             _ => {}
         }
     }
@@ -526,6 +660,19 @@ impl Model {
                 let from = std::mem::replace(previous, at);
                 self.erase(from, at);
             }
+            Interaction::Moving {
+                start,
+                current,
+                bounds,
+                ..
+            } => {
+                let (start, bounds) = (*start, *bounds);
+                let before = *current - start;
+                *current = at;
+                let reach = (bounds + before).union(bounds + (at - start));
+                self.dirty(reach.inflate(2.0, 2.0));
+            }
+            Interaction::Resizing { .. } => self.resize_to(Some(at)),
             Interaction::Idle => {}
         }
     }
@@ -563,6 +710,22 @@ impl Model {
                 self.insert(&kind, style);
             }
             Interaction::Erasing { previous } => self.erase(previous, at),
+            Interaction::Moving {
+                originals,
+                start,
+                current,
+                bounds,
+                ..
+            } => self.finish_move(&originals, start, current, bounds, at),
+            Interaction::Resizing {
+                mut resize,
+                index,
+                reach,
+                ..
+            } => {
+                let kind = resize.kind(at, self.modifiers.shift, self.modifiers.alt);
+                self.finish_resize(&resize.original, index, &kind, reach);
+            }
             Interaction::Idle => {}
         }
     }
@@ -582,6 +745,9 @@ impl Model {
             overlaps(element.bounds, sweep)
                 && geometry::swept(&element.contours, element.rule, a, b, radius)
         });
+        if !removed.is_empty() {
+            self.refresh_selection();
+        }
         self.dirty_all(removed.into_iter().map(|bounds| bounds.inflate(2.0, 2.0)));
     }
 
@@ -605,6 +771,34 @@ impl Model {
                 true
             }
             Interaction::Erasing { .. } => true,
+            Interaction::Moving {
+                originals,
+                start,
+                current,
+                bounds,
+                ..
+            } => {
+                let reach = (*bounds).union(*bounds + (*current - *start));
+                let document = self.documents.get_mut(self.canvas);
+                for (at, original) in originals {
+                    document.replace(*at, Arc::clone(original));
+                }
+                self.dirty(reach.inflate(2.0, 2.0));
+                true
+            }
+            Interaction::Resizing {
+                resize,
+                index,
+                reach,
+                ..
+            } => {
+                let reach = (*reach).union(resize.original.bounds);
+                self.documents
+                    .get_mut(self.canvas)
+                    .replace(*index, Arc::clone(&resize.original));
+                self.dirty(reach.inflate(2.0, 2.0));
+                true
+            }
         };
         self.interaction = Interaction::Idle;
         had
@@ -613,6 +807,9 @@ impl Model {
     pub(crate) fn cancel(&mut self) -> Cancelled {
         if self.cancel_interaction() {
             Cancelled::Interaction
+        } else if !self.selection.is_empty() {
+            self.clear_selection();
+            Cancelled::Selection
         } else {
             Cancelled::Nothing
         }
@@ -623,6 +820,9 @@ impl Model {
             return;
         }
         self.modifiers = modifiers;
+        if matches!(self.interaction, Interaction::Resizing { .. }) {
+            self.resize_to(None);
+        }
         let reach = match &mut self.interaction {
             Interaction::Stroke { live, .. } => {
                 live.set_snap(modifiers.shift);
@@ -645,6 +845,7 @@ impl Model {
 
     pub(crate) fn undo(&mut self) {
         self.cancel_interaction();
+        self.clear_selection();
         if let Some(bounds) = self.document().undo() {
             self.dirty_all(bounds.into_iter().map(|b| b.inflate(2.0, 2.0)));
         }
@@ -652,6 +853,7 @@ impl Model {
 
     pub(crate) fn redo(&mut self) {
         self.cancel_interaction();
+        self.clear_selection();
         if let Some(bounds) = self.document().redo() {
             self.dirty_all(bounds.into_iter().map(|b| b.inflate(2.0, 2.0)));
         }
@@ -661,6 +863,7 @@ impl Model {
     pub(crate) fn clear(&mut self, canvas: Canvas) {
         if canvas == self.canvas {
             self.cancel_interaction();
+            self.clear_selection();
         }
         let bounds = self.documents.get_mut(canvas).clear();
         if canvas == self.canvas {
@@ -673,6 +876,7 @@ impl Model {
             return;
         }
         self.cancel_interaction();
+        self.clear_selection();
         self.canvas = canvas;
         self.damage.clear();
         self.all_damaged = true;
@@ -683,6 +887,7 @@ impl Model {
             return;
         }
         self.cancel_interaction();
+        self.clear_selection();
         if tool != Tool::Eraser {
             self.last_non_eraser = tool;
         }
@@ -705,6 +910,9 @@ impl Model {
         }
         self.active = active;
         self.cancel_interaction();
+        if !active {
+            self.clear_selection();
+        }
         if active && !self.options.remember_last_tool {
             self.tool = self.options.default_tool;
             self.last_non_eraser = if self.tool == Tool::Eraser {
@@ -718,10 +926,23 @@ impl Model {
     /// Sets the colour, and the opacity of the tool from its alpha.
     pub(crate) fn set_color(&mut self, rgb: [u8; 3], alpha: f64) {
         self.rgb = rgb;
+        let opacity = alpha.clamp(MIN_OPACITY, 1.0);
         if self.tool.has_opacity() {
-            let opacity = alpha.clamp(MIN_OPACITY, 1.0);
             self.props.get_mut(self.tool).opacity = opacity;
         }
+        let ids = std::mem::take(&mut self.selection);
+        let bounds = self
+            .documents
+            .get_mut(self.canvas)
+            .restyle(&ids, |element| {
+                Some(Style {
+                    rgb,
+                    opacity,
+                    ..element.style
+                })
+            });
+        self.selection = ids;
+        self.changed(bounds);
         self.sync_stroke();
     }
 
@@ -744,6 +965,9 @@ impl Model {
 
     /// Steps the tool's `property` by `steps`; `None` for a property the tool doesn't have.
     pub(crate) fn step(&mut self, property: Property, steps: i32) -> Option<(Adjusted, bool)> {
+        if !self.selection.is_empty() {
+            return self.step_selection(property, steps);
+        }
         let tool = self.tool;
         let own = self.options.tool(tool);
         let (current, default, increment, range, held) = match property {
@@ -788,8 +1012,68 @@ impl Model {
         ))
     }
 
-    /// Whether shapes of the current tool are filled; `None` for a tool that has no fill.
+    /// Steps `property` of every selected element from its own value, as one step of the history.
+    fn step_selection(&mut self, property: Property, steps: i32) -> Option<(Adjusted, bool)> {
+        let options = &self.options;
+        let mut first = None;
+        let mut hit_stop = false;
+        let ids = std::mem::take(&mut self.selection);
+        let bounds = self
+            .documents
+            .get_mut(self.canvas)
+            .restyle(&ids, |element| {
+                let tool = tool_of(&element.kind);
+                let own = options.tool(tool);
+                let (current, default, increment, range, held) = match property {
+                    Property::Size => (
+                        element.style.size,
+                        own.size,
+                        own.size_step,
+                        own.size_range,
+                        &own.size_stops,
+                    ),
+                    Property::Opacity => (
+                        element.style.opacity,
+                        own.opacity,
+                        own.opacity_step,
+                        (MIN_OPACITY, 1.0),
+                        &own.opacity_stops,
+                    ),
+                    Property::Roundness if tool.has_roundness() => (
+                        element.style.roundness,
+                        own.roundness,
+                        own.roundness_step,
+                        (0.0, 1.0),
+                        &own.roundness_stops,
+                    ),
+                    _ => return None,
+                };
+                let stepped = stepped_with_stops(current, default, steps, increment, range, held);
+                hit_stop |= stepped.hit_stop;
+                first.get_or_insert(Adjusted {
+                    property,
+                    value: stepped.value,
+                    default: (stepped.value - default).abs() < 1e-9,
+                });
+                let mut style = element.style;
+                match property {
+                    Property::Size => style.size = stepped.value,
+                    Property::Opacity => style.opacity = stepped.value,
+                    _ => style.roundness = stepped.value,
+                }
+                Some(style)
+            });
+        self.selection = ids;
+        self.changed(bounds);
+        first.map(|adjusted| (adjusted, hit_stop))
+    }
+
+    /// Whether shapes of the current tool, or the selected shapes, are filled; `None` when
+    /// there is no shape that has a fill.
     pub(crate) fn set_filled(&mut self, filled: bool) -> Option<Adjusted> {
+        if !self.selection.is_empty() {
+            return self.fill_selection(filled);
+        }
         let tool = self.tool;
         if !tool.fills() {
             return None;
@@ -799,6 +1083,33 @@ impl Model {
             property: Property::Fill,
             value: f64::from(u8::from(filled)),
             default: filled == self.options.tool(tool).filled,
+        })
+    }
+
+    fn fill_selection(&mut self, filled: bool) -> Option<Adjusted> {
+        let options = &self.options;
+        let mut default = None;
+        let ids = std::mem::take(&mut self.selection);
+        let bounds = self
+            .documents
+            .get_mut(self.canvas)
+            .restyle(&ids, |element| {
+                let tool = tool_of(&element.kind);
+                if !tool.fills() {
+                    return None;
+                }
+                default.get_or_insert(filled == options.tool(tool).filled);
+                Some(Style {
+                    filled,
+                    ..element.style
+                })
+            });
+        self.selection = ids;
+        self.changed(bounds);
+        default.map(|default| Adjusted {
+            property: Property::Fill,
+            value: f64::from(u8::from(filled)),
+            default,
         })
     }
 
@@ -832,6 +1143,212 @@ impl Model {
         Some(adjusted)
     }
 
+    // ----- selection
+
+    fn clear_selection(&mut self) {
+        self.selection.clear();
+        self.selected_bounds = Rect::ZERO;
+    }
+
+    /// Drops the ids that are gone and takes the bounds of the rest.
+    fn refresh_selection(&mut self) {
+        let document = self.documents.get(self.canvas);
+        self.selection.retain(|id| document.get(*id).is_some());
+        self.selected_bounds = self
+            .selection
+            .iter()
+            .filter_map(|id| document.get(*id))
+            .map(|element| element.bounds)
+            .reduce(|a, b| a.union(b))
+            .unwrap_or(Rect::ZERO);
+    }
+
+    /// Notes the damage of a change to the selected elements.
+    fn changed(&mut self, bounds: Vec<Rect>) {
+        if !bounds.is_empty() {
+            self.dirty_all(bounds.into_iter().map(|b| b.inflate(2.0, 2.0)));
+            self.refresh_selection();
+        }
+    }
+
+    fn select(&mut self, ids: Vec<u64>) {
+        self.selection = ids;
+        self.refresh_selection();
+    }
+
+    /// The topmost element a point hits.
+    fn hit_test(&self, at: Point) -> Option<u64> {
+        self.documents
+            .get(self.canvas)
+            .elements()
+            .iter()
+            .rev()
+            .find(|element| select::hit(element, at))
+            .map(|element| element.id)
+    }
+
+    /// A press with the select tool: a handle of the only selected element, else an element to
+    /// select and move.
+    fn select_press(&mut self, at: Point) {
+        let control = self.modifiers.control;
+        if !control
+            && let Some(element) = self.selected_element().cloned()
+            && let Some(handle) = select::handle_at(&element, at)
+            && let Some(index) = self.documents.get(self.canvas).index_of(element.id)
+        {
+            let reach = reach_of(&element.kind, element.style.size);
+            self.interaction = Interaction::Resizing {
+                kind: element.kind.clone(),
+                shown: element.kind.clone(),
+                resize: Resize::new(element, handle, at),
+                index,
+                current: at,
+                reach,
+            };
+            return;
+        }
+        let hit = self.hit_test(at);
+        if control {
+            if let Some(id) = hit {
+                let mut ids = self.selection.clone();
+                match ids.binary_search(&id) {
+                    Ok(place) => {
+                        ids.remove(place);
+                    }
+                    Err(place) => ids.insert(place, id),
+                }
+                self.select(ids);
+            }
+            return;
+        }
+        let Some(id) = hit else {
+            self.clear_selection();
+            return;
+        };
+        if !self.selection.contains(&id) {
+            self.select(vec![id]);
+        }
+        let document = self.documents.get(self.canvas);
+        let originals: Vec<(usize, Arc<Element>)> = self
+            .selection
+            .iter()
+            .filter_map(|id| {
+                let index = document.index_of(*id)?;
+                Some((index, Arc::clone(document.elements().get(index)?)))
+            })
+            .collect();
+        self.interaction = Interaction::Moving {
+            originals,
+            start: at,
+            current: at,
+            applied: Vec2::ZERO,
+            bounds: self.selected_bounds,
+        };
+    }
+
+    /// The resize's kind from the pointer and the modifiers, with the damage it makes.
+    fn resize_to(&mut self, at: Option<Point>) {
+        let Interaction::Resizing {
+            resize,
+            current,
+            kind,
+            reach,
+            ..
+        } = &mut self.interaction
+        else {
+            return;
+        };
+        if let Some(at) = at {
+            *current = at;
+        }
+        *kind = resize.kind(*current, self.modifiers.shift, self.modifiers.alt);
+        let now = reach_of(kind, resize.original.style.size);
+        let damage = reach.union(now);
+        *reach = now;
+        self.dirty(damage);
+    }
+
+    fn finish_move(
+        &mut self,
+        originals: &[(usize, Arc<Element>)],
+        start: Point,
+        current: Point,
+        bounds: Rect,
+        at: Point,
+    ) {
+        let delta = at - start;
+        let reach = bounds
+            .union(bounds + (current - start))
+            .union(bounds + delta);
+        let document = self.documents.get_mut(self.canvas);
+        let mut previous = Vec::with_capacity(originals.len());
+        for (index, original) in originals {
+            let moved = original
+                .with_kind(&original.kind.translated(delta))
+                .filter(|_| delta.hypot() > 0.0);
+            match moved {
+                Some(moved) => {
+                    document.replace(*index, Arc::new(moved));
+                    previous.push((*index, Arc::clone(original)));
+                }
+                None => document.replace(*index, Arc::clone(original)),
+            }
+        }
+        document.record_update(previous);
+        self.dirty(reach.inflate(2.0, 2.0));
+        self.refresh_selection();
+    }
+
+    fn finish_resize(&mut self, original: &Arc<Element>, index: usize, kind: &Kind, reach: Rect) {
+        let made = original
+            .with_kind(kind)
+            .filter(|_| *kind != original.kind)
+            .map(Arc::new);
+        let document = self.documents.get_mut(self.canvas);
+        let shown = if let Some(made) = made {
+            let bounds = made.bounds;
+            document.replace(index, made);
+            document.record_update(vec![(index, Arc::clone(original))]);
+            bounds
+        } else {
+            document.replace(index, Arc::clone(original));
+            original.bounds
+        };
+        self.dirty(reach.union(shown).union(original.bounds).inflate(2.0, 2.0));
+        self.refresh_selection();
+    }
+
+    /// Selects every element and switches to the select tool; nothing without elements.
+    pub(crate) fn select_all(&mut self) {
+        self.cancel_interaction();
+        let ids: Vec<u64> = self
+            .documents
+            .get(self.canvas)
+            .elements()
+            .iter()
+            .map(|element| element.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.set_tool(Tool::Select);
+        self.select(ids);
+    }
+
+    /// Removes the selected elements, as one step.
+    pub(crate) fn delete_selection(&mut self) {
+        self.cancel_interaction();
+        if self.selection.is_empty() {
+            return;
+        }
+        let ids = std::mem::take(&mut self.selection);
+        let removed = self
+            .document()
+            .remove_where(|element| ids.binary_search(&element.id).is_ok());
+        self.dirty_all(removed.into_iter().map(|b| b.inflate(2.0, 2.0)));
+        self.clear_selection();
+    }
+
     /// The number of annotations on the shown canvas.
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
@@ -852,6 +1369,42 @@ fn initial(options: &Options, tool: Tool) -> Props {
         roundness: own.roundness.clamp(0.0, 1.0),
         filled: own.filled,
     }
+}
+
+fn handle_cursor(handle: Handle) -> Cursor {
+    match handle {
+        Handle::Outline {
+            x: Some(x),
+            y: Some(y),
+        } => {
+            if x == y {
+                Cursor::NwseResize
+            } else {
+                Cursor::NeswResize
+            }
+        }
+        Handle::Outline { x: Some(_), .. } => Cursor::EwResize,
+        Handle::Outline { y: Some(_), .. } => Cursor::NsResize,
+        _ => Cursor::Crosshair,
+    }
+}
+
+/// The tool that makes an element of `kind`.
+fn tool_of(kind: &Kind) -> Tool {
+    match kind {
+        Kind::Freehand(_) => Tool::Pen,
+        Kind::Segment { arrow: false, .. } => Tool::Line,
+        Kind::Segment { arrow: true, .. } => Tool::Arrow,
+        Kind::Triangle(_) => Tool::Triangle,
+        Kind::Rectangle { .. } => Tool::Rectangle,
+        Kind::Ellipse { .. } => Tool::Ellipse,
+    }
+}
+
+/// A rectangle that holds `kind` drawn at `size`, with room for an arrow's head.
+fn reach_of(kind: &Kind, size: f64) -> Rect {
+    let reach = size * 6.0 + 32.0;
+    kind.extent().inflate(reach, reach)
 }
 
 fn overlaps(a: Rect, b: Rect) -> bool {
@@ -882,6 +1435,7 @@ mod tests {
     struct Mouse {
         model: Model,
         now: Instant,
+        mods: Modifiers,
     }
 
     impl Mouse {
@@ -889,18 +1443,14 @@ mod tests {
             Self {
                 model: Model::new(Options::default()),
                 now: Instant::now(),
+                mods: Modifiers::default(),
             }
         }
 
         fn event(&mut self, action: Action, button: Button, x: f64, y: f64) {
             self.now += Duration::from_millis(5);
-            self.model.pointer(
-                action,
-                button,
-                Point::new(x, y),
-                Modifiers::default(),
-                self.now,
-            );
+            self.model
+                .pointer(action, button, Point::new(x, y), self.mods, self.now);
             self.model.flush();
         }
 
@@ -1262,5 +1812,601 @@ mod tests {
                 .take_damage()
                 .is_none_or(|rects| rects.iter().all(Rect::is_finite))
         );
+    }
+
+    // ----- selection
+
+    fn kinds(mouse: &Mouse) -> Vec<Kind> {
+        mouse
+            .model
+            .document_ref(mouse.model.canvas)
+            .elements()
+            .iter()
+            .map(|element| element.kind.clone())
+            .collect()
+    }
+
+    fn selected_count(mouse: &Mouse) -> usize {
+        mouse.model.selection.len()
+    }
+
+    /// A press and release at one point with the select tool.
+    fn click(mouse: &mut Mouse, x: f64, y: f64) {
+        mouse.model.set_tool(Tool::Select);
+        mouse.event(Action::Down, Button::Left, x, y);
+        mouse.event(Action::Up, Button::Left, x, y);
+    }
+
+    fn drag_with_select(mouse: &mut Mouse, from: (f64, f64), to: (f64, f64)) {
+        mouse.model.set_tool(Tool::Select);
+        mouse.event(Action::Down, Button::Left, from.0, from.1);
+        mouse.event(
+            Action::Move,
+            Button::Other,
+            f64::midpoint(from.0, to.0),
+            f64::midpoint(from.1, to.1),
+        );
+        mouse.event(Action::Move, Button::Other, to.0, to.1);
+        mouse.event(Action::Up, Button::Left, to.0, to.1);
+    }
+
+    fn rectangle(mouse: &mut Mouse) {
+        mouse.drag(Tool::Rectangle, (10.0, 10.0), (210.0, 110.0));
+    }
+
+    fn close(a: Point, b: Point) -> bool {
+        (a - b).hypot() < 1e-6
+    }
+
+    fn only_rectangle(mouse: &Mouse) -> (Point, Point) {
+        match kinds(mouse).first() {
+            Some(Kind::Rectangle { min, max }) => (*min, *max),
+            other => panic!("not a rectangle: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_topmost_element_a_click_hits_is_selected_and_a_hollow_shape_is_hit_on_its_outline() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        mouse.drag(Tool::Line, (90.0, 60.0), (130.0, 60.0));
+        click(&mut mouse, 110.0, 63.0);
+        assert_eq!(selected_count(&mouse), 1);
+        let line = mouse.model.selection.first().copied();
+        click(&mut mouse, 110.0, 40.0);
+        assert_eq!(selected_count(&mouse), 0, "the hollow inside is no hit");
+        click(&mut mouse, 10.0, 40.0);
+        assert_ne!(
+            mouse.model.selection.first().copied(),
+            line,
+            "the rectangle"
+        );
+        click(&mut mouse, 110.0, 70.0);
+        assert_eq!(
+            selected_count(&mouse),
+            0,
+            "beyond the slop of the line: nothing"
+        );
+        click(&mut mouse, 110.0, 62.0);
+        assert_eq!(mouse.model.selection.first().copied(), line);
+    }
+
+    #[test]
+    fn a_filled_shape_and_every_kind_are_hit_inside_or_on_their_stroke() {
+        for (tool, inside) in [
+            (Tool::Pen, (60.0, 60.0)),
+            (Tool::Arrow, (60.0, 60.0)),
+            (Tool::Line, (60.0, 60.0)),
+        ] {
+            let mut mouse = Mouse::new();
+            mouse.drag(tool, (10.0, 60.0), (110.0, 60.0));
+            click(&mut mouse, inside.0, inside.1);
+            assert_eq!(selected_count(&mouse), 1, "{tool:?}");
+        }
+        for tool in [Tool::Triangle, Tool::Rectangle, Tool::Ellipse] {
+            let mut mouse = Mouse::new();
+            mouse.model.set_tool(tool);
+            mouse.model.set_filled(true);
+            mouse.drag(tool, (10.0, 10.0), (110.0, 90.0));
+            click(&mut mouse, 60.0, 50.0);
+            assert_eq!(selected_count(&mouse), 1, "{tool:?} filled");
+        }
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Ellipse, (10.0, 10.0), (110.0, 90.0));
+        click(&mut mouse, 60.0, 50.0);
+        assert_eq!(
+            selected_count(&mouse),
+            0,
+            "a hollow ellipse is no hit inside"
+        );
+        click(&mut mouse, 110.0, 50.0);
+        assert_eq!(selected_count(&mouse), 1, "on its curve");
+    }
+
+    #[test]
+    fn control_toggles_and_a_click_on_nothing_clears_and_there_is_no_marquee() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (10.0, 20.0), (100.0, 20.0));
+        mouse.drag(Tool::Line, (10.0, 80.0), (100.0, 80.0));
+        click(&mut mouse, 50.0, 20.0);
+        mouse.mods.control = true;
+        click(&mut mouse, 50.0, 80.0);
+        assert_eq!(selected_count(&mouse), 2);
+        click(&mut mouse, 50.0, 20.0);
+        assert_eq!(selected_count(&mouse), 1, "toggled off");
+        click(&mut mouse, 300.0, 300.0);
+        assert_eq!(
+            selected_count(&mouse),
+            1,
+            "a control click on nothing changes nothing"
+        );
+        mouse.mods.control = false;
+        drag_with_select(&mut mouse, (300.0, 0.0), (0.0, 300.0));
+        assert_eq!(
+            selected_count(&mouse),
+            0,
+            "a drag from nothing clears: no marquee"
+        );
+    }
+
+    #[test]
+    fn a_drag_moves_the_whole_selection_as_one_step_and_undo_puts_it_back() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (10.0, 20.0), (100.0, 20.0));
+        mouse.drag(Tool::Line, (10.0, 80.0), (100.0, 80.0));
+        let before = kinds(&mouse);
+        click(&mut mouse, 50.0, 20.0);
+        mouse.mods.control = true;
+        click(&mut mouse, 50.0, 80.0);
+        mouse.mods.control = false;
+        drag_with_select(&mut mouse, (50.0, 20.0), (80.0, 45.0));
+        assert_ne!(kinds(&mouse), before);
+        let Some(Kind::Segment { from, .. }) = kinds(&mouse).first().cloned() else {
+            panic!("a line")
+        };
+        assert!(
+            (from.x - 40.0).abs() < 1e-9 && (from.y - 45.0).abs() < 1e-9,
+            "{from:?}"
+        );
+        mouse.model.undo();
+        assert_eq!(kinds(&mouse), before, "one step for both");
+        mouse.model.redo();
+        assert_ne!(kinds(&mouse), before);
+    }
+
+    #[test]
+    fn a_click_without_a_drag_moves_nothing_and_records_nothing() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+        click(&mut mouse, 10.0, 40.0);
+        assert_eq!(mouse.model.document_ref(Canvas::Desktop).undoable(), steps);
+    }
+
+    #[test]
+    fn a_live_move_shows_in_the_document_and_the_outline_follows_it() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        let at = mouse.model.snapshot().selection.rect;
+        mouse.event(Action::Down, Button::Left, 10.0, 40.0);
+        mouse.event(Action::Move, Button::Other, 40.0, 70.0);
+        let moving = mouse.model.snapshot();
+        assert_eq!(moving.cursor, Cursor::Move);
+        assert!((moving.selection.rect.x0 - (at.x0 + 30.0)).abs() < 1e-9);
+        assert_eq!(moving.selection.handles.len(), 0);
+        let live = mouse.model.document_ref(Canvas::Desktop).elements()[0].bounds;
+        assert!(
+            (live.x0 - 30.0 - at.x0 - 4.0).abs() < 1.5,
+            "the document shows the move"
+        );
+        assert!(mouse.model.take_damage().is_some_and(|d| !d.is_empty()));
+        mouse.model.cancel();
+        assert_eq!(
+            only_rectangle(&mouse).0,
+            Point::new(10.0, 10.0),
+            "cancel restores"
+        );
+    }
+
+    fn corner_of(mouse: &mut Mouse, x: bool, y: bool) -> Point {
+        let rect = mouse.model.snapshot().selection.rect;
+        Point::new(
+            if x { rect.x1 } else { rect.x0 },
+            if y { rect.y1 } else { rect.y0 },
+        )
+    }
+
+    #[test]
+    fn a_corner_handle_resizes_a_rectangle_and_flips_past_the_opposite_corner() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        let corner = corner_of(&mut mouse, true, true);
+        assert_eq!(
+            mouse.model.snapshot().selection.handles.len(),
+            0,
+            "the outline is the handle"
+        );
+        mouse.model.hover = Some(corner);
+        assert_eq!(mouse.model.snapshot().cursor, Cursor::NwseResize);
+        drag_with_select(
+            &mut mouse,
+            (corner.x, corner.y),
+            (corner.x + 40.0, corner.y + 20.0),
+        );
+        let (min, max) = only_rectangle(&mouse);
+        assert!(close(min, Point::new(10.0, 10.0)) && close(max, Point::new(250.0, 130.0)));
+        mouse.model.undo();
+        let (min, max) = only_rectangle(&mouse);
+        assert!(close(min, Point::new(10.0, 10.0)) && close(max, Point::new(210.0, 110.0)));
+        click(&mut mouse, 10.0, 40.0);
+        let corner = corner_of(&mut mouse, true, true);
+        drag_with_select(&mut mouse, (corner.x, corner.y), (-50.0, -30.0));
+        let (min, max) = only_rectangle(&mouse);
+        assert!(
+            min.x < max.x && min.y < max.y,
+            "flipped, still ordered: {min:?} {max:?}"
+        );
+        assert!(
+            close(max, Point::new(10.0, 10.0)),
+            "the fixed corner stays: {max:?}"
+        );
+    }
+
+    #[test]
+    fn shift_makes_a_resized_rectangle_square_alt_grows_from_the_centre_and_an_edge_moves_one_side()
+    {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        let corner = corner_of(&mut mouse, true, true);
+        mouse.mods.shift = true;
+        drag_with_select(
+            &mut mouse,
+            (corner.x, corner.y),
+            (corner.x + 10.0, corner.y + 60.0),
+        );
+        let (min, max) = only_rectangle(&mouse);
+        assert!(
+            ((max.x - min.x) - (max.y - min.y)).abs() < 1e-9,
+            "{min:?} {max:?}"
+        );
+        mouse.model.undo();
+        mouse.mods.shift = false;
+        click(&mut mouse, 10.0, 40.0);
+        mouse.mods.alt = true;
+        drag_with_select(
+            &mut mouse,
+            (corner.x, corner.y),
+            (corner.x + 20.0, corner.y + 10.0),
+        );
+        let (min, max) = only_rectangle(&mouse);
+        assert!(
+            close(min.midpoint(max), Point::new(110.0, 60.0)),
+            "the centre stays"
+        );
+        assert!(((max.x - min.x) - 240.0).abs() < 1e-6 && ((max.y - min.y) - 120.0).abs() < 1e-6);
+        mouse.model.undo();
+        mouse.mods.alt = false;
+        click(&mut mouse, 10.0, 40.0);
+        let rect = mouse.model.snapshot().selection.rect;
+        let right = Point::new(rect.x1, f64::midpoint(rect.y0, rect.y1));
+        mouse.model.hover = Some(right);
+        assert_eq!(mouse.model.snapshot().cursor, Cursor::EwResize);
+        drag_with_select(
+            &mut mouse,
+            (right.x, right.y),
+            (right.x + 30.0, right.y + 50.0),
+        );
+        let (min, max) = only_rectangle(&mouse);
+        assert!(close(min, Point::new(10.0, 10.0)) && close(max, Point::new(240.0, 110.0)));
+    }
+
+    #[test]
+    fn modifiers_pressed_mid_drag_apply_to_the_original() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        let corner = corner_of(&mut mouse, true, true);
+        mouse.event(Action::Down, Button::Left, corner.x, corner.y);
+        mouse.event(
+            Action::Move,
+            Button::Other,
+            corner.x + 10.0,
+            corner.y + 60.0,
+        );
+        mouse.model.set_modifiers(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        });
+        mouse.model.flush();
+        let (min, max) = only_rectangle(&mouse);
+        assert!(
+            ((max.x - min.x) - (max.y - min.y)).abs() < 1e-9,
+            "square at once"
+        );
+        mouse.model.set_modifiers(Modifiers::default());
+        mouse.model.flush();
+        let (min, max) = only_rectangle(&mouse);
+        assert!(
+            close(max, Point::new(220.0, 170.0)),
+            "free again: {min:?} {max:?}"
+        );
+    }
+
+    #[test]
+    fn a_line_endpoint_snaps_to_45_degrees_with_shift_and_a_triangle_vertex_follows_the_pointer() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (10.0, 100.0), (110.0, 100.0));
+        click(&mut mouse, 60.0, 100.0);
+        assert_eq!(mouse.model.snapshot().selection.handles.len(), 2);
+        assert!(!mouse.model.snapshot().selection.outline);
+        mouse.mods.shift = true;
+        drag_with_select(&mut mouse, (110.0, 100.0), (150.0, 40.0));
+        let Some(Kind::Segment { from, to, .. }) = kinds(&mouse).first().cloned() else {
+            panic!("a line")
+        };
+        assert_eq!(from, Point::new(10.0, 100.0));
+        assert!(
+            ((to.x - from.x).abs() - (to.y - from.y).abs()).abs() < 1e-6,
+            "{to:?}"
+        );
+        mouse.mods.shift = false;
+
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Triangle, (50.0, 20.0), (50.0, 120.0));
+        click(&mut mouse, 50.0, 120.0);
+        let handles = mouse.model.snapshot().selection.handles;
+        assert_eq!(handles.len(), 3);
+        let first = handles[0];
+        drag_with_select(
+            &mut mouse,
+            (first.x, first.y),
+            (first.x + 25.0, first.y - 10.0),
+        );
+        let drawn = mouse.model.snapshot().selection.handles[0];
+        assert!(
+            ((drawn.x - first.x) - 25.0).abs() < 1e-3 && ((drawn.y - first.y) + 10.0).abs() < 1e-3
+        );
+    }
+
+    #[test]
+    fn a_rounded_triangles_vertex_is_dragged_by_where_it_is_drawn() {
+        let mut mouse = Mouse::new();
+        mouse.model.props.get_mut(Tool::Triangle).roundness = 1.0;
+        mouse.drag(Tool::Triangle, (50.0, 20.0), (50.0, 140.0));
+        click(&mut mouse, 50.0, 140.0);
+        let before = mouse.model.snapshot().selection.handles[1];
+        drag_with_select(
+            &mut mouse,
+            (before.x, before.y),
+            (before.x + 17.0, before.y + 9.0),
+        );
+        let after = mouse.model.snapshot().selection.handles[1];
+        assert!(
+            ((after.x - before.x) - 17.0).abs() < 1e-3,
+            "{before:?} {after:?}"
+        );
+        assert!(((after.y - before.y) - 9.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn freehand_has_no_handles_and_only_moves() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Pen, (10.0, 10.0), (110.0, 10.0));
+        click(&mut mouse, 60.0, 10.0);
+        let selection = mouse.model.snapshot().selection;
+        assert!(selection.outline && selection.handles.is_empty());
+        let corner = Point::new(selection.rect.x1, selection.rect.y1);
+        mouse.event(Action::Down, Button::Left, corner.x, corner.y);
+        assert!(!matches!(
+            mouse.model.interaction,
+            Interaction::Resizing { .. }
+        ));
+    }
+
+    #[test]
+    fn the_selection_view_hides_while_a_handle_is_dragged() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        let corner = corner_of(&mut mouse, true, true);
+        assert!(mouse.model.snapshot().selection.visible);
+        mouse.event(Action::Down, Button::Left, corner.x, corner.y);
+        assert!(!mouse.model.snapshot().selection.visible);
+        mouse.event(Action::Up, Button::Left, corner.x, corner.y);
+        assert!(mouse.model.snapshot().selection.visible);
+    }
+
+    #[test]
+    fn a_restyle_applies_to_every_selected_element_as_one_step() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (10.0, 20.0), (100.0, 20.0));
+        mouse.drag(Tool::Rectangle, (10.0, 60.0), (100.0, 120.0));
+        mouse.model.select_all();
+        assert_eq!(mouse.model.snapshot().tool, Tool::Select);
+        assert_eq!(selected_count(&mouse), 2);
+        let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+        mouse.model.set_color([1, 2, 3], 0.5);
+        let styles = |mouse: &Mouse| -> Vec<Style> {
+            mouse
+                .model
+                .document_ref(Canvas::Desktop)
+                .elements()
+                .iter()
+                .map(|e| e.style)
+                .collect()
+        };
+        assert!(
+            styles(&mouse)
+                .iter()
+                .all(|s| s.rgb == [1, 2, 3] && (s.opacity - 0.5).abs() < 1e-9)
+        );
+        assert_eq!(
+            mouse.model.document_ref(Canvas::Desktop).undoable(),
+            steps + 1
+        );
+        let adjusted = mouse.model.step(Property::Size, 2).map(|(a, _)| a);
+        assert!(adjusted.is_some());
+        assert!(
+            styles(&mouse).iter().all(|s| (s.size - 7.0).abs() < 1e-9),
+            "{:?}",
+            styles(&mouse)
+        );
+        assert_eq!(
+            mouse.model.document_ref(Canvas::Desktop).undoable(),
+            steps + 2
+        );
+        let fill = mouse.model.set_filled(true).expect("a rectangle fills");
+        assert_eq!(fill.property, Property::Fill);
+        assert_eq!(
+            styles(&mouse).iter().filter(|s| s.filled).count(),
+            1,
+            "the line has no fill"
+        );
+        mouse.model.undo();
+        mouse.model.undo();
+        mouse.model.undo();
+        assert!(
+            styles(&mouse)
+                .iter()
+                .all(|s| (s.size - 5.0).abs() < 1e-9 && s.rgb != [1, 2, 3])
+        );
+    }
+
+    #[test]
+    fn select_all_needs_elements_and_delete_removes_the_selection_as_one_step() {
+        let mut mouse = Mouse::new();
+        mouse.model.select_all();
+        assert_eq!(
+            mouse.model.snapshot().tool,
+            Tool::Pen,
+            "an empty document: no change"
+        );
+        for y in [20.0, 60.0, 100.0] {
+            mouse.drag(Tool::Line, (10.0, y), (100.0, y));
+        }
+        click(&mut mouse, 50.0, 20.0);
+        mouse.model.delete_selection();
+        assert_eq!(count(&mouse), 2);
+        assert_eq!(selected_count(&mouse), 0);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 3);
+        mouse.model.select_all();
+        mouse.model.delete_selection();
+        assert_eq!(count(&mouse), 0);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 3, "all at once is one step");
+    }
+
+    #[test]
+    fn escape_ends_the_interaction_then_clears_the_selection_then_has_nothing_to_cancel() {
+        let mut mouse = Mouse::new();
+        rectangle(&mut mouse);
+        click(&mut mouse, 10.0, 40.0);
+        mouse.event(Action::Down, Button::Left, 10.0, 40.0);
+        mouse.event(Action::Move, Button::Other, 60.0, 80.0);
+        assert_eq!(mouse.model.cancel(), Cancelled::Interaction);
+        assert_eq!(selected_count(&mouse), 1, "the selection stays");
+        assert_eq!(only_rectangle(&mouse).0, Point::new(10.0, 10.0));
+        assert_eq!(mouse.model.cancel(), Cancelled::Selection);
+        assert_eq!(selected_count(&mouse), 0);
+        assert_eq!(mouse.model.cancel(), Cancelled::Nothing);
+    }
+
+    #[test]
+    fn the_selection_clears_on_undo_redo_a_tool_switch_a_clear_and_the_end_of_the_session() {
+        let select = |mouse: &mut Mouse| {
+            rectangle(mouse);
+            click(mouse, 10.0, 40.0);
+            assert_eq!(selected_count(mouse), 1);
+        };
+        let mut mouse = Mouse::new();
+        select(&mut mouse);
+        mouse.model.undo();
+        assert_eq!(selected_count(&mouse), 0);
+        mouse.model.redo();
+        click(&mut mouse, 10.0, 40.0);
+        mouse.model.redo();
+        assert_eq!(selected_count(&mouse), 0, "redo clears it too");
+        click(&mut mouse, 10.0, 40.0);
+        mouse.model.set_tool(Tool::Line);
+        assert_eq!(selected_count(&mouse), 0);
+        click(&mut mouse, 10.0, 40.0);
+        mouse.model.clear(Canvas::Desktop);
+        assert_eq!(selected_count(&mouse), 0);
+        mouse.model.undo();
+        click(&mut mouse, 10.0, 40.0);
+        mouse.model.set_active(true);
+        mouse.model.set_active(false);
+        assert_eq!(selected_count(&mouse), 0);
+    }
+
+    #[test]
+    fn the_cursor_is_move_over_the_single_selected_body_and_a_crosshair_elsewhere() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Rectangle);
+        mouse.model.set_filled(true);
+        mouse.drag(Tool::Rectangle, (10.0, 10.0), (210.0, 110.0));
+        click(&mut mouse, 100.0, 60.0);
+        mouse.event(Action::Move, Button::Other, 100.0, 60.0);
+        assert_eq!(mouse.model.snapshot().cursor, Cursor::Move);
+        mouse.event(Action::Move, Button::Other, 400.0, 400.0);
+        assert_eq!(mouse.model.snapshot().cursor, Cursor::Crosshair);
+    }
+
+    #[test]
+    fn the_erased_selected_element_leaves_the_selection() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (10.0, 20.0), (100.0, 20.0));
+        click(&mut mouse, 50.0, 20.0);
+        mouse.event(Action::Down, Button::Middle, 50.0, 20.0);
+        mouse.event(Action::Move, Button::Other, 60.0, 60.0);
+        mouse.event(Action::Up, Button::Middle, 60.0, 60.0);
+        assert_eq!(count(&mouse), 0);
+        assert_eq!(selected_count(&mouse), 0);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_move_then_undo_is_the_identity(
+            dx in -500.0_f64..500.0,
+            dy in -500.0_f64..500.0,
+            from in proptest::sample::select(vec![(10.0, 40.0), (110.0, 10.0), (60.0, 90.0)]),
+        ) {
+            let mut mouse = Mouse::new();
+            rectangle(&mut mouse);
+            mouse.drag(Tool::Line, (10.0, 150.0), (200.0, 180.0));
+            let before = kinds(&mouse);
+            click(&mut mouse, 10.0, 40.0);
+            let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+            drag_with_select(&mut mouse, from, (from.0 + dx, from.1 + dy));
+            if mouse.model.document_ref(Canvas::Desktop).undoable() > steps {
+                mouse.model.undo();
+            }
+            proptest::prop_assert_eq!(kinds(&mouse), before);
+        }
+
+        #[test]
+        fn resizing_a_square_with_shift_keeps_it_square(
+            corner in 0_usize..8,
+            dx in -400.0_f64..400.0,
+            dy in -400.0_f64..400.0,
+        ) {
+            let mut mouse = Mouse::new();
+            mouse.drag(Tool::Rectangle, (10.0, 10.0), (110.0, 110.0));
+            click(&mut mouse, 10.0, 60.0);
+            let rect = mouse.model.snapshot().selection.rect;
+            let (x, y) = [
+                (rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x0, rect.y1), (rect.x1, rect.y1),
+                (rect.x0, f64::midpoint(rect.y0, rect.y1)), (rect.x1, f64::midpoint(rect.y0, rect.y1)),
+                (f64::midpoint(rect.x0, rect.x1), rect.y0), (f64::midpoint(rect.x0, rect.x1), rect.y1),
+            ][corner];
+            mouse.mods.shift = true;
+            drag_with_select(&mut mouse, (x, y), (x + dx, y + dy));
+            let (min, max) = only_rectangle(&mouse);
+            proptest::prop_assert!(((max.x - min.x) - (max.y - min.y)).abs() < 1e-6, "{min:?} {max:?}");
+        }
     }
 }
