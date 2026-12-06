@@ -40,6 +40,8 @@ use tracing::{debug, warn};
 use crate::commands::{Command, Commands};
 
 const DEV_INPUT: &str = "/dev/input";
+/// Replaces `/dev/input` in tests.
+const KEYBOARDS: &str = "ATRIA_TEST_KEYBOARDS";
 
 const EV_SYN: u16 = 0x00;
 const EV_LED: u16 = 0x11;
@@ -61,7 +63,9 @@ pub(crate) fn start(
     token: CancellationToken,
     commands: Commands,
 ) {
-    runtime.spawn(follow(PathBuf::from(DEV_INPUT), token, move |locks| {
+    let directory =
+        std::env::var_os(KEYBOARDS).map_or_else(|| PathBuf::from(DEV_INPUT), PathBuf::from);
+    runtime.spawn(follow(directory, token, move |locks| {
         commands.send(Command::KeyLocks(locks));
     }));
 }

@@ -96,6 +96,9 @@ impl Environment {
         // runtime keeps the service off without it, and off for a display outside the session,
         // since desktop mode would make a pointer on that desktop
         env.set("ATRIA_TEST_PAD_CONTROLLERS", in_runtime("input"));
+        // the lock keys follow the keyboards' event devices there (an empty directory), never the
+        // machine's /dev/input: its real LEDs would reach `Keyboard` in every test
+        env.set("ATRIA_TEST_KEYBOARDS", in_runtime("keyboards"));
         if let Some(short) = short_runtime {
             env.set("XDG_RUNTIME_DIR", short.as_os_str());
         }
@@ -198,6 +201,10 @@ mod tests {
             (
                 "ATRIA_TEST_PAD_CONTROLLERS",
                 "/r/atria-headless/t/runtime/input",
+            ),
+            (
+                "ATRIA_TEST_KEYBOARDS",
+                "/r/atria-headless/t/runtime/keyboards",
             ),
         ];
         for (key, value) in want {

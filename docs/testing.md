@@ -219,6 +219,7 @@ The `ATRIA_TEST_…` variables are for the tests and the private [headless sessi
 | `ATRIA_TEST_SYSTEM_SYSFS` | Replaces `/sys`, where the `System` service reads sensors. |
 | `ATRIA_TEST_GREETD_PASSWD` | Replaces `/etc/passwd`, where the greeter finds the users to list. |
 | `ATRIA_TEST_PAD_CONTROLLERS` | Replaces `/dev/input`, as a directory of sockets. |
+| `ATRIA_TEST_KEYBOARDS` | Replaces `/dev/input` for `Keyboard`'s locks, the directory of keyboard event devices. |
 | `ATRIA_TEST_KEYBOARD_LAYOUTS` | The layouts, comma separated, of the headless session's virtual keyboard (`us` by default); typing uses the first. |
 | `ATRIA_TEST_TRAY_INDICATOR` | The status notifier program the tray's end-to-end test starts and watches. |
 | `ATRIA_TEST_PAM_CONFDIR` | The directory the test build of the lock's helper reads its PAM stacks from. |

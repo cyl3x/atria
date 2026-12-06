@@ -690,6 +690,9 @@ impl Session {
                 .map_err(|error| Error::io(dir.join("runtime").display().to_string(), error))?;
             None
         };
+        // where the shell looks for keyboards (`ATRIA_TEST_KEYBOARDS`): none
+        fs::create_dir(dir.join("runtime").join("keyboards"))
+            .map_err(|error| Error::io(dir.join("runtime").display().to_string(), error))?;
 
         // our own, not /etc/dbus-1/session.conf, which a build sandbox lacks; no service files
         // either: activation would start the system's dconf, gvfs, or portals, which write to the
