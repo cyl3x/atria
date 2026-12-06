@@ -136,8 +136,9 @@ pub struct FormatIn {
 /// of range.
 ///
 /// A month outside 1 to 12 counts on into the next or back into the previous year, as calendars
-/// paging through months need. A day past the month's end is its last day, and one below 1 its
-/// first.
+/// paging through months need, and a day outside the month the same way: 0 is the last day of the
+/// previous month, 32 of January is 1 February. `date(y, m, d + 7)` is a week on, which needs no
+/// `+ 43200` against daylight saving.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = f64)]
 pub struct Date {

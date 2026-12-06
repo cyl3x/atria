@@ -5,7 +5,7 @@ use std::fmt::{self, Write as _};
 
 use chrono::format::{Item, StrftimeItems};
 use chrono::{DateTime, FixedOffset, LocalResult, Locale, NaiveDate, NaiveDateTime, Offset};
-use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 
 use crate::view::ClockParts;
 
@@ -181,17 +181,20 @@ fn month_of(year: i64, month: i64) -> Option<(i16, i8)> {
     Some((i16::try_from(year).ok()?, i8::try_from(month).ok()?))
 }
 
-/// The start of the day in `zone`, in seconds since the epoch; 0 for a date out of range. A
-/// day past the month's end is its last day.
+/// The start of the day in `zone`, in seconds since the epoch; 0 for a date out of range. A day
+/// outside the month counts on into the next months or back into the previous ones.
 pub(crate) fn date(zone: &TimeZone, year: i64, month: i64, day: i64) -> i64 {
     let Some((year, month)) = month_of(year, month) else {
         return 0;
     };
-    let last = days_in_month(year.into(), month.into());
-    let Ok(day) = i8::try_from(day.clamp(1, last)) else {
+    let Some(days) = day
+        .checked_sub(1)
+        .and_then(|days| Span::new().try_days(days).ok())
+    else {
         return 0;
     };
-    Date::new(year, month, day)
+    Date::new(year, month, 1)
+        .and_then(|first| first.checked_add(days))
         .and_then(|date| date.to_zoned(zone.clone()))
         .map_or(0, |zoned| zoned.timestamp().as_second())
 }
@@ -293,14 +296,30 @@ mod tests {
             date(&TimeZone::UTC, 2026, 0, 1),
             date(&TimeZone::UTC, 2025, 12, 1)
         );
-        assert_eq!(
-            date(&TimeZone::UTC, 2026, 2, 31),
-            date(&TimeZone::UTC, 2026, 2, 28)
-        );
         assert_eq!(date(&berlin_summer(), 2026, 1, 1), 1_767_225_600 - 7_200);
         assert_eq!(days_in_month(2024, 2), 29);
         assert_eq!(days_in_month(2026, 14), 28);
         assert_eq!(days_in_month(i64::MAX, 1), 0);
+    }
+
+    #[test]
+    fn dates_count_days_across_months() {
+        let utc = &TimeZone::UTC;
+        assert_eq!(date(utc, 2026, 1, 0), date(utc, 2025, 12, 31));
+        assert_eq!(date(utc, 2026, 1, 32), date(utc, 2026, 2, 1));
+        assert_eq!(date(utc, 2026, 2, 29), date(utc, 2026, 3, 1));
+        assert_eq!(date(utc, 2026, 3, -1), date(utc, 2026, 2, 27));
+        assert_eq!(date(utc, 2026, 1, 1 + 400), date(utc, 2027, 2, 5));
+        assert_eq!(date(utc, 2026, 1, i64::MAX), 0);
+        assert_eq!(date(utc, 2026, 1, i64::MIN), 0);
+    }
+
+    #[test]
+    fn a_day_steps_over_a_daylight_saving_change() {
+        // Berlin: 29 March 2026 has 23 hours
+        let berlin = &zone_named("Europe/Berlin");
+        assert_eq!(date(berlin, 2026, 2, 57), 1_774_738_800);
+        assert_eq!(date(berlin, 2026, 2, 58), 1_774_821_600);
     }
 
     #[test]
