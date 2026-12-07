@@ -624,6 +624,7 @@ fn docs_command(
 }
 
 fn main() -> ExitCode {
+    atria::configure_heap();
     if let Some(code) = atria::run_helper() {
         return code;
     }

@@ -43,6 +43,7 @@ pub use atria_core::ui::Ui;
 pub use atria_protocols::InputMethodPolicy;
 pub use atria_wayland::Renderer;
 pub use check::{Checked, Measured};
+pub use heap::configure as configure_heap;
 pub use helper::run_helper;
 pub use reference::Page;
 pub use shell::{Error, Shell, ShellBuilder};
