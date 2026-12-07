@@ -88,12 +88,14 @@ fn each_capture_ends_its_own_attempt() {
 
     // a capture replaced while it waits ends failed on no attempt but its own, which isn't current
     panel.role("button").with_label("capture replace").click();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    assert_eq!(
-        attempt.text(),
-        "busy",
-        "the replaced capture's end is not the latest call's"
-    );
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while std::time::Instant::now() < until {
+        assert_eq!(
+            attempt.text(),
+            "busy",
+            "the replaced capture's end is not the latest call's"
+        );
+    }
     eventually("the replacing capture's own end", || {
         attempt.text().starts_with("failed")
     });

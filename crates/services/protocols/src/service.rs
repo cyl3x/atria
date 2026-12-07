@@ -1260,7 +1260,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_capture_asked_while_a_window_asks_is_kept_after_it_stops() {
+    async fn a_still_asked_for_at_the_call_is_dropped_when_the_window_stops_asking() {
         let (mut protocols, mut ctx, _compositor) = started().await;
         ctx.set_needs(&Needs::default().query(still_of("shot")));
 
@@ -1274,7 +1274,7 @@ mod tests {
 
         assert!(
             protocols.held.is_empty(),
-            "asked at the call counts as asked"
+            "asked at the call counts as asked, so it ends with the window"
         );
     }
 

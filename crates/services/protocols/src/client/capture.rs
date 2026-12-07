@@ -390,6 +390,15 @@ impl Client {
     }
 
     pub(super) fn stop_capture(&mut self) {
+        // the captures that never land end failed, not busy for ever
+        for name in self
+            .capture
+            .as_ref()
+            .map(LiveCapture::names)
+            .unwrap_or_default()
+        {
+            self.drop_still(&name);
+        }
         let Some(mut live) = self.capture.take() else {
             return;
         };
@@ -1730,6 +1739,27 @@ mod tests {
             captures_ended(&mut wayland),
             [(5, Some(CaptureFailureReason::Failed))]
         );
+    }
+
+    #[tokio::test]
+    async fn a_capture_that_never_landed_ends_failed_when_nothing_wants_capture() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into(), "b".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        wayland.client.request_still(1, "a", output("OUT"));
+        wayland.client.request_still(2, "b", output("OUT"));
+
+        let mut nothing = Demand::default();
+        wayland.apply(&mut nothing);
+
+        let mut ended = captures_ended(&mut wayland);
+        ended.sort_unstable_by_key(|(request, _)| *request);
+        let failed = Some(CaptureFailureReason::Failed);
+        assert_eq!(ended, [(1, failed), (2, failed)]);
     }
 
     fn still(value: u8) -> Pixels {
