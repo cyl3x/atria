@@ -8,9 +8,12 @@ on:
 permissions:
   contents: read
 
+# a pull request in a stack gets two events for one push, and a run cancelled before its matrix expands keeps a check named
+# `matrix.name` beside the new run's. So a pull request's runs queue per head commit, and `what changed` cancels the one
+# waiting behind it and the runs of older pushes
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}${{ github.event_name == 'pull_request' && format('-{0}', github.event.pull_request.head.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   # what a pull request needs: `none` for prose outside the guide (READMEs, decision records, README media), which only the
@@ -20,9 +23,25 @@ jobs:
     name: what changed
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
     outputs:
       level: ${{ steps.diff.outputs.level }}
     steps:
+      # a fork's token can't cancel
+      - name: Cancel this pull request's other runs
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event pull_request --branch "$BRANCH" \
+            --json databaseId,headSha,status --jq ".[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)
+              | select(if .headSha == \"$HEAD\" then .status != \"in_progress\" else .databaseId < $GITHUB_RUN_ID end) | .databaseId" \
+            | xargs -r -n1 gh run cancel --repo "$GITHUB_REPOSITORY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
