@@ -127,7 +127,7 @@ The one list of what a config and a service follow to stay inside the budgets (t
 - **Long-lived models are changed in place.** Replacing a model rebuilds every row.
 - **Surfaces render with placeholders before services connect**, and the first frame compiles only the windows it needs; the rest of the config compiles after it.
 - **Slow reads go to the blocking pool** through `atria_core::spawn_blocking`, which counts them per service; a recurring read above a few milliseconds is a suspect in `msg stats --sample`.
-- **A large decode is trimmed.** After glibc frees a large buffer it raises its mmap threshold, so a decode of a wallpaper-sized picture leaves 110 to 125 MB freed but resident (measured with a 3840 by 2160 PNG and a 6000 by 4000 JPEG); one `malloc_trim` after a decode of 16 MiB or more returns it (`crates/services/icons/src/release.rs`).
+- **A buffer of 16 MiB or more has its own mapping.** `atria::configure_heap` sets glibc's mmap threshold to 16 MiB at startup; left dynamic, glibc raises it to each large buffer it frees, up to 32 MiB, and a full-screen buffer (33 MB at 3840 by 2160) then stays resident in an arena after it is freed. A decode of 16 MiB or more is still trimmed once, for the smaller buffers it frees (`crates/services/icons/src/release.rs`).
 - **No dependency that brings its own threads or runtime.** `ps -T -p <pid>` shows the shell's threads: the UI thread, the services thread, PipeWire, the lock's marker thread, the blocking pool for a few seconds after a blocking call, and with `ATRIA_RENDERER=gpu` in the headless session Mesa's llvmpipe threads.
 
 ## What the counters cost

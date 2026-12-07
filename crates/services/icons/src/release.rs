@@ -1,10 +1,8 @@
 //! Giving the memory of a large decode back to the system.
 //!
-//! After glibc frees a large buffer it raises its mmap threshold, so the next large buffers come
-//! from the arenas, and what is freed there stays resident until it is trimmed. A decode of a
-//! wallpaper-sized picture leaves 100 MB or more that way (docs/performance.md, "Cost
-//! rules"). One `malloc_trim` after such a decode returns it; `mallopt` would change every
-//! allocation of 1 MiB or more in the process, so it isn't used.
+//! The runtime maps a buffer of 16 MiB or more on its own (`atria::configure_heap`); what a decode
+//! frees in smaller pieces stays resident in the arenas until trimmed (docs/performance.md, "Cost
+//! rules"). One `malloc_trim` after a large decode returns it.
 
 /// The decoded bytes from which a decode is followed by a trim: a picture of 4 million pixels
 /// (2560 by 1600), smaller ones free into the heap and are reused by the next.
