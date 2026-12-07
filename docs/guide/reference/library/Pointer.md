@@ -21,3 +21,5 @@ import { Pointer } from "@atria/lib.slint";
 ```
 
 Shown in `examples/features/pointer`, `examples/cytria`, `examples/features/sketch`.
+
+How-to: [A drawing overlay](../../how-to/drawing-overlay.md).

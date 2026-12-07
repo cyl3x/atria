@@ -73,3 +73,5 @@ import { Sketch } from "@atria/sketch.slint";
 ```
 
 Shown in `examples/features/sketch`, `examples/cytria`.
+
+How-to: [A drawing overlay](../../how-to/drawing-overlay.md).
