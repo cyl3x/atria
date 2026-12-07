@@ -493,16 +493,11 @@ impl Model {
         }
     }
 
-    /// Applies the pen samples taken since the last call, whenever a raster job may start.
+    /// Applies the moves and resizes of the selection since the last call to the document,
+    /// whenever a raster job may start.
     pub(crate) fn flush(&mut self) {
         let document = self.documents.get_mut(self.canvas);
         match &mut self.interaction {
-            Interaction::Stroke { live, .. } => {
-                if live.flush() {
-                    let bounds = tail_bounds(live);
-                    self.dirty(bounds);
-                }
-            }
             Interaction::Moving {
                 originals,
                 start,
@@ -681,7 +676,12 @@ impl Model {
             self.begin(tool, origin);
         }
         match &mut self.interaction {
-            Interaction::Stroke { live, .. } => live.sample(at),
+            Interaction::Stroke { live, .. } => {
+                if live.sample(at) {
+                    let bounds = tail_bounds(live);
+                    self.dirty(bounds);
+                }
+            }
             Interaction::Shape {
                 tool,
                 start,
@@ -1961,6 +1961,59 @@ mod tests {
 
     fn close(a: Point, b: Point) -> bool {
         (a - b).hypot() < 1e-6
+    }
+
+    /// The arc a pen drag follows, in steps of 3.75 px.
+    const ARC_STEP: f64 = 3.75;
+
+    fn on_arc(step: u32) -> Point {
+        let angle = f64::from(step) * ARC_STEP / 150.0;
+        Point::new(200.0 + 150.0 * angle.cos(), 200.0 + 150.0 * angle.sin())
+    }
+
+    /// A pen drag of 60 moves along the arc, with a raster job's flush after every `every` moves
+    /// and at the end; the pointer's last place.
+    fn pen_drag(model: &mut Model, every: u32) -> Point {
+        let now = Instant::now();
+        model.set_tool(Tool::Pen);
+        let mods = Modifiers::default();
+        model.pointer(Action::Down, Button::Left, on_arc(0), mods, now);
+        model.flush();
+        for step in 1..=60 {
+            model.pointer(Action::Move, Button::Other, on_arc(step), mods, now);
+            if step % every == 0 {
+                model.flush();
+            }
+        }
+        model.flush();
+        on_arc(60)
+    }
+
+    fn live_points(model: &Model) -> Vec<Point> {
+        match model.preview().map(|preview| preview.kind) {
+            Some(Kind::Freehand(points)) => points,
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_pen_drag_draws_the_same_stroke_however_often_jobs_run() {
+        let mut every_move = Model::new(Options::default());
+        pen_drag(&mut every_move, 1);
+        let mut every_sixteenth = Model::new(Options::default());
+        pen_drag(&mut every_sixteenth, 16);
+        assert_eq!(live_points(&every_move), live_points(&every_sixteenth));
+    }
+
+    #[test]
+    fn a_pen_drag_that_stops_ends_near_the_pointer_before_the_release() {
+        let mut model = Model::new(Options::default());
+        let pointer = pen_drag(&mut model, 16);
+        let end = *live_points(&model).last().expect("a stroke");
+        // the nib trails its target by under two steps; the alignment moves it by under a pixel
+        let reach = crate::freehand::stabiliser_delay(model.props(Tool::Pen).size) + 2.0 * ARC_STEP;
+        let distance = (pointer - end).hypot();
+        assert!(distance < reach + 1.0, "{distance} from the pointer");
     }
 
     fn only_rectangle(mouse: &Mouse) -> (Point, Point) {

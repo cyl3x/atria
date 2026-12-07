@@ -8,13 +8,13 @@ use crate::geometry::{FillRule, Outline, alignment_offset, snapped};
 const FOLLOW: f64 = 0.35;
 /// A move below this many squared pixels is held as one pending point.
 const SAMPLE_DISTANCE_SQUARED: f64 = 1.0;
+/// A point this many squared pixels or less from the segment past it is dropped.
+const MIN_BEND_SQUARED: f64 = 0.25;
+/// The most points one straight run drops: what each new point is checked against.
+const MAX_RUN: usize = 32;
 /// The direction a single click's stamp points: up, this far.
 const STAMP_DIRECTION_LENGTH: f64 = 0.01;
 const SNAP_ANGLE: f64 = std::f64::consts::PI / 12.0;
-/// The most samples held between two raster jobs; at the limit every second one is dropped.
-const MAX_SAMPLES: usize = 64;
-/// A bend below this many squared pixels from the chord is no bend.
-const MIN_BEND_SQUARED: f64 = 0.25;
 /// How much of the pointer's move a centreline point takes (streamline 0.5).
 const STREAMLINE: f64 = 0.575;
 const TOLERANCE: f64 = 0.1;
@@ -33,13 +33,13 @@ pub(crate) struct Live {
     points: Vec<Point>,
     anchor: Point,
     pending: bool,
+    /// The points dropped between the point before the tail and the tail.
+    run: Vec<Point>,
     stabilised: Point,
     locked: bool,
     size: f64,
     roundness: f64,
     snap: bool,
-    samples: Vec<Point>,
-    last_sample: Point,
 }
 
 impl Live {
@@ -52,13 +52,12 @@ impl Live {
             points: vec![first],
             anchor: first,
             pending: false,
+            run: Vec::new(),
             stabilised: first,
             locked: false,
             size,
             roundness,
             snap,
-            samples: Vec::new(),
-            last_sample: first,
         }
     }
 
@@ -78,50 +77,11 @@ impl Live {
         self.snap = snap;
     }
 
-    /// Takes the pointer's new place: constant work, applied by the next [`flush`](Self::flush).
-    pub(crate) fn sample(&mut self, at: Point) {
-        if self.samples.len() >= MAX_SAMPLES {
-            let mut keep = true;
-            self.samples.retain(|_| {
-                keep = !keep;
-                keep
-            });
-        }
-        self.samples.push(at + self.offset);
-    }
-
-    /// Applies the samples taken since the last call: the one that bends the path most, then the
-    /// last. Whether the stroke grew.
-    pub(crate) fn flush(&mut self) -> bool {
-        let Some(end) = self.samples.last().copied() else {
-            return false;
-        };
-        let anchor = self.last_sample;
-        let bend = self
-            .samples
-            .iter()
-            .copied()
-            .filter(|sample| *sample != anchor && *sample != end)
-            .map(|sample| (sample, deviation_squared(anchor, end, sample)))
-            .filter(|(_, deviation)| *deviation >= MIN_BEND_SQUARED)
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(sample, _)| sample);
-        self.samples.clear();
-        self.last_sample = end;
-        let before = self.points.len();
-        let last = self.points.last().copied();
-        let mut grew = false;
-        let mut follow = FOLLOW;
-        if let Some(bend) = bend {
-            let first = 1.0 - (1.0 - FOLLOW).sqrt();
-            let moved = self.advance(bend, first);
-            if moved {
-                follow = first;
-            }
-            grew |= moved;
-        }
-        grew |= self.advance(end, follow);
-        grew || self.points.len() != before || self.points.last().copied() != last
+    /// Moves the nib toward the pointer's new place; whether the stroke changed.
+    pub(crate) fn sample(&mut self, at: Point) -> bool {
+        let before = (self.points.len(), self.points.last().copied());
+        self.advance(at + self.offset, FOLLOW);
+        before != (self.points.len(), self.points.last().copied())
     }
 
     /// Moves the nib toward `at`, which a stroke that hasn't locked its direction waits for.
@@ -178,6 +138,7 @@ impl Live {
             }
             self.pending = false;
             self.anchor = point;
+            self.thin();
         } else if self.pending {
             let before = self
                 .points
@@ -196,12 +157,33 @@ impl Live {
         }
     }
 
+    /// Drops the point before the tail when it and the points dropped before it lie on the
+    /// segment past it, so a straight run keeps its ends.
+    fn thin(&mut self) {
+        let [.., start, middle, end] = *self.points.as_slice() else {
+            return;
+        };
+        let straight = self.run.len() < MAX_RUN
+            && self
+                .run
+                .iter()
+                .chain([&middle])
+                .all(|point| deviation_squared(start, end, *point) <= MIN_BEND_SQUARED);
+        if straight {
+            self.points.truncate(self.points.len().saturating_sub(2));
+            self.points.push(end);
+            self.run.push(middle);
+        } else {
+            self.run.clear();
+        }
+    }
+
     /// Changes the size and roundness of what is drawn; the stroke is aligned again.
     pub(crate) fn restyle(&mut self, size: f64, roundness: f64) {
         if (size - self.size).abs() > f64::EPSILON {
             let offset = alignment_offset(self.first_raw, size);
             let shift = offset - self.offset;
-            for point in &mut self.points {
+            for point in self.points.iter_mut().chain(&mut self.run) {
                 *point += shift;
             }
             self.anchor += shift;
@@ -215,7 +197,6 @@ impl Live {
     /// The finished stroke's points: the pointer's last place is no catch-up of the nib, except
     /// for a stroke that never moved far enough to lock.
     pub(crate) fn finish(mut self, released: Point) -> Vec<Point> {
-        self.flush();
         if !self.locked {
             let end = released + self.offset;
             if let Some(start) = self.points.first().copied()
@@ -232,14 +213,15 @@ impl Live {
     }
 }
 
+/// The squared distance from `point` to the segment from `a` to `b`.
 fn deviation_squared(a: Point, b: Point, point: Point) -> f64 {
     let chord = b - a;
-    let length = chord.hypot();
+    let length = chord.hypot2();
     if length <= f64::EPSILON {
         return (point - a).hypot2();
     }
-    let across = chord.cross(point - a) / length;
-    across * across
+    let along = ((point - a).dot(chord) / length).clamp(0.0, 1.0);
+    (point - (a + chord * along)).hypot2()
 }
 
 /// The centreline: each point takes `STREAMLINE` of the way to the next input, and a finished
@@ -374,7 +356,6 @@ mod tests {
     fn drag(live: &mut Live, to: &[(f64, f64)]) {
         for (x, y) in to {
             live.sample(Point::new(*x, *y));
-            live.flush();
         }
     }
 
@@ -447,25 +428,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_sample_that_bends_the_path_adds_a_point_and_a_straight_run_does_not() {
-        let mut bent = Live::begin(Point::new(0.0, 0.0), 10.0, 1.0, false);
-        drag(&mut bent, &[(40.0, 0.0), (80.0, 0.0)]);
-        let before = bent.points().len();
-        for point in [(100.0, 0.0), (110.0, 30.0), (120.0, 0.0)] {
-            bent.sample(Point::new(point.0, point.1));
+    fn distance_to_line(points: &[Point], at: Point) -> f64 {
+        match points {
+            [only] => (at - *only).hypot(),
+            _ => points
+                .windows(2)
+                .map(|pair| deviation_squared(pair[0], pair[1], at).sqrt())
+                .fold(f64::INFINITY, f64::min),
         }
-        bent.flush();
-        assert!(bent.points().len() >= before + 2, "the bend and the end");
     }
 
     #[test]
-    fn at_most_sixty_four_samples_are_kept_between_flushes() {
+    fn a_straight_run_keeps_its_ends_and_a_turn_back_keeps_the_turn() {
         let mut live = Live::begin(Point::new(0.0, 0.0), 10.0, 1.0, false);
-        for step in 0..10_000 {
-            live.sample(Point::new(f64::from(step), 0.0));
-        }
-        assert!(live.samples.len() <= MAX_SAMPLES);
+        let out: Vec<(f64, f64)> = (1..=300).map(|x| (f64::from(x), 0.0)).collect();
+        drag(&mut live, &out);
+        assert!(
+            live.points().len() <= 2 + 300 / MAX_RUN,
+            "{}",
+            live.points().len()
+        );
+        let far = live.points().last().expect("a point").x;
+        let back: Vec<(f64, f64)> = (1..=200).map(|x| (300.0 - f64::from(x), 0.0)).collect();
+        drag(&mut live, &back);
+        let reach = live
+            .points()
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::MIN, f64::max);
+        assert!((reach - far).abs() < 1.0, "turned at {far}, kept {reach}");
     }
 
     #[test]
@@ -499,6 +490,28 @@ mod tests {
 
     proptest! {
         #[test]
+        fn every_place_of_the_nib_is_on_the_kept_line(
+            moves in proptest::collection::vec((-8.0_f64..8.0, -8.0_f64..8.0), 1..400),
+            size in 1.0_f64..100.0,
+        ) {
+            let mut live = Live::begin(Point::new(0.0, 0.0), size, 1.0, false);
+            let mut at = Point::new(0.0, 0.0);
+            let mut nib = Vec::new();
+            for (dx, dy) in moves {
+                at += Vec2::new(dx, dy);
+                live.sample(at);
+                if !live.pending {
+                    nib.push(live.stabilised);
+                }
+            }
+            for place in nib {
+                let distance = distance_to_line(live.points(), place);
+                // half a pixel of thinning, and a pending point that went back to its anchor
+                prop_assert!(distance <= 1.5, "{place:?} is {distance} from the line");
+            }
+        }
+
+        #[test]
         fn the_nib_never_leaves_the_box_of_the_pointer(
             moves in proptest::collection::vec((-500.0_f64..500.0, -500.0_f64..500.0), 1..80),
             size in 1.0_f64..100.0,
@@ -511,7 +524,6 @@ mod tests {
                 let at = Point::new(x, y);
                 seen = seen.union_pt(at);
                 live.sample(at);
-                live.flush();
                 let fits = |p: &Point| p.x >= seen.x0 - 1.0 && p.x <= seen.x1 + 1.0
                     && p.y >= seen.y0 - 1.0 && p.y <= seen.y1 + 1.0;
                 prop_assert!(live.points().iter().all(fits));
@@ -528,7 +540,6 @@ mod tests {
             for step in steps {
                 x += step;
                 live.sample(Point::new(x, 0.0));
-                live.flush();
                 let nib = live.points().last().copied().unwrap_or_default();
                 prop_assert!(nib.x <= x + live.offset.x + 1e-9, "the nib at {} leads the pointer at {x}", nib.x);
             }
