@@ -381,10 +381,12 @@ impl Sketch {
 
     /// Starts a job when none runs, the gate is open and something is to draw.
     fn kick(&mut self, ctx: &mut Ctx<Self>) {
-        if self.running
-            || self.gating
-            || !(self.model.has_damage()
-                || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a))))
+        if self.running || self.gating {
+            return;
+        }
+        // a pen's moves are damage only once flushed
+        self.model.flush();
+        if !(self.model.has_damage() || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a))))
         {
             return;
         }
@@ -393,7 +395,6 @@ impl Sketch {
             self.model.take_damage();
             return;
         }
-        self.model.flush();
         let scene = self.model.scene();
         let preview = self.model.preview();
         let typing = self.model.typing();
@@ -679,6 +680,38 @@ mod tests {
                 running.mailbox.act(Undo);
                 until(&mut running.snapshot, |state| {
                     !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_pen_stroke_is_in_the_tiles_before_the_release() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                running.mailbox.quiet().await;
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 20.0, 20.0));
+                // the press's job has ended and the gate is open: only the moves are left to draw
+                running.mailbox.quiet().await;
+                for step in 1..=20 {
+                    running.mailbox.act(PointerEvent {
+                        button: PointerEventButton::Other,
+                        ..event(PointerEventKind::Move, 20.0 + f64::from(step) * 10.0, 20.0)
+                    });
+                }
+                // (60, 20) at scale 2: on the stroke, which trails the pointer, and off the press's dot
+                let at = ((40 * 480 + 120) * 4 + 3) as usize;
+                until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask())
+                        .and_then(|tiles| tiles.first())
+                        .and_then(|tile| tile.image.0.as_ref())
+                        .is_some_and(|pixels| pixels.rgba().get(at) == Some(&255))
                 })
                 .await;
                 running.shutdown().await;

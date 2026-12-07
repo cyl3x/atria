@@ -493,7 +493,7 @@ impl Model {
         }
     }
 
-    /// Applies the pen samples taken since the last call, once per raster job.
+    /// Applies the pen samples taken since the last call, whenever a raster job may start.
     pub(crate) fn flush(&mut self) {
         let document = self.documents.get_mut(self.canvas);
         match &mut self.interaction {
