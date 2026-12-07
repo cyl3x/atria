@@ -6,7 +6,7 @@ use atria_core::definition::{
     PointerEventKind, PointerScrollSource, Project, Query, Shape, View,
 };
 
-use crate::model::{BrushKind, Canvas, Cursor, Property, Snapshot};
+use crate::model::{BrushKind, Canvas, Cursor, Property, Selected, Snapshot};
 use crate::tool::Tool;
 
 fn color_of([red, green, blue]: [u8; 3], opacity: f64) -> Color {
@@ -46,6 +46,61 @@ pub struct SketchBrush {
     pub roundness: f64,
     /// The drawing colour, with the opacity as its alpha.
     pub color: Color,
+}
+
+/// A point in the layout's coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Shape)]
+pub struct SketchPoint {
+    /// Horizontally.
+    pub x: Length,
+    /// Vertically.
+    pub y: Length,
+}
+
+/// What to draw of the selection, in the layout's coordinates.
+#[derive(Debug, Clone, PartialEq, Shape)]
+pub struct SketchSelection {
+    /// Whether to draw it: something is selected and no handle is being dragged.
+    pub visible: bool,
+    /// Left edge of the rectangle around the selected elements, 4 pixels off their bounds.
+    pub x: Length,
+    /// Top edge.
+    pub y: Length,
+    /// Width.
+    pub width: Length,
+    /// Height.
+    pub height: Length,
+    /// Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead.
+    pub outline: bool,
+    /// The dots of the handles to drag, for the one selected element that has them.
+    pub handles: Vec<SketchPoint>,
+}
+
+impl Default for SketchSelection {
+    fn default() -> Self {
+        Self::from(&Selected::default())
+    }
+}
+
+impl From<&Selected> for SketchSelection {
+    fn from(selected: &Selected) -> Self {
+        Self {
+            visible: selected.visible,
+            x: Length(selected.rect.x0),
+            y: Length(selected.rect.y0),
+            width: Length(selected.rect.width()),
+            height: Length(selected.rect.height()),
+            outline: selected.outline,
+            handles: selected
+                .handles
+                .iter()
+                .map(|point| SketchPoint {
+                    x: Length(point.x),
+                    y: Length(point.y),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// One tile of the drawing, in the asking output's logical pixels.
@@ -97,6 +152,8 @@ pub struct SketchView {
     pub modifiers: KeyboardModifiers,
     /// Whether the drawing session is active.
     pub active: bool,
+    /// The selection: drawn by the config.
+    pub selection: SketchSelection,
 }
 
 impl Default for SketchBrush {
@@ -126,6 +183,7 @@ impl Default for SketchView {
             brush: SketchBrush::default(),
             modifiers: KeyboardModifiers::default(),
             active: false,
+            selection: SketchSelection::default(),
         }
     }
 }
@@ -151,6 +209,11 @@ impl Project<Snapshot> for SketchView {
                 Cursor::Crosshair => MouseCursor::Crosshair,
                 Cursor::Hidden => MouseCursor::None,
                 Cursor::Text => MouseCursor::Text,
+                Cursor::Move => MouseCursor::Move,
+                Cursor::NwseResize => MouseCursor::NwseResize,
+                Cursor::NeswResize => MouseCursor::NeswResize,
+                Cursor::NsResize => MouseCursor::NsResize,
+                Cursor::EwResize => MouseCursor::EwResize,
             },
             brush: SketchBrush {
                 kind: state.brush,
@@ -165,6 +228,7 @@ impl Project<Snapshot> for SketchView {
                 meta: false,
             },
             active: state.active,
+            selection: SketchSelection::from(&state.selection),
         }
     }
 }
@@ -256,8 +320,8 @@ pub struct Undo;
 #[action(command, repeat)]
 pub struct Redo;
 
-/// Drops the stroke or shape in progress. With none, `sketch-nothing-to-cancel` is sent to the
-/// window.
+/// Drops the stroke, shape or drag in progress; with none, clears the selection; with none,
+/// `sketch-nothing-to-cancel` is sent to the window.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Cancel;
@@ -275,7 +339,18 @@ pub struct SetFilled {
     pub filled: bool,
 }
 
-/// Sets the tool. A stroke in progress is dropped.
+/// Selects every annotation of the shown document and switches to the select tool; with none,
+/// nothing changes.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct SelectAll;
+
+/// Removes the selected annotations, as one step that undo takes back.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct DeleteSelection;
+
+/// Sets the tool. A stroke in progress is dropped, and the selection is cleared.
 #[derive(Debug, Action)]
 #[action(setter, target = none)]
 pub struct SetTool {

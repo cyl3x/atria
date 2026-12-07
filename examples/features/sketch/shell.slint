@@ -5,6 +5,10 @@
 // l line, a arrow, t triangle, r rectangle, o ellipse, e eraser, f fill, Ctrl+Z undo,
 // Ctrl+Shift+Z redo, Escape drops the stroke in progress and then ends drawing. Hold Shift while
 // dragging a shape for a square, a circle or a 45 degree line, and Alt to grow it from its centre.
+// s selects: a click selects the topmost annotation, Ctrl+click toggles one, a drag moves the
+// selection, a drag of a handle (the dots of a line, an arrow or a triangle, the outline of a
+// rectangle or an ellipse) resizes it, Ctrl+A selects all, Delete deletes the selection, and the
+// colour, the wheel and f restyle it. Escape clears the selection before it ends drawing.
 //
 // The drawing is one document shared by every output: each window shows the tiles that fall on its
 // own output. Options, such as the default tool and the steps of the wheel, are the user's:
@@ -71,6 +75,26 @@ export component Drawing inherits LayerWindow {
         source: tile.image;
     }
 
+    // the selection is in layout space; this window shows one output
+    if Sketch.selection.visible && Sketch.selection.outline: Rectangle {
+        x: Sketch.selection.x - Screen.x;
+        y: Sketch.selection.y - Screen.y;
+        width: Sketch.selection.width;
+        height: Sketch.selection.height;
+        border-width: 1px;
+        border-color: Palette.accent-background;
+    }
+    for handle in Sketch.selection.handles: Rectangle {
+        x: handle.x - Screen.x - self.width / 2;
+        y: handle.y - Screen.y - self.height / 2;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        border-width: 1px;
+        border-color: Palette.accent-background;
+        background: Palette.background;
+    }
+
     keys := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape {
@@ -85,6 +109,15 @@ export component Drawing inherits LayerWindow {
                 }
                 return accept;
             }
+            if e.modifiers.control && e.text.to-lowercase() == "a" {
+                Sketch.select-all();
+                return accept;
+            }
+            if e.text == Key.Delete || e.text == Key.Backspace {
+                Sketch.delete-selection();
+                return accept;
+            }
+            if e.text == "s" { Sketch.set-tool(SketchTool.select); return accept; }
             if e.text == "p" { Sketch.set-tool(SketchTool.pen); return accept; }
             if e.text == "l" { Sketch.set-tool(SketchTool.line); return accept; }
             if e.text == "a" { Sketch.set-tool(SketchTool.arrow); return accept; }

@@ -13,6 +13,9 @@ pub(crate) const HISTORY_LIMIT: usize = 256;
 /// One annotation, with what drawing and hit tests need computed once.
 #[derive(Debug)]
 pub(crate) struct Element {
+    /// Set by the document that takes the element; ascending in the z-order.
+    pub id: u64,
+    pub kind: Kind,
     pub style: Style,
     pub bounds: Rect,
     pub rule: FillRule,
@@ -27,12 +30,30 @@ impl Element {
         let bounds = outline.bounds()?;
         let path = crate::raster::path_of(&outline);
         Some(Self {
+            id: 0,
+            kind: kind.clone(),
             style,
             bounds,
             rule: outline.rule,
             contours: geometry::contours(&outline),
             path,
         })
+    }
+}
+
+impl Element {
+    /// The element with `kind` in the same style and place in the z-order.
+    pub(crate) fn with_kind(&self, kind: &Kind) -> Option<Self> {
+        let mut made = Self::new(kind, self.style)?;
+        made.id = self.id;
+        Some(made)
+    }
+
+    /// The element drawn in `style`, in the same place in the z-order.
+    pub(crate) fn with_style(&self, style: Style) -> Option<Self> {
+        let mut made = Self::new(&self.kind, style)?;
+        made.id = self.id;
+        Some(made)
     }
 }
 
@@ -43,6 +64,8 @@ enum Entry {
     Insert(Vec<usize>),
     /// Elements came out of these indices, ascending.
     Remove(Vec<(usize, Arc<Element>)>),
+    /// The elements at these indices were swapped for these; applying it swaps them back.
+    Update(Vec<(usize, Arc<Element>)>),
 }
 
 #[derive(Debug, Default)]
@@ -51,6 +74,7 @@ pub(crate) struct Document {
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
     shared: Option<Arc<[Arc<Element>]>>,
+    next_id: u64,
 }
 
 impl Document {
@@ -63,9 +87,75 @@ impl Document {
         self.elements.len()
     }
 
-    #[cfg(test)]
     pub(crate) fn elements(&self) -> &[Arc<Element>] {
         &self.elements
+    }
+
+    /// The index of the element with `id`.
+    pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
+        self.elements.binary_search_by_key(&id, |e| e.id).ok()
+    }
+
+    pub(crate) fn get(&self, id: u64) -> Option<&Arc<Element>> {
+        self.elements.get(self.index_of(id)?)
+    }
+
+    /// Puts `element` at `at` without a step of the history: a live edit that `record_update`
+    /// or `replace` again ends. An index outside the document does nothing.
+    pub(crate) fn replace(&mut self, at: usize, element: Arc<Element>) {
+        if let Some(slot) = self.elements.get_mut(at) {
+            *slot = element;
+            self.shared = None;
+        }
+    }
+
+    /// Restyles the elements with `ids` as one step; `change` gives an element's new style, or
+    /// `None` to leave it. The bounds of what left and what came.
+    pub(crate) fn restyle(
+        &mut self,
+        ids: &[u64],
+        mut change: impl FnMut(&Element) -> Option<Style>,
+    ) -> Vec<Rect> {
+        let mut changes = Vec::new();
+        for id in ids {
+            let Some(at) = self.index_of(*id) else {
+                continue;
+            };
+            let Some(old) = self.elements.get(at) else {
+                continue;
+            };
+            let Some(style) = change(old).filter(|style| *style != old.style) else {
+                continue;
+            };
+            if let Some(new) = old.with_style(style) {
+                changes.push((at, Arc::new(new)));
+            }
+        }
+        self.update(changes)
+    }
+
+    /// Records as one step that the elements now in the document replaced `previous`, the
+    /// elements that were at those indices.
+    pub(crate) fn record_update(&mut self, previous: Vec<(usize, Arc<Element>)>) {
+        if !previous.is_empty() {
+            self.record(Entry::Update(previous));
+        }
+    }
+
+    /// Swaps `changes` in as one step; the bounds of what left and what came.
+    pub(crate) fn update(&mut self, changes: Vec<(usize, Arc<Element>)>) -> Vec<Rect> {
+        let mut bounds = Vec::with_capacity(changes.len() * 2);
+        let mut previous = Vec::with_capacity(changes.len());
+        for (at, element) in changes {
+            if let Some(old) = self.elements.get(at).cloned() {
+                bounds.push(old.bounds);
+                bounds.push(element.bounds);
+                self.replace(at, element);
+                previous.push((at, old));
+            }
+        }
+        self.record_update(previous);
+        bounds
     }
 
     /// The elements as a job takes them; the same `Arc` until the document changes.
@@ -90,7 +180,9 @@ impl Document {
     }
 
     /// Adds `element` on top.
-    pub(crate) fn insert(&mut self, element: Element) -> Rect {
+    pub(crate) fn insert(&mut self, mut element: Element) -> Rect {
+        self.next_id += 1;
+        element.id = self.next_id;
         let bounds = element.bounds;
         self.elements.push(Arc::new(element));
         self.shared = None;
@@ -149,6 +241,17 @@ impl Document {
                     indices.push(at);
                 }
                 (Entry::Insert(indices), bounds)
+            }
+            Entry::Update(mut swapped) => {
+                let mut bounds = Vec::with_capacity(swapped.len() * 2);
+                for (at, element) in &mut swapped {
+                    if let Some(slot) = self.elements.get_mut(*at) {
+                        bounds.push(slot.bounds);
+                        bounds.push(element.bounds);
+                        std::mem::swap(slot, element);
+                    }
+                }
+                (Entry::Update(swapped), bounds)
             }
         }
     }
@@ -242,6 +345,32 @@ mod tests {
         assert_eq!(document.len(), 300 - HISTORY_LIMIT);
         document.insert(square(1000));
         assert!(document.redo().is_none());
+    }
+
+    #[test]
+    fn an_update_swaps_elements_and_undo_and_redo_swap_them_back() {
+        let mut document = Document::default();
+        for id in 1..=3 {
+            document.insert(square(id));
+        }
+        let moved = Arc::new(
+            document.elements()[1]
+                .with_kind(&Kind::Rectangle {
+                    min: Point::new(0.0, 100.0),
+                    max: Point::new(10.0, 110.0),
+                })
+                .expect("an element"),
+        );
+        let id = moved.id;
+        let before = document.get(id).map(|e| e.bounds);
+        let bounds = document.update(vec![(1, moved)]);
+        assert_eq!(bounds.len(), 2);
+        assert_ne!(document.get(id).map(|e| e.bounds), before);
+        assert_eq!(document.index_of(id), Some(1), "the id and the place stay");
+        document.undo();
+        assert_eq!(document.get(id).map(|e| e.bounds), before);
+        document.redo();
+        assert_ne!(document.get(id).map(|e| e.bounds), before);
     }
 
     #[test]

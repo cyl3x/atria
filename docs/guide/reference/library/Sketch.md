@@ -25,6 +25,7 @@ while no window asks for tiles, and the document stays.
 | `brush` | `in` | [`SketchBrush`](SketchBrush.md) | What to draw at the pointer in place of the system cursor. |
 | `modifiers` | `in` | `KeyboardModifiers` | The modifiers last given to `set-modifiers`, pointer or scroll events. |
 | `active` | `in` | `bool` | Whether the drawing session is active. |
+| `selection` | `in` | [`SketchSelection`](SketchSelection.md) | The selection: drawn by the config. |
 
 ## Queries
 
@@ -41,13 +42,15 @@ while no window asks for tiles, and the document stays.
 | `callback set-modifiers(modifiers: KeyboardModifiers)` | setter | Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and Alt pressed during a drag change the shape at once. |
 | `callback undo()` | command | Takes back the last step of the shown document, dropping a stroke in progress. |
 | `callback redo()` | command | Does again the step that was taken back. |
-| `callback cancel()` | command | Drops the stroke or shape in progress. With none, `sketch-nothing-to-cancel` is sent to the window. |
+| `callback cancel()` | command | Drops the stroke, shape or drag in progress; with none, clears the selection; with none, `sketch-nothing-to-cancel` is sent to the window. |
 | `callback toggle-eraser()` | command | The eraser, or back to the tool before it. |
 | `callback set-filled(filled: bool)` | setter | Fills the shapes of the current tool, or not; a tool that has no fill ignores it. |
-| `callback set-tool(tool: SketchTool)` | setter | Sets the tool. A stroke in progress is dropped. |
+| `callback set-tool(tool: SketchTool)` | setter | Sets the tool. A stroke in progress is dropped, and the selection is cleared. |
 | `callback set-color(color: color)` | setter | Sets the colour of every tool, and the current tool's opacity to the colour's alpha. |
 | `callback set-canvas(canvas: SketchCanvas)` | setter | Shows and edits another document. A stroke in progress is dropped. |
 | `callback set-active(active: bool)` | setter | Starts or ends the drawing session: an end drops what is in progress, and a start returns to the default tool unless the options remember the last one. |
+| `callback select-all()` | command | Selects every annotation of the shown document and switches to the select tool; with none, nothing changes. |
+| `callback delete-selection()` | command | Removes the selected annotations, as one step that undo takes back. |
 | `callback clear(canvas: SketchCanvas)` | command | Removes everything on a document, as one step that undo takes back. |
 
 ## Events
