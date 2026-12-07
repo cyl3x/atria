@@ -100,3 +100,39 @@ fn each_capture_ends_its_own_attempt() {
         attempt.text().starts_with("failed")
     });
 }
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_sample_at_scale_one_and_a_half_is_the_pixels_around_the_pointer() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let output = session.outputs().remove(0);
+    session.swaymsg(&["output", &output, "scale", "1.5"]);
+    eventually("the output at scale 1.5", || {
+        (session.output_scale() - 1.5).abs() < 0.01
+    });
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/capture-sample"));
+    let panel = shell.window("test-capture-sample");
+    shell.wait_until_available("Capture");
+    expect(&panel).to_be_shown();
+    let (left, top, ..) = session.output_rect_of(&output);
+
+    // the boundary of the two colours is at physical x 600; the point is on the first blue pixel
+    shell.pointer().move_to(left + 400, top + 200);
+    expect(panel.id("hex")).to_have_text("#0000ff");
+    expect(panel.id("side")).to_have_text("11");
+
+    // the magnifier at (30, 30) physical: five red columns, then six blue ones
+    eventually("the magnifier's picture", || {
+        let at = |x, y| session.pixel(&output, x, y);
+        at(30, 30) == [255, 0, 0]
+            && at(34, 40) == [255, 0, 0]
+            && at(35, 40) == [0, 0, 255]
+            && at(40, 40) == [0, 0, 255]
+            && at(41, 40) != [0, 0, 255]
+    });
+
+    // a move to the red side follows
+    shell.pointer().move_to(left + 100, top + 200);
+    expect(panel.id("hex")).to_have_text("#ff0000");
+}

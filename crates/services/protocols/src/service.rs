@@ -260,6 +260,7 @@ impl Service for Protocols {
             .query::<Preview>()
             .query::<PreviewEvery>()
             .query::<capture::Still>()
+            .action(Self::sample_at)
             .action(Self::capture)
             .action(Self::save)
             .action(Self::save_region)
@@ -556,6 +557,14 @@ impl Protocols {
         self.send(&Command::ClearHistory, ctx)
     }
 
+    fn sample_at(
+        &mut self,
+        capture::SampleAt { output, x, y, size }: capture::SampleAt,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.send(&Command::SampleAt { output, x, y, size }, ctx)
+    }
+
     fn capture(
         &mut self,
         capture::Capture { name, target }: capture::Capture,
@@ -702,7 +711,9 @@ impl Protocols {
             .map(|ask| ask.name.clone())
             .collect();
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
+        let sample = needs.reads(CaptureView::SAMPLE) || needs.reads(CaptureView::SAMPLE_COLOR);
         Demand {
+            sample,
             toplevels_listed: needs.reads(CaptureView::WINDOWS)
                 || needs.reads(CompositorView::WINDOWS),
             toplevels: needs.reads(CaptureView::WINDOWS)
@@ -717,7 +728,8 @@ impl Protocols {
                 || self.wayland.waits_for_workspaces(),
             outputs: needs.reads(OutputsView::OUTPUTS)
                 || needs.reads(CompositorView::WORKSPACES)
-                || self.outputs_held,
+                || self.outputs_held
+                || sample,
             clipboard: needs.reads(ClipboardView::SELECTION),
             clipboard_history: needs
                 .placed::<ClipboardHistory>()
@@ -1102,6 +1114,22 @@ mod tests {
             // a lease with no tint wants nothing; the others do
             let items = described(needs);
             assert!(items.len() >= sources.len(), "{items:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_sample_is_wanted_while_a_window_reads_it_and_binds_capture_and_the_outputs() {
+        let (protocols, _ctx, _compositor) = started().await;
+
+        let nothing = protocols.wanted(&Needs::default());
+        assert!(!nothing.sample && !nothing.wants_capture() && !nothing.outputs);
+
+        for needs in [
+            Needs::default().read(CaptureView::SAMPLE),
+            Needs::default().read(CaptureView::SAMPLE_COLOR),
+        ] {
+            let wanted = protocols.wanted(&needs);
+            assert!(wanted.sample && wanted.wants_capture() && wanted.outputs);
         }
     }
 

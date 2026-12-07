@@ -482,6 +482,8 @@ pub struct CaptureState {
     pub previews: Vec<Shot>,
     /// The stills held by name, each at the full resolution of its source.
     pub stills: Vec<(String, atria_core::Pixels)>,
+    /// The live sample, a square of pixels of an output; `None` until there is one.
+    pub sample: Option<atria_core::Pixels>,
     /// The file the latest save wrote; `None` until there was one.
     pub saved: Option<std::path::PathBuf>,
 }
@@ -499,6 +501,10 @@ impl std::fmt::Debug for CaptureState {
                     .iter()
                     .map(|(name, pixels)| (name, pixels.width(), pixels.height()))
                     .collect::<Vec<_>>(),
+            )
+            .field(
+                "sample",
+                &self.sample.as_ref().map(atria_core::Pixels::width),
             )
             .field("saved", &self.saved)
             .finish()

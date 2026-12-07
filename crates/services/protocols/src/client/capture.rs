@@ -150,10 +150,46 @@ struct Queued {
 }
 
 /// The shared memory the compositor writes frames into: one file, grown as needed.
-struct Pool {
-    file: Arc<File>,
-    wl: WlShmPool,
+pub(super) struct Pool {
+    pub(super) file: Arc<File>,
+    pub(super) wl: WlShmPool,
     capacity: usize,
+}
+
+impl Pool {
+    /// A pool of `bytes`.
+    pub(super) fn new(
+        shm: &WlShm,
+        qh: &QueueHandle<Client>,
+        bytes: usize,
+    ) -> Result<Self, &'static str> {
+        let size = i32::try_from(bytes).map_err(|_cause| "the frame is too large")?;
+        let fd = rustix::fs::memfd_create("atria-capture", rustix::fs::MemfdFlags::CLOEXEC)
+            .map_err(|_cause| "no memory for the frame")?;
+        let file = File::from(fd);
+        file.set_len(bytes as u64)
+            .map_err(|_cause| "no memory for the frame")?;
+        let wl = shm.create_pool(file.as_fd(), size, qh, ());
+        Ok(Self {
+            file: Arc::new(file),
+            wl,
+            capacity: bytes,
+        })
+    }
+
+    /// Makes room for `bytes`.
+    pub(super) fn grow(&mut self, bytes: usize) -> Result<(), &'static str> {
+        if self.capacity >= bytes {
+            return Ok(());
+        }
+        let size = i32::try_from(bytes).map_err(|_cause| "the frame is too large")?;
+        self.file
+            .set_len(bytes as u64)
+            .map_err(|_cause| "no memory for the frame")?;
+        self.wl.resize(size);
+        self.capacity = bytes;
+        Ok(())
+    }
 }
 
 /// A still, as held until another of its name replaces it or nothing wants it.
@@ -167,8 +203,8 @@ pub(super) struct LiveCapture {
     copy: Option<ExtImageCopyCaptureManagerV1>,
     output_source: Option<ExtOutputImageCaptureSourceManagerV1>,
     toplevel_source: Option<ExtForeignToplevelImageCaptureSourceManagerV1>,
-    screencopy: Option<ZwlrScreencopyManagerV1>,
-    shm: Option<WlShm>,
+    pub(super) screencopy: Option<ZwlrScreencopyManagerV1>,
+    pub(super) shm: Option<WlShm>,
     pool: Option<Pool>,
     /// The most a preview job needed of the pool: a bigger pool (a still's) is let go after.
     preview_bytes: usize,
@@ -295,6 +331,10 @@ impl Client {
         live.schedule.set_interval(demand.preview_interval);
         live.explicit.clone_from(&demand.previews);
         live.schedule.set_live(&demand.live_previews);
+        self.follow_sample(demand.sample);
+        let Some(live) = &mut self.capture else {
+            return;
+        };
         for name in live.names() {
             if !demand.stills.contains(&name) {
                 self.drop_still(&name);
@@ -390,6 +430,7 @@ impl Client {
     }
 
     pub(super) fn stop_capture(&mut self) {
+        self.cancel_sample();
         // the captures that never land end failed, not busy for ever
         for name in self
             .capture
@@ -437,6 +478,7 @@ impl Client {
                 .iter()
                 .map(|kept| (kept.name.clone(), kept.pixels.clone()))
                 .collect(),
+            sample: self.sampling.shown(),
             saved: live.saved.clone(),
         });
     }
@@ -521,6 +563,7 @@ impl Client {
         if self.sync_targets() {
             self.refresh_capture();
         }
+        self.pump_sample();
         let now = Instant::now();
         let Some(live) = &mut self.capture else {
             return;
@@ -737,33 +780,14 @@ impl Client {
             .filter(|bytes| *bytes <= MAX_FRAME_BYTES)
             .ok_or("the frame is too large")?;
         let live = self.capture.as_mut().ok_or("capture is not wanted")?;
-        let size = i32::try_from(bytes).map_err(|_cause| "the frame is too large")?;
-        match &mut live.pool {
-            Some(pool) if pool.capacity >= bytes => {}
-            Some(pool) => {
-                pool.file
-                    .set_len(bytes as u64)
-                    .map_err(|_cause| "no memory for the frame")?;
-                pool.wl.resize(size);
-                pool.capacity = bytes;
-            }
-            None => {
-                let shm = live
-                    .shm
-                    .as_ref()
-                    .ok_or("the compositor has no shared memory")?;
-                let fd = rustix::fs::memfd_create("atria-capture", rustix::fs::MemfdFlags::CLOEXEC)
-                    .map_err(|_cause| "no memory for the frame")?;
-                let file = File::from(fd);
-                file.set_len(bytes as u64)
-                    .map_err(|_cause| "no memory for the frame")?;
-                let pool = shm.create_pool(file.as_fd(), size, &self.qh, ());
-                live.pool = Some(Pool {
-                    file: Arc::new(file),
-                    wl: pool,
-                    capacity: bytes,
-                });
-            }
+        if let Some(pool) = &mut live.pool {
+            pool.grow(bytes)?;
+        } else {
+            let shm = live
+                .shm
+                .as_ref()
+                .ok_or("the compositor has no shared memory")?;
+            live.pool = Some(Pool::new(shm, &self.qh, bytes)?);
         }
         if live
             .job

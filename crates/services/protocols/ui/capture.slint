@@ -123,6 +123,35 @@ export global Capture {
     in property <[CaptureWindow]> windows;
     /// The file the latest save wrote; empty until there was one.
     in property <string> saved-path;
+    /// The square of pixels around the point of the latest `sample-at`, transparent where the
+    /// output ends, and the screen's changes follow into it. Empty before the first `sample-at` and
+    /// without `wlr-screencopy`. A magnifier:
+    ///
+    /// ```slint
+    /// Image { source: Capture.sample; image-rendering: pixelated; width: 110px; height: 110px; }
+    /// ```
+    ///
+    /// The cursor is not in it, unless the compositor draws it into frames (a software cursor):
+    /// hide it over the overlay with `mouse-cursor: none`. A frame is taken at every change of the
+    /// output while a window reads it; pixels equal to the last ones update nothing.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <image> sample;
+    /// The colour of the centre pixel of `sample`: the pixel under the point, transparent when that
+    /// pixel is off the output. Followed as `sample` is.
+    ///
+    /// Kept current only while a counting window reads it.
+    in property <color> sample-color;
+    /// Moves the point `sample` and `sample-color` are taken at: the pixel (`x`, `y`) of the output
+    /// `output`, with a square of `size` pixels around it.
+    ///
+    /// The point is in the output's pixels, as every region of a still is: the pointer's logical
+    /// position times `Screen.scale`, which is 0 until `output-known`. `size` is cut to 1 through
+    /// 64. A newer call replaces one that waits, whichever its output. The point is kept while no
+    /// window reads the sample.
+    ///
+    /// A setter.
+    callback sample-at(output: string, x: int, y: int, size: int);
     /// Captures the target at its full resolution as the still `name`, replacing the earlier still
     /// of that name once the new one is in.
     ///

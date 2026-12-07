@@ -1,0 +1,62 @@
+// A colour picker over the whole output, for the tests in tests/e2e/capture.rs: red left of 400
+// logical pixels, blue from there on, a magnifier at the top left that draws `Capture.sample` at its
+// own size, a swatch, and the centre colour as `#rrggbb`. The pointer is the point.
+// Test hooks: the `test-capture-sample` namespace and the `accessible-id`s.
+
+import { Layer, LayerWindow, Screen } from "@atria/lib.slint";
+import { Capture } from "@atria/capture.slint";
+
+export component Picker inherits LayerWindow {
+    namespace: "test-capture-sample";
+    layer: Layer.overlay;
+    anchors: { top: true, bottom: true, left: true, right: true };
+
+    property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    pure function byte(value: int) -> string { return digits[Math.floor(value / 16)] + digits[Math.mod(value, 16)]; }
+    pure function hex(color: color) -> string { return "#" + byte(color.red) + byte(color.green) + byte(color.blue); }
+
+    Rectangle { x: 0px; width: 400px; background: #ff0000; }
+    Rectangle { x: 400px; width: root.width - 400px; background: #0000ff; }
+
+    // 1 physical pixel per sample pixel: the test reads the square back from the output's picture
+    Image {
+        x: 20px;
+        y: 20px;
+        source: Capture.sample;
+        width: self.source.width * 1phx;
+        height: self.source.height * 1phx;
+        image-rendering: pixelated;
+    }
+    Rectangle {
+        x: 20px;
+        y: 60px;
+        width: 20px;
+        height: 20px;
+        background: Capture.sample-color;
+    }
+    Text {
+        x: 50px;
+        y: 60px;
+        text: root.hex(Capture.sample-color);
+        color: white;
+        accessible-role: text;
+        accessible-id: "hex";
+    }
+    Text {
+        x: 50px;
+        y: 80px;
+        text: "" + Capture.sample.width;
+        color: white;
+        accessible-role: text;
+        accessible-id: "side";
+    }
+
+    TouchArea {
+        mouse-cursor: MouseCursor.none;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move && Screen.output-known {
+                Capture.sample-at(Screen.name, Math.round(self.mouse-x / 1px * Screen.scale), Math.round(self.mouse-y / 1px * Screen.scale), 11);
+            }
+        }
+    }
+}
