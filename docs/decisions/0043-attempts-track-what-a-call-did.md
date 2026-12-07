@@ -27,9 +27,10 @@ A call to a service returns at once. Whether it worked was a `warn!` in a log (`
 
 ## Consequences
 
+- Amended December 2026: a query's list answer is kept in a model per call across answers. Its rows that stay are kept, a row that changed is set in place when the list has as many rows as before, and a picture is made once per pixel buffer while something shows it.
 - Breaks: `Network.activate` and `deactivate` become `Network.set-active(id, active)`; `NetworkDevice.failure` and `NetworkTraffic.pending` go, for `set-active-attempt`, `connect-access-point-attempt` and `traffic-attempt`; `NetworkFailureReason` starts with the shared reasons (`unknown` is `failed`, `timeout` is `timed-out`); the lint `ask-in-handler` is `query-in-handler`; `#[service(asks(…))]` is `queries(…)`; every action declares `setter` or `command` (`coalesce` and `drop_while_unavailable` go), and a call that waited for an unavailable service without a bound now waits at most the service's bound.
 - A call that joins an attempt that is just ending is accepted: it asked for the same state, and that state was reached.
-- A list answer no longer has a `<query>-pending` companion, and a list answer is no longer kept in a model of its own across answers: `sensors-pending` was the last user, and `<query>-attempt` says whether a query is answered.
+- A list answer no longer has a `<query>-pending` companion, and `<query>-attempt` says whether a query is answered.
 - The authentication services (lock, Polkit, pinentry, greetd) report their answers as attempts. An answer's value is a `Secret`, so the table holds only its hash, and every one is a `no_wait` command: a service that is away refuses it at once, so no answer runs late.
 - An ended attempt that no window watched is read again by a binding that watches it later: a window hidden while the service works shows the end when it is shown, not the state its binding kept.
 - The other services move to attempts one unit at a time; until then their `pending` and `failure` fields stay.
