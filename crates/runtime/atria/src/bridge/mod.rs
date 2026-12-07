@@ -518,6 +518,15 @@ impl Window {
             && self.references.all.contains(global)
     }
 
+    /// Whether the window is shown and calls one of `global`'s queries.
+    pub(crate) fn asks(&self, global: &str) -> bool {
+        self.shows(global)
+            && self
+                .uses()
+                .iter()
+                .any(|usage| usage.global == global && usage.asks())
+    }
+
     /// Calls the window's handler `name` of a service's event with `arguments`, which are of the
     /// handler's own types; `None` when the window doesn't declare it.
     pub(crate) fn deliver(

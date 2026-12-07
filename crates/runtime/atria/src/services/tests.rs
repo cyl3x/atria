@@ -1010,17 +1010,50 @@ fn a_presentation_is_awaited_in_the_shown_windows_and_never_in_a_logic() {
     agent.set_shown(true);
     dialog.set_shown(true);
     let windows = [&agent as &dyn atria_framework::ShellWindow, &dialog];
-    let waited: Vec<&slint::Window> = crate::ui::presenting(windows.into_iter(), "Sample")
-        .into_iter()
-        .map(atria_framework::ShellWindow::window)
-        .collect();
+    let waited: Vec<&slint::Window> =
+        crate::ui::presenting(windows.into_iter(), |window| window.shows("Sample"))
+            .into_iter()
+            .map(atria_framework::ShellWindow::window)
+            .collect();
     assert_eq!(waited.len(), 1, "the dialog alone");
     assert!(std::ptr::eq(waited[0], dialog.window()));
     let alone = [&agent as &dyn atria_framework::ShellWindow];
     assert!(
-        crate::ui::presenting(alone.into_iter(), "Sample").is_empty(),
+        crate::ui::presenting(alone.into_iter(), |window| window.shows("Sample")).is_empty(),
         "nothing to wait for: not shown"
     );
+}
+
+const ANSWERS: &str = r#"
+    import { LayerWindow } from "@atria/lib.slint";
+    import { Sample } from "@atria/sample.slint";
+    export component Asks inherits LayerWindow {
+        out property <float> total: Sample.load-every(1s).total;
+    }
+    export component Reads inherits LayerWindow {
+        out property <float> total: Sample.load.total;
+    }
+"#;
+
+#[test]
+fn an_answer_is_awaited_in_the_windows_that_ask_and_not_in_those_that_read() {
+    let rig = Rig::new();
+    let kinds = rig.load(ANSWERS);
+    let asks = build(&kinds, "Asks");
+    let reads = build(&kinds, "Reads");
+    for window in [&asks, &reads] {
+        window.set_shown(true);
+        number(window, "total");
+        frame(window);
+    }
+    let windows = [&asks as &dyn atria_framework::ShellWindow, &reads];
+    let waited: Vec<&slint::Window> =
+        crate::ui::presenting(windows.into_iter(), |window| window.asks("Sample"))
+            .into_iter()
+            .map(atria_framework::ShellWindow::window)
+            .collect();
+    assert_eq!(waited.len(), 1, "the asking window alone");
+    assert!(std::ptr::eq(waited[0], asks.window()));
 }
 
 const POWER: &str = r#"

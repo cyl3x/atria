@@ -559,6 +559,11 @@ impl Use {
         self.empty_unless_held()
     }
 
+    /// Whether the window called one of the global's queries at its last settle.
+    pub(crate) fn asks(&self) -> bool {
+        !self.counted.borrow().calls.is_empty()
+    }
+
     /// Whether a hold's count waits for the window's settle.
     pub(crate) fn handing_over(&self) -> bool {
         self.handover.get()

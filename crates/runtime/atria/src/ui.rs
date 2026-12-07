@@ -88,7 +88,31 @@ impl Platform for Runtime<'_> {
     }
 
     fn after_presented(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>) {
-        let windows = presenting(self.surfaces.windows(), global);
+        let windows = presenting(self.surfaces.windows(), |window| window.shows(global));
+        self.after_frames(&windows, done);
+    }
+
+    fn after_answers_presented(
+        &self,
+        global: &'static str,
+        done: Box<dyn FnOnce(Presented) + Send>,
+    ) {
+        let windows = presenting(self.surfaces.windows(), |window| window.asks(global));
+        self.after_frames(&windows, done);
+    }
+
+    fn quit(&self) {
+        self.commands.send(Command::Request(ipc::Request::Quit));
+    }
+
+    fn runtime_dir(&self) -> Option<PathBuf> {
+        atria_core::runtime_dir::display_dir_from_env()
+    }
+}
+
+impl Runtime<'_> {
+    /// Calls `done` once each of `windows` has presented a frame drawn from now on.
+    fn after_frames(&self, windows: &[&dyn ShellWindow], done: Box<dyn FnOnce(Presented) + Send>) {
         if windows.is_empty() {
             done(Presented::NotShown);
             return;
@@ -111,29 +135,15 @@ impl Platform for Runtime<'_> {
             }
         }
     }
-
-    fn quit(&self) {
-        self.commands.send(Command::Request(ipc::Request::Quit));
-    }
-
-    fn runtime_dir(&self) -> Option<PathBuf> {
-        atria_core::runtime_dir::display_dir_from_env()
-    }
 }
 
-/// The windows [`Platform::after_presented`] waits for among `windows`: those that show `global`
-/// on a surface of their own.
+/// The windows of the runtime's own among `windows` that `waits` for.
 pub(crate) fn presenting<'a>(
     windows: impl Iterator<Item = &'a dyn ShellWindow>,
-    global: &str,
+    waits: impl Fn(&Window) -> bool,
 ) -> Vec<&'a dyn ShellWindow> {
     windows
-        .filter(|window| {
-            window
-                .as_any()
-                .downcast_ref::<Window>()
-                .is_some_and(|window| window.shows(global))
-        })
+        .filter(|window| window.as_any().downcast_ref::<Window>().is_some_and(&waits))
         .collect()
 }
 

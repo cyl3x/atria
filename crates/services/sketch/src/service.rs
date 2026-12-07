@@ -474,12 +474,12 @@ impl Sketch {
     }
 }
 
-/// Resolves once the windows that show the drawing have presented a frame, or after [`GATE`].
-/// A window that isn't shown, or whose frame was discarded, ends it at once.
+/// Resolves once the windows that ask for tiles have presented a frame, or after [`GATE`]. A
+/// window that isn't shown, or whose frame was discarded, ends it at once.
 async fn gate(ui: Ui) {
     let (done, presented) = oneshot::channel();
     ui.tell(move |platform| {
-        platform.after_presented(
+        platform.after_answers_presented(
             "Sketch",
             Box::new(move |_presented| {
                 // the wait may have ended on the fallback
