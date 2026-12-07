@@ -261,7 +261,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "atria"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "annotate-snippets 0.12.17",
  "atria-appearance",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "atria-appearance"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "atria-applications"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "atria-audio"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "atria-backlight"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "atria-bluetooth"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "atria-calculator"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "atria-clock"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "atria-compositor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "tempfile",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "atria-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-macros",
  "futures-core",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "atria-dbus"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "atria-e2e"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-headless",
  "atria-headless-input",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "atria-e2e-runner"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-headless",
  "clap",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "atria-framework"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-ipc",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "atria-greetd"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-headless-fakes",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "atria-headless"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rustix 1.1.6",
  "serde_json",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "atria-headless-fakes"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "atria-headless-input"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rustix 1.1.6",
  "tempfile",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "atria-hyprland"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-compositor",
  "atria-core",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "atria-icons"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-pictures",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "atria-idle"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -660,7 +660,7 @@ dependencies = [
 
 [[package]]
 name = "atria-ipc"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "proptest",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "atria-lease"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "serde",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "atria-lock"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "atria-lock-pam"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-lock",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "atria-macros"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "atria-media"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "atria-network"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -770,7 +770,7 @@ dependencies = [
 
 [[package]]
 name = "atria-niri"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-compositor",
  "atria-core",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "atria-notifications"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "atria-pad"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "atria-pictures"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "flate2",
@@ -842,7 +842,7 @@ dependencies = [
 
 [[package]]
 name = "atria-pinentry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "atria-polkit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -879,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "atria-power"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "atria-protocols"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-compositor",
  "atria-core",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "atria-session"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "atria-shapes"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "atria-sketch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "atria-sources"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "atria-strings"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "atria-sway"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-compositor",
  "atria-core",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "atria-system"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "atria-test-support"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "tempfile",
@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "atria-tray"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria-core",
  "atria-dbus",
@@ -1054,7 +1054,7 @@ dependencies = [
 
 [[package]]
 name = "atria-wayland"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "i-slint-core",
  "i-slint-renderer-femtovg",
@@ -1694,7 +1694,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "custom-service"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria",
  "atria-core",
@@ -3522,7 +3522,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "lock-shell"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "atria",
  "atria-core",
