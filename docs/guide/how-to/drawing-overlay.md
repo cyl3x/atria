@@ -60,6 +60,7 @@ export component Drawing inherits LayerWindow {
 
 **Adapting it**
 - To choose a tool, a colour or a fill, call `Sketch.set-tool(SketchTool.…)`, `set-color(…)` and `set-filled(…)`; `redo` takes back an `undo`.
+- To write text, choose `SketchTool.text` and, while `Sketch.editing-text`, forward the keys with `Sketch.key-event(e.text, e.modifiers)` and accept them; draw `Sketch.caret` and the `Sketch.text-highlight` rectangles.
 - To show the size or the opacity a scroll set, handle `sketch-adjusted(property, value, default)`.
 - To draw the pen's nib or the eraser's circle in place of the hidden cursor, read `Sketch.brush` at the pointer while its `kind` isn't `none`.
 - To draw the selection, read `Sketch.selection` and its `handles`.
@@ -68,7 +69,7 @@ export component Drawing inherits LayerWindow {
 - To change the defaults (the tool, the sizes, the steps of the wheel), use `[atria.sketch]` in [settings.toml](../reference/settings.md).
 
 **Traps**
-- Tiles are in the asking output's coordinates; the selection, its handles and the pointer are in the layout's. Subtract `Screen.x` and `Screen.y` from the selection to place it in a window.
+- Tiles are in the asking output's coordinates; the selection, its handles, the caret, the highlight and the pointer are in the layout's. Subtract `Screen.x` and `Screen.y` from the selection to place it in a window.
 - Without `Sketch.set-modifiers(Keyboard.modifiers)` while the pointer is over the window, Shift and Alt pressed in the middle of a drag reach it only with the next event.
 - A frozen picture asked before such a frame contains the drawing. While it is shown, every other preview of that output is as large, and it holds the output's full size in memory.
 
