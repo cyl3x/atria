@@ -4176,6 +4176,24 @@ fn cytrias_drawing_freezes_the_screen_without_the_stroke() {
         shell.footprint().rss_kib
     );
 
+    // the picker's text tool, a click and typing: the caret shows and the keys go to the text
+    pointer.move_to(500, 700);
+    pointer.press(Button::Right);
+    pointer.move_to(570, 630);
+    pointer.release(Button::Right);
+    pointer.move_to(300, 300);
+    pointer.press(Button::Left);
+    pointer.release(Button::Left);
+    eventually("the text to be edited", || {
+        shell.call("drawing", &["is-text-editing"]).as_deref() == Some("true")
+    });
+    expect(window.id("caret")).to_be_visible();
+    shell.keyboard().type_text("hi");
+    shell.keyboard().key("Escape");
+    eventually("the text to be done", || {
+        shell.call("drawing", &["is-text-editing"]).as_deref() == Some("false")
+    });
+
     // the stroke stays on the desktop after drawing ends
     shell.keyboard().key("Escape");
     eventually("drawing to end", || {
