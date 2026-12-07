@@ -137,14 +137,14 @@ export component Panel inherits LayerWindow {
                 }
                 for output in Outputs.outputs: Action {
                     text: "capture " + output.id;
-                    clicked => { Capture.capture({ kind: CaptureKind.output, id: output.id }); }
+                    clicked => { Capture.capture("still", { kind: CaptureKind.output, id: output.id }); }
                 }
                 for window in Capture.windows: Action {
                     text: "capture window " + window.title;
-                    clicked => { Capture.capture({ kind: CaptureKind.toplevel, id: window.id }); }
+                    clicked => { Capture.capture("still", { kind: CaptureKind.toplevel, id: window.id }); }
                 }
                 Text {
-                    text: Capture.has-still ? "still " + Capture.still-width + "x" + Capture.still-height : "no still";
+                    text: Capture.still("still").width > 0 ? "still " + Capture.still("still").width + "x" + Capture.still("still").height : "no still";
                     accessible-role: text;
                     accessible-label: "still";
                     color: Palette.foreground.transparentize(0.4);
@@ -176,20 +176,20 @@ export component Panel inherits LayerWindow {
                     font-size: 7.5pt;
                     vertical-alignment: center;
                 }
-                if Capture.has-still: Image {
-                    source: Capture.still;
+                if Capture.still("still").width > 0: Image {
+                    source: Capture.still("still");
                     height: 80pt;
                     image-fit: contain;
                 }
                 HorizontalLayout {
                     spacing: 6pt;
-                    Action { text: "save"; clicked => { Capture.save("/tmp/atria-capture-test.png"); } }
+                    Action { text: "save"; clicked => { Capture.save("still", "/tmp/atria-capture-test.png"); } }
                     Action {
                         text: "save region";
-                        clicked => { Capture.save-region("/tmp/atria-capture-test.png", { x: 0, y: 0, width: 100, height: 100 }); }
+                        clicked => { Capture.save-region("still", "/tmp/atria-capture-test.png", { x: 0, y: 0, width: 100, height: 100 }); }
                     }
-                    Action { text: "copy"; clicked => { Capture.copy(); } }
-                    Action { text: "discard"; clicked => { Capture.discard(); } }
+                    Action { text: "copy"; clicked => { Capture.copy("still"); } }
+                    Action { text: "discard"; clicked => { Capture.discard("still"); } }
                 }
             }
         }

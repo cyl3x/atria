@@ -114,7 +114,7 @@ export component Shot inherits LayerWindow {
     // a chain, as a screenshot tool's: once saved, copied, both while the window is hidden
     changed saving => {
         if root.saving == AttemptStatus.done {
-            Capture.copy();
+            Capture.copy("hold");
         }
     }
     changed copying => {
@@ -126,18 +126,18 @@ export component Shot inherits LayerWindow {
     callback hold-grab();
     hold-grab => {
         State.seen = "";
-        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        Capture.capture("hold", { kind: CaptureKind.output, id: Screen.name });
     }
 
     // saves the still and hides at once: the attempt ends after the window is hidden
     callback hold-keep(string);
     hold-keep(path) => {
-        Capture.save(path);
+        Capture.save("hold", path);
         Surface.hide();
     }
 
     Text {
-        text: Capture.has-still ? "a still" : "no still";
+        text: Capture.still("hold").width > 0 ? "a still" : "no still";
         color: black;
         accessible-role: text;
         accessible-id: "still";

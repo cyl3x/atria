@@ -1,6 +1,6 @@
 # 0026. Capture is one job at a time in shared memory, scaled and encoded off the runtime; the screenshot tool is a config
 
-Status: accepted
+Status: accepted (amended by [0049](0049-capture-keeps-stills-by-name.md))
 
 ## Context
 

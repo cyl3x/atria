@@ -7,7 +7,7 @@ parent, the window, and a config draws the dim, the border and the handles from 
 
 ```slint
 picker := AreaPicker {
-    picked => { Capture.save-region(path, region(self.area-x, self.area-y, self.area-width, self.area-height)); }
+    picked => { Capture.save-region("shot", path, region(self.area-x, self.area-y, self.area-width, self.area-height)); }
 }
 if picker.has-area: Rectangle {
     x: picker.area-x; y: picker.area-y;

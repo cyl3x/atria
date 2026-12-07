@@ -53,8 +53,8 @@ export struct CaptureRegion {
 
 /// Why `Capture.capture-attempt`, `save-attempt` or `copy-attempt` has failed.
 export enum CaptureFailureReason {
-    /// It didn't work, and the service doesn't say why: the still was dropped before it came, or a
-    /// newer `copy` took the clipboard first.
+    /// It didn't work, and the service doesn't say why: the still was dropped before it came, a
+    /// newer capture of its name took its place, or a newer `copy` took the clipboard first.
     failed,
     /// The service isn't running, or went away meanwhile.
     unavailable,
@@ -104,6 +104,9 @@ export struct CaptureAttempt {
 /// dropped when none does. A window that calls `save` and then hides keeps counting what it read
 /// until the service is done, so the still is held until the file is written and a `changed`
 /// handler on `save-attempt().status` still hears it end.
+///
+/// A still has a name the config picks, and every action names its still: `capture("shot", …)`,
+/// then `save("shot", …)`. Stills of different names live side by side.
 export global Capture {
     /// Whether the service reaches the compositor and the compositor has a capture protocol;
     /// `availability` is `not-supported` when it hasn't. The rest is empty while it isn't.
@@ -118,32 +121,29 @@ export global Capture {
     ///
     /// Kept current only while a counting window reads it.
     in property <[CaptureWindow]> windows;
-    /// Whether `still` holds a picture.
-    in property <bool> has-still;
-    /// The still: the whole of its source at the source's resolution, which is the output's pixels
-    /// (3840 by 2160 for a 1920 by 1080 output at scale 2). Costs 4 bytes a pixel, held twice while
-    /// shown. A counting window that reads it keeps the still; it is dropped when none does and
-    /// `capture` hasn't asked for it.
-    ///
-    /// Kept current only while a counting window reads it.
-    in property <image> still;
-    /// The still's width in pixels; 0 without `has-still`.
-    in property <int> still-width;
-    /// The still's height in pixels; 0 without `has-still`.
-    in property <int> still-height;
-    /// The file the still was last written to; empty until it was.
+    /// The file the latest save wrote; empty until there was one.
     in property <string> saved-path;
-    /// Captures the target at its full resolution as the still.
+    /// Captures the target at its full resolution as the still `name`, replacing the earlier still
+    /// of that name once the new one is in.
     ///
-    /// Its attempt (`capture-attempt`) is `busy` until the compositor gave the still, then `done`,
-    /// or `failed`: `not-found` (the output or window isn't there), `not-supported`, `compositor`,
-    /// `timed-out`, or `failed` when `discard` dropped it first. It needs no read of `still`, so it
-    /// works before the window that shows the still is shown: the still is then held until
-    /// `discard()`, or until a window that read the still doesn't any more.
+    /// A still costs 4 bytes a pixel of its source, held twice while shown, until `discard(name)`
+    /// or until no window asks for `still(name)` any more after one did. Freezing every output
+    /// holds one still each, named by its output:
+    ///
+    /// ```slint
+    /// Capture.capture("freeze-" + Screen.name, { kind: CaptureKind.output, id: Screen.name });
+    /// ```
+    ///
+    /// Captures run one at a time, in the order of the calls; a capture of a name that waits is
+    /// replaced by a newer one of the name. Its attempt (`capture-attempt`, the latest call's) is
+    /// `busy` until the compositor gave the still, then `done`, or `failed`: `not-found` (the
+    /// output or window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when
+    /// `discard` or a newer capture of the name dropped it first. It needs no read of
+    /// `still(name)`, so it works before the window that shows the still is shown.
     ///
     /// A command.
-    callback capture(target: CaptureTarget);
-    /// Writes the whole still to the path as a PNG that only its owner can read.
+    callback capture(name: string, target: CaptureTarget);
+    /// Writes the whole still `name` to the path as a PNG that only its owner can read.
     ///
     /// A file there is replaced, and a symlink there is replaced, not followed. Missing directories
     /// on the way are created. A leading `~/` is the home directory. This and `save-region` are the
@@ -151,17 +151,17 @@ export global Capture {
     ///
     /// Its attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is
     /// written, then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the
-    /// detail) or `not-ready` (no still, or a newer one is on its way). A failed save leaves the
-    /// still where it was.
+    /// detail) or `not-ready` (no such still, or a newer one is on its way). A failed save leaves
+    /// the still where it was.
     ///
     /// A command.
-    callback save(path: string);
+    callback save(name: string, path: string);
     /// As `save`, for a rectangle of the still, cut to the still; it reports on `save-attempt`. A
     /// rectangle with nothing left of it fails `write`.
     ///
     /// A command.
-    callback save-region(path: string, region: CaptureRegion);
-    /// Makes the whole still the clipboard's selection as `image/png`.
+    callback save-region(name: string, path: string, region: CaptureRegion);
+    /// Makes the whole still `name` the clipboard's selection as `image/png`.
     ///
     /// It needs no read of `Clipboard`. The service serves the picture until another client copies
     /// something, as for `Clipboard.set-text`, even after the window and the still are gone. Its
@@ -170,16 +170,16 @@ export global Capture {
     /// place.
     ///
     /// A command.
-    callback copy();
+    callback copy(name: string);
     /// As `copy`, for a rectangle of the still; it reports on `copy-attempt`. A rectangle with
     /// nothing left of it fails `write`.
     ///
     /// A command.
-    callback copy-region(region: CaptureRegion);
-    /// Drops the still.
+    callback copy-region(name: string, region: CaptureRegion);
+    /// Drops the still `name`.
     ///
     /// A command.
-    callback discard();
+    callback discard(name: string);
     /// A picture of an output or a window, scaled down to fit a box of `width` by `height`, never
     /// enlarged.
     ///
@@ -208,6 +208,19 @@ export global Capture {
         height: length,
         interval: duration
     ) -> image;
+    /// The still `name`: the whole of its source at the source's resolution, which is the output's
+    /// pixels (3840 by 2160 for a 1920 by 1080 output at scale 2). Read its size from the picture,
+    /// `still(name).width` and `.height`, which every region is in.
+    ///
+    /// It is empty until the still exists, and after it is discarded. A counting window that asks
+    /// for it keeps it: the still is dropped when no window asks any more, unless a `capture` of it
+    /// is held until `discard`.
+    ///
+    /// The answer arrives later: until it does, this returns the empty value of its type. A binding
+    /// that calls this asks while its window counts, and runs again when the answer changes. A call
+    /// that an `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback still(name: string) -> image;
     /// How the latest `capture` call went: its `AttemptStatus` and, while it has `failed`, the
     /// `failure`.
     pure callback capture-attempt() -> CaptureAttempt;

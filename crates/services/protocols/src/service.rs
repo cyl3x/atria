@@ -28,7 +28,7 @@ use atria_core::actor::{Attempt, Ctx, Done, Needs, RetryWhen, Service, Surface, 
 use tracing::debug;
 
 use crate::Error;
-use crate::client::{Demand, Finished, ReadDone, Support, Updates, Wayland};
+use crate::client::{CaptureRequest, Demand, Finished, ReadDone, Support, Updates, Wayland};
 use crate::command::{Command, Ended, Outcome};
 use crate::gamma::{GammaDemand, GammaTarget};
 use crate::state::{
@@ -134,41 +134,44 @@ pub struct Protocols {
     demand: Demand,
     /// The tints `set` and `set-all` gave, which `reset` and `reset-all` take off.
     tints: GammaDemand,
-    /// The still the last `capture` asked for.
-    still: StillRequest,
+    /// The stills a `capture` asked for and that are kept, by name.
+    held: Vec<HeldStill>,
+    /// The number of the newest capture request the connection took up.
+    taken: u64,
     /// The latest frame of each target a preview is asked for.
     shots: Vec<Shot>,
+    /// The stills the connection holds, by name.
+    stills: Vec<(String, atria_core::Pixels)>,
     /// Whether an output change keeps the outputs bound until nothing is staged or out.
     outputs_held: bool,
     /// The test and the apply of the outputs that wait for the compositor.
     testing: Option<Attempt<OutputFailureReason>>,
     applying: Option<Attempt<OutputFailureReason>>,
-    /// The capture of the still, and the saves and copies out, each by the number of its request.
-    capturing: Option<Attempt<CaptureFailureReason>>,
+    /// The captures of stills, and the saves and copies out, each by the number of its request.
+    capturing: Vec<(u64, Attempt<CaptureFailureReason>)>,
     saving: Vec<(u64, Attempt<CaptureFailureReason>)>,
     copying: Vec<(u64, Attempt<CaptureFailureReason>)>,
     /// How many saves and copies were asked for.
     requests: u64,
 }
 
-/// The request for a still: part of the demand, since the frame it asks for comes later.
-#[derive(Debug, Default)]
-struct StillRequest {
-    target: Option<CaptureTarget>,
-    /// How many requests there were, and how many the connection took up: a still is captured
-    /// once per request.
-    requests: u64,
-    taken: u64,
-    /// Whether a request holds the still: from the request until `discard`, or until a window
-    /// that read the still doesn't any more.
-    held: bool,
+/// A still a `capture` asked for, kept from the call until `discard`, or until the windows that
+/// asked for it don't any more.
+#[derive(Debug)]
+struct HeldStill {
+    name: String,
+    target: CaptureTarget,
+    /// The request's number, which a connection takes up once.
+    number: u64,
+    /// Whether a counting window has asked for the still since the call.
+    asked: bool,
 }
 
-impl StillRequest {
-    fn release(&mut self) {
-        self.held = false;
-        self.target = None;
-    }
+/// Whether a counting window asks for the still `name`.
+fn asks(needs: &Needs<Protocols>, name: &str) -> bool {
+    needs
+        .queries::<capture::Still>()
+        .any(|ask| ask.name == name)
 }
 
 /// Ends the attempt `pending` follows, as the call ended.
@@ -256,6 +259,7 @@ impl Service for Protocols {
             .failure::<CaptureFailureReason>()
             .query::<Preview>()
             .query::<PreviewEvery>()
+            .query::<capture::Still>()
             .action(Self::capture)
             .action(Self::save)
             .action(Self::save_region)
@@ -294,12 +298,14 @@ impl Service for Protocols {
             policy: config.input_method(),
             demand: Demand::default(),
             tints: GammaDemand::default(),
-            still: StillRequest::default(),
+            held: Vec::new(),
+            taken: 0,
             shots: Vec::new(),
+            stills: Vec::new(),
             outputs_held: false,
             testing: None,
             applying: None,
-            capturing: None,
+            capturing: Vec::new(),
             saving: Vec::new(),
             copying: Vec::new(),
             requests: 0,
@@ -552,61 +558,71 @@ impl Protocols {
 
     fn capture(
         &mut self,
-        action: capture::Capture,
+        capture::Capture { name, target }: capture::Capture,
         ctx: &mut Ctx<Self>,
     ) -> Done<CaptureFailureReason> {
-        self.still.target = Some(action.target.into());
-        self.still.requests = self.still.requests.wrapping_add(1);
-        self.still.held = true;
-        self.capturing = Some(ctx.attempt());
+        let number = follow(&mut self.requests, &mut self.capturing, Some(ctx.attempt()));
+        let asked = asks(ctx.needs(), &name);
+        let was_asked = self.held.iter().any(|held| held.name == name && held.asked);
+        self.held.retain(|held| held.name != name);
+        self.held.push(HeldStill {
+            name,
+            target: target.into(),
+            number,
+            asked: asked || was_asked,
+        });
         Ok(())
     }
 
     fn save(
         &mut self,
-        capture::Save { path }: capture::Save,
+        capture::Save { name, path }: capture::Save,
         ctx: &mut Ctx<Self>,
     ) -> Done<CaptureFailureReason, Error> {
         let pending = ctx.attempt();
-        self.save_still(&path, None, Some(pending), ctx)?;
+        self.save_still(name, &path, None, Some(pending), ctx)?;
         Ok(())
     }
 
     /// A save of a region reports on `save`'s attempt, which the person sees as one.
     fn save_region(
         &mut self,
-        capture::SaveRegion { path, region }: capture::SaveRegion,
+        capture::SaveRegion { name, path, region }: capture::SaveRegion,
         ctx: &mut Ctx<Self>,
     ) -> Done<CaptureFailureReason, Error> {
         let pending = ctx.attempt();
-        self.save_still(&path, Some(region), Some(pending), ctx)?;
+        self.save_still(name, &path, Some(region), Some(pending), ctx)?;
         Ok(())
     }
 
     fn copy_still(
         &mut self,
-        _: capture::Copy,
+        capture::Copy { name }: capture::Copy,
         ctx: &mut Ctx<Self>,
     ) -> Done<CaptureFailureReason, Error> {
         let pending = ctx.attempt();
-        self.copy(None, Some(pending), ctx)?;
+        self.copy(name, None, Some(pending), ctx)?;
         Ok(())
     }
 
     /// A copy of a region reports on `copy`'s attempt, which the person sees as one.
     fn copy_region(
         &mut self,
-        capture::CopyRegion { region }: capture::CopyRegion,
+        capture::CopyRegion { name, region }: capture::CopyRegion,
         ctx: &mut Ctx<Self>,
     ) -> Done<CaptureFailureReason, Error> {
         let pending = ctx.attempt();
-        self.copy(Some(region), Some(pending), ctx)?;
+        self.copy(name, Some(region), Some(pending), ctx)?;
         Ok(())
     }
 
-    fn discard(&mut self, _: capture::Discard, ctx: &mut Ctx<Self>) -> Result<(), Error> {
-        self.still.release();
-        self.send(&Command::DiscardStill, ctx)
+    fn discard(
+        &mut self,
+        capture::Discard { name }: capture::Discard,
+        ctx: &mut Ctx<Self>,
+    ) -> Result<(), Error> {
+        self.held.retain(|held| held.name != name);
+        self.send(&Command::DiscardStill(name), ctx)
     }
 
     fn set_gamma(&mut self, action: gamma::Set) {
@@ -681,6 +697,10 @@ impl Protocols {
                 live_previews.push(shot.target.clone());
             }
         }
+        let asked: Vec<String> = needs
+            .queries::<capture::Still>()
+            .map(|ask| ask.name.clone())
+            .collect();
         let lease = needs.placed::<GammaLease>().map(GammaLease::tint);
         Demand {
             toplevels_listed: needs.reads(CaptureView::WINDOWS)
@@ -691,7 +711,7 @@ impl Protocols {
                 || self.wayland.waits_for_windows()
                 || previews
                     .iter()
-                    .chain(self.still.target.iter().filter(|_| self.still.held))
+                    .chain(self.held.iter().map(|held| &held.target))
                     .any(|target| matches!(target, CaptureTarget::Toplevel(_))),
             workspaces: needs.reads(CompositorView::WORKSPACES)
                 || self.wayland.waits_for_workspaces(),
@@ -709,11 +729,10 @@ impl Protocols {
                 .reduce(|most, next| (most.0.max(next.0), most.1.max(next.1))),
             previews,
             live_previews,
-            still: needs.reads(CaptureView::STILL),
-            still_target: self.still.target.clone(),
-            still_requests: self.still.requests,
-            still_taken: self.still.taken,
-            still_held: self.still.held,
+            asked: asked.clone(),
+            stills: self.kept(&asked),
+            captures: self.requests_of_held(),
+            captures_taken: self.taken,
             gamma_display: needs.reads(GammaView::OUTPUTS),
             gamma: GammaDemand {
                 all: lease.or(self.tints.all),
@@ -723,6 +742,29 @@ impl Protocols {
             input_method: needs.placed::<InputMethodKeyboard>().is_some(),
             input_method_policy: self.policy,
         }
+    }
+
+    /// The names of the stills to keep: those asked for and those held.
+    fn kept(&self, asked: &[String]) -> Vec<String> {
+        let mut names: Vec<String> = asked
+            .iter()
+            .cloned()
+            .chain(self.held.iter().map(|held| held.name.clone()))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    fn requests_of_held(&self) -> Vec<CaptureRequest> {
+        self.held
+            .iter()
+            .map(|held| CaptureRequest {
+                number: held.number,
+                name: held.name.clone(),
+                target: held.target.clone(),
+            })
+            .collect()
     }
 
     /// Sends a request for a window or a workspace. While its protocol isn't bound it is kept,
@@ -791,7 +833,9 @@ impl Protocols {
         match ended {
             Ended::Test(outcome) => resolve(self.testing.take(), outcome),
             Ended::Apply(outcome) => resolve(self.applying.take(), outcome),
-            Ended::Capture(outcome) => resolve(self.capturing.take(), outcome),
+            Ended::Capture { request, outcome } => {
+                resolve(of(&mut self.capturing, request), outcome);
+            }
             Ended::Save { request, outcome } => resolve(of(&mut self.saving, request), outcome),
             Ended::Copy { request, outcome } => resolve(of(&mut self.copying, request), outcome),
         }
@@ -803,12 +847,27 @@ impl Protocols {
         self.support.rest(&mut updates);
         let frames = updates.capture.as_mut().map(|capture| {
             self.shots = std::mem::take(&mut capture.previews);
+            self.stills = std::mem::take(&mut capture.stills);
         });
         if !updates.is_empty() {
             ctx.update(|state| updates.into_state(state));
         }
         if frames.is_some() {
             self.answer_previews(ctx);
+            self.answer_stills(ctx);
+        }
+    }
+
+    /// Answers each still asked for with its picture, or with none while it has none.
+    fn answer_stills(&self, ctx: &mut Ctx<Self>) {
+        let asked: Vec<capture::Still> = ctx.needs().queries::<capture::Still>().cloned().collect();
+        for ask in asked {
+            let pixels = self
+                .stills
+                .iter()
+                .find(|(name, _)| *name == ask.name)
+                .map(|(_, pixels)| pixels.clone());
+            ctx.answer(&ask, ImageAnswer(pixels));
         }
     }
 
@@ -838,6 +897,7 @@ impl Protocols {
     /// the file written or the reason it wasn't.
     fn save_still(
         &mut self,
+        name: String,
         path: &str,
         region: Option<crate::state::Region>,
         pending: Option<Attempt<CaptureFailureReason>>,
@@ -848,6 +908,7 @@ impl Protocols {
         self.send(
             &Command::SaveStill {
                 request,
+                name,
                 path,
                 region,
             },
@@ -858,12 +919,20 @@ impl Protocols {
     /// Sends a copy of the still, as `save_still` sends a save.
     fn copy(
         &mut self,
+        name: String,
         region: Option<crate::state::Region>,
         pending: Option<Attempt<CaptureFailureReason>>,
         ctx: &mut Ctx<Self>,
     ) -> Result<(), Error> {
         let request = follow(&mut self.requests, &mut self.copying, pending);
-        self.send(&Command::CopyStill { request, region }, ctx)
+        self.send(
+            &Command::CopyStill {
+                request,
+                name,
+                region,
+            },
+            ctx,
+        )
     }
 
     /// The compositor sent something, or the connection broke.
@@ -892,12 +961,19 @@ impl Protocols {
 
     /// Hands the connection `wanted`, and notes the still requests it took up.
     fn apply_demand(&mut self, wanted: &Demand) {
-        if self.demand.still && !wanted.still {
-            self.still.release();
-        }
-        self.demand = wanted.clone();
+        // a still that windows asked for and don't any more is let go
+        self.held.retain_mut(|held| {
+            let asked = wanted.asked.contains(&held.name);
+            held.asked |= asked;
+            asked || !held.asked
+        });
+        self.demand = Demand {
+            stills: self.kept(&wanted.asked),
+            captures: self.requests_of_held(),
+            ..wanted.clone()
+        };
         self.wayland.apply(&mut self.demand);
-        self.still.taken = self.demand.still_taken;
+        self.taken = self.demand.captures_taken;
     }
 
     /// The needs changed: binds what they add and releases what they drop.
@@ -905,6 +981,7 @@ impl Protocols {
         self.apply_demand(wanted);
         self.settle(ctx)?;
         self.answer_previews(ctx);
+        self.answer_stills(ctx);
         Ok(())
     }
 
@@ -947,6 +1024,17 @@ mod tests {
         CaptureTargetRef {
             kind: CaptureKind::Output,
             id: name.into(),
+        }
+    }
+
+    fn still_of(name: &str) -> capture::Still {
+        capture::Still { name: name.into() }
+    }
+
+    fn capture_as(name: &str, output: &str) -> capture::Capture {
+        capture::Capture {
+            name: name.into(),
+            target: target(output),
         }
     }
 
@@ -999,7 +1087,6 @@ mod tests {
             CompositorView::WORKSPACES,
             OutputsView::OUTPUTS,
             ClipboardView::SELECTION,
-            CaptureView::STILL,
             GammaView::OUTPUTS,
         ] {
             let items = described(Needs::default().read(read));
@@ -1007,6 +1094,7 @@ mod tests {
             assert_eq!(items.last().map(String::as_str), Some("protocols"));
         }
         for needs in [
+            Needs::default().query(still_of("a")),
             Needs::default().place(ClipboardHistory::default()),
             Needs::default().place(GammaLease::default()),
             Needs::default().place(InputMethodKeyboard),
@@ -1078,16 +1166,12 @@ mod tests {
         assert!(wanted.input_method && !wanted.wants_still());
 
         protocols
-            .capture(
-                capture::Capture {
-                    target: target("A"),
-                },
-                &mut ctx,
-            )
+            .capture(capture_as("shot", "A"), &mut ctx)
             .expect("a request");
         let wanted = protocols.wanted(&Needs::default());
         assert!(wanted.wants_still(), "a request is a demand of its own");
-        assert_eq!(wanted.still_requests, 1);
+        assert_eq!(wanted.stills, ["shot"]);
+        assert_eq!(wanted.captures.len(), 1);
     }
 
     #[tokio::test]
@@ -1116,38 +1200,151 @@ mod tests {
             id: "w".into(),
         };
         protocols
-            .capture(capture::Capture { target: window }, &mut ctx)
-            .expect("a request");
-        assert!(protocols.wanted(&Needs::default()).toplevels);
-
-        protocols.still.release();
-        assert!(!protocols.wanted(&Needs::default()).toplevels);
-    }
-
-    #[tokio::test]
-    async fn a_still_request_ends_with_the_window_that_read_the_still() {
-        let (mut protocols, mut ctx, _compositor) = started().await;
-        let read = Needs::default().read(CaptureView::STILL);
-        protocols
             .capture(
                 capture::Capture {
-                    target: target("A"),
+                    name: "w".into(),
+                    target: window,
                 },
                 &mut ctx,
             )
             .expect("a request");
+        assert!(protocols.wanted(&Needs::default()).toplevels);
 
-        let wanted = protocols.wanted(&read);
+        protocols.held.clear();
+        assert!(!protocols.wanted(&Needs::default()).toplevels);
+    }
+
+    fn held_names(protocols: &Protocols) -> Vec<&str> {
+        protocols
+            .held
+            .iter()
+            .map(|held| held.name.as_str())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_still_is_kept_while_a_window_asks_for_it_and_until_discard() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        let asking = Needs::default().query(still_of("shot"));
+        protocols
+            .capture(capture_as("shot", "A"), &mut ctx)
+            .expect("a request");
+
+        let wanted = protocols.wanted(&asking);
         protocols.bind(&wanted, &mut ctx).expect("a bind");
-        assert!(wanted.still && protocols.still.held);
+        assert_eq!(held_names(&protocols), ["shot"]);
 
         let wanted = protocols.wanted(&Needs::default());
         protocols.bind(&wanted, &mut ctx).expect("a bind");
         assert!(
-            !protocols.still.held,
-            "the window stopped reading the still"
+            protocols.held.is_empty() && wanted.wants_still() && protocols.demand.stills.is_empty(),
+            "the window stopped asking"
         );
-        assert_eq!(protocols.still.target, None);
+
+        // never asked: held until the discard
+        protocols
+            .capture(capture_as("freeze", "A"), &mut ctx)
+            .expect("a request");
+        let wanted = protocols.wanted(&Needs::default());
+        protocols.bind(&wanted, &mut ctx).expect("a bind");
+        assert_eq!(held_names(&protocols), ["freeze"]);
+        protocols
+            .discard(
+                capture::Discard {
+                    name: "freeze".into(),
+                },
+                &mut ctx,
+            )
+            .expect("a discard");
+        assert!(protocols.held.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_capture_asked_while_a_window_asks_is_kept_after_it_stops() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        ctx.set_needs(&Needs::default().query(still_of("shot")));
+
+        protocols
+            .capture(capture_as("shot", "A"), &mut ctx)
+            .expect("a request");
+        let wanted = protocols.wanted(ctx.needs());
+        protocols.bind(&wanted, &mut ctx).expect("a bind");
+        let wanted = protocols.wanted(&Needs::default());
+        protocols.bind(&wanted, &mut ctx).expect("a bind");
+
+        assert!(
+            protocols.held.is_empty(),
+            "asked at the call counts as asked"
+        );
+    }
+
+    #[tokio::test]
+    async fn two_names_are_held_at_once_and_a_discard_keeps_the_other() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        protocols
+            .capture(capture_as("a", "A"), &mut ctx)
+            .expect("a request");
+        protocols
+            .capture(capture_as("b", "B"), &mut ctx)
+            .expect("a request");
+        let wanted = protocols.wanted(&Needs::default());
+        assert_eq!(wanted.stills, ["a", "b"]);
+        let numbers: Vec<_> = wanted
+            .captures
+            .iter()
+            .map(|request| request.number)
+            .collect();
+        assert_eq!(numbers.len(), 2);
+        assert_ne!(numbers[0], numbers[1], "each capture has its own number");
+
+        protocols
+            .discard(capture::Discard { name: "a".into() }, &mut ctx)
+            .expect("a discard");
+
+        assert_eq!(held_names(&protocols), ["b"]);
+    }
+
+    #[tokio::test]
+    async fn a_capture_of_the_same_name_replaces_its_request() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        protocols
+            .capture(capture_as("a", "A"), &mut ctx)
+            .expect("a request");
+        protocols
+            .capture(capture_as("a", "B"), &mut ctx)
+            .expect("a request");
+
+        let wanted = protocols.wanted(&Needs::default());
+
+        assert_eq!(wanted.captures.len(), 1);
+        assert_eq!(
+            wanted.captures[0].target,
+            CaptureTarget::Output(OutputId("B".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_still_is_answered_with_its_picture_and_empty_before_and_after() {
+        let (mut protocols, mut ctx, _compositor) = started().await;
+        let (a, b) = (still_of("a"), still_of("b"));
+        ctx.set_needs(&Needs::default().query(a.clone()).query(b.clone()));
+        let pixels = Pixels::new(2, 1, &[7; 8]).expect("pixels");
+
+        protocols.answer_stills(&mut ctx);
+        assert_eq!(
+            ctx.answer_of(&a),
+            Some(&ImageAnswer(None)),
+            "not captured yet"
+        );
+
+        protocols.stills = vec![("a".into(), pixels.clone())];
+        protocols.answer_stills(&mut ctx);
+        assert_eq!(ctx.answer_of(&a), Some(&ImageAnswer(Some(pixels))));
+        assert_eq!(ctx.answer_of(&b), Some(&ImageAnswer(None)), "another name");
+
+        protocols.stills.clear();
+        protocols.answer_stills(&mut ctx);
+        assert_eq!(ctx.answer_of(&a), Some(&ImageAnswer(None)), "discarded");
     }
 
     #[tokio::test]
@@ -1245,10 +1442,8 @@ mod tests {
         let definition = Protocols::definition();
         let mut demanded = Demanded::default();
         demanded.read(CaptureView::WINDOWS);
-        demanded.read(CaptureView::STILL);
         let joined = definition.demand(&demanded, &mut |error| panic!("{error}"));
         assert!(joined.reads(CaptureView::WINDOWS));
-        assert!(joined.reads(CaptureView::STILL));
         assert!(!joined.reads(CompositorView::WORKSPACES));
     }
 }

@@ -70,14 +70,16 @@ pub(crate) struct Demand {
     pub(crate) live_previews: Vec<CaptureTarget>,
     pub(crate) preview_interval: Option<Duration>,
     pub(crate) preview_size: Option<(u32, u32)>,
-    pub(crate) still: bool,
-    /// What the last still request asked for, and how many requests there were: a request is
-    /// part of the demand, since the connection that serves it may not exist yet.
-    pub(crate) still_target: Option<CaptureTarget>,
-    pub(crate) still_requests: u64,
-    /// How many of those a connection took up: a still is captured once per request, however
-    /// often the connection is made again.
-    pub(crate) still_taken: u64,
+    /// The names of the stills a counting window asks for.
+    pub(crate) asked: Vec<String>,
+    /// The names of the stills to keep: those a window asks for and those a request holds.
+    pub(crate) stills: Vec<String>,
+    /// The latest capture request of each name, a part of the demand since the connection that
+    /// serves it may not exist yet.
+    pub(crate) captures: Vec<CaptureRequest>,
+    /// The number of the newest request a connection took up: a still is captured once per
+    /// request, however often the connection is made again.
+    pub(crate) captures_taken: u64,
     /// Whether a window shows the gamma state: the connection stays, and the outputs are listed.
     pub(crate) gamma_display: bool,
     /// Whether a window wants the text fields of other clients, and whether the user allows
@@ -87,9 +89,14 @@ pub(crate) struct Demand {
     pub(crate) gamma: GammaDemand,
     /// Whether `gamma.all` is a `GammaLease`'s tint, for the state to show.
     pub(crate) gamma_leased: bool,
-    /// Whether a request holds the still: from the request until a discard, or until a window
-    /// that wanted the still doesn't any more.
-    pub(crate) still_held: bool,
+}
+
+/// A request to capture a target as the still of `name`, numbered in the order of the calls.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CaptureRequest {
+    pub(crate) number: u64,
+    pub(crate) name: String,
+    pub(crate) target: CaptureTarget,
 }
 
 impl Demand {
@@ -116,7 +123,7 @@ impl Demand {
     }
 
     pub(crate) fn wants_still(&self) -> bool {
-        self.still || self.still_held
+        !self.stills.is_empty()
     }
 
     pub(crate) fn wants_capture(&self) -> bool {
@@ -728,7 +735,7 @@ impl Client {
             | Command::PinEntry { .. }
             | Command::RemoveEntry(_)
             | Command::ClearHistory => self.clipboard_command(command),
-            Command::SaveStill { .. } | Command::CopyStill { .. } | Command::DiscardStill => {
+            Command::SaveStill { .. } | Command::CopyStill { .. } | Command::DiscardStill(_) => {
                 self.capture_command(command);
             }
             Command::CommitText(_) | Command::DeleteSurrounding { .. } => {

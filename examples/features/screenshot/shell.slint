@@ -62,7 +62,7 @@ export component Screenshot inherits LayerWindow {
     property <CaptureAttempt> outcome: root.copy ? Capture.copy-attempt() : Capture.save-attempt();
     property <bool> finished: root.outcome.status == AttemptStatus.done || root.outcome.status == AttemptStatus.failed;
     // still pixels per logical pixel: the output's scale
-    property <float> factor: Capture.still-width / max(root.width / 1px, 1);
+    function factor() -> float { return Capture.still("screenshot").width / max(root.width / 1px, 1); }
 
     // IPC handler: `atria msg call screenshot save|copy`
     callback screenshot(string);
@@ -73,30 +73,30 @@ export component Screenshot inherits LayerWindow {
         root.dragging = false;
         root.own = true;
         // asked before the window is shown, so the picture never contains the overlay; the request
-        // holds the still until `Capture.discard()`
-        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        // holds the still until `Capture.discard("screenshot")`
+        Capture.capture("screenshot", { kind: CaptureKind.output, id: Screen.name });
         Surface.show();
     }
 
     callback hidden();
     hidden => {
         root.own = false;
-        Capture.discard();
+        Capture.discard("screenshot");
     }
 
     // logical rectangle to the still's pixels
     function finish(x: length, y: length, width: length, height: length) {
-        if width < 4px || height < 4px || !Capture.has-still { return; }
+        if width < 4px || height < 4px || Capture.still("screenshot").width == 0 { return; }
         let region = {
-            x: round(x / 1px * root.factor),
-            y: round(y / 1px * root.factor),
-            width: round(width / 1px * root.factor),
-            height: round(height / 1px * root.factor),
+            x: round(x / 1px * root.factor()),
+            y: round(y / 1px * root.factor()),
+            width: round(width / 1px * root.factor()),
+            height: round(height / 1px * root.factor()),
         };
         if root.copy {
-            Capture.copy-region(region);
+            Capture.copy-region("screenshot", region);
         } else {
-            Capture.save-region(root.directory + "/screenshot-" + Clock.format(Clock.now, "%Y%m%d-%H%M%S") + ".png", region);
+            Capture.save-region("screenshot", root.directory + "/screenshot-" + Clock.format(Clock.now, "%Y%m%d-%H%M%S") + ".png", region);
         }
     }
 
@@ -115,9 +115,9 @@ export component Screenshot inherits LayerWindow {
         triggered => { Surface.hide(); }
     }
 
-    if root.own && Capture.has-still: Rectangle {
+    if root.own && Capture.still("screenshot").width > 0: Rectangle {
         Image {
-            source: Capture.still;
+            source: Capture.still("screenshot");
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -136,7 +136,7 @@ export component Screenshot inherits LayerWindow {
             Image {
                 x: -root.sel-x;
                 y: -root.sel-y;
-                source: Capture.still;
+                source: Capture.still("screenshot");
                 width: root.width;
                 height: root.height;
                 image-fit: fill;

@@ -38,3 +38,24 @@ fn a_still_of_a_window_works_without_a_read_of_the_capture_windows() {
     button.click();
     expect(panel.id("capture attempt")).to_have_text("done");
 }
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn every_output_is_frozen_at_once_by_a_still_of_its_own_name() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let first = session.outputs().remove(0);
+    let second = session.create_output();
+    let shell = Shell::start(
+        SHELL,
+        repo("crates/runtime/atria/tests/e2e/capture-outputs"),
+    );
+    let panel = shell.window("test-capture-outputs");
+    shell.wait_until_available("Capture");
+    for output in [&first, &second] {
+        let width = panel.clone().on_output(output).id("still width");
+        eventually("the output's still", || {
+            width.text().parse::<u32>().is_ok_and(|pixels| pixels > 0)
+        });
+    }
+}

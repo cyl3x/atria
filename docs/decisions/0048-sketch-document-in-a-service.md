@@ -14,7 +14,7 @@ A drawing overlay shows one document on every output and is edited from windows 
 - **Pacing by presentation.** The handlers do constant work and note the damage. One raster job runs on the blocking pool over the damage since the previous job. After a job's answer is published the next may start once the windows that show `Sketch` have presented a frame (`Ui::after_presented`), or after 33 ms. A hidden window or a discarded frame releases it at once. At 1000 Hz this costs one raster per frame instead of one per event.
 - **Work by use.** Nothing runs and no tile is held while no window asks. The document stays.
 - **Options** are the user's preferences, the `[atria.sketch]` table of `settings.toml`, read once per process like the lock's methods.
-- **A freeze** of the desktop is a full-size `Capture.preview` per output, taken after an `Appear` wait that hides the tiles, with the annotations drawn above it. The service has no part in it.
+- **A freeze** of the desktop is a named still per output (`Capture.capture("freeze-" + Screen.name, …)`), taken after an `Appear` wait that hides the tiles, with the annotations drawn above it. The service has no part in it.
 
 ## Consequences
 

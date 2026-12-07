@@ -46,21 +46,23 @@ pub(crate) enum Command {
     RemoveEntry(EntryId),
     /// Drops the unpinned history entries.
     ClearHistory,
-    /// Writes the still, or a region of it, to `path` as a PNG; `request` tells its end from the
-    /// ends of the others.
+    /// Writes the named still, or a region of it, to `path` as a PNG; `request` tells its end
+    /// from the ends of the others.
     SaveStill {
         request: u64,
+        name: String,
         path: PathBuf,
         region: Option<Region>,
     },
-    /// Makes the still, or a region of it, the selection as `image/png`; `request` tells its end
-    /// from the ends of the others.
+    /// Makes the named still, or a region of it, the selection as `image/png`; `request` tells
+    /// its end from the ends of the others.
     CopyStill {
         request: u64,
+        name: String,
         region: Option<Region>,
     },
-    /// Drops the still.
-    DiscardStill,
+    /// Drops the named still.
+    DiscardStill(String),
     /// Puts `text` into the field that wants input.
     CommitText(Text),
     /// Deletes text around the cursor in the field that wants input.
@@ -77,8 +79,11 @@ pub(crate) type Outcome<R> = Result<(), Failure<R>>;
 /// The end of a call that wasn't over when its request was sent.
 #[derive(Debug)]
 pub(crate) enum Ended {
-    /// A capture of the still: the still is there, or why not.
-    Capture(Outcome<CaptureFailureReason>),
+    /// A capture of a still, which `request` named: the still is there, or why not.
+    Capture {
+        request: u64,
+        outcome: Outcome<CaptureFailureReason>,
+    },
     /// A save of the still, which `request` named.
     Save {
         request: u64,

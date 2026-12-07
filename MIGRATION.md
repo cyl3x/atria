@@ -2,6 +2,25 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
+## Unreleased
+
+### `Capture` keeps stills by name
+
+`Capture.still`, `has-still`, `still-width` and `still-height` are gone, and every action names its still. `capture(name, target)` takes the still under `name`; `still(name)` is the picture (an empty one until it exists), and `still(name).width` and `.height` are its size. `save(name, path)`, `save-region(name, path, region)`, `copy(name)`, `copy-region(name, region)` and `discard(name)` take the name first. Regions stay in the still's pixels.
+
+```slint
+// before
+Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+if Capture.has-still: Image { source: Capture.still; }
+Capture.save-region(path, region);
+// after
+Capture.capture("shot", { kind: CaptureKind.output, id: Screen.name });
+if Capture.still("shot").width > 0: Image { source: Capture.still("shot"); }
+Capture.save-region("shot", path, region);
+```
+
+A freeze of every output at once is one name per output, `"freeze-" + Screen.name`, in place of a `Capture.preview` at the output's full size.
+
 ## 0.4.0
 
 ### `Clock.date` rolls days over

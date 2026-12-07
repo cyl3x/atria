@@ -21,15 +21,15 @@ export component Screenshot inherits LayerWindow {
 
     property <bool> own;
     // the still's pixels per logical pixel
-    property <float> factor: Capture.still-width / max(root.width / 1px, 1);
+    function factor() -> float { return Capture.still("shot").width / max(root.width / 1px, 1); }
 
     // `atria msg call screenshot`
     callback screenshot();
     screenshot => {
         root.own = true;
         // asked before the window is shown, so the picture never contains the overlay; the request
-        // holds the still until `Capture.discard()`
-        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        // holds the still until `Capture.discard("shot")`
+        Capture.capture("shot", { kind: CaptureKind.output, id: Screen.name });
         Surface.show();
     }
 
@@ -37,11 +37,11 @@ export component Screenshot inherits LayerWindow {
     hidden => {
         root.own = false;
         picker.clear();
-        Capture.discard();
+        Capture.discard("shot");
     }
 
-    if root.own && Capture.has-still: Image {
-        source: Capture.still;
+    if root.own && Capture.still("shot").width > 0: Image {
+        source: Capture.still("shot");
         image-fit: fill;
     }
     if picker.has-area: Rectangle {
@@ -67,12 +67,13 @@ export component Screenshot inherits LayerWindow {
             picked => {
                 // logical rectangle to the still's pixels
                 Capture.save-region(
+                    "shot",
                     "~/Pictures/screenshot-" + Clock.format(Clock.now, "%Y%m%d-%H%M%S") + ".png",
                     {
-                        x: round(self.area-x / 1px * root.factor),
-                        y: round(self.area-y / 1px * root.factor),
-                        width: round(self.area-width / 1px * root.factor),
-                        height: round(self.area-height / 1px * root.factor),
+                        x: round(self.area-x / 1px * root.factor()),
+                        y: round(self.area-y / 1px * root.factor()),
+                        width: round(self.area-width / 1px * root.factor()),
+                        height: round(self.area-height / 1px * root.factor()),
                     });
             }
         }
@@ -81,9 +82,9 @@ export component Screenshot inherits LayerWindow {
 ```
 
 **Adapting it**
-- To capture an output or a window, call `Capture.capture({ kind: CaptureKind.output, id: Screen.name })`, or `CaptureKind.toplevel` with a window's `id` from `Capture.windows` or `Compositor.windows` (and check `Capture.windows-supported`).
-- To keep the overlay out of the picture, call `capture` before `Surface.show()`, and `Capture.discard()` from `hidden()`.
-- To save a region, convert logical pixels to the still's: multiply by `Capture.still-width` over the window's width. `Capture.save` and `copy` take the whole still, `save-region` and `copy-region` a `CaptureRegion`.
+- To capture an output or a window, call `Capture.capture("shot", { kind: CaptureKind.output, id: Screen.name })`, or `CaptureKind.toplevel` with a window's `id` from `Capture.windows` or `Compositor.windows` (and check `Capture.windows-supported`).
+- To keep the overlay out of the picture, call `capture` before `Surface.show()`, and `Capture.discard("shot")` from `hidden()`.
+- To save a region, convert logical pixels to the still's: multiply by `Capture.still("shot").width` over the window's width. `Capture.save` and `copy` take the whole still, `save-region` and `copy-region` a `CaptureRegion`; each names its still, and stills of other names are kept apart.
 - To say how it ended, read `Capture.save-attempt()` (with `saved-path`) and `copy-attempt()`.
 - To save as soon as the button is released, for a tool without adjusting, save in `released` instead of `picked`. `picker.clear()` and `picker.set-area(…)` reset or set the region (a window's box, say). `AreaPicker` works on the window's own output.
 - To open it from a key, use `atria msg call screenshot` ([a key binding](key-binding.md)).
@@ -91,7 +92,7 @@ export component Screenshot inherits LayerWindow {
 
 **Traps**
 - A region is in the still's pixels, not logical ones.
-- `Capture.still` is the whole source at its pixels: a counting window that reads it keeps it, so read it only while the overlay is shown.
+- `Capture.still(name)` is the whole source at its pixels: a counting window that asks for it keeps it, so ask only while the overlay is shown.
 - Hiding right after `save` is safe: the still is held until the file is written.
 
 Reference: [`Capture`](../reference/library/Capture.md), [`CaptureTarget`](../reference/library/CaptureTarget.md), [`CaptureRegion`](../reference/library/CaptureRegion.md), [`CaptureFailureReason`](../reference/library/CaptureFailureReason.md).

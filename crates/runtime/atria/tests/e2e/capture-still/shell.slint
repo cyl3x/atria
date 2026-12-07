@@ -10,7 +10,7 @@ export component Panel inherits LayerWindow {
     namespace: "test-capture-still";
     anchors: { top: true, left: true };
 
-    function capture(id: string) { Capture.capture({ kind: CaptureKind.toplevel, id: id }); }
+    function capture(id: string) { Capture.capture("shot", { kind: CaptureKind.toplevel, id: id }); }
 
     VerticalLayout {
         Text {
