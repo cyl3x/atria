@@ -1027,6 +1027,79 @@ mod library {
         assert_eq!(count(&instance, "unhandled"), 4);
     }
 
+    const POINTER_SCROLL: &str = r#"
+    import { Pointer, PointerScrollSource } from "@atria/window.slint";
+    export { Pointer }
+
+    export component Test inherits Window {
+        width: 100px;
+        height: 100px;
+        in-out property <int> events;
+        in-out property <float> last-delta: 1;
+        in-out property <PointerScrollSource> source;
+        in-out property <bool> stopped;
+        TouchArea {
+            scroll-event(e) => {
+                root.events += 1;
+                root.last-delta = e.delta-y / 1px;
+                root.source = Pointer.scroll-source;
+                root.stopped = Pointer.scroll-stopped;
+                accept
+            }
+        }
+    }
+    "#;
+
+    fn scroll(instance: &ComponentInstance, delta_y: f32) {
+        instance
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(50.0, 50.0),
+                delta_x: 0.0,
+                delta_y,
+            });
+    }
+
+    #[test]
+    fn a_scroll_handler_reads_the_source_and_a_stop_of_no_distance_reaches_it() {
+        let instance = instance(POINTER_SCROLL);
+        let variant = |property| match instance.get_property(property) {
+            Ok(Value::EnumerationValue(_, variant)) => variant,
+            other => panic!("`{property}` is not an enum: {other:?}"),
+        };
+        let stopped = |property| matches!(instance.get_property(property), Ok(Value::Bool(true)));
+        assert_eq!(
+            match instance.get_global_property("Pointer", "scroll-source") {
+                Ok(Value::EnumerationValue(_, variant)) => variant,
+                other => panic!("{other:?}"),
+            },
+            "wheel",
+            "a wheel until the runtime says otherwise"
+        );
+
+        instance
+            .set_global_property(
+                "Pointer",
+                "scroll-source",
+                Value::EnumerationValue("PointerScrollSource".into(), "finger".into()),
+            )
+            .unwrap();
+        scroll(&instance, 12.0);
+        assert_eq!(
+            (count(&instance, "events"), variant("source")),
+            (1, "finger".into())
+        );
+        assert!(!stopped("stopped"));
+
+        instance
+            .set_global_property("Pointer", "scroll-stopped", Value::Bool(true))
+            .unwrap();
+        scroll(&instance, 0.0);
+        assert_eq!(count(&instance, "events"), 2, "no distance, still an event");
+        assert_eq!(count(&instance, "last-delta"), 0);
+        assert!(stopped("stopped"));
+    }
+
     #[test]
     fn the_window_types_compile() {
         // the placement globals every window type fills, and the elements around them

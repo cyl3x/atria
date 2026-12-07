@@ -57,4 +57,4 @@ pub use presentation::Presentation;
 pub use strip::RevealStrip;
 pub use toplevel::{Decorations, ToplevelConfig};
 pub use touch_typing::InputKind;
-pub use window::{InputEvent, InputHook};
+pub use window::{InputEvent, InputHook, Scroll, ScrollSource};

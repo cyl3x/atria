@@ -142,6 +142,30 @@ type EscapeHook = dyn Fn();
 /// Told whether the pointer is over the window or one of its popups.
 type PointerOverHook = dyn Fn(bool);
 
+/// What a scroll gesture was made with, as the compositor says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollSource {
+    /// A wheel notch, or a tilt of the wheel.
+    Wheel,
+    /// Fingers on a touchpad or touch surface.
+    Finger,
+    /// A continuous scroll that isn't fingers, such as a trackpoint with a button held.
+    Continuous,
+}
+
+/// The scroll event about to be dispatched: its source, and whether it ends the gesture (the
+/// fingers lifted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scroll {
+    /// What made the gesture.
+    pub source: ScrollSource,
+    /// Whether this event ends it.
+    pub stopped: bool,
+}
+
+/// Told the source of each scroll event before Slint gets it.
+type ScrollHook = dyn Fn(Scroll);
+
 /// Told whether the compositor can blur the window's background.
 type BlurHook = dyn Fn(bool);
 
@@ -236,6 +260,8 @@ pub(crate) struct LayerWindow {
     /// Told when an Escape press no element of the window accepted.
     on_unhandled_escape: RefCell<Option<Rc<EscapeHook>>>,
     on_pointer_over: RefCell<Option<Rc<PointerOverHook>>>,
+    /// Told what each scroll event is, before it is dispatched.
+    on_scroll: RefCell<Option<Rc<ScrollHook>>>,
     /// Whether the pointer is over the window or one of its popups, as last told.
     pointer_over: Cell<bool>,
     has_keyboard: Cell<bool>,
@@ -391,6 +417,7 @@ impl LayerWindow {
             presentation: RefCell::default(),
             on_keyboard: RefCell::new(None),
             on_pointer_over: RefCell::new(None),
+            on_scroll: RefCell::new(None),
             pointer_over: Cell::new(false),
             has_keyboard: Cell::new(false),
             on_output: RefCell::new(None),
@@ -656,6 +683,22 @@ impl LayerWindow {
     pub(crate) fn set_on_first_frame(&self, hook: Box<dyn FnOnce()>) {
         if self.first_frame.get().is_none() {
             *self.on_first_frame.borrow_mut() = Some(hook);
+        }
+    }
+
+    pub(crate) fn set_on_scroll(&self, hook: Rc<ScrollHook>) {
+        *self.on_scroll.borrow_mut() = Some(hook);
+    }
+
+    /// Tells the hook of this window, or of the window a popup belongs to, what the scroll event
+    /// about to be dispatched is.
+    pub(crate) fn scrolling(&self, scroll: Scroll) {
+        let hook = match self.popup.as_ref().and_then(Popup::owner) {
+            Some(owner) => owner.on_scroll.borrow().clone(),
+            None => self.on_scroll.borrow().clone(),
+        };
+        if let Some(hook) = hook {
+            hook(scroll);
         }
     }
 
