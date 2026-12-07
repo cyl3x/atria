@@ -19,6 +19,7 @@ use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::{
 
 use super::Client;
 use super::capture::Pool;
+use super::output_management::LiveOutputs;
 use crate::command::Command;
 use crate::frames::{self, Layout, PixelFormat};
 use crate::sample::{self, Plan, Point, Sampler, Step};
@@ -110,6 +111,18 @@ impl Client {
 
     /// Asks for the next frame, if the sampler says it is time.
     pub(super) fn pump_sample(&mut self) {
+        let Some(point) = self.sampling.sampler.wanted().cloned() else {
+            return;
+        };
+        let geometry = self
+            .management
+            .as_ref()
+            .and_then(|live| live.book.geometry_of(&point.output));
+        if self.sampling.sampler.observe(geometry)
+            && let Some(frame) = self.sampling.frame.take()
+        {
+            frame.destroy();
+        }
         let damage = match self.sampling.sampler.step() {
             Step::Wait => return,
             Step::Start { damage } => damage,
@@ -121,9 +134,6 @@ impl Client {
                 false
             }
         };
-        let Some(point) = self.sampling.sampler.wanted().cloned() else {
-            return;
-        };
         let Some(manager) = self
             .capture
             .as_ref()
@@ -132,19 +142,16 @@ impl Client {
         else {
             return;
         };
-        let Some(geometry) = self
-            .management
-            .as_ref()
-            .and_then(|live| live.book.geometry_of(&point.output))
-        else {
-            return;
-        };
-        let Some(output) = self
+        // an output the compositor has listed and this isn't one of, or that is off, has no pixels
+        let output = self
             .outputs
             .values()
             .find(|output| output.name.as_deref() == Some(point.output.as_str()))
-            .map(|output| output.proxy.clone())
-        else {
+            .map(|output| output.proxy.clone());
+        let (Some(geometry), Some(output)) = (geometry, output) else {
+            if self.management.as_ref().is_some_and(LiveOutputs::listed) {
+                self.show_blank(point.size);
+            }
             return;
         };
         let Some(plan) = sample::plan(geometry, &point) else {
@@ -192,10 +199,13 @@ impl Client {
             return;
         };
         let (wanted, layout) = (frame.plan.buffer, frame.layout);
-        let Some(layout) = layout.filter(|layout| (layout.width, layout.height) == wanted) else {
-            self.sample_failed(id, "the compositor made a frame of another size or format");
+        let Some(layout) = layout else {
+            self.sample_failed(id, "the compositor offers no format that can be read");
             return;
         };
+        if (layout.width, layout.height) != wanted {
+            debug!(?wanted, made = ?(layout.width, layout.height), "the frame has another size than predicted");
+        }
         let bytes = layout
             .stride
             .checked_mul(usize::try_from(layout.height).unwrap_or(usize::MAX))

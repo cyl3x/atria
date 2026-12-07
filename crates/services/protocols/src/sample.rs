@@ -151,6 +151,19 @@ fn inverse(transform: Transform) -> Transform {
     }
 }
 
+/// The scale a compositor holds for the `announced` one of its output management, which is a
+/// fixed-point number in 1/256 steps (1.2 arrives as 1.19921875). Sway rounds a scale to 120ths
+/// (`config/output.c`, `round(scale * 120) / 120`, for the fractional-scale protocol) and wlroots
+/// multiplies with the `float`.
+pub(crate) fn wlroots_scale(announced: f64) -> f32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the compositor holds an f32"
+    )]
+    let scale = ((announced * 120.0).round() / 120.0) as f32;
+    scale
+}
+
 /// The box to ask for and what the frame it brings covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Plan {
@@ -160,6 +173,9 @@ pub(crate) struct Plan {
     pub(crate) buffer: (u32, u32),
     /// The part of the output the frame covers, in upright physical pixels.
     covers: Rect,
+    /// Where the frame starts in the buffer, and the size of the buffer.
+    origin: (i64, i64),
+    space: (i64, i64),
     /// The square wanted, in upright physical pixels.
     square: Rect,
 }
@@ -256,6 +272,12 @@ pub(crate) fn plan(geometry: Geometry, point: &Point) -> Option<Plan> {
             u32::try_from(buffer.height).ok()?,
         ),
         covers,
+        origin: (buffer.x, buffer.y),
+        space: if geometry.transform.swaps_axes() {
+            (i64::from(geometry.height), i64::from(geometry.width))
+        } else {
+            (i64::from(geometry.width), i64::from(geometry.height))
+        },
         square,
     })
 }
@@ -275,16 +297,29 @@ pub(crate) fn compose(
     width: u32,
     height: u32,
 ) -> Option<Pixels> {
-    if (width, height) != plan.buffer {
-        return None;
-    }
+    // a compositor that rounds differently makes another size: the frame still starts where the
+    // box did
+    let covers = if (width, height) == plan.buffer {
+        plan.covers
+    } else {
+        box_transform(
+            Rect {
+                x: plan.origin.0,
+                y: plan.origin.1,
+                width: i64::from(width),
+                height: i64::from(height),
+            },
+            transform,
+            plan.space.0,
+            plan.space.1,
+        )
+    };
     let (rgba, width, height) = if y_inverted {
         frames::upright(rgba, width, height, Transform::Flipped180)
     } else {
         (rgba, width, height)
     };
     let (rgba, width, height) = frames::upright(rgba, width, height, transform);
-    let covers = plan.covers;
     if (i64::from(width), i64::from(height)) != (covers.width, covers.height) {
         return None;
     }
@@ -369,9 +404,24 @@ pub(crate) struct Sampler {
     taken: Option<Point>,
     /// The point whose frame failed: it is not asked for again until the point moves.
     failed: Option<Point>,
+    /// The geometry of the output the frames are asked for under.
+    geometry: Option<Geometry>,
 }
 
 impl Sampler {
+    /// How the point's output is now. A change of it (an output turned off and on, another mode
+    /// or scale) forgets the failure and lets go of a frame asked for under the old one. Whether
+    /// a frame in flight was let go.
+    pub(crate) fn observe(&mut self, geometry: Option<Geometry>) -> bool {
+        if self.geometry == geometry {
+            return false;
+        }
+        self.geometry = geometry;
+        self.failed = None;
+        self.taken = None;
+        self.flight.take().is_some()
+    }
+
     /// The latest point asked for. Whether it differs from the one before.
     pub(crate) fn set_point(&mut self, point: Point) -> bool {
         if self.wanted.as_ref() == Some(&point) {
@@ -726,13 +776,95 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_of_another_size_than_announced_makes_no_square() {
+    fn a_frame_of_another_size_than_predicted_is_cropped_where_the_box_began() {
         let geometry = geometry(20, 20, 1.0, Transform::Normal);
-        let plan = plan(geometry, &Point::new("OUT".into(), 10, 10, 3)).unwrap();
-        assert_eq!(
-            compose(&plan, Transform::Normal, false, vec![0; 16], 2, 2),
-            None
-        );
+        let output = upright_output(20, 20);
+        let point = Point::new("OUT".into(), 10, 10, 3);
+        let plan = plan(geometry, &point).unwrap();
+        // the compositor made the box one pixel wider and taller than predicted
+        let (columns, rows) = (plan.buffer.0 as usize + 1, plan.buffer.1 as usize + 1);
+        let [left, top, ..] = plan.region;
+        let mut frame = Vec::new();
+        for y in 0..rows {
+            let start = ((top as usize + y) * 20 + left as usize) * 4;
+            frame.extend_from_slice(&output[start..start + columns * 4]);
+        }
+        let pixels = compose(
+            &plan,
+            Transform::Normal,
+            false,
+            frame,
+            columns as u32,
+            rows as u32,
+        )
+        .unwrap();
+        assert_eq!(pixels.rgba(), &expected(&output, geometry, &point)[..]);
+    }
+
+    #[test]
+    fn the_scale_is_the_one_the_compositor_rounds_to_and_not_the_one_announced() {
+        // sway rounds to 120ths, and the announced fixed-point number is 1/256 steps off
+        for (announced, held) in [
+            (1.199_218_75, 1.2_f32),
+            (1.25, 1.25),
+            (1.5, 1.5),
+            (2.0, 2.0),
+            (1.1, 1.1),
+        ] {
+            assert_eq!(wlroots_scale(announced), held, "{announced}");
+        }
+        // 10 logical pixels at 1.2 are 12 physical ones, where 1.19921875 makes 11
+        let held = wlroots_scale(1.199_218_75);
+        let region = Rect {
+            x: 3,
+            y: 3,
+            width: 10,
+            height: 10,
+        };
+        let at = |scale: f32| {
+            covering(geometry(100, 100, scale, Transform::Normal), region)
+                .0
+                .width
+        };
+        assert_eq!((at(held), at(1.199_218_8)), (12, 11));
+    }
+
+    #[test]
+    fn the_box_at_one_point_two_and_one_point_two_five_is_what_the_compositor_makes() {
+        for scale in [1.2_f32, 1.25] {
+            let geometry = geometry(61, 47, wlroots_scale(f64::from(scale)), Transform::Normal);
+            let output = upright_output(61, 47);
+            for x in [0, 7, 30, 54, 60] {
+                let point = Point::new("OUT".into(), x, 20, 11);
+                let plan = plan(geometry, &point).unwrap();
+                let (rgba, width, height) = frame(&output, geometry, &plan);
+                let pixels = compose(&plan, Transform::Normal, false, rgba, width, height).unwrap();
+                assert_eq!(
+                    pixels.rgba(),
+                    &expected(&output, geometry, &point)[..],
+                    "{scale} {x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_of_the_output_forgets_a_failure_and_lets_go_of_a_frame_asked_under_the_old_one() {
+        let one = geometry(100, 100, 1.0, Transform::Normal);
+        let other = geometry(200, 100, 1.0, Transform::Normal);
+        let mut sampler = following(point(1));
+        sampler.observe(Some(one));
+        sampler.started(point(1), false);
+        sampler.failed();
+        assert_eq!(sampler.step(), Step::Wait);
+        assert!(!sampler.observe(Some(one)), "the same output");
+        assert_eq!(sampler.step(), Step::Wait);
+        sampler.observe(Some(other));
+        assert_eq!(sampler.step(), Step::Start { damage: false });
+        // an output turned off lets go of a copy that waits for damage
+        sampler.started(point(1), true);
+        assert!(sampler.observe(None));
+        assert_eq!(sampler.step(), Step::Start { damage: false });
     }
 
     #[test]

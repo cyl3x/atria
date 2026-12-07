@@ -131,9 +131,10 @@ export global Capture {
     /// Image { source: Capture.sample; image-rendering: pixelated; width: 110px; height: 110px; }
     /// ```
     ///
-    /// The cursor is not in it, unless the compositor draws it into frames (a software cursor):
-    /// hide it over the overlay with `mouse-cursor: none`. A frame is taken at every change of the
-    /// output while a window reads it; pixels equal to the last ones update nothing.
+    /// At a fractional scale the output's last row and column may be out of reach: they are
+    /// transparent. The cursor is not in it, unless the compositor draws it into frames (a software
+    /// cursor): hide it over the overlay with `mouse-cursor: none`. A frame is taken at every
+    /// change of the output while a window reads it; pixels equal to the last ones update nothing.
     ///
     /// Kept current only while a counting window reads it.
     in property <image> sample;

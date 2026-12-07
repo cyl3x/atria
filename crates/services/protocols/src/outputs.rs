@@ -336,11 +336,7 @@ impl<K: Clone + PartialEq> Book<K> {
             .iter()
             .find(|head| head.name == name && head.enabled)?;
         let (width, height) = Self::current_size(head)?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the compositor holds the scale as an f32"
-        )]
-        let scale = head.scale as f32;
+        let scale = crate::sample::wlroots_scale(head.scale);
         Some(crate::sample::Geometry {
             width: u32::try_from(width).ok()?,
             height: u32::try_from(height).ok()?,

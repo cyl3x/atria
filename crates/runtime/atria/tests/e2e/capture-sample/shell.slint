@@ -1,6 +1,7 @@
 // A colour picker over the whole output, for the tests in tests/e2e/capture.rs: red left of 400
 // logical pixels, blue from there on, a magnifier at the top left that draws `Capture.sample` at its
-// own size, a swatch, and the centre colour as `#rrggbb`. The pointer is the point.
+// own size, a swatch, and the centre colour as `#rrggbb`. The pointer is the point; a click asks for an
+// output that isn't there.
 // Test hooks: the `test-capture-sample` namespace and the `accessible-id`s.
 
 import { Layer, LayerWindow, Screen } from "@atria/lib.slint";
@@ -11,6 +12,7 @@ export component Picker inherits LayerWindow {
     layer: Layer.overlay;
     anchors: { top: true, bottom: true, left: true, right: true };
 
+    property <bool> elsewhere;
     property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
     pure function byte(value: int) -> string { return digits[Math.floor(value / 16)] + digits[Math.mod(value, 16)]; }
     pure function hex(color: color) -> string { return "#" + byte(color.red) + byte(color.green) + byte(color.blue); }
@@ -54,7 +56,11 @@ export component Picker inherits LayerWindow {
     TouchArea {
         mouse-cursor: MouseCursor.none;
         pointer-event(event) => {
-            if event.kind == PointerEventKind.move && Screen.output-known {
+            if event.kind == PointerEventKind.down {
+                root.elsewhere = true;
+                Capture.sample-at("BOGUS", 0, 0, 11);
+            }
+            if event.kind == PointerEventKind.move && Screen.output-known && !root.elsewhere {
                 Capture.sample-at(Screen.name, Math.round(self.mouse-x / 1px * Screen.scale), Math.round(self.mouse-y / 1px * Screen.scale), 11);
             }
         }
