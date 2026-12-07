@@ -40,13 +40,42 @@ What a table cannot fill:
 
 - the library's globals, `State`, `Saved` and script globals, which are refused;
 - an `out` property, which is reported and skipped;
-- the `atria` key, which belongs to the runtime: `[atria.lock.methods.<id>]` is the lock's ([`Lock`](library/Lock.md)), and a `Settings` property of that name is an error.
+- the `atria` key, which belongs to the runtime: `[atria.lock.methods.<id>]` is the lock's ([`Lock`](library/Lock.md)), `[atria.sketch]` the drawing's ([below](#drawing-options)), and a `Settings` property of that name is an error.
 
 ```toml
 [theme]
 accent = "#83a598"
 font-size = 10.5
 animation-duration = "150ms"
+```
+
+## Drawing options
+
+`[atria.sketch]` sets how [`Sketch`](library/Sketch.md) draws. A reload sets it again: a running drawing takes the new defaults and steps at its next event. A value that doesn't fit is logged and keeps its default.
+
+| Key | Default | |
+|---|---|---|
+| `stroke-size` | `5` | the size of the tools that draw; the eraser keeps 10 and the text 16 |
+| `default-tool` | `"pen"` | `pen`, `line`, `arrow`, `triangle`, `rectangle`, `ellipse`, `text`, `eraser` or `select` |
+| `remember-last-tool` | `true` | whether a new session keeps the last tool |
+| `default-fill-shapes` | `false` | whether the triangle, rectangle and ellipse start filled |
+| `cursor-visible` | by tool | whether the system cursor shows; the pen, arrow and eraser hide it by default |
+| `size-min`, `size-max` | `1`, `100` | the range of the size (the text's is 8 to 500) |
+| `size-step`, `opacity-step`, `roundness-step` | `1`, `0.01`, `0.01` | one scroll step (the text's size step is 0.5) |
+| `size-stops`, `opacity-stops`, `roundness-stops` | none | values a scroll stops at, besides the tool's default |
+
+`[atria.sketch.tools.<tool>]` takes the same keys for one tool, and besides them `size`, `opacity` (0.05 to 1), `roundness` (0 to 1) and `filled`, the values the tool starts with and the defaults its scroll stops at.
+
+```toml
+[atria.sketch]
+stroke-size = 4
+default-fill-shapes = true
+
+[atria.sketch.tools.rectangle]
+roundness = 0.2
+
+[atria.sketch.tools.pen]
+size-stops = [2, 4, 8]
 ```
 
 ## Problems

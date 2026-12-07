@@ -1,0 +1,336 @@
+//! What the `Sketch` global declares.
+
+use atria_core::ImageAnswer;
+use atria_core::definition::{
+    Action, Color, Event, KeyboardModifiers, Length, MouseCursor, PointerEventButton,
+    PointerEventKind, PointerScrollSource, Project, Query, Shape, View,
+};
+
+use crate::model::{BrushKind, Canvas, Cursor, Property, Snapshot};
+use crate::tool::Tool;
+
+fn color_of([red, green, blue]: [u8; 3], opacity: f64) -> Color {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rounded and clamped to 0..=255"
+    )]
+    let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color {
+        red,
+        green,
+        blue,
+        alpha,
+    }
+}
+
+/// Whether each shape tool fills its shapes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Shape)]
+pub struct SketchFills {
+    /// Whether triangles are filled.
+    pub triangle: bool,
+    /// Whether rectangles are filled.
+    pub rectangle: bool,
+    /// Whether ellipses are filled.
+    pub ellipse: bool,
+}
+
+/// What the config draws at the pointer while the tool hides the system cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Shape)]
+pub struct SketchBrush {
+    /// What to draw; `none` when the system cursor shows.
+    pub kind: BrushKind,
+    /// The diameter or side.
+    pub size: Length,
+    /// How round a pen's nib is, 0 to 1.
+    pub roundness: f64,
+    /// The drawing colour, with the opacity as its alpha.
+    pub color: Color,
+}
+
+/// One tile of the drawing, in the asking output's logical pixels.
+#[derive(Debug, Clone, PartialEq, Shape)]
+pub struct SketchTile {
+    /// Left edge, relative to the output.
+    pub x: Length,
+    /// Top edge, relative to the output.
+    pub y: Length,
+    /// Width in logical pixels.
+    pub width: Length,
+    /// Height in logical pixels.
+    pub height: Length,
+    /// The pixels, at the asking window's scale.
+    pub image: ImageAnswer,
+}
+
+/// Annotations drawn over the desktop or on a board.
+///
+/// The drawing is one document for every window and output. Points and rectangles are in the
+/// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is
+/// held while no window asks for tiles, and the document stays.
+#[derive(Debug, Clone, PartialEq, View)]
+#[view(global = "Sketch")]
+pub struct SketchView {
+    /// The tool the pointer draws with.
+    pub tool: Tool,
+    /// The colour of the current target: the tool's colour, with its opacity as the alpha.
+    pub color: Color,
+    /// The tool's size.
+    pub size: Length,
+    /// The tool's opacity, 0.05 to 1.
+    pub opacity: f64,
+    /// The tool's roundness, 0 to 1.
+    pub roundness: f64,
+    /// Whether the tool fills its shapes.
+    pub filled: bool,
+    /// Whether each shape tool fills its shapes.
+    pub fills: SketchFills,
+    /// The document that is drawn and edited.
+    pub canvas: Canvas,
+    /// Whether the desktop document has any annotation.
+    pub annotated: bool,
+    /// The pointer's cursor over the drawing.
+    pub cursor: MouseCursor,
+    /// What to draw at the pointer in place of the system cursor.
+    pub brush: SketchBrush,
+    /// The modifiers last given to `set-modifiers`, pointer or scroll events.
+    pub modifiers: KeyboardModifiers,
+    /// Whether the drawing session is active.
+    pub active: bool,
+}
+
+impl Default for SketchBrush {
+    fn default() -> Self {
+        Self {
+            kind: BrushKind::default(),
+            size: Length(0.0),
+            roundness: 0.0,
+            color: Color::default(),
+        }
+    }
+}
+
+impl Default for SketchView {
+    fn default() -> Self {
+        Self {
+            tool: Tool::default(),
+            color: Color::default(),
+            size: Length(0.0),
+            opacity: 0.0,
+            roundness: 0.0,
+            filled: false,
+            fills: SketchFills::default(),
+            canvas: Canvas::default(),
+            annotated: false,
+            cursor: MouseCursor::default(),
+            brush: SketchBrush::default(),
+            modifiers: KeyboardModifiers::default(),
+            active: false,
+        }
+    }
+}
+
+impl Project<Snapshot> for SketchView {
+    fn project(state: &Snapshot, (): &()) -> Self {
+        let color = color_of(state.rgb, state.opacity);
+        Self {
+            tool: state.tool,
+            color,
+            size: Length(state.size),
+            opacity: state.opacity,
+            roundness: state.roundness,
+            filled: state.filled,
+            fills: SketchFills {
+                triangle: state.fills[0],
+                rectangle: state.fills[1],
+                ellipse: state.fills[2],
+            },
+            canvas: state.canvas,
+            annotated: state.annotated,
+            cursor: match state.cursor {
+                Cursor::Crosshair => MouseCursor::Crosshair,
+                Cursor::Hidden => MouseCursor::None,
+                Cursor::Text => MouseCursor::Text,
+            },
+            brush: SketchBrush {
+                kind: state.brush,
+                size: Length(state.size),
+                roundness: state.roundness,
+                color,
+            },
+            modifiers: KeyboardModifiers {
+                alt: state.modifiers.alt,
+                control: state.modifiers.control,
+                shift: state.modifiers.shift,
+                meta: false,
+            },
+            active: state.active,
+        }
+    }
+}
+
+impl Default for SketchTile {
+    fn default() -> Self {
+        Self {
+            x: Length(0.0),
+            y: Length(0.0),
+            width: Length(0.0),
+            height: Length(0.0),
+            image: ImageAnswer::default(),
+        }
+    }
+}
+
+/// The tiles of the drawing that fall on an output.
+///
+/// A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something
+/// in them are listed, left to right in rows from the top. An output off the layout, or with a
+/// size that is not a size, has none.
+#[derive(Debug, Clone, PartialEq, Query)]
+#[query(answer = Vec<SketchTile>)]
+pub struct Tiles {
+    /// The output's left edge in the layout.
+    pub x: Length,
+    /// The output's top edge in the layout.
+    pub y: Length,
+    /// The output's width in logical pixels.
+    pub width: Length,
+    /// The output's height in logical pixels.
+    pub height: Length,
+    /// The scale of the window that asks, which the runtime fills in.
+    #[query(window_scale)]
+    pub scale: f32,
+}
+
+/// A pointer event at a point of the calling window.
+///
+/// The point is in the layout's coordinates, which the runtime computes from the window's own.
+#[derive(Debug, Action)]
+#[action(command, repeat, window_point)]
+pub struct PointerEvent {
+    /// What happened to the button.
+    pub kind: PointerEventKind,
+    /// Which button; `other` for a move with none.
+    pub button: PointerEventButton,
+    /// Horizontally.
+    pub x: Length,
+    /// Vertically.
+    pub y: Length,
+    /// The modifiers held at the event.
+    pub modifiers: KeyboardModifiers,
+}
+
+/// A scroll event: steps the property the modifiers name (none: the size, control: the opacity,
+/// shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every
+/// ten pixels, and a quick wheel steps more. The scroll stops at the default and at each stop
+/// until it pauses, reverses, changes its modifiers or ends.
+#[derive(Debug, Action)]
+#[action(command, repeat)]
+pub struct ScrollEvent {
+    /// The scroll's distance; negative scrolls up, which increases.
+    pub delta: Length,
+    /// Where the scroll comes from.
+    pub source: PointerScrollSource,
+    /// Whether this event ends the scroll, as the fingers lifting from a touchpad does.
+    pub stopped: bool,
+    /// The modifiers held at the event.
+    pub modifiers: KeyboardModifiers,
+}
+
+/// Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and
+/// Alt pressed during a drag change the shape at once.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetModifiers {
+    /// The modifiers held now.
+    pub modifiers: KeyboardModifiers,
+}
+
+/// Takes back the last step of the shown document, dropping a stroke in progress.
+#[derive(Debug, Action)]
+#[action(command, repeat)]
+pub struct Undo;
+
+/// Does again the step that was taken back.
+#[derive(Debug, Action)]
+#[action(command, repeat)]
+pub struct Redo;
+
+/// Drops the stroke or shape in progress. With none, `sketch-nothing-to-cancel` is sent to the
+/// window.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct Cancel;
+
+/// The eraser, or back to the tool before it.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct ToggleEraser;
+
+/// Fills the shapes of the current tool, or not; a tool that has no fill ignores it.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetFilled {
+    /// Whether shapes are filled.
+    pub filled: bool,
+}
+
+/// Sets the tool. A stroke in progress is dropped.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetTool {
+    /// The tool.
+    pub tool: Tool,
+}
+
+/// Sets the colour of every tool, and the current tool's opacity to the colour's alpha.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetColor {
+    /// The colour.
+    pub color: Color,
+}
+
+/// Shows and edits another document. A stroke in progress is dropped.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetCanvas {
+    /// The document.
+    pub canvas: Canvas,
+}
+
+/// Starts or ends the drawing session: an end drops what is in progress, and a start returns to
+/// the default tool unless the options remember the last one.
+#[derive(Debug, Action)]
+#[action(setter, target = none)]
+pub struct SetActive {
+    /// Whether the session is active.
+    pub active: bool,
+}
+
+/// Removes everything on a document, as one step that undo takes back.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct Clear {
+    /// The document.
+    pub canvas: Canvas,
+}
+
+/// A property changed by a scroll or a fill, for the feedback label. It reaches the window that
+/// acted.
+#[derive(Debug, Clone, PartialEq, Event)]
+#[event(reply)]
+pub struct Adjusted {
+    /// What changed.
+    pub property: Property,
+    /// The new value: pixels for the size, 0 to 1 for the others, 1 or 0 for a fill.
+    pub value: f64,
+    /// Whether the value is the tool's default.
+    pub default: bool,
+}
+
+/// An escape with no stroke or shape to drop: the config ends the session. It reaches the
+/// window that acted.
+#[derive(Debug, Clone, PartialEq, Event)]
+#[event(reply)]
+pub struct NothingToCancel;

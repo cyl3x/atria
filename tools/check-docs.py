@@ -48,7 +48,8 @@ FILE_BUDGETS = {
     "docs/architecture.md": 33_600,
     "docs/performance.md": 19_100,
     "docs/testing.md": 43_300,
-    "docs/decisions.md": 10_500,
+    # an index: grows a row per decision
+    "docs/decisions.md": 11_500,
     "docs/guide/concepts.md": 26_600,
 }
 DIRECTORY_BUDGETS = {"docs/guide/how-to": 6_500}

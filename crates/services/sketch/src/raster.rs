@@ -1,0 +1,330 @@
+//! Tiles: plain functions of (the annotations, an output's grid, a scale).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use atria_core::Pixels;
+use kurbo::{PathEl, Rect};
+use tiny_skia::{Color, FillRule as SkiaRule, Paint, PathBuilder, Pixmap, Transform};
+
+use crate::document::Element;
+use crate::geometry::{self, FillRule, Outline};
+use crate::model::Preview;
+
+/// A tile's side in logical pixels, a multiple of 120 so that it lands on whole device pixels at
+/// every fractional scale step.
+pub(crate) const TILE: f64 = 240.0;
+/// The largest output side an ask may have, in logical pixels.
+const MAX_SIDE: f64 = 16384.0;
+const MIN_SCALE: f64 = 0.25;
+const MAX_SCALE: f64 = 8.0;
+
+pub(crate) type Cell = (i32, i32);
+
+/// An output as an ask names it, checked: finite, positive, bounded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Grid {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+impl Grid {
+    pub(crate) fn new(x: f64, y: f64, width: f64, height: f64, scale: f32) -> Option<Self> {
+        let scale = f64::from(scale);
+        let sane = [x, y, width, height, scale].iter().all(|v| v.is_finite())
+            && width > 0.0
+            && height > 0.0
+            && width <= MAX_SIDE
+            && height <= MAX_SIDE
+            && x.abs() < 1.0e6
+            && y.abs() < 1.0e6
+            && (MIN_SCALE..=MAX_SCALE).contains(&scale);
+        sane.then_some(Self {
+            x,
+            y,
+            width,
+            height,
+            scale,
+        })
+    }
+
+    fn columns(&self) -> i32 {
+        count(self.width)
+    }
+
+    fn rows(&self) -> i32 {
+        count(self.height)
+    }
+
+    /// The cells a layout rectangle touches, added to `into`.
+    pub(crate) fn cells_of(&self, rect: Rect, into: &mut BTreeSet<Cell>) {
+        if !rect.is_finite() {
+            return;
+        }
+        let first = |from: f64, origin: f64| ((from - origin) / TILE).floor().max(0.0);
+        let last = |to: f64, origin: f64, count: i32| {
+            ((to - origin) / TILE).floor().min(f64::from(count) - 1.0)
+        };
+        let (left, top) = (first(rect.x0, self.x), first(rect.y0, self.y));
+        let right = last(rect.x1, self.x, self.columns());
+        let bottom = last(rect.y1, self.y, self.rows());
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "bounded by the grid's cell counts"
+        )]
+        for row in top as i32..=bottom as i32 {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "bounded by the grid's cell counts"
+            )]
+            for column in left as i32..=right as i32 {
+                into.insert((column, row));
+            }
+        }
+    }
+
+    /// The cell's place in the output's logical pixels: x, y, width, height.
+    pub(crate) fn place(&self, (column, row): Cell) -> (f64, f64, f64, f64) {
+        let x = f64::from(column) * TILE;
+        let y = f64::from(row) * TILE;
+        (
+            x,
+            y,
+            TILE.min(self.width - x).max(0.0),
+            TILE.min(self.height - y).max(0.0),
+        )
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a side is at most 16384 pixels"
+)]
+fn count(side: f64) -> i32 {
+    (side / TILE).ceil() as i32
+}
+
+/// The path of an outline for tiny-skia; `None` when it has no area.
+pub(crate) fn path_of(outline: &Outline) -> Option<tiny_skia::Path> {
+    let mut builder = PathBuilder::new();
+    #[expect(clippy::cast_possible_truncation, reason = "tiny-skia paths are f32")]
+    let point = |p: kurbo::Point| (p.x as f32, p.y as f32);
+    for element in outline.path.elements() {
+        match *element {
+            PathEl::MoveTo(p) => builder.move_to(point(p).0, point(p).1),
+            PathEl::LineTo(p) => builder.line_to(point(p).0, point(p).1),
+            PathEl::QuadTo(c, p) => builder.quad_to(point(c).0, point(c).1, point(p).0, point(p).1),
+            PathEl::CurveTo(a, b, p) => builder.cubic_to(
+                point(a).0,
+                point(a).1,
+                point(b).0,
+                point(b).1,
+                point(p).0,
+                point(p).1,
+            ),
+            PathEl::ClosePath => builder.close(),
+        }
+    }
+    builder.finish()
+}
+
+/// What a tile shows: the elements, and the preview over them.
+pub(crate) struct Scene<'a> {
+    pub elements: &'a [Arc<Element>],
+    pub preview: Option<&'a (tiny_skia::Path, Preview, FillRule, Rect)>,
+}
+
+fn paint(
+    pixmap: &mut Pixmap,
+    path: &tiny_skia::Path,
+    rule: FillRule,
+    rgb: [u8; 3],
+    opacity: f64,
+    transform: Transform,
+) {
+    let mut paint = Paint::default();
+    #[expect(clippy::cast_possible_truncation, reason = "a colour channel is f32")]
+    let alpha = opacity.clamp(0.0, 1.0) as f32;
+    let mut color = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
+    color.apply_opacity(alpha);
+    paint.set_color(color);
+    paint.anti_alias = true;
+    let rule = match rule {
+        FillRule::NonZero => SkiaRule::Winding,
+        FillRule::EvenOdd => SkiaRule::EvenOdd,
+    };
+    pixmap.fill_path(path, &paint, rule, transform, None);
+}
+
+/// The pixels of one tile, `None` when nothing reaches it.
+pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels> {
+    let (x, y, width, height) = grid.place(cell);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a side is at most 16384 * 8 pixels"
+    )]
+    let (wide, high) = (
+        (width * grid.scale).round() as u32,
+        (height * grid.scale).round() as u32,
+    );
+    if wide == 0 || high == 0 {
+        return None;
+    }
+    let area = Rect::new(
+        grid.x + x,
+        grid.y + y,
+        grid.x + x + width,
+        grid.y + y + height,
+    );
+    let touching: Vec<&Arc<Element>> = scene
+        .elements
+        .iter()
+        .filter(|element| touches(element.bounds, area))
+        .collect();
+    let preview = scene
+        .preview
+        .filter(|(_, _, _, bounds)| touches(*bounds, area));
+    if touching.is_empty() && preview.is_none() {
+        return None;
+    }
+    let mut pixmap = Pixmap::new(wide, high)?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "tiny-skia transforms are f32"
+    )]
+    let transform = {
+        let scale = grid.scale as f32;
+        Transform::from_row(
+            scale,
+            0.0,
+            0.0,
+            scale,
+            -(area.x0 as f32) * scale,
+            -(area.y0 as f32) * scale,
+        )
+    };
+    for element in touching {
+        if let Some(path) = &element.path {
+            paint(
+                &mut pixmap,
+                path,
+                element.rule,
+                element.style.rgb,
+                element.style.opacity,
+                transform,
+            );
+        }
+    }
+    if let Some((path, live, rule, _)) = preview {
+        paint(
+            &mut pixmap,
+            path,
+            *rule,
+            live.style.rgb,
+            live.style.opacity,
+            transform,
+        );
+    }
+    let rgba: Arc<[u8]> = Arc::from(pixmap.take());
+    Pixels::from_shared(wide, high, rgba)
+}
+
+fn touches(a: Rect, b: Rect) -> bool {
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
+
+/// The preview as a job draws it, with its bounds.
+pub(crate) fn drawn_preview(
+    preview: Preview,
+) -> Option<(tiny_skia::Path, Preview, FillRule, Rect)> {
+    let outline = geometry::outline(&preview.kind, &preview.style);
+    let bounds = outline.bounds()?;
+    Some((path_of(&outline)?, preview, outline.rule, bounds))
+}
+
+/// The cells a scene reaches on `grid`.
+pub(crate) fn reached(scene: &Scene<'_>, grid: &Grid) -> BTreeSet<Cell> {
+    let mut cells = BTreeSet::new();
+    for element in scene.elements {
+        grid.cells_of(element.bounds, &mut cells);
+    }
+    if let Some((_, _, _, bounds)) = scene.preview {
+        grid.cells_of(*bounds, &mut cells);
+    }
+    cells
+}
+
+/// The tiles of one ask after a job.
+#[derive(Debug, Default)]
+pub(crate) struct Rastered {
+    pub tiles: BTreeMap<Cell, Pixels>,
+}
+
+/// Draws the `dirty` cells of `grid` over `previous`, or every cell the scene reaches when
+/// `previous` is `None`. A cell with nothing in it has no tile.
+pub(crate) fn rasterise(
+    scene: &Scene<'_>,
+    grid: &Grid,
+    previous: Option<BTreeMap<Cell, Pixels>>,
+    dirty: &BTreeSet<Cell>,
+) -> Rastered {
+    let (mut tiles, cells) = match previous {
+        Some(tiles) => (tiles, dirty.clone()),
+        None => (BTreeMap::new(), reached(scene, grid)),
+    };
+    for cell in cells {
+        match tile(scene, grid, cell) {
+            Some(pixels) => {
+                tiles.insert(cell, pixels);
+            }
+            None => {
+                tiles.remove(&cell);
+            }
+        }
+    }
+    Rastered { tiles }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn hostile_asks_make_no_grid() {
+        assert!(Grid::new(f64::NAN, 0.0, 10.0, 10.0, 1.0).is_none());
+        assert!(Grid::new(0.0, 0.0, 1.0e9, 10.0, 1.0).is_none());
+        assert!(Grid::new(0.0, 0.0, -5.0, 10.0, 1.0).is_none());
+        assert!(Grid::new(0.0, 0.0, 10.0, 10.0, 0.0).is_none());
+        assert!(Grid::new(0.0, 0.0, 10.0, 10.0, f32::INFINITY).is_none());
+        assert!(Grid::new(0.0, 0.0, 10.0, 10.0, 1.0e9).is_none());
+    }
+
+    proptest! {
+        #[test]
+        fn a_hostile_rectangle_touches_a_bounded_number_of_cells(
+            x in any::<f64>(), y in any::<f64>(), width in any::<f64>(), height in any::<f64>(),
+        ) {
+            let grid = Grid::new(0.0, 0.0, 3840.0, 2160.0, 2.0).expect("sane");
+            let mut cells = BTreeSet::new();
+            grid.cells_of(Rect::new(x, y, width, height), &mut cells);
+            prop_assert!(cells.len() <= 16 * 9);
+        }
+
+        #[test]
+        fn a_hostile_ask_never_makes_more_tiles_than_its_grid(
+            x in any::<f64>(), y in any::<f64>(), width in any::<f64>(), height in any::<f64>(), scale in any::<f32>(),
+        ) {
+            if let Some(grid) = Grid::new(x, y, width, height, scale) {
+                let scene = Scene { elements: &[], preview: None };
+                let made = rasterise(&scene, &grid, None, &BTreeSet::new());
+                prop_assert!(made.tiles.is_empty());
+            }
+        }
+    }
+}

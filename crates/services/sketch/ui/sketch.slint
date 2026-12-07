@@ -1,0 +1,227 @@
+// Generated from the Rust types of the service that defines it: change those and regenerate
+// with `ATRIA_TEST_BLESS=1 cargo test`. Edits here are overwritten.
+//
+// A service runs while a loaded window uses its global. A counting window is a shown window or a
+// `Logic` window, and while the session is locked a lock window or a `Logic` window: what its
+// bindings read, ask and place is what the service works for (see docs/guide/concepts.md,
+// "Counting windows").
+
+import { PointerScrollSource } from "window.slint";
+
+/// What the pointer does on the canvas.
+export enum SketchTool {
+    /// A freehand line.
+    pen,
+    /// A straight line.
+    line,
+    /// A line with a head at its end.
+    arrow,
+    /// An equilateral triangle.
+    triangle,
+    /// A rectangle.
+    rectangle,
+    /// An ellipse.
+    ellipse,
+    /// A text.
+    text,
+    /// Removes whole annotations.
+    eraser,
+    /// Selects annotations.
+    select,
+}
+
+/// Whether each shape tool fills its shapes.
+export struct SketchFills {
+    /// Whether triangles are filled.
+    triangle: bool,
+    /// Whether rectangles are filled.
+    rectangle: bool,
+    /// Whether ellipses are filled.
+    ellipse: bool,
+}
+
+/// One of the two documents.
+export enum SketchCanvas {
+    /// The annotations over the desktop.
+    desktop,
+    /// The annotations on a board that replaces the desktop.
+    board,
+}
+
+/// What the config draws at the pointer in place of the system cursor.
+export enum SketchBrushKind {
+    /// Nothing: the system cursor shows, or none is needed.
+    none,
+    /// The pen's nib: a rounded square of the size.
+    pen,
+    /// The eraser's circle of the size.
+    eraser,
+}
+
+/// What the config draws at the pointer while the tool hides the system cursor.
+export struct SketchBrush {
+    /// What to draw; `none` when the system cursor shows.
+    kind: SketchBrushKind,
+    /// The diameter or side.
+    size: length,
+    /// How round a pen's nib is, 0 to 1.
+    roundness: float,
+    /// The drawing colour, with the opacity as its alpha.
+    color: color,
+}
+
+/// One tile of the drawing, in the asking output's logical pixels.
+export struct SketchTile {
+    /// Left edge, relative to the output.
+    x: length,
+    /// Top edge, relative to the output.
+    y: length,
+    /// Width in logical pixels.
+    width: length,
+    /// Height in logical pixels.
+    height: length,
+    /// The pixels, at the asking window's scale.
+    image: image,
+}
+
+/// A property of what is drawn that a scroll or a key changes.
+export enum SketchProperty {
+    /// The stroke width, or the eraser's diameter, in logical pixels.
+    size,
+    /// How opaque the colour is, 0 to 1.
+    opacity,
+    /// How round the corners and ends are, 0 to 1.
+    roundness,
+    /// Whether a shape is filled: 1 or 0.
+    fill,
+    /// Whether a text has a background: 1 or 0.
+    background,
+}
+
+/// Annotations drawn over the desktop or on a board.
+///
+/// The drawing is one document for every window and output. Points and rectangles are in the
+/// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is held
+/// while no window asks for tiles, and the document stays.
+///
+/// A window gets these events by declaring their callbacks:
+///
+/// - `callback sketch-adjusted(property: SketchProperty, value: float, default: bool);`
+///
+///   A property changed by a scroll or a fill, for the feedback label. It reaches the window that
+///   acted.
+///
+/// - `callback sketch-nothing-to-cancel();`
+///
+///   An escape with no stroke or shape to drop: the config ends the session. It reaches the window
+///   that acted.
+export global Sketch {
+    /// The tool the pointer draws with.
+    in property <SketchTool> tool;
+    /// The colour of the current target: the tool's colour, with its opacity as the alpha.
+    in property <color> color;
+    /// The tool's size.
+    in property <length> size;
+    /// The tool's opacity, 0.05 to 1.
+    in property <float> opacity;
+    /// The tool's roundness, 0 to 1.
+    in property <float> roundness;
+    /// Whether the tool fills its shapes.
+    in property <bool> filled;
+    /// Whether each shape tool fills its shapes.
+    in property <SketchFills> fills;
+    /// The document that is drawn and edited.
+    in property <SketchCanvas> canvas;
+    /// Whether the desktop document has any annotation.
+    in property <bool> annotated;
+    /// The pointer's cursor over the drawing.
+    in property <MouseCursor> cursor;
+    /// What to draw at the pointer in place of the system cursor.
+    in property <SketchBrush> brush;
+    /// The modifiers last given to `set-modifiers`, pointer or scroll events.
+    in property <KeyboardModifiers> modifiers;
+    /// Whether the drawing session is active.
+    in property <bool> active;
+    /// A pointer event at a point of the calling window.
+    ///
+    /// The point is in the layout's coordinates, which the runtime computes from the window's own.
+    ///
+    /// A command.
+    callback pointer-event(
+        kind: PointerEventKind,
+        button: PointerEventButton,
+        x: length,
+        y: length,
+        modifiers: KeyboardModifiers
+    );
+    /// A scroll event: steps the property the modifiers name (none: the size, control: the opacity,
+    /// shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every ten
+    /// pixels, and a quick wheel steps more. The scroll stops at the default and at each stop until
+    /// it pauses, reverses, changes its modifiers or ends.
+    ///
+    /// A command.
+    callback scroll-event(
+        delta: length,
+        source: PointerScrollSource,
+        stopped: bool,
+        modifiers: KeyboardModifiers
+    );
+    /// Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and
+    /// Alt pressed during a drag change the shape at once.
+    ///
+    /// A setter.
+    callback set-modifiers(modifiers: KeyboardModifiers);
+    /// Takes back the last step of the shown document, dropping a stroke in progress.
+    ///
+    /// A command.
+    callback undo();
+    /// Does again the step that was taken back.
+    ///
+    /// A command.
+    callback redo();
+    /// Drops the stroke or shape in progress. With none, `sketch-nothing-to-cancel` is sent to the
+    /// window.
+    ///
+    /// A command.
+    callback cancel();
+    /// The eraser, or back to the tool before it.
+    ///
+    /// A command.
+    callback toggle-eraser();
+    /// Fills the shapes of the current tool, or not; a tool that has no fill ignores it.
+    ///
+    /// A setter.
+    callback set-filled(filled: bool);
+    /// Sets the tool. A stroke in progress is dropped.
+    ///
+    /// A setter.
+    callback set-tool(tool: SketchTool);
+    /// Sets the colour of every tool, and the current tool's opacity to the colour's alpha.
+    ///
+    /// A setter.
+    callback set-color(color: color);
+    /// Shows and edits another document. A stroke in progress is dropped.
+    ///
+    /// A setter.
+    callback set-canvas(canvas: SketchCanvas);
+    /// Starts or ends the drawing session: an end drops what is in progress, and a start returns to
+    /// the default tool unless the options remember the last one.
+    ///
+    /// A setter.
+    callback set-active(active: bool);
+    /// Removes everything on a document, as one step that undo takes back.
+    ///
+    /// A command.
+    callback clear(canvas: SketchCanvas);
+    /// The tiles of the drawing that fall on an output.
+    ///
+    /// A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something
+    /// in them are listed, left to right in rows from the top. An output off the layout, or with a
+    /// size that is not a size, has none.
+    ///
+    /// The answer arrives later: until it does, this returns an empty list. A binding that calls
+    /// this asks while its window counts, and runs again when the answer changes. A call that an
+    /// `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
+    /// `Global.query(…) && !other` does.
+    pure callback tiles(x: length, y: length, width: length, height: length) -> [SketchTile];
+}

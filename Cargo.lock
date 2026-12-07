@@ -293,6 +293,7 @@ dependencies = [
  "atria-protocols",
  "atria-session",
  "atria-shapes",
+ "atria-sketch",
  "atria-sources",
  "atria-strings",
  "atria-sway",
@@ -942,6 +943,20 @@ dependencies = [
  "atria-test-support",
  "proptest",
  "tokio",
+]
+
+[[package]]
+name = "atria-sketch"
+version = "0.3.0"
+dependencies = [
+ "atria-core",
+ "atria-test-support",
+ "kurbo",
+ "proptest",
+ "tiny-skia",
+ "tokio",
+ "toml",
+ "tracing",
 ]
 
 [[package]]

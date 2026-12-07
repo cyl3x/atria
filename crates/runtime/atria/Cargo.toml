@@ -40,6 +40,7 @@ atria-power.workspace = true
 atria-protocols.workspace = true
 atria-session.workspace = true
 atria-shapes.workspace = true
+atria-sketch.workspace = true
 atria-strings.workspace = true
 atria-sources.workspace = true
 atria-sway.workspace = true

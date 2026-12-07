@@ -31,6 +31,6 @@ button. The compositor reports the locks only to the window that has the keyboar
 import { Keyboard } from "@atria/lib.slint";
 ```
 
-Shown in `examples/cytria`, `examples/gnotria`, `examples/greeter`, `examples/noctria` and 4 more.
+Shown in `examples/cytria`, `examples/gnotria`, `examples/greeter`, `examples/noctria` and 5 more.
 
 How-to: [A window that takes keys](../../how-to/keyboard-focus.md), [Touch keys](../../how-to/touch.md).

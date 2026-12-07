@@ -244,7 +244,7 @@ mod settings {
         assert_eq!(found, ["`atria.lok` is not a runtime setting"]);
         assert!(problems[0].0.is_some());
         let problems = window.set_settings(&settings("[atria.lok.methods]\n"), Path::new("s.toml"));
-        assert_eq!(problems[0].notes, ["the runtime reads lock"]);
+        assert_eq!(problems[0].notes, ["the runtime reads lock, sketch"]);
     }
 
     #[test]

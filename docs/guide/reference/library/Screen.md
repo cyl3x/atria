@@ -27,6 +27,6 @@ empty name) and `output-known` is false: a `shown` handler of such a window sees
 import { Screen } from "@atria/lib.slint";
 ```
 
-Shown in `examples/cytria`, `examples/gnotria`, `examples/noctria`, `examples/features/layer-window` and 5 more.
+Shown in `examples/cytria`, `examples/gnotria`, `examples/noctria`, `examples/features/layer-window` and 6 more.
 
 How-to: [A bar on every output](../../how-to/bar-per-output.md), [A reusable control](../../how-to/component.md), [A wallpaper](../../how-to/wallpaper.md).
