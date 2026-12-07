@@ -1,6 +1,6 @@
 # cytria
 
-A full shell for sway: a bar of islands with dropdowns, a launcher, a window switcher, notifications, an OSD, a lock screen, the dialogs of the system's agents, a tool disc and a controller wheel. It is one config directory, and `settings.toml` sets its colours, commands and rules.
+A full shell for sway: a bar of islands with dropdowns, a launcher, a window switcher, notifications, an OSD, a lock screen, the dialogs of the system's agents, a tool disc, a controller wheel and a drawing overlay. It is one config directory, and `settings.toml` sets its colours, commands and rules.
 
 
 <img src="media/hero.png" alt="The desktop with the media dropdown open" width="100%">
@@ -62,7 +62,7 @@ atria needs sway 1.11 or later ([install](../../docs/guide/install-other-distrib
   | `commands.screenshot-editor` | empty | opens a screenshot: `satty --filename "$1"` or `swappy -f "$1"`; empty saves it to the XDG pictures directory (`screenshot-dir` overrides it) and copies it |
   | `commands.launcher-search` | empty | a program behind the launcher's `:` clipboard view (its line protocol is in `windows/launcher.slint`) |
   | `wheel` slice `terminal` | `foot` | the wheel's terminal |
-  | `[[toolbar]]` examples | commented | colour picker `hyprpicker`, OCR `grim` `slurp` `tesseract` `wl-copy`, recorder `wf-recorder`, drawing `gromit-mpx` |
+  | `[[toolbar]]` examples | commented | colour picker `hyprpicker`, OCR `grim` `slurp` `tesseract` `wl-copy`, recorder `wf-recorder` |
 
 - **xdg-desktop-portal-wlr** for the screen-share chooser: set `chooser_cmd=atria msg call screencast-chooser` in its config.
 - **A game controller** for the wheel and desktop mode. Without one they do nothing.
@@ -109,6 +109,7 @@ bindsym $mod+k          nop atria call toggle-keyboard
 bindsym $mod+t          nop atria call toolbar-toggle
 bindsym Print           nop atria call screenshot region
 bindsym Shift+Print     nop atria call screenshot tools
+bindsym $mod+d          nop atria call drawing toggle
 bindsym XF86AudioRaiseVolume  nop atria call volume-up
 bindsym XF86AudioLowerVolume  nop atria call volume-down
 bindsym XF86AudioMute         nop atria call volume-mute
@@ -120,6 +121,12 @@ bindsym XF86MonBrightnessDown nop atria call brightness-down
 Another compositor binds the same calls to `atria msg call NAME [ARG...]` run as a command. `atria msg list` shows every handler and window, and `panel-toggle` takes `calendar`, `media`, `system`, `display`, `audio`, `battery`, `bluetooth`, `network` or `notifications`. Alt+Tab held through `switcher-next` focuses the window when Alt is let go.
 
 On a compositor that is not sway the scratchpad and binding-mode modules go: `bar/compositor.slint` is the one file that uses `Sway`, and a replacement that exports the same names (`ScratchpadSlot`, `ModeSlot`, `LeftDrawer`, `LeftDrawerLink`) is the whole port.
+
+## Drawing
+
+`atria msg call drawing toggle` draws on the screen: the left button with the tool, the middle button erases, the right button opens a picker of colours and tools (hold, move and let go, or click its middle and then a tool or colour), and the wheel sets the size, with Ctrl the opacity and with Shift the roundness. Escape drops what is being drawn, and ends drawing when there is none. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes, Ctrl+A selects all, Delete or Backspace deletes the selection, F fills the shapes, W switches the board, and Space freezes the screen under the drawing.
+
+`drawing` also takes `activate`, `deactivate`, `clear`, `clear-and-deactivate`, `board-show`, `board-hide`, `board-toggle`, `board-clear`, `annotations-show`, `annotations-hide` and `annotations-toggle`, and `is-active` and `is-text-editing` print `true` or `false`. A freeze keeps a picture of the output (4 bytes a pixel) until it is lifted.
 
 ## Settings
 
@@ -134,6 +141,7 @@ On a compositor that is not sway the scratchpad and binding-mode modules go: `ba
 | `[commands]` | what the buttons run |
 | `[[wheel]]`, `[desktop.*]` | the controller wheel's slices and desktop mode's buttons |
 | `[[toolbar]]` | the tool disc: a spoke per table, each with its tools |
+| `[draw]`, `[atria.sketch]` | the drawing overlay ([above](#drawing)) and the pen's options |
 | `[keys]` | the bindings the tooltips mention |
 | `temperature-sensor`, `temperature-label`, `temperature-critical` | the system dropdown's temperature gauge |
 | `keyboard-layout` | the on-screen keyboard's letters, `us` or `de` |

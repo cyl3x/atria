@@ -83,6 +83,17 @@ export global Style {
     out property <length> tray-width: 260px;
     // a level that changed fills the right edge this much wider (windows/bezel.slint)
     out property <length> level-width: 4px;
+    // the drawing picker (windows/drawing-picker.slint): the dead zone, the colour ring, the tool ring
+    // and the room round it, from its centre
+    out property <length> picker-dead: 26px;
+    out property <length> picker-colors: 78px;
+    out property <length> picker-tools-from: 82px;
+    out property <length> picker-tools: 118px;
+    out property <length> picker-icon: 20px;
+    // the drawing's selection handles
+    out property <length> handle-size: 9px;
+    // how far the feedback label keeps from the pointer
+    out property <length> pointer-offset: 16px;
     // the power menu's quarter disc out of the bottom-right corner
     out property <length> power-radius: 300px;
     // the menus' cards (windows/menu.slint): the box, the list's height, and the rows

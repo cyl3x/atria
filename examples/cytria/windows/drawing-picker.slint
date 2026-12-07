@@ -1,0 +1,115 @@
+// The drawing's picker: a ring of colours inside a ring of tools, round the point where it opened.
+// Sector 0 is east, then clockwise.
+
+import { Sketch, SketchFills, SketchTool } from "@atria/sketch.slint";
+import { WheelWedge } from "../lib/wheel.slint";
+import { Theme } from "../lib/theme.slint";
+import { Settings } from "../settings.slint";
+import { Style } from "../style.slint";
+
+export global Radial {
+    out property <int> tools: 8;
+
+    public pure function tool(index: int) -> SketchTool {
+        return index == 0 ? SketchTool.pen : index == 1 ? SketchTool.line : index == 2 ? SketchTool.arrow
+            : index == 3 ? SketchTool.triangle : index == 4 ? SketchTool.rectangle : index == 5 ? SketchTool.ellipse
+            : index == 6 ? SketchTool.select : SketchTool.text;
+    }
+
+    // what the point `dx`, `dy` from the centre is on: -1 the dead zone, a colour's index, or the
+    // `colors` plus a tool's index
+    public pure function choice(dx: length, dy: length, colors: int) -> int {
+        let x = dx / 1px;
+        let y = dy / 1px;
+        let distance = Math.sqrt(x * x + y * y);
+        if distance < Style.picker-dead / 1px { return -1; }
+        let colored = distance < (Style.picker-colors + Style.picker-tools-from) / 2px;
+        let count = colored ? colors : Radial.tools;
+        let turns = Math.mod(Math.atan2(y, x) / 1deg + 360, 360) / 360 * count;
+        return (colored ? 0 : colors) + Math.mod(Math.round(turns), count);
+    }
+}
+
+component ToolIcon inherits Path {
+    in property <SketchTool> tool;
+    in property <bool> filled;
+    in property <color> color;
+
+    width: Style.picker-icon;
+    height: Style.picker-icon;
+    viewbox-width: 20;
+    viewbox-height: 20;
+    stroke: root.color;
+    stroke-width: 1.5px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: root.filled ? root.color : transparent;
+    commands: root.tool == SketchTool.pen ? "M 3 17 L 4 13 L 13 4 L 16 7 L 7 16 Z M 11 6 L 14 9"
+        : root.tool == SketchTool.line ? "M 4 16 L 16 4"
+        : root.tool == SketchTool.arrow ? "M 4 16 L 16 4 M 8 4 L 16 4 L 16 12"
+        : root.tool == SketchTool.triangle ? "M 10 3 L 17 16 L 3 16 Z"
+        : root.tool == SketchTool.rectangle ? "M 3 5 L 17 5 L 17 15 L 3 15 Z"
+        : root.tool == SketchTool.ellipse ? "M 2 10 A 8 5.5 0 1 0 18 10 A 8 5.5 0 1 0 2 10 Z"
+        : root.tool == SketchTool.select ? "M 5 3 L 5 16 L 8.5 12.5 L 11 18 L 13.5 17 L 11 11.5 L 16 11.5 Z"
+        : "M 4 4 L 16 4 M 10 4 L 10 16 M 7 16 L 13 16";
+}
+
+/// `hover` is what `Radial.choice` says of the pointer.
+export component RadialPicker inherits Rectangle {
+    in property <int> hover;
+
+    property <int> colors: Settings.draw.colors.length;
+    property <length> middle: (Style.picker-tools-from + Style.picker-tools) / 2;
+
+    width: 2 * Style.picker-tools;
+    height: self.width;
+
+    for swatch[place] in Settings.draw.colors: WheelWedge {
+        index: place;
+        count: root.colors;
+        origin: 90deg;
+        cx: root.width / 2;
+        cy: root.height / 2;
+        inner: Style.picker-dead;
+        outer: Style.picker-colors;
+        color: swatch;
+        stroke: root.hover == place ? Theme.foreground : Theme.background;
+        stroke-width: root.hover == place ? 3px : 2px;
+    }
+
+    for slot in Radial.tools: WheelWedge {
+        index: slot;
+        count: Radial.tools;
+        origin: 90deg;
+        cx: root.width / 2;
+        cy: root.height / 2;
+        inner: Style.picker-tools-from;
+        outer: Style.picker-tools;
+        color: root.hover == root.colors + slot ? Theme.highlight : Sketch.tool == Radial.tool(slot) ? Theme.selection : Theme.background.with-alpha(0.95);
+        stroke: root.hover == root.colors + slot ? Theme.foreground : Theme.border;
+        stroke-width: 2px;
+    }
+
+    for slot in Radial.tools: ToolIcon {
+        property <angle> at: slot / Radial.tools * 360deg;
+        x: (root.width - self.width) / 2 + root.middle * Math.cos(self.at);
+        y: (root.height - self.height) / 2 + root.middle * Math.sin(self.at);
+        tool: Radial.tool(slot);
+        filled: self.tool == SketchTool.triangle ? Sketch.fills.triangle
+            : self.tool == SketchTool.rectangle ? Sketch.fills.rectangle
+            : self.tool == SketchTool.ellipse && Sketch.fills.ellipse;
+        color: Theme.foreground;
+    }
+
+    // the current colour in the dead zone
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 2 * Style.picker-dead - 6px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Sketch.color.with-alpha(1);
+        border-width: 3px;
+        border-color: Theme.background;
+    }
+}

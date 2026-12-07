@@ -4114,6 +4114,94 @@ fn cytrias_region_selection_is_adjusted_by_its_handles() {
     expect(window.label("drag a handle to adjust")).to_be_visible();
 }
 
+/// Cytria's drawing: a stroke shows over the desktop; a freeze takes the picture without the stroke
+/// (undo shows the picture bare), and unfreezing drops the picture.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn cytrias_drawing_freezes_the_screen_without_the_stroke() {
+    let session = Session::require();
+    let output = session.outputs().remove(0);
+    let shell = Shell::start(SHELL, repo("examples/cytria"));
+    let window = shell.window("atria-drawing");
+    window.wait_until_listed();
+    assert_eq!(
+        shell.call("drawing", &["is-active"]).as_deref(),
+        Some("false")
+    );
+    shell.call("drawing", &["activate"]);
+    expect(&window).to_be_shown();
+    assert_eq!(
+        shell.call("drawing", &["is-active"]).as_deref(),
+        Some("true")
+    );
+
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let to_pixel = |logical: i32| (f64::from(logical) * scale).round() as u32;
+    let pixel = || session.pixel(&output, to_pixel(800), to_pixel(500) + 1);
+    let on_stroke = || pixel() == [0xe8, 0x40, 0x46];
+    let bare = pixel();
+    assert_ne!(bare, [0xe8, 0x40, 0x46]);
+
+    let pointer = shell.pointer();
+    pointer.move_to(700, 500);
+    expect(&window).to_have_keyboard();
+    pointer.press(Button::Left);
+    pointer.sweep(&[(700, 500), (900, 500)], 4);
+    pointer.release(Button::Left);
+    eventually("the stroke to be drawn", on_stroke);
+    let drawn = shell.footprint().rss_kib;
+
+    // the picture is asked for after a frame without the stroke, and the stroke returns over it
+    shell.keyboard().key("space");
+    expect(window.label("Frozen screen")).to_be_visible();
+    eventually("the stroke to be shown over the picture", on_stroke);
+    let frozen = shell.footprint().rss_kib;
+
+    // the stroke is not in the picture: without it the picture shows the screen as it was
+    shell.keyboard().chord("Ctrl+z");
+    eventually("the picture to show no stroke", || pixel() == bare);
+    shell.keyboard().chord("Ctrl+Shift+z");
+    eventually("the stroke to return", on_stroke);
+
+    shell.keyboard().key("space");
+    expect(window.label("Frozen screen")).to_be_absent();
+    // measured, not asserted: the allocator decides when the freed pages go back
+    eprintln!(
+        "cytria drawing, resident KiB: drawn {drawn}, frozen {frozen}, unfrozen {}",
+        shell.footprint().rss_kib
+    );
+
+    // the picker's text tool, a click and typing: the caret shows and the keys go to the text
+    pointer.move_to(500, 700);
+    pointer.press(Button::Right);
+    pointer.move_to(570, 630);
+    pointer.release(Button::Right);
+    pointer.move_to(300, 300);
+    pointer.press(Button::Left);
+    pointer.release(Button::Left);
+    eventually("the text to be edited", || {
+        shell.call("drawing", &["is-text-editing"]).as_deref() == Some("true")
+    });
+    expect(window.id("caret")).to_be_visible();
+    shell.keyboard().type_text("hi");
+    shell.keyboard().key("Escape");
+    eventually("the text to be done", || {
+        shell.call("drawing", &["is-text-editing"]).as_deref() == Some("false")
+    });
+
+    // the stroke stays on the desktop after drawing ends
+    shell.keyboard().key("Escape");
+    eventually("drawing to end", || {
+        shell.call("drawing", &["is-active"]).as_deref() == Some("false")
+    });
+    assert!(on_stroke());
+}
+
 /// The full examples, each a whole shell; a new one adds a line.
 const FULL_EXAMPLES: [&str; 3] = ["examples/cytria", "examples/gnotria", "examples/noctria"];
 
