@@ -59,3 +59,42 @@ fn every_output_is_frozen_at_once_by_a_still_of_its_own_name() {
         });
     }
 }
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn each_capture_ends_its_own_attempt() {
+    let session = Session::require();
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/capture-still"));
+    let panel = shell.window("test-capture-still");
+    panel.wait_until_listed();
+    shell.wait_until_available("Capture");
+    let _ = &session;
+    let attempt = panel.id("capture attempt");
+
+    // the first capture ends done while the second, the latest call's, waits for its source
+    panel.role("button").with_label("capture pair").click();
+    let first = panel.id("still a");
+    eventually("the first capture's still", || {
+        first.text().parse::<u32>().is_ok_and(|pixels| pixels > 0)
+    });
+    assert_eq!(
+        attempt.text(),
+        "busy",
+        "the first capture's end is not the latest call's"
+    );
+    eventually("the second capture's own end", || {
+        attempt.text().starts_with("failed")
+    });
+
+    // a capture replaced while it waits ends failed on no attempt but its own, which isn't current
+    panel.role("button").with_label("capture replace").click();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(
+        attempt.text(),
+        "busy",
+        "the replaced capture's end is not the latest call's"
+    );
+    eventually("the replacing capture's own end", || {
+        attempt.text().starts_with("failed")
+    });
+}

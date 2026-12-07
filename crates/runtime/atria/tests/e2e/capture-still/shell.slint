@@ -2,7 +2,7 @@
 // nothing here reads `Capture.windows` or shows a preview. A button takes the still; its attempt is shown.
 // Test hooks: the `test-capture-still` namespace and the `accessible-id`s.
 
-import { AttemptStatus, LayerWindow } from "@atria/lib.slint";
+import { AttemptStatus, LayerWindow, Screen } from "@atria/lib.slint";
 import { Capture, CaptureKind } from "@atria/capture.slint";
 import { Compositor } from "@atria/compositor.slint";
 
@@ -12,7 +12,40 @@ export component Panel inherits LayerWindow {
 
     function capture(id: string) { Capture.capture("shot", { kind: CaptureKind.toplevel, id: id }); }
 
+    // two captures in one handler: the first ends while the second still waits for a source that
+    // isn't there
+    function pair() {
+        Capture.capture("a", { kind: CaptureKind.output, id: Screen.name });
+        Capture.capture("b", { kind: CaptureKind.output, id: "NOWHERE-1" });
+    }
+    // the same name twice: the first, still waiting, is replaced
+    function replace() {
+        Capture.capture("c", { kind: CaptureKind.output, id: "NOWHERE-1" });
+        Capture.capture("c", { kind: CaptureKind.output, id: "NOWHERE-2" });
+    }
+
     VerticalLayout {
+        Text {
+            text: Capture.still("a").width;
+            accessible-role: text;
+            accessible-id: "still a";
+        }
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            accessible-role: button;
+            accessible-label: "capture pair";
+            accessible-action-default => { root.pair(); }
+            TouchArea { clicked => { root.pair(); } }
+        }
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            accessible-role: button;
+            accessible-label: "capture replace";
+            accessible-action-default => { root.replace(); }
+            TouchArea { clicked => { root.replace(); } }
+        }
         Text {
             text: Capture.capture-attempt().status == AttemptStatus.done ? "done" : Capture.capture-attempt().status == AttemptStatus.failed ? "failed: " + Capture.capture-attempt().failure.detail : Capture.capture-attempt().status == AttemptStatus.busy ? "busy" : "";
             accessible-role: text;
