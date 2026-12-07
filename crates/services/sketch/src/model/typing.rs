@@ -494,6 +494,14 @@ mod tests {
     }
 
     #[test]
+    fn the_system_fonts_load_with_the_first_text() {
+        let mut typist = Typist::new();
+        assert!(!text::lock(&typist.model.fonts).has_system());
+        typist.click(100.0, 100.0, 1000);
+        assert!(text::lock(&typist.model.fonts).has_system());
+    }
+
+    #[test]
     fn the_first_line_is_centred_on_the_press() {
         let mut typist = Typist::new();
         typist.click(100.0, 100.0, 1000);

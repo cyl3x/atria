@@ -156,7 +156,8 @@ struct Cached {
 /// A layout is cached by its text and size; [`Fonts::sweep`] drops those not asked for since
 /// the last sweep.
 pub(crate) struct Fonts {
-    system: FontContext,
+    /// Built by the first layout: scanning the system's fonts costs time and memory.
+    system: Option<FontContext>,
     layouts: LayoutContext<()>,
     spec: FontSpec,
     cache: HashMap<(u64, u32), Cached>,
@@ -192,10 +193,10 @@ fn clamped(size: f64) -> f32 {
 }
 
 impl Fonts {
-    /// Fonts discovered on the system; `spec` is the one every text uses.
+    /// `spec` is the font every text uses.
     pub(crate) fn new(spec: FontSpec) -> Self {
         Self {
-            system: FontContext::new(),
+            system: None,
             layouts: LayoutContext::new(),
             spec,
             cache: HashMap::new(),
@@ -245,6 +246,11 @@ impl Fonts {
             .retain(|_, cached| std::mem::take(&mut cached.used));
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_system(&self) -> bool {
+        self.system.is_some()
+    }
+
     /// How many layouts are cached.
     #[cfg(test)]
     pub(crate) fn cached(&self) -> usize {
@@ -253,9 +259,8 @@ impl Fonts {
 
     fn build(&mut self, content: &str, size: f32) -> TextLayout {
         let text = atria_core::bounded(content, MAX_CHARS);
-        let mut builder = self
-            .layouts
-            .ranged_builder(&mut self.system, &text, 1.0, false);
+        let system = self.system.get_or_insert_with(FontContext::new);
+        let mut builder = self.layouts.ranged_builder(system, &text, 1.0, false);
         builder.push_default(StyleProperty::FontFamily(FontFamily::Source(Cow::Owned(
             self.spec.families().to_owned(),
         ))));
@@ -285,6 +290,14 @@ mod tests {
 
     pub(crate) fn fonts() -> Fonts {
         Fonts::new(FontSpec::default())
+    }
+
+    #[test]
+    fn the_system_fonts_load_with_the_first_layout() {
+        let mut fonts = fonts();
+        assert!(!fonts.has_system());
+        fonts.layout("a", 16.0);
+        assert!(fonts.has_system());
     }
 
     #[test]
