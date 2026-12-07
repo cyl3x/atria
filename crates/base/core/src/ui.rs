@@ -77,9 +77,9 @@ pub trait Platform {
     /// dialog. At once with [`Presented::NotShown`] when no such window is shown.
     fn after_presented(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>);
 
-    /// Like [`after_presented`](Self::after_presented), counting only the shown windows that call
-    /// one of `global`'s queries: for a service whose answers are what changes, such as a
-    /// drawing's tiles.
+    /// Like [`after_presented`](Self::after_presented), counting only the shown windows that count
+    /// a call of `global`: a query, a rate ask, or a function that reads its properties. For a
+    /// service whose answers are what changes, such as a drawing's tiles.
     fn after_answers_presented(
         &self,
         global: &'static str,

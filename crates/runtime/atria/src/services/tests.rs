@@ -1048,7 +1048,7 @@ fn an_answer_is_awaited_in_the_windows_that_ask_and_not_in_those_that_read() {
     }
     let windows = [&asks as &dyn atria_framework::ShellWindow, &reads];
     let waited: Vec<&slint::Window> =
-        crate::ui::presenting(windows.into_iter(), |window| window.asks("Sample"))
+        crate::ui::presenting(windows.into_iter(), |window| window.counts_calls("Sample"))
             .into_iter()
             .map(atria_framework::ShellWindow::window)
             .collect();

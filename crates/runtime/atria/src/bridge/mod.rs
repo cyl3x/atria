@@ -518,13 +518,14 @@ impl Window {
             && self.references.all.contains(global)
     }
 
-    /// Whether the window is shown and calls one of `global`'s queries.
-    pub(crate) fn asks(&self, global: &str) -> bool {
+    /// Whether the window is shown and counts a call of `global`: a query, a rate ask, or a
+    /// function that reads its properties.
+    pub(crate) fn counts_calls(&self, global: &str) -> bool {
         self.shows(global)
             && self
                 .uses()
                 .iter()
-                .any(|usage| usage.global == global && usage.asks())
+                .any(|usage| usage.global == global && usage.counts_calls())
     }
 
     /// Calls the window's handler `name` of a service's event with `arguments`, which are of the

@@ -559,8 +559,8 @@ impl Use {
         self.empty_unless_held()
     }
 
-    /// Whether the window called one of the global's queries at its last settle.
-    pub(crate) fn asks(&self) -> bool {
+    /// Whether the window counted a call of the global at its last settle.
+    pub(crate) fn counts_calls(&self) -> bool {
         !self.counted.borrow().calls.is_empty()
     }
 

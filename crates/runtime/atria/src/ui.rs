@@ -97,7 +97,9 @@ impl Platform for Runtime<'_> {
         global: &'static str,
         done: Box<dyn FnOnce(Presented) + Send>,
     ) {
-        let windows = presenting(self.surfaces.windows(), |window| window.asks(global));
+        let windows = presenting(self.surfaces.windows(), |window| {
+            window.counts_calls(global)
+        });
         self.after_frames(&windows, done);
     }
 
