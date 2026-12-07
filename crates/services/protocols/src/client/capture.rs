@@ -878,7 +878,10 @@ impl Client {
             Finished::Saved { request, outcome } => {
                 let outcome = match outcome {
                     Ok(path) => {
-                        if let Some(live) = &mut self.capture {
+                        // a newer save names the file
+                        if request == self.save_serial
+                            && let Some(live) = &mut self.capture
+                        {
                             live.saved = Some(path);
                         }
                         Ok(())
@@ -1022,6 +1025,7 @@ impl Client {
             return;
         };
         let finished = self.finished_captures.clone();
+        self.save_serial = request;
         let Some(live) = &mut self.capture else {
             return;
         };
@@ -1760,6 +1764,49 @@ mod tests {
         ended.sort_unstable_by_key(|(request, _)| *request);
         let failed = Some(CaptureFailureReason::Failed);
         assert_eq!(ended, [(1, failed), (2, failed)]);
+    }
+
+    #[tokio::test]
+    async fn saved_path_is_the_latest_saves_though_an_older_one_ends_last() {
+        let compositor = EmptyCompositor::start();
+        let directory = tempfile::tempdir().unwrap();
+        let mut demand = Demand {
+            stills: vec!["a".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        let live = wayland.client.capture.as_mut().expect("capture is live");
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
+        let (older, newer) = (
+            directory.path().join("1.png"),
+            directory.path().join("2.png"),
+        );
+        wayland.client.save_still(1, "a", older.clone(), None);
+        wayland.client.save_still(2, "a", newer.clone(), None);
+        let mut done = Vec::new();
+        for _ in 0..2 {
+            let finished = tokio::time::timeout(Duration::from_secs(10), wayland.captures.recv())
+                .await
+                .expect("the save ended")
+                .expect("a result");
+            done.push(finished);
+        }
+        done.sort_by_key(|finished| match finished {
+            Finished::Saved { request, .. } => std::cmp::Reverse(*request),
+            _ => std::cmp::Reverse(0),
+        });
+
+        // the newer save ends first, the older after it
+        for finished in done {
+            wayland.capture_finished(finished);
+        }
+
+        let live = wayland.client.capture.as_ref().expect("capture is live");
+        assert_eq!(live.saved.as_deref(), Some(newer.as_path()));
     }
 
     fn still(value: u8) -> Pixels {

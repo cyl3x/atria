@@ -567,6 +567,8 @@ pub(crate) struct Client {
     /// The copy the latest `copy` asked for, which ends whether or not the still it came from
     /// is still there.
     copy_serial: u64,
+    /// The save the latest `save` asked for, whose path `saved` names.
+    save_serial: u64,
     copies: tokio::task::JoinSet<()>,
     updates: Updates,
     /// The calls that ended since the service last took them.
@@ -615,6 +617,7 @@ impl Client {
             finished_reads,
             finished_captures,
             copy_serial: 0,
+            save_serial: 0,
             copies: tokio::task::JoinSet::new(),
             updates: Updates::default(),
             ended: Vec::new(),
