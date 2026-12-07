@@ -103,3 +103,4 @@ atria is built on [Slint](https://slint.dev), [smithay-client-toolkit](https://g
 ## License
 
 [GPL-3.0-or-later](LICENSE).
+
