@@ -7,6 +7,7 @@ use kurbo::{Point, Rect, Vec2};
 
 use crate::document::Element;
 use crate::geometry::{self, Kind};
+use crate::text::Text;
 
 /// How far from an element's filled outline a point still hits it, in logical pixels.
 pub(crate) const HIT_SLOP: f64 = 5.0;
@@ -16,6 +17,10 @@ pub(crate) const OUTLINE_GAP: f64 = 4.0;
 pub(crate) const HANDLE_RADIUS: f64 = 9.0;
 /// How near a point must be to the outline to take one of its handles.
 pub(crate) const OUTLINE_REACH: f64 = 5.0;
+
+/// The least and the most a text's scale may be stretched to.
+const MIN_STRETCH: f64 = 0.05;
+const MAX_STRETCH: f64 = 100.0;
 
 /// A side of a box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +118,9 @@ pub(crate) fn handle_at(element: &Element, point: Point) -> Option<Handle> {
     match &element.kind {
         Kind::Segment { .. } => nearest(&dots(element), point).map(Handle::Endpoint),
         Kind::Triangle(_) => nearest(&dots(element), point).map(Handle::Vertex),
-        Kind::Rectangle { .. } | Kind::Ellipse { .. } => outline_handle(outline(element), point),
+        Kind::Rectangle { .. } | Kind::Ellipse { .. } | Kind::Text(_) => {
+            outline_handle(outline(element), point)
+        }
         Kind::Freehand(_) => None,
     }
 }
@@ -265,6 +272,69 @@ fn constrained_vertex(
     }
 }
 
+/// The factor a side of the box `(low, high)` moved by `delta` makes of the axis, and the
+/// coordinate that stays: the opposite side, or the middle with `alt`. A drag past the opposite
+/// side makes the factor negative, which mirrors.
+fn axis_factor(low: f64, high: f64, side: Side, delta: f64, alt: bool) -> (f64, f64) {
+    let grabbed = side.pick(low, high);
+    let fixed = if alt {
+        f64::midpoint(low, high)
+    } else {
+        side.other().pick(low, high)
+    };
+    let span = grabbed - fixed;
+    if span.abs() < f64::EPSILON {
+        return (1.0, fixed);
+    }
+    ((grabbed + delta - fixed) / span, fixed)
+}
+
+/// The text with the side or corner of its `bounds` dragged by `delta`: each axis stretches
+/// about the side that stays. Shift stretches both axes by the same factor, the larger one for
+/// a corner and the dragged axis' for an edge.
+fn resized_text(
+    text: &Text,
+    bounds: Rect,
+    (x, y): (Option<Side>, Option<Side>),
+    delta: Vec2,
+    shift: bool,
+    alt: bool,
+) -> Text {
+    let middle = bounds.center();
+    let (mut fx, ax) = x.map_or((1.0, middle.x), |side| {
+        axis_factor(bounds.x0, bounds.x1, side, delta.x, alt)
+    });
+    let (mut fy, ay) = y.map_or((1.0, middle.y), |side| {
+        axis_factor(bounds.y0, bounds.y1, side, delta.y, alt)
+    });
+    if shift {
+        let uniform = match (x, y) {
+            (Some(_), Some(_)) if fy.abs() > fx.abs() => fy,
+            (None, Some(_)) => fy,
+            _ => fx,
+        };
+        (fx, fy) = (uniform, uniform);
+    }
+    // a stretch never makes a text vanish or flip a scale to zero
+    let limited = |scale: f64, factor: f64| {
+        let wanted = scale * factor;
+        let kept = wanted
+            .abs()
+            .clamp(MIN_STRETCH, MAX_STRETCH)
+            .copysign(wanted);
+        (kept, kept / scale)
+    };
+    let (scale_x, fx) = limited(text.scale.x, fx);
+    let (scale_y, fy) = limited(text.scale.y, fy);
+    text.placed(
+        Point::new(
+            ax + (text.origin.x - ax) * fx,
+            ay + (text.origin.y - ay) * fy,
+        ),
+        Vec2::new(scale_x, scale_y),
+    )
+}
+
 /// A handle being dragged: the element as it was, where the drag began, and what the modifiers
 /// make of the pointer's place. The kind is made from the original each time, so a modifier
 /// pressed or let go mid-drag applies at once.
@@ -317,6 +387,14 @@ impl Resize {
                     _ => [a, b, at_end],
                 })
             }
+            (Kind::Text(text), Handle::Outline { x, y }) => Kind::Text(resized_text(
+                text,
+                self.original.bounds,
+                (x, y),
+                delta,
+                shift,
+                alt,
+            )),
             (kind, Handle::Outline { x, y }) => match box_of(kind) {
                 Some(corners) => {
                     let (min, max) = resized_box(corners, x, y, delta, shift, alt);

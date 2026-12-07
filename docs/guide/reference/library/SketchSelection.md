@@ -17,5 +17,5 @@ import { SketchSelection } from "@atria/sketch.slint";
 | `y` | `length` | Top edge. |
 | `width` | `length` | Width. |
 | `height` | `length` | Height. |
-| `outline` | `bool` | Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead. |
+| `outlined` | `bool` | Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead. |
 | `handles` | \[[`SketchPoint`](SketchPoint.md)\] | The dots of the handles to drag, for the one selected element that has them. |

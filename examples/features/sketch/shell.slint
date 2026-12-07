@@ -9,6 +9,9 @@
 // selection, a drag of a handle (the dots of a line, an arrow or a triangle, the outline of a
 // rectangle or an ellipse) resizes it, Ctrl+A selects all, Delete deletes the selection, and the
 // colour, the wheel and f restyle it. Escape clears the selection before it ends drawing.
+// x types a text: a click places it, the keys edit it (Shift+Enter a new line, Enter ends it,
+// Escape drops it), a press inside it moves the caret, and with s a double click edits a selected
+// text; the wheel, the colour and f (the background) change it while it is typed.
 //
 // The drawing is one document shared by every output: each window shows the tiles that fall on its
 // own output. Options, such as the default tool and the steps of the wheel, are the user's:
@@ -38,10 +41,14 @@ export component Drawing inherits LayerWindow {
     starts-hidden: true;
     shown-while: State.drawing || Sketch.annotated;
     pointer-input: State.drawing ? PointerInput.all : PointerInput.none;
-    keyboard-focus: State.drawing && area.has-hover ? KeyboardFocus.exclusive : KeyboardFocus.none;
+    keyboard-focus: State.drawing && (area.has-hover || editing-here) ? KeyboardFocus.exclusive : KeyboardFocus.none;
     forward-focus: keys;
 
     property <string> feedback;
+    // the text being typed is on this output
+    property <bool> editing-here: Sketch.editing-text
+        && Sketch.caret.x >= Screen.x && Sketch.caret.x < Screen.x + Screen.width
+        && Sketch.caret.y >= Screen.y && Sketch.caret.y < Screen.y + Screen.height;
 
     callback draw();
     draw() => {
@@ -57,6 +64,7 @@ export component Drawing inherits LayerWindow {
     sketch-adjusted(property, value, default) => {
         root.feedback = (property == SketchProperty.size ? value + " px"
             : property == SketchProperty.fill ? (value > 0.5 ? "solid" : "outline")
+            : property == SketchProperty.background ? (value > 0.5 ? "background" : "no background")
             : Math.round(value * 100) + "%") + (default ? " (default)" : "");
         clear-feedback.running = true;
     }
@@ -76,7 +84,7 @@ export component Drawing inherits LayerWindow {
     }
 
     // the selection is in layout space; this window shows one output
-    if Sketch.selection.visible && Sketch.selection.outline: Rectangle {
+    if Sketch.selection.visible && Sketch.selection.outlined: Rectangle {
         x: Sketch.selection.x - Screen.x;
         y: Sketch.selection.y - Screen.y;
         width: Sketch.selection.width;
@@ -95,8 +103,43 @@ export component Drawing inherits LayerWindow {
         background: Palette.background;
     }
 
+    for rect in Sketch.text-highlight: Rectangle {
+        x: rect.x - Screen.x;
+        y: rect.y - Screen.y;
+        width: rect.width;
+        height: rect.height;
+        background: Palette.accent-background.with-alpha(0.4);
+    }
+    if Sketch.editing-text: Rectangle {
+        accessible-role: text;
+        accessible-id: "caret";
+        accessible-label: "caret";
+        x: Sketch.caret.x - Screen.x;
+        y: Sketch.caret.y - Screen.y;
+        width: Sketch.caret.width;
+        height: Sketch.caret.height;
+
+        Rectangle {
+            opacity: root.caret-on ? 1 : 0;
+            background: Palette.foreground;
+            border-width: 1px;
+            border-color: Palette.background;
+        }
+    }
+    property <bool> caret-on: true;
+    Timer {
+        interval: 530ms;
+        running: Sketch.editing-text;
+        triggered => { root.caret-on = !root.caret-on; }
+    }
+
     keys := FocusScope {
         key-pressed(e) => {
+            if Sketch.editing-text {
+                root.caret-on = true;
+                Sketch.key-event(e.text, e.modifiers);
+                return accept;
+            }
             if e.text == Key.Escape {
                 Sketch.cancel();
                 return accept;
@@ -125,6 +168,7 @@ export component Drawing inherits LayerWindow {
             if e.text == "r" { Sketch.set-tool(SketchTool.rectangle); return accept; }
             if e.text == "o" { Sketch.set-tool(SketchTool.ellipse); return accept; }
             if e.text == "e" { Sketch.set-tool(SketchTool.eraser); return accept; }
+            if e.text == "x" { Sketch.set-tool(SketchTool.text); return accept; }
             if e.text == "f" { Sketch.set-filled(!Sketch.filled); return accept; }
             reject
         }

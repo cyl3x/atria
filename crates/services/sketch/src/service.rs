@@ -26,9 +26,9 @@ use crate::options::Options;
 use crate::raster::{self, Cell, Grid, Scene};
 use crate::stepping::Source;
 use crate::view::{
-    Adjusted, Cancel, Clear, DeleteSelection, NothingToCancel, PointerEvent, Redo, ScrollEvent,
-    SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool, SketchTile,
-    SketchView, Tiles, ToggleEraser, Undo,
+    Adjusted, Cancel, Clear, DeleteSelection, KeyEvent, NothingToCancel, PointerEvent, Redo,
+    ScrollEvent, SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool,
+    SketchTile, SketchView, Tiles, ToggleEraser, Undo,
 };
 
 /// The longest a raster job waits for a presented frame.
@@ -157,6 +157,7 @@ impl Service for Sketch {
             .event::<NothingToCancel>()
             .action(Self::pointer_event)
             .action(Self::scroll_event)
+            .action(Self::key_event)
             .action(Self::set_modifiers)
             .action(Self::undo)
             .action(Self::redo)
@@ -289,6 +290,12 @@ impl Sketch {
         self.after(ctx);
     }
 
+    fn key_event(&mut self, event: KeyEvent, ctx: &mut Ctx<Self>) {
+        self.sync();
+        self.model.key(&event.text, modifiers_of(event.modifiers));
+        self.after(ctx);
+    }
+
     fn report(&mut self, adjusted: Option<Change>, ctx: &mut Ctx<Self>) {
         if let Some(adjusted) = adjusted {
             ctx.emit(Adjusted {
@@ -389,6 +396,7 @@ impl Sketch {
         self.model.flush();
         let scene = self.model.scene();
         let preview = self.model.preview();
+        let typing = self.model.typing();
         let damage = self.model.take_damage();
         let asks: Vec<(Key, Tiles, Previous)> = self
             .asks
@@ -406,6 +414,7 @@ impl Sketch {
                 let drawn = preview.and_then(raster::drawn_preview);
                 let scene = Scene {
                     elements: &scene,
+                    typing: typing.as_ref(),
                     preview: drawn.as_ref(),
                 };
                 let mut results = Vec::new();
@@ -499,6 +508,7 @@ mod tests {
 
     use super::*;
     use crate::model::{Canvas, Property};
+    use crate::tool::Tool;
     use crate::view::{PointerEvent, Tiles};
 
     /// A platform whose frames are presented at once (`present`), or never (`hold`).
@@ -671,6 +681,52 @@ mod tests {
                     !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
                 })
                 .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    fn key(running: &Running<Sketch>, text: &str) {
+        running.mailbox.act(KeyEvent {
+            text: text.to_owned(),
+            modifiers: KeyboardModifiers::default(),
+        });
+    }
+
+    #[tokio::test]
+    async fn a_typed_text_is_in_the_tiles_while_typed_and_after_the_enter() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = running(true);
+                running.mailbox.act(SetTool { tool: Tool::Text });
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 40.0, 40.0));
+                running.mailbox.act(event(PointerEventKind::Up, 40.0, 40.0));
+                for letter in ["H", "H", "H"] {
+                    key(&running, letter);
+                }
+                let typing = until(&mut running.snapshot, |state| {
+                    state.editing_text
+                        && state.caret.area() > 0.0
+                        && state
+                            .answer_of(&ask())
+                            .is_some_and(|tiles| !tiles.is_empty())
+                })
+                .await;
+                assert!(
+                    !typing.annotated,
+                    "the text isn't in the document until it ends"
+                );
+                key(&running, "\n");
+                let done = until(&mut running.snapshot, |state| {
+                    state.annotated && !state.editing_text
+                })
+                .await;
+                assert!(done.caret.area() < f64::EPSILON);
+                running.settled().await;
+                running.mailbox.act(Undo);
+                until(&mut running.snapshot, |state| !state.annotated).await;
                 running.shutdown().await;
             })
             .await;
@@ -885,12 +941,9 @@ mod tests {
             .run_until(async {
                 let (mut running, _) = running(true);
                 running.mailbox.act(SetTool {
-                    tool: crate::tool::Tool::Rectangle,
+                    tool: Tool::Rectangle,
                 });
-                until(&mut running.snapshot, |state| {
-                    state.tool == crate::tool::Tool::Rectangle
-                })
-                .await;
+                until(&mut running.snapshot, |state| state.tool == Tool::Rectangle).await;
                 running
                     .mailbox
                     .act(event(PointerEventKind::Down, 20.0, 20.0));
@@ -900,7 +953,7 @@ mod tests {
                 until(&mut running.snapshot, |state| state.annotated).await;
                 running.mailbox.act(SelectAll);
                 let state = until(&mut running.snapshot, |state| state.selection.visible).await;
-                assert_eq!(state.tool, crate::tool::Tool::Select);
+                assert_eq!(state.tool, Tool::Select);
                 let rect = state.selection.rect;
                 assert!(rect.x0 < 20.0 && rect.x1 > 120.0 && rect.y0 < 20.0 && rect.y1 > 80.0);
                 running.mailbox.act(DeleteSelection);
@@ -922,9 +975,9 @@ mod tests {
                 let mut running = Running::<Sketch>::start(config.clone());
                 running.mailbox.act(SetActive { active: true });
                 until(&mut running.snapshot, |state| state.active).await;
-                assert_eq!(running.snapshot.borrow().tool, crate::tool::Tool::Pen);
+                assert_eq!(running.snapshot.borrow().tool, Tool::Pen);
                 config.set_options(Options {
-                    default_tool: crate::tool::Tool::Arrow,
+                    default_tool: Tool::Arrow,
                     remember_last_tool: false,
                     ..Options::default()
                 });
@@ -932,7 +985,7 @@ mod tests {
                 until(&mut running.snapshot, |state| !state.active).await;
                 running.mailbox.act(SetActive { active: true });
                 until(&mut running.snapshot, |state| {
-                    state.active && state.tool == crate::tool::Tool::Arrow
+                    state.active && state.tool == Tool::Arrow
                 })
                 .await;
                 running.shutdown().await;

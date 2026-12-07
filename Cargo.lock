@@ -951,12 +951,16 @@ version = "0.3.0"
 dependencies = [
  "atria-core",
  "atria-test-support",
+ "image",
  "kurbo",
+ "parley",
  "proptest",
+ "skrifa",
  "tiny-skia",
  "tokio",
  "toml",
  "tracing",
+ "unicode-segmentation",
 ]
 
 [[package]]

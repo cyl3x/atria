@@ -26,6 +26,9 @@ while no window asks for tiles, and the document stays.
 | `modifiers` | `in` | `KeyboardModifiers` | The modifiers last given to `set-modifiers`, pointer or scroll events. |
 | `active` | `in` | `bool` | Whether the drawing session is active. |
 | `selection` | `in` | [`SketchSelection`](SketchSelection.md) | The selection: drawn by the config. |
+| `editing-text` | `in` | `bool` | Whether a text is being typed; the keys go to `key-event`. |
+| `caret` | `in` | [`SketchRect`](SketchRect.md) | The caret of the text being typed, 2 pixels wide and centred in its line; empty while a range is selected. |
+| `text-highlight` | `in` | \[[`SketchRect`](SketchRect.md)\] | The selected range of the text being typed: a rectangle per line. |
 
 ## Queries
 
@@ -39,6 +42,7 @@ while no window asks for tiles, and the document stays.
 |---|---|---|
 | `callback pointer-event(kind: PointerEventKind, button: PointerEventButton, x: length, y: length, modifiers: KeyboardModifiers)` | command | A pointer event at a point of the calling window.<br><br>The point is in the layout's coordinates, which the runtime computes from the window's own. |
 | `callback scroll-event(delta: length, source: PointerScrollSource, stopped: bool, modifiers: KeyboardModifiers)` | command | A scroll event: steps the property the modifiers name (none: the size, control: the opacity, shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every ten pixels, and a quick wheel steps more. The scroll stops at the default and at each stop until it pauses, reverses, changes its modifiers or ends. |
+| `callback key-event(text: string, modifiers: KeyboardModifiers)` | command | A key pressed while a text is typed, which `editing-text` says. The caret moves with the arrow keys, Home and End (Control: by word, to the ends of the text), Shift extends the selection, Backspace and Delete remove a character or the selection (Control with Backspace: a word), Control+A selects all, Shift+Enter inserts a line, Enter ends the text and Escape drops it. Any other key without Control or Alt types its text. |
 | `callback set-modifiers(modifiers: KeyboardModifiers)` | setter | Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and Alt pressed during a drag change the shape at once. |
 | `callback undo()` | command | Takes back the last step of the shown document, dropping a stroke in progress. |
 | `callback redo()` | command | Does again the step that was taken back. |

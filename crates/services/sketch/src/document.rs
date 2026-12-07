@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kurbo::{Point, Rect};
 
 use crate::geometry::{self, FillRule, Kind, Style};
+use crate::text::Text;
 
 /// The entries a document keeps to undo.
 pub(crate) const HISTORY_LIMIT: usize = 256;
@@ -26,6 +27,9 @@ pub(crate) struct Element {
 impl Element {
     /// `None` when nothing would be drawn.
     pub(crate) fn new(kind: &Kind, style: Style) -> Option<Self> {
+        if let Kind::Text(text) = kind {
+            return Self::text(kind, text, style);
+        }
         let outline = geometry::outline(kind, &style);
         let bounds = outline.bounds()?;
         let path = crate::raster::path_of(&outline);
@@ -42,6 +46,31 @@ impl Element {
 }
 
 impl Element {
+    /// A text: its box is the layout's, and a hit is anywhere in the box.
+    fn text(kind: &Kind, text: &Text, style: Style) -> Option<Self> {
+        let background = style.filled.then_some(style.roundness.clamp(0.0, 1.0));
+        let bounds =
+            text.placement()?
+                .bounds(text.layout.width(), text.layout.height(), background);
+        bounds.is_finite().then(|| Self {
+            id: 0,
+            kind: kind.clone(),
+            style: Style {
+                size: text.size,
+                ..style
+            },
+            bounds,
+            rule: FillRule::NonZero,
+            contours: vec![vec![
+                Point::new(bounds.x0, bounds.y0),
+                Point::new(bounds.x1, bounds.y0),
+                Point::new(bounds.x1, bounds.y1),
+                Point::new(bounds.x0, bounds.y1),
+            ]],
+            path: None,
+        })
+    }
+
     /// The element with `kind` in the same style and place in the z-order.
     pub(crate) fn with_kind(&self, kind: &Kind) -> Option<Self> {
         let mut made = Self::new(kind, self.style)?;
@@ -51,7 +80,13 @@ impl Element {
 
     /// The element drawn in `style`, in the same place in the z-order.
     pub(crate) fn with_style(&self, style: Style) -> Option<Self> {
-        let mut made = Self::new(&self.kind, style)?;
+        let kind = match &self.kind {
+            Kind::Text(text) if (text.size - style.size).abs() > f64::EPSILON => {
+                Kind::Text(text.with_size(style.size))
+            }
+            kind => kind.clone(),
+        };
+        let mut made = Self::new(&kind, style)?;
         made.id = self.id;
         Some(made)
     }

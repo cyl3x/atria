@@ -91,9 +91,21 @@ export struct SketchSelection {
     /// Height.
     height: length,
     /// Whether the rectangle is drawn: a line, an arrow and a triangle have dots instead.
-    outline: bool,
+    outlined: bool,
     /// The dots of the handles to drag, for the one selected element that has them.
     handles: [SketchPoint],
+}
+
+/// A rectangle in the layout's coordinates.
+export struct SketchRect {
+    /// Left edge.
+    x: length,
+    /// Top edge.
+    y: length,
+    /// Width.
+    width: length,
+    /// Height.
+    height: length,
 }
 
 /// One tile of the drawing, in the asking output's logical pixels.
@@ -170,6 +182,13 @@ export global Sketch {
     in property <bool> active;
     /// The selection: drawn by the config.
     in property <SketchSelection> selection;
+    /// Whether a text is being typed; the keys go to `key-event`.
+    in property <bool> editing-text;
+    /// The caret of the text being typed, 2 pixels wide and centred in its line; empty while a
+    /// range is selected.
+    in property <SketchRect> caret;
+    /// The selected range of the text being typed: a rectangle per line.
+    in property <[SketchRect]> text-highlight;
     /// A pointer event at a point of the calling window.
     ///
     /// The point is in the layout's coordinates, which the runtime computes from the window's own.
@@ -194,6 +213,14 @@ export global Sketch {
         stopped: bool,
         modifiers: KeyboardModifiers
     );
+    /// A key pressed while a text is typed, which `editing-text` says. The caret moves with the
+    /// arrow keys, Home and End (Control: by word, to the ends of the text), Shift extends the
+    /// selection, Backspace and Delete remove a character or the selection (Control with Backspace:
+    /// a word), Control+A selects all, Shift+Enter inserts a line, Enter ends the text and Escape
+    /// drops it. Any other key without Control or Alt types its text.
+    ///
+    /// A command.
+    callback key-event(text: string, modifiers: KeyboardModifiers);
     /// Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and
     /// Alt pressed during a drag change the shape at once.
     ///

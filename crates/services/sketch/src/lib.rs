@@ -13,6 +13,7 @@ mod raster;
 mod select;
 mod service;
 mod stepping;
+mod text;
 mod tool;
 mod view;
 
@@ -21,7 +22,8 @@ pub use options::{Options, ToolOptions};
 pub use service::{Sketch, SketchConfig};
 pub use tool::Tool;
 pub use view::{
-    Adjusted, Cancel, Clear, DeleteSelection, NothingToCancel, PointerEvent, Redo, ScrollEvent,
-    SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool, SketchBrush,
-    SketchFills, SketchPoint, SketchSelection, SketchTile, SketchView, Tiles, ToggleEraser, Undo,
+    Adjusted, Cancel, Clear, DeleteSelection, KeyEvent, NothingToCancel, PointerEvent, Redo,
+    ScrollEvent, SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool,
+    SketchBrush, SketchFills, SketchPoint, SketchRect, SketchSelection, SketchTile, SketchView,
+    Tiles, ToggleEraser, Undo,
 };

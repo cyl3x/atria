@@ -1,7 +1,7 @@
 //! The drawing model: documents, tools, the pointer's interaction and the properties a scroll
 //! steps. Plain code with no runtime; the service feeds it events and reads what changed.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use atria_core::definition::Shape;
@@ -13,7 +13,12 @@ use crate::geometry::{self, Kind, Style};
 use crate::options::{MIN_OPACITY, Options};
 use crate::select::{self, Handle, Resize};
 use crate::stepping::{Scroller, Source, stepped_with_stops};
+use crate::text::layout::Fonts;
+use crate::text::{self, SharedFonts};
 use crate::tool::{Tool, ToolMap};
+
+mod typing;
+use typing::{Clicks, Editing};
 
 /// A middle press that moves further than this many pixels is a drag.
 const DRAG_SLOP: f64 = 6.0;
@@ -114,6 +119,10 @@ pub(crate) enum Cancelled {
 }
 
 /// What the view shows, as the model has it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a view's flags are independent facts"
+)]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub tool: Tool,
@@ -130,6 +139,12 @@ pub struct Snapshot {
     pub modifiers: Modifiers,
     pub active: bool,
     pub selection: Selected,
+    /// Whether a text is being edited.
+    pub editing_text: bool,
+    /// The caret of the edit; empty while a range is selected.
+    pub caret: Rect,
+    /// The selected range of the edit, a rectangle per line.
+    pub highlight: Vec<Rect>,
 }
 
 /// What the config draws of the selection, in layout space.
@@ -202,6 +217,8 @@ enum Interaction {
         /// Where either was drawn, for the damage.
         reach: Rect,
     },
+    /// A text is typed.
+    Editing(Box<Editing>),
 }
 
 #[derive(Debug)]
@@ -262,6 +279,10 @@ pub(crate) struct Model {
     damage: Vec<Rect>,
     all_damaged: bool,
     scroller: Scroller,
+    fonts: SharedFonts,
+    clicks: Clicks,
+    /// The count of the left press being handled.
+    click: u8,
 }
 
 impl Model {
@@ -290,6 +311,9 @@ impl Model {
             damage: Vec::new(),
             all_damaged: false,
             scroller: Scroller::default(),
+            fonts: Arc::new(Mutex::new(Fonts::new(options.font.clone()))),
+            clicks: Clicks::default(),
+            click: 1,
             options,
         }
     }
@@ -300,6 +324,7 @@ impl Model {
             return;
         }
         self.props = ToolMap::from_fn(|tool| initial(&options, tool));
+        text::lock(&self.fonts).set_spec(options.font.clone());
         self.options = options;
     }
 
@@ -333,17 +358,19 @@ impl Model {
             _ => BrushKind::None,
         };
         let shown = self.props(effective);
+        let edit = self.edit_style();
+        let (caret, highlight) = self.edit_view();
         Snapshot {
             tool: self.tool,
-            rgb: self.rgb,
-            size: if brush == BrushKind::None {
-                props.size
-            } else {
-                shown.size
+            rgb: edit.map_or(self.rgb, |style| style.rgb),
+            size: match edit {
+                Some(style) => style.size,
+                None if brush == BrushKind::None => props.size,
+                None => shown.size,
             },
-            opacity: self.target_alpha(),
-            roundness: props.roundness,
-            filled: props.filled,
+            opacity: edit.map_or_else(|| self.target_alpha(), |style| style.opacity),
+            roundness: edit.map_or(props.roundness, |style| style.roundness),
+            filled: edit.map_or(props.filled, |style| style.filled),
             fills: [Tool::Triangle, Tool::Rectangle, Tool::Ellipse]
                 .map(|tool| self.props(tool).filled),
             canvas: self.canvas,
@@ -353,6 +380,9 @@ impl Model {
             modifiers: self.modifiers,
             active: self.active,
             selection: self.selected(),
+            editing_text: edit.is_some(),
+            caret,
+            highlight,
         }
     }
 
@@ -572,7 +602,14 @@ impl Model {
         match (action, button) {
             (Action::Down, Button::Left) => {
                 let tool = self.effective_tool();
-                self.begin(tool, at);
+                self.click = self
+                    .clicks
+                    .press(at, now, !(modifiers.shift || modifiers.control));
+                if self.editing() {
+                    self.edit_press(at, tool, self.click);
+                } else {
+                    self.begin(tool, at);
+                }
             }
             (Action::Down, Button::Middle) => {
                 self.middle = Some(Middle {
@@ -623,6 +660,7 @@ impl Model {
                 self.dirty(reach);
             }
             Tool::Select => self.select_press(at),
+            Tool::Text => self.begin_text(at),
             _ => {}
         }
     }
@@ -673,6 +711,9 @@ impl Model {
                 self.dirty(reach.inflate(2.0, 2.0));
             }
             Interaction::Resizing { .. } => self.resize_to(Some(at)),
+            Interaction::Editing(_) => {
+                self.edit_moved(at);
+            }
             Interaction::Idle => {}
         }
     }
@@ -726,6 +767,10 @@ impl Model {
                 let kind = resize.kind(at, self.modifiers.shift, self.modifiers.alt);
                 self.finish_resize(&resize.original, index, &kind, reach);
             }
+            Interaction::Editing(edit) => {
+                self.interaction = Interaction::Editing(edit);
+                self.edit_released();
+            }
             Interaction::Idle => {}
         }
     }
@@ -754,8 +799,16 @@ impl Model {
     fn cancel_interaction(&mut self) -> bool {
         self.middle = None;
         self.override_tool = None;
+        if matches!(self.interaction, Interaction::Editing(_)) {
+            if let Interaction::Editing(edit) =
+                std::mem::replace(&mut self.interaction, Interaction::Idle)
+            {
+                self.discard_edit(&edit);
+            }
+            return true;
+        }
         let had = match &self.interaction {
-            Interaction::Idle => false,
+            Interaction::Idle | Interaction::Editing(_) => false,
             Interaction::Stroke { live, .. } => {
                 let bounds = whole_bounds(live.points(), live.size());
                 self.dirty(bounds);
@@ -844,6 +897,9 @@ impl Model {
     // ----- history, canvases, tools
 
     pub(crate) fn undo(&mut self) {
+        if self.editing() {
+            return;
+        }
         self.cancel_interaction();
         self.clear_selection();
         if let Some(bounds) = self.document().undo() {
@@ -852,6 +908,9 @@ impl Model {
     }
 
     pub(crate) fn redo(&mut self) {
+        if self.editing() {
+            return;
+        }
         self.cancel_interaction();
         self.clear_selection();
         if let Some(bounds) = self.document().redo() {
@@ -862,6 +921,7 @@ impl Model {
     /// Removes everything on `canvas`, as one step of its history.
     pub(crate) fn clear(&mut self, canvas: Canvas) {
         if canvas == self.canvas {
+            self.commit_edit();
             self.cancel_interaction();
             self.clear_selection();
         }
@@ -875,6 +935,7 @@ impl Model {
         if canvas == self.canvas {
             return;
         }
+        self.commit_edit();
         self.cancel_interaction();
         self.clear_selection();
         self.canvas = canvas;
@@ -886,6 +947,7 @@ impl Model {
         if tool == self.tool {
             return;
         }
+        self.commit_edit();
         self.cancel_interaction();
         self.clear_selection();
         if tool != Tool::Eraser {
@@ -909,6 +971,9 @@ impl Model {
             return;
         }
         self.active = active;
+        if !active {
+            self.commit_edit();
+        }
         self.cancel_interaction();
         if !active {
             self.clear_selection();
@@ -930,6 +995,7 @@ impl Model {
         if self.tool.has_opacity() {
             self.props.get_mut(self.tool).opacity = opacity;
         }
+        self.colour_edit(rgb, opacity);
         let ids = std::mem::take(&mut self.selection);
         let bounds = self
             .documents
@@ -965,6 +1031,9 @@ impl Model {
 
     /// Steps the tool's `property` by `steps`; `None` for a property the tool doesn't have.
     pub(crate) fn step(&mut self, property: Property, steps: i32) -> Option<(Adjusted, bool)> {
+        if self.editing() {
+            return self.step_edit(property, steps);
+        }
         if !self.selection.is_empty() {
             return self.step_selection(property, steps);
         }
@@ -1022,45 +1091,15 @@ impl Model {
             .documents
             .get_mut(self.canvas)
             .restyle(&ids, |element| {
-                let tool = tool_of(&element.kind);
-                let own = options.tool(tool);
-                let (current, default, increment, range, held) = match property {
-                    Property::Size => (
-                        element.style.size,
-                        own.size,
-                        own.size_step,
-                        own.size_range,
-                        &own.size_stops,
-                    ),
-                    Property::Opacity => (
-                        element.style.opacity,
-                        own.opacity,
-                        own.opacity_step,
-                        (MIN_OPACITY, 1.0),
-                        &own.opacity_stops,
-                    ),
-                    Property::Roundness if tool.has_roundness() => (
-                        element.style.roundness,
-                        own.roundness,
-                        own.roundness_step,
-                        (0.0, 1.0),
-                        &own.roundness_stops,
-                    ),
-                    _ => return None,
-                };
-                let stepped = stepped_with_stops(current, default, steps, increment, range, held);
-                hit_stop |= stepped.hit_stop;
-                first.get_or_insert(Adjusted {
+                let (style, adjusted, stopped) = restep(
+                    options,
+                    tool_of(&element.kind),
+                    element.style,
                     property,
-                    value: stepped.value,
-                    default: (stepped.value - default).abs() < 1e-9,
-                });
-                let mut style = element.style;
-                match property {
-                    Property::Size => style.size = stepped.value,
-                    Property::Opacity => style.opacity = stepped.value,
-                    _ => style.roundness = stepped.value,
-                }
+                    steps,
+                )?;
+                hit_stop |= stopped;
+                first.get_or_insert(adjusted);
                 Some(style)
             });
         self.selection = ids;
@@ -1071,16 +1110,19 @@ impl Model {
     /// Whether shapes of the current tool, or the selected shapes, are filled; `None` when
     /// there is no shape that has a fill.
     pub(crate) fn set_filled(&mut self, filled: bool) -> Option<Adjusted> {
+        if self.editing() {
+            return self.fill_edit(filled);
+        }
         if !self.selection.is_empty() {
             return self.fill_selection(filled);
         }
         let tool = self.tool;
-        if !tool.fills() {
+        if !(tool.fills() || tool == Tool::Text) {
             return None;
         }
         self.props.get_mut(tool).filled = filled;
         Some(Adjusted {
-            property: Property::Fill,
+            property: fill_property(tool),
             value: f64::from(u8::from(filled)),
             default: filled == self.options.tool(tool).filled,
         })
@@ -1089,15 +1131,17 @@ impl Model {
     fn fill_selection(&mut self, filled: bool) -> Option<Adjusted> {
         let options = &self.options;
         let mut default = None;
+        let mut property = None;
         let ids = std::mem::take(&mut self.selection);
         let bounds = self
             .documents
             .get_mut(self.canvas)
             .restyle(&ids, |element| {
                 let tool = tool_of(&element.kind);
-                if !tool.fills() {
+                if !(tool.fills() || tool == Tool::Text) {
                     return None;
                 }
+                property.get_or_insert(fill_property(tool));
                 default.get_or_insert(filled == options.tool(tool).filled);
                 Some(Style {
                     filled,
@@ -1106,8 +1150,8 @@ impl Model {
             });
         self.selection = ids;
         self.changed(bounds);
-        default.map(|default| Adjusted {
-            property: Property::Fill,
+        default.zip(property).map(|(default, property)| Adjusted {
+            property,
             value: f64::from(u8::from(filled)),
             default,
         })
@@ -1227,6 +1271,9 @@ impl Model {
         };
         if !self.selection.contains(&id) {
             self.select(vec![id]);
+        }
+        if self.click == 2 && self.selection == [id] && self.edit_existing(id) {
+            return;
         }
         let document = self.documents.get(self.canvas);
         let originals: Vec<(usize, Arc<Element>)> = self
@@ -1361,6 +1408,54 @@ impl Model {
     }
 }
 
+/// `style` with `property` stepped by `steps` from its own value, under the options of the tool
+/// that makes it; `None` for a property the tool doesn't have.
+fn restep(
+    options: &Options,
+    tool: Tool,
+    mut style: Style,
+    property: Property,
+    steps: i32,
+) -> Option<(Style, Adjusted, bool)> {
+    let own = options.tool(tool);
+    let (current, default, increment, range, held) = match property {
+        Property::Size => (
+            style.size,
+            own.size,
+            own.size_step,
+            own.size_range,
+            &own.size_stops,
+        ),
+        Property::Opacity => (
+            style.opacity,
+            own.opacity,
+            own.opacity_step,
+            (MIN_OPACITY, 1.0),
+            &own.opacity_stops,
+        ),
+        Property::Roundness if tool.has_roundness() => (
+            style.roundness,
+            own.roundness,
+            own.roundness_step,
+            (0.0, 1.0),
+            &own.roundness_stops,
+        ),
+        _ => return None,
+    };
+    let stepped = stepped_with_stops(current, default, steps, increment, range, held);
+    match property {
+        Property::Size => style.size = stepped.value,
+        Property::Opacity => style.opacity = stepped.value,
+        _ => style.roundness = stepped.value,
+    }
+    let adjusted = Adjusted {
+        property,
+        value: stepped.value,
+        default: (stepped.value - default).abs() < 1e-9,
+    };
+    Some((style, adjusted, stepped.hit_stop))
+}
+
 fn initial(options: &Options, tool: Tool) -> Props {
     let own = options.tool(tool);
     Props {
@@ -1368,6 +1463,15 @@ fn initial(options: &Options, tool: Tool) -> Props {
         opacity: own.opacity.clamp(MIN_OPACITY, 1.0),
         roundness: own.roundness.clamp(0.0, 1.0),
         filled: own.filled,
+    }
+}
+
+/// What a toggle of the fill is called for `tool`.
+fn fill_property(tool: Tool) -> Property {
+    if tool == Tool::Text {
+        Property::Background
+    } else {
+        Property::Fill
     }
 }
 
@@ -1398,6 +1502,7 @@ fn tool_of(kind: &Kind) -> Tool {
         Kind::Triangle(_) => Tool::Triangle,
         Kind::Rectangle { .. } => Tool::Rectangle,
         Kind::Ellipse { .. } => Tool::Ellipse,
+        Kind::Text(_) => Tool::Text,
     }
 }
 
