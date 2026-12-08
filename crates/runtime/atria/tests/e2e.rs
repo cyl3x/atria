@@ -7176,6 +7176,50 @@ fn a_stroke_is_drawn_into_the_tiles_and_undo_clears_it() {
     eventually("the stroke to be gone", || !on_stroke());
 }
 
+/// Two canvases show at once, and a stroke on one leaves the other's alone.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn two_canvases_show_at_once_and_each_keeps_its_own_strokes() {
+    let session = Session::require();
+    let output = session.outputs().remove(0);
+    let shell = Shell::start(SHELL, repo("examples/features/sketch"));
+    let window = shell.window("test-sketch");
+    shell.call("draw", &[]);
+    expect(&window).to_be_shown();
+
+    let pointer = shell.pointer();
+    let keyboard = shell.keyboard();
+    pointer.move_to(100, 100);
+    expect(&window).to_have_keyboard();
+    pointer.press(Button::Left);
+    pointer.sweep(&[(100, 100), (300, 100)], 4);
+    pointer.release(Button::Left);
+    // the board is the other canvas
+    keyboard.chord("b");
+    pointer.move_to(100, 200);
+    pointer.press(Button::Left);
+    pointer.sweep(&[(100, 200), (300, 200)], 4);
+    pointer.release(Button::Left);
+
+    let scale = session.output_scale();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel count of a few thousand"
+    )]
+    let to_pixel = |logical: i32| (f64::from(logical) * scale).round() as u32;
+    let drawn_at =
+        |y: i32| session.pixel(&output, to_pixel(200), to_pixel(y) + 1) == [0xe8, 0x40, 0x46];
+    eventually("both strokes to be drawn", || {
+        drawn_at(100) && drawn_at(200)
+    });
+
+    // undo takes back the board's stroke, and the desktop's stays
+    keyboard.chord("Ctrl+z");
+    eventually("the board's stroke to be gone", || !drawn_at(200));
+    assert!(drawn_at(100), "the desktop's stroke stays");
+}
+
 /// A drawn rectangle is selected and a corner of it dragged: the new right edge is drawn and the
 /// old one is gone.
 #[test]

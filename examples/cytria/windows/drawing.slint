@@ -16,7 +16,7 @@
 
 import { Appear, ExclusiveZone, Ipc, Keyboard, KeyboardFocus, Layer, Pointer, PointerInput, Screen } from "@atria/lib.slint";
 import { Capture, CaptureKind } from "@atria/capture.slint";
-import { Sketch, SketchBrushKind, SketchCanvas, SketchProperty, SketchRect } from "@atria/sketch.slint";
+import { Sketch, SketchBrushKind, SketchProperty, SketchRect } from "@atria/sketch.slint";
 import { Label } from "../lib/text.slint";
 import { Theme } from "../lib/theme.slint";
 import { ThemedWindow } from "../lib/window.slint";
@@ -37,7 +37,7 @@ global Drawings {
         State.drawing = true;
         State.frozen = false;
         State.draw-output = "";
-        Sketch.set-canvas(board ? SketchCanvas.board : SketchCanvas.desktop);
+        Sketch.set-canvas(board ? "board" : "desktop");
         Sketch.set-active(true);
         if !board && Settings.draw.freeze-on-activate {
             Drawings.freeze(output);
@@ -49,24 +49,24 @@ global Drawings {
         State.frozen = false;
         State.draw-output = "";
         Sketch.set-active(false);
-        Sketch.set-canvas(SketchCanvas.desktop);
+        Sketch.set-canvas("desktop");
     }
 
     public function show-board(output: string) {
         if State.drawing {
             State.frozen = false;
-            Sketch.set-canvas(SketchCanvas.board);
+            Sketch.set-canvas("board");
         } else {
             Drawings.activate(output, true);
         }
     }
 
     public function hide-board() {
-        Sketch.set-canvas(SketchCanvas.desktop);
+        Sketch.set-canvas("desktop");
     }
 
     public function toggle-board(output: string) {
-        if State.drawing && Sketch.canvas == SketchCanvas.board {
+        if State.drawing && Sketch.canvas == "board" {
             Drawings.hide-board();
         } else {
             Drawings.show-board(output);
@@ -85,7 +85,7 @@ global Drawings {
     public function toggle-freeze(output: string) {
         if State.frozen {
             State.frozen = false;
-        } else if Sketch.canvas != SketchCanvas.board {
+        } else if Sketch.canvas != "board" {
             Drawings.freeze(output);
         }
     }
@@ -93,7 +93,7 @@ global Drawings {
 
 // the drawing's tiles of this output
 component TileLayer inherits Rectangle {
-    for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image {
+    for tile in Sketch.tiles(Sketch.canvas, Screen.x, Screen.y, Screen.width, Screen.height): Image {
         x: tile.x;
         y: tile.y;
         width: tile.width;
@@ -145,7 +145,7 @@ export component Drawing inherits ThemedWindow {
     exclusive-zone: ExclusiveZone.ignore;
     per-output: true;
     starts-hidden: true;
-    shown-while: State.drawing || (Sketch.annotated && Drawings.annotations-shown);
+    shown-while: State.drawing || (Sketch.annotated("desktop") && Drawings.annotations-shown);
     pointer-input: root.own ? PointerInput.all : PointerInput.none;
     keyboard-focus: root.own && (area.has-hover || root.editing-here) ? KeyboardFocus.exclusive : KeyboardFocus.none;
     forward-focus: keys;
@@ -159,7 +159,7 @@ export component Drawing inherits ThemedWindow {
         && Sketch.caret.y >= Screen.y && Sketch.caret.y < Screen.y + Screen.height;
     property <bool> caret-on: true;
     property <SketchRect> caret: Sketch.caret;
-    property <bool> board: State.drawing && Sketch.canvas == SketchCanvas.board
+    property <bool> board: State.drawing && Sketch.canvas == "board"
         && (Settings.draw.on == DrawOn.all || State.draw-output == Screen.name);
     property <bool> frozen: State.drawing && State.frozen && (Settings.draw.freeze-all || State.freeze-output == Screen.name);
     property <bool> picture-ready;
@@ -202,7 +202,7 @@ export component Drawing inherits ThemedWindow {
         } else if action == "board-toggle" {
             Drawings.toggle-board(Screen.name);
         } else if action == "board-clear" {
-            Sketch.clear(SketchCanvas.board);
+            Sketch.clear("board");
         } else if action == "annotations-show" {
             Drawings.show-annotations(true);
         } else if action == "annotations-hide" {

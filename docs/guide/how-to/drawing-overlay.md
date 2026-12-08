@@ -17,7 +17,7 @@ export component Drawing inherits LayerWindow {
     exclusive-zone: ExclusiveZone.ignore;
     per-output: true;
     starts-hidden: true;
-    shown-while: State.drawing || Sketch.annotated;
+    shown-while: State.drawing || Sketch.annotated("desktop");
     pointer-input: State.drawing ? PointerInput.all : PointerInput.none;
     keyboard-focus: State.drawing && area.has-hover ? KeyboardFocus.exclusive : KeyboardFocus.none;
     forward-focus: keys;
@@ -32,7 +32,7 @@ export component Drawing inherits LayerWindow {
     callback sketch-nothing-to-cancel();
     sketch-nothing-to-cancel => { root.draw(); }
 
-    for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image {
+    for tile in Sketch.tiles("desktop", Screen.x, Screen.y, Screen.width, Screen.height): Image {
         x: tile.x;
         y: tile.y;
         width: tile.width;
@@ -64,7 +64,7 @@ export component Drawing inherits LayerWindow {
 - To show the size or the opacity a scroll set, handle `sketch-adjusted(property, value, default)`.
 - To draw the pen's nib or the eraser's circle in place of the hidden cursor, read `Sketch.brush` at the pointer while its `kind` isn't `none`.
 - To draw the selection, read `Sketch.selection` and its `handles`.
-- To draw on a board instead of the desktop, call `Sketch.set-canvas(SketchCanvas.board)` and put an opaque rectangle under the tiles.
+- To draw on another canvas, such as a board, call `Sketch.set-canvas("board")` and ask `Sketch.tiles("board", …)` in a window with an opaque rectangle under the tiles. A canvas is a name; the pointer draws on the edited one, `Sketch.canvas`, and windows can show any number of canvases at once. `Sketch.annotated("board")` tells whether one has annotations, `Sketch.clear("board")` is a step that undo takes back, and `Sketch.discard("board")` frees the canvas with its history.
 - To freeze the screen, call `Capture.capture("freeze-" + Screen.name, …)` for the output once an `Appear` saw a frame without the tiles, and show `Capture.still("freeze-" + Screen.name)` under them: `examples/cytria/windows/drawing.slint`.
 - To change the defaults (the tool, the sizes, the steps of the wheel), use `[atria.sketch]` in [settings.toml](../reference/settings.md).
 

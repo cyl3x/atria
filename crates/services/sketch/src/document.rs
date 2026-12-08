@@ -117,6 +117,11 @@ impl Document {
         self.elements.is_empty()
     }
 
+    /// Whether nothing was ever drawn on it: no annotation and no history.
+    pub(crate) fn is_pristine(&self) -> bool {
+        self.elements.is_empty() && self.undo.is_empty() && self.redo.is_empty()
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.elements.len()

@@ -40,14 +40,6 @@ export struct SketchFills {
     ellipse: bool,
 }
 
-/// One of the two documents.
-export enum SketchCanvas {
-    /// The annotations over the desktop.
-    desktop,
-    /// The annotations on a board that replaces the desktop.
-    board,
-}
-
 /// What the config draws at the pointer in place of the system cursor.
 export enum SketchBrushKind {
     /// Nothing: the system cursor shows, or none is needed.
@@ -136,11 +128,12 @@ export enum SketchProperty {
     background,
 }
 
-/// Annotations drawn over the desktop or on a board.
+/// Annotations drawn over the desktop, on a board or anywhere else the config names.
 ///
-/// The drawing is one document for every window and output. Points and rectangles are in the
-/// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is held
-/// while no window asks for tiles, and the document stays.
+/// A canvas is a name the config picks; each has one document for every window and output, which
+/// the first `set-canvas` or stroke on it creates. Points and rectangles are in the layout's
+/// coordinates; only the tiles are relative to an output. Nothing runs and nothing is held for a
+/// canvas no window asks tiles of, and the documents stay.
 ///
 /// A window gets these events by declaring their callbacks:
 ///
@@ -168,10 +161,8 @@ export global Sketch {
     in property <bool> filled;
     /// Whether each shape tool fills its shapes.
     in property <SketchFills> fills;
-    /// The document that is drawn and edited.
-    in property <SketchCanvas> canvas;
-    /// Whether the desktop document has any annotation.
-    in property <bool> annotated;
+    /// The canvas that is edited, `desktop` until `set-canvas` names another.
+    in property <string> canvas;
     /// The pointer's cursor over the drawing.
     in property <MouseCursor> cursor;
     /// What to draw at the pointer in place of the system cursor.
@@ -226,7 +217,7 @@ export global Sketch {
     ///
     /// A setter.
     callback set-modifiers(modifiers: KeyboardModifiers);
-    /// Takes back the last step of the shown document, dropping a stroke in progress.
+    /// Takes back the last step of the edited canvas, dropping a stroke in progress.
     ///
     /// A command.
     callback undo();
@@ -255,16 +246,16 @@ export global Sketch {
     ///
     /// A setter.
     callback set-color(color: color);
-    /// Shows and edits another document. A stroke in progress is dropped.
+    /// Edits the canvas `canvas`. A stroke in progress is dropped.
     ///
     /// A setter.
-    callback set-canvas(canvas: SketchCanvas);
+    callback set-canvas(canvas: string);
     /// Starts or ends the drawing session: an end drops what is in progress, and a start returns to
     /// the default tool unless the options remember the last one.
     ///
     /// A setter.
     callback set-active(active: bool);
-    /// Selects every annotation of the shown document and switches to the select tool; with none,
+    /// Selects every annotation of the edited canvas and switches to the select tool; with none,
     /// nothing changes.
     ///
     /// A command.
@@ -273,19 +264,39 @@ export global Sketch {
     ///
     /// A command.
     callback delete-selection();
-    /// Removes everything on a document, as one step that undo takes back.
+    /// Removes everything on a canvas, as one step that undo takes back.
     ///
     /// A command.
-    callback clear(canvas: SketchCanvas);
-    /// The tiles of the drawing that fall on an output.
+    callback clear(canvas: string);
+    /// Drops a canvas with its document and history, which frees what it held. The edited canvas
+    /// loses its typed text and what is in progress, and is empty after, as a new one.
+    ///
+    /// A command.
+    callback discard(canvas: string);
+    /// Whether a canvas has any annotation.
+    ///
+    /// Answered from the state in the frame that asks, so a bar can show it without waiting for
+    /// tiles.
+    ///
+    /// Answered at once from the service's latest state: a binding that calls this runs again at
+    /// every new state.
+    pure callback annotated(canvas: string) -> bool;
+    /// The tiles of a canvas that fall on an output.
     ///
     /// A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something
-    /// in them are listed, left to right in rows from the top. An output off the layout, or with a
-    /// size that is not a size, has none.
+    /// in them are listed, left to right in rows from the top. An output off the layout, a size
+    /// that is not a size and a canvas nothing was drawn on have none; asking creates no canvas.
+    /// Input goes to the edited canvas only, but the tiles of several canvases can show at once.
     ///
     /// The answer arrives later: until it does, this returns an empty list. A binding that calls
     /// this asks while its window counts, and runs again when the answer changes. A call that an
     /// `||`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as
     /// `Global.query(…) && !other` does.
-    pure callback tiles(x: length, y: length, width: length, height: length) -> [SketchTile];
+    pure callback tiles(
+        canvas: string,
+        x: length,
+        y: length,
+        width: length,
+        height: length
+    ) -> [SketchTile];
 }

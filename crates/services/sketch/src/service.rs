@@ -1,4 +1,4 @@
-//! The sketch service: the documents, and the tiles rastered from them one job at a time.
+//! The sketch service: the documents by canvas, and the tiles rastered from them one job at a time.
 //!
 //! The handlers do constant work per event: they update the model and note the damage. A raster
 //! job runs on the blocking pool over the damage noted since the previous job, and the next one
@@ -18,17 +18,18 @@ use atria_core::definition::{
 };
 use atria_core::ui::Ui;
 use atria_core::{ImageAnswer, Pixels};
-use kurbo::Point;
+use kurbo::{Point, Rect};
 use tokio::sync::oneshot;
 
+use crate::document::Element;
 use crate::model::{Action, Adjusted as Change, Button, Cancelled, Model, Modifiers, Snapshot};
 use crate::options::Options;
 use crate::raster::{self, Cell, Grid, Scene};
 use crate::stepping::Source;
 use crate::view::{
-    Adjusted, Cancel, Clear, DeleteSelection, KeyEvent, NothingToCancel, PointerEvent, Redo,
-    ScrollEvent, SelectAll, SetActive, SetCanvas, SetColor, SetFilled, SetModifiers, SetTool,
-    SketchTile, SketchView, Tiles, ToggleEraser, Undo,
+    Adjusted, Annotated, Cancel, Clear, DeleteSelection, Discard, KeyEvent, NothingToCancel,
+    PointerEvent, Redo, ScrollEvent, SelectAll, SetActive, SetCanvas, SetColor, SetFilled,
+    SetModifiers, SetTool, SketchTile, SketchView, Tiles, ToggleEraser, Undo,
 };
 
 /// The longest a raster job waits for a presented frame.
@@ -95,12 +96,13 @@ impl SketchConfig {
     }
 }
 
-type Key = (u64, u64, u64, u64, u32);
+type Key = (String, u64, u64, u64, u64, u32);
 /// The tiles an ask had before a job, `None` when the job draws them all.
 type Previous = Option<BTreeMap<Cell, Pixels>>;
 
 fn key(asked: &Tiles) -> Key {
     (
+        asked.canvas.clone(),
         asked.x.0.to_bits(),
         asked.y.0.to_bits(),
         asked.width.0.to_bits(),
@@ -121,6 +123,17 @@ fn grid_of(asked: &Tiles) -> Option<Grid> {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Asks(Vec<Tiles>);
+
+/// What a job draws for an ask.
+struct Job {
+    key: Key,
+    asked: Tiles,
+    previous: Previous,
+    scene: Arc<[Arc<Element>]>,
+    damage: Vec<Rect>,
+    /// Whether the ask's canvas is the edited one.
+    edited: bool,
+}
 
 /// What one job made.
 struct Done {
@@ -153,6 +166,7 @@ impl Service for Sketch {
         surface
             .global::<SketchView>()
             .query::<Tiles>()
+            .function::<Annotated, _>()
             .event::<Adjusted>()
             .event::<NothingToCancel>()
             .action(Self::pointer_event)
@@ -170,7 +184,8 @@ impl Service for Sketch {
             .action(Self::set_active)
             .action(Self::select_all)
             .action(Self::delete_selection)
-            .action(Self::clear);
+            .action(Self::clear)
+            .action(Self::discard);
     }
 
     fn start(
@@ -354,7 +369,7 @@ impl Sketch {
     }
 
     fn set_canvas(&mut self, set: SetCanvas, ctx: &mut Ctx<Self>) {
-        self.model.set_canvas(set.canvas);
+        self.model.set_canvas(&set.canvas);
         self.after(ctx);
     }
 
@@ -375,60 +390,79 @@ impl Sketch {
     }
 
     fn clear(&mut self, clear: Clear, ctx: &mut Ctx<Self>) {
-        self.model.clear(clear.canvas);
+        self.model.clear(&clear.canvas);
         self.after(ctx);
     }
 
-    /// Starts a job when none runs, the gate is open and something is to draw.
+    fn discard(&mut self, discard: Discard, ctx: &mut Ctx<Self>) {
+        self.model.discard(&discard.canvas);
+        self.after(ctx);
+    }
+
+    /// Starts a job when none runs, the gate is open and a shown canvas has something to draw.
+    /// A job draws the asks whose canvas changed or has no tiles; the stroke in progress and the
+    /// typed text belong to the edited canvas.
     fn kick(&mut self, ctx: &mut Ctx<Self>) {
         if self.running || self.gating {
             return;
         }
         self.model.flush();
-        if !(self.model.has_damage() || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a))))
-        {
+        let asks = &self.asks;
+        self.model
+            .retain_damage(|canvas| asks.iter().any(|asked| asked.canvas == canvas));
+        let wanted: Vec<&Tiles> = self
+            .asks
+            .iter()
+            .filter(|asked| {
+                self.model.has_damage(&asked.canvas) || !self.tiles.contains_key(&key(asked))
+            })
+            .collect();
+        if wanted.is_empty() {
             return;
         }
-        if self.asks.is_empty() {
-            // nobody asks: what changed needs no raster, and a later ask draws it all
-            self.model.take_damage();
-            return;
+        let edited = self.model.canvas().to_owned();
+        let mut scenes: HashMap<String, Arc<[Arc<Element>]>> = HashMap::new();
+        for asked in &wanted {
+            if !scenes.contains_key(&asked.canvas) {
+                scenes.insert(asked.canvas.clone(), self.model.scene(&asked.canvas));
+            }
         }
-        let scene = self.model.scene();
         let preview = self.model.preview();
         let typing = self.model.typing();
         let damage = self.model.take_damage();
-        let asks: Vec<(Key, Tiles, Previous)> = self
-            .asks
-            .iter()
-            .map(|asked| {
-                let previous = damage
-                    .as_ref()
-                    .and_then(|_| self.tiles.get(&key(asked)).cloned());
-                (key(asked), asked.clone(), previous)
+        let asks: Vec<Job> = wanted
+            .into_iter()
+            .map(|asked| Job {
+                key: key(asked),
+                asked: asked.clone(),
+                previous: self.tiles.get(&key(asked)).cloned(),
+                scene: scenes.get(&asked.canvas).cloned().unwrap_or_default(),
+                // every ask of a canvas draws its damage: one per output, or per scale
+                damage: damage.get(&asked.canvas).cloned().unwrap_or_default(),
+                edited: asked.canvas == edited,
             })
             .collect();
         self.running = true;
         ctx.spawn_blocking(
             move || {
                 let drawn = preview.and_then(raster::drawn_preview);
-                let scene = Scene {
-                    elements: &scene,
-                    typing: typing.as_ref(),
-                    preview: drawn.as_ref(),
-                };
                 let mut results = Vec::new();
-                for (asked_key, asked, previous) in asks {
-                    let Some(grid) = grid_of(&asked) else {
-                        results.push((asked_key, asked, BTreeMap::new()));
+                for job in asks {
+                    let Some(grid) = grid_of(&job.asked) else {
+                        results.push((job.key, job.asked, BTreeMap::new()));
                         continue;
                     };
+                    let scene = Scene {
+                        elements: &job.scene,
+                        typing: typing.as_ref().filter(|_| job.edited),
+                        preview: drawn.as_ref().filter(|_| job.edited),
+                    };
                     let mut dirty = std::collections::BTreeSet::new();
-                    for rect in damage.iter().flatten() {
+                    for rect in &job.damage {
                         grid.cells_of(*rect, &mut dirty);
                     }
-                    let rastered = raster::rasterise(&scene, &grid, previous, &dirty);
-                    results.push((asked_key, asked, rastered.tiles));
+                    let rastered = raster::rasterise(&scene, &grid, job.previous, &dirty);
+                    results.push((job.key, job.asked, rastered.tiles));
                 }
                 Done { results }
             },
@@ -501,13 +535,13 @@ mod tests {
     use std::sync::{Mutex, PoisonError};
 
     use atria_core::actor::{Demand, Needs};
-    use atria_core::definition::{Service as _, check_generated};
+    use atria_core::definition::{FunctionOver as _, Service as _, check_generated};
     use atria_core::ui::{LockScreen, LockState, Platform, Presented};
     use atria_test_support::{Running, until};
     use tokio::task::LocalSet;
 
     use super::*;
-    use crate::model::{Canvas, Property};
+    use crate::model::Property;
     use crate::tool::Tool;
     use crate::view::{PointerEvent, Tiles};
 
@@ -568,7 +602,12 @@ mod tests {
     }
 
     fn ask() -> Tiles {
+        ask_on("desktop")
+    }
+
+    fn ask_on(canvas: &str) -> Tiles {
         Tiles {
+            canvas: canvas.to_owned(),
             x: Length(0.0),
             y: Length(0.0),
             width: Length(960.0),
@@ -657,7 +696,7 @@ mod tests {
                 let (mut running, _) = running(true);
                 stroke(&running);
                 let state = until(&mut running.snapshot, |state| {
-                    state.annotated
+                    !state.annotated.is_empty()
                         && state
                             .answer_of(&ask())
                             .is_some_and(|tiles| !tiles.is_empty())
@@ -678,7 +717,7 @@ mod tests {
                 assert!(pixels.rgba().get(at).is_some_and(|red| *red > 150));
                 running.mailbox.act(Undo);
                 until(&mut running.snapshot, |state| {
-                    !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                    state.annotated.is_empty() && state.answer_of(&ask()).is_some_and(Vec::is_empty)
                 })
                 .await;
                 running.shutdown().await;
@@ -747,18 +786,18 @@ mod tests {
                 })
                 .await;
                 assert!(
-                    !typing.annotated,
+                    typing.annotated.is_empty(),
                     "the text isn't in the document until it ends"
                 );
                 key(&running, "\n");
                 let done = until(&mut running.snapshot, |state| {
-                    state.annotated && !state.editing_text
+                    !state.annotated.is_empty() && !state.editing_text
                 })
                 .await;
                 assert!(done.caret.area() < f64::EPSILON);
                 running.settled().await;
                 running.mailbox.act(Undo);
-                until(&mut running.snapshot, |state| !state.annotated).await;
+                until(&mut running.snapshot, |state| state.annotated.is_empty()).await;
                 running.shutdown().await;
             })
             .await;
@@ -770,7 +809,7 @@ mod tests {
             .run_until(async {
                 let (mut running, _) = running(true);
                 stroke(&running);
-                until(&mut running.snapshot, |state| state.annotated).await;
+                until(&mut running.snapshot, |state| !state.annotated.is_empty()).await;
                 running.settled().await;
                 let before = running
                     .snapshot
@@ -828,10 +867,10 @@ mod tests {
                 running
                     .mailbox
                     .act(event(PointerEventKind::Up, 400.0, 100.0));
-                until(&mut running.snapshot, |state| state.annotated).await;
+                until(&mut running.snapshot, |state| !state.annotated.is_empty()).await;
                 running.settled().await;
                 running.mailbox.act(Undo);
-                until(&mut running.snapshot, |state| !state.annotated).await;
+                until(&mut running.snapshot, |state| state.annotated.is_empty()).await;
                 running.shutdown().await;
             })
             .await;
@@ -906,7 +945,7 @@ mod tests {
             .run_until(async {
                 let (mut running, _) = running(true);
                 stroke(&running);
-                until(&mut running.snapshot, |state| state.annotated).await;
+                until(&mut running.snapshot, |state| !state.annotated.is_empty()).await;
                 running.settled().await;
                 running.mailbox.demand(Demand::default());
                 until(&mut running.snapshot, |state| {
@@ -920,7 +959,7 @@ mod tests {
                         .is_some_and(|tiles| !tiles.is_empty())
                 })
                 .await;
-                assert!(running.snapshot.borrow().annotated);
+                assert_eq!(running.snapshot.borrow().annotated, ["desktop"]);
                 running.shutdown().await;
             })
             .await;
@@ -932,6 +971,7 @@ mod tests {
             .run_until(async {
                 let (mut running, _) = running(true);
                 let hostile = Tiles {
+                    canvas: "desktop".to_owned(),
                     x: Length(f64::NAN),
                     y: Length(0.0),
                     width: Length(-5.0),
@@ -956,12 +996,252 @@ mod tests {
                         .is_none_or(Vec::is_empty)
                 );
                 running.mailbox.act(Clear {
-                    canvas: Canvas::Desktop,
+                    canvas: "desktop".to_owned(),
                 });
                 until(&mut running.snapshot, |state| {
-                    !state.annotated && state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                    state.annotated.is_empty() && state.answer_of(&ask()).is_some_and(Vec::is_empty)
                 })
                 .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    fn on(canvas: &str) -> SetCanvas {
+        SetCanvas {
+            canvas: canvas.to_owned(),
+        }
+    }
+
+    fn answered(running: &Running<Sketch>, canvas: &str) -> Vec<SketchTile> {
+        running
+            .snapshot
+            .borrow()
+            .answer_of(&ask_on(canvas))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn annotated(running: &Running<Sketch>, canvas: &str) -> bool {
+        let state = running.snapshot.borrow().clone();
+        Annotated {
+            canvas: canvas.to_owned(),
+        }
+        .answer_over(&state, &())
+    }
+
+    /// A running service whose windows ask for `desktop`, `b` and the `more` canvases, with a
+    /// stroke on `desktop` and on `b`, and `desktop` edited.
+    async fn two_drawn(more: &[&str]) -> (Running<Sketch>, Arc<Frames>) {
+        let (ui, frames) = Frames::ui(true);
+        let mut running = Running::<Sketch>::start(SketchConfig::new(Options::default(), ui));
+        let mut demand = Demand::default().query(ask()).query(ask_on("b"));
+        for canvas in more {
+            demand = demand.query(ask_on(canvas));
+        }
+        running.mailbox.demand(demand);
+        stroke(&running);
+        until(&mut running.snapshot, |state| {
+            state.annotated == ["desktop"]
+                && state
+                    .answer_of(&ask())
+                    .is_some_and(|tiles| !tiles.is_empty())
+        })
+        .await;
+        running.mailbox.quiet().await;
+        running.mailbox.act(on("b"));
+        stroke(&running);
+        until(&mut running.snapshot, |state| {
+            state.annotated == ["b", "desktop"]
+                && state
+                    .answer_of(&ask_on("b"))
+                    .is_some_and(|tiles| !tiles.is_empty())
+        })
+        .await;
+        running.mailbox.act(on("desktop"));
+        running.mailbox.quiet().await;
+        (running, frames)
+    }
+
+    #[tokio::test]
+    async fn a_stroke_across_two_outputs_reaches_the_tiles_of_both() {
+        LocalSet::new()
+            .run_until(async {
+                let right = Tiles {
+                    x: Length(960.0),
+                    ..ask()
+                };
+                let (mut running, _) = running(true);
+                running
+                    .mailbox
+                    .demand(Demand::default().query(ask()).query(right.clone()));
+                running.mailbox.quiet().await;
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 900.0, 100.0));
+                for step in 1..=12 {
+                    running.mailbox.act(PointerEvent {
+                        button: PointerEventButton::Other,
+                        ..event(
+                            PointerEventKind::Move,
+                            900.0 + f64::from(step) * 10.0,
+                            100.0,
+                        )
+                    });
+                }
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 1020.0, 100.0));
+                until(&mut running.snapshot, |state| {
+                    [ask(), right.clone()].iter().all(|asked| {
+                        state
+                            .answer_of(asked)
+                            .is_some_and(|tiles| !tiles.is_empty())
+                    })
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn edits_on_one_canvas_leave_the_tiles_of_another_unchanged() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = two_drawn(&[]).await;
+                let before_b = answered(&running, "b");
+                let before_a = answered(&running, "desktop");
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 700.0, 400.0));
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 700.0, 400.0));
+                until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask())
+                        .is_some_and(|tiles| tiles.len() > before_a.len())
+                })
+                .await;
+                running.mailbox.quiet().await;
+                assert_eq!(answered(&running, "b"), before_b);
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_clear_of_another_canvas_empties_its_tiles_while_one_is_edited() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = two_drawn(&[]).await;
+                let before_a = answered(&running, "desktop");
+                running.mailbox.act(Clear {
+                    canvas: "b".to_owned(),
+                });
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask_on("b")).is_some_and(Vec::is_empty)
+                })
+                .await;
+                assert!(!annotated(&running, "b"));
+                assert!(annotated(&running, "desktop"));
+                assert_eq!(answered(&running, "desktop"), before_a);
+                running.mailbox.act(on("b"));
+                running.mailbox.act(Undo);
+                until(&mut running.snapshot, |state| {
+                    state
+                        .answer_of(&ask_on("b"))
+                        .is_some_and(|tiles| !tiles.is_empty())
+                })
+                .await;
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_discard_empties_the_canvas_edited_or_not_and_its_history_goes() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = two_drawn(&[]).await;
+                running.mailbox.act(Discard {
+                    canvas: "b".to_owned(),
+                });
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask_on("b")).is_some_and(Vec::is_empty)
+                })
+                .await;
+                assert!(!annotated(&running, "b"));
+                assert!(annotated(&running, "desktop"));
+                running.mailbox.act(Discard {
+                    canvas: "desktop".to_owned(),
+                });
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask()).is_some_and(Vec::is_empty)
+                })
+                .await;
+                assert!(!annotated(&running, "desktop"));
+                assert_eq!(running.snapshot.borrow().canvas, "desktop");
+                running.mailbox.act(Undo);
+                running.mailbox.act(on("b"));
+                running.mailbox.act(Undo);
+                running.mailbox.quiet().await;
+                assert!(!annotated(&running, "desktop") && !annotated(&running, "b"));
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_unknown_canvas_answers_empty_and_is_not_created() {
+        LocalSet::new()
+            .run_until(async {
+                let (mut running, _) = two_drawn(&["never"]).await;
+                until(&mut running.snapshot, |state| {
+                    state.answer_of(&ask_on("never")).is_some_and(Vec::is_empty)
+                })
+                .await;
+                running.mailbox.act(Clear {
+                    canvas: "never".to_owned(),
+                });
+                running.mailbox.act(Discard {
+                    canvas: "never".to_owned(),
+                });
+                running.mailbox.quiet().await;
+                assert!(!annotated(&running, "never"));
+                assert_eq!(running.snapshot.borrow().annotated, ["b", "desktop"]);
+                running.shutdown().await;
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_stroke_in_progress_is_dropped_by_set_canvas_and_lands_on_neither() {
+        LocalSet::new()
+            .run_until(async {
+                let (ui, _) = Frames::ui(true);
+                let mut running =
+                    Running::<Sketch>::start(SketchConfig::new(Options::default(), ui));
+                running
+                    .mailbox
+                    .demand(Demand::default().query(ask()).query(ask_on("b")));
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Down, 20.0, 20.0));
+                running.mailbox.act(PointerEvent {
+                    button: PointerEventButton::Other,
+                    ..event(PointerEventKind::Move, 200.0, 20.0)
+                });
+                running.mailbox.act(on("b"));
+                running
+                    .mailbox
+                    .act(event(PointerEventKind::Up, 220.0, 20.0));
+                until(&mut running.snapshot, |state| state.canvas == "b").await;
+                running.mailbox.quiet().await;
+                assert_eq!(running.snapshot.borrow().annotated, [] as [&str; 0]);
+                assert_eq!(answered(&running, "b"), []);
+                assert_eq!(answered(&running, "desktop"), []);
                 running.shutdown().await;
             })
             .await;
@@ -982,7 +1262,7 @@ mod tests {
                 running
                     .mailbox
                     .act(event(PointerEventKind::Up, 120.0, 80.0));
-                until(&mut running.snapshot, |state| state.annotated).await;
+                until(&mut running.snapshot, |state| !state.annotated.is_empty()).await;
                 running.mailbox.act(SelectAll);
                 let state = until(&mut running.snapshot, |state| state.selection.visible).await;
                 assert_eq!(state.tool, Tool::Select);
@@ -990,7 +1270,7 @@ mod tests {
                 assert!(rect.x0 < 20.0 && rect.x1 > 120.0 && rect.y0 < 20.0 && rect.y1 > 80.0);
                 running.mailbox.act(DeleteSelection);
                 until(&mut running.snapshot, |state| {
-                    !state.annotated && !state.selection.visible
+                    state.annotated.is_empty() && !state.selection.visible
                 })
                 .await;
                 running.shutdown().await;

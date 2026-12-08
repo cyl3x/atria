@@ -1,6 +1,6 @@
 # 0048. Sketch is a service that holds the document and answers tiles
 
-Status: accepted
+Status: accepted (amended by [0050](0050-sketch-canvases-are-names.md))
 
 ## Context
 

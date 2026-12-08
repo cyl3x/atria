@@ -4,6 +4,25 @@ The breaking changes of each release, newest first, and the edit each needs; eve
 
 ## Unreleased
 
+### `Sketch` canvases are names
+
+`SketchCanvas` is gone: a canvas is a string. `Sketch.canvas` is a `string` (`"desktop"` until `set-canvas` names another), `set-canvas` and `clear` take one, and `Sketch.tiles` takes the canvas first, so a window shows any canvas whatever is edited. `Sketch.annotated` is a function, `Sketch.annotated(canvas)`. `Sketch.discard(canvas)` drops a canvas with its history; `clear` stays an undoable step.
+
+```slint
+// before
+Sketch.set-canvas(SketchCanvas.board);
+if Sketch.canvas == SketchCanvas.board: Rectangle { }
+for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image { }
+shown-while: Sketch.annotated;
+// after
+Sketch.set-canvas("board");
+if Sketch.canvas == "board": Rectangle { }
+for tile in Sketch.tiles(Sketch.canvas, Screen.x, Screen.y, Screen.width, Screen.height): Image { }
+shown-while: Sketch.annotated("desktop");
+```
+
+A config that borrowed the board for a temporary drawing takes a canvas of its own and ends it with `Sketch.discard`.
+
 ### `Capture` keeps stills by name
 
 `Capture.still`, `has-still`, `still-width` and `still-height` are gone, and every action names its still. `capture(name, target)` takes the still under `name`; `still(name)` is the picture (an empty one until it exists), and `still(name).width` and `.height` are its size. `save(name, path)`, `save-region(name, path, region)`, `copy(name)`, `copy-region(name, region)` and `discard(name)` take the name first. Regions stay in the still's pixels.

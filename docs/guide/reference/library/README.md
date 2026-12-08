@@ -309,7 +309,6 @@ Every global, struct, enum and window type a config imports, one page each, writ
 
 - [`SketchTool`](SketchTool.md): What the pointer does on the canvas.
 - [`SketchFills`](SketchFills.md): Whether each shape tool fills its shapes.
-- [`SketchCanvas`](SketchCanvas.md): One of the two documents.
 - [`SketchBrushKind`](SketchBrushKind.md): What the config draws at the pointer in place of the system cursor.
 - [`SketchBrush`](SketchBrush.md): What the config draws at the pointer while the tool hides the system cursor.
 - [`SketchPoint`](SketchPoint.md): A point in the layout's coordinates.
@@ -317,7 +316,7 @@ Every global, struct, enum and window type a config imports, one page each, writ
 - [`SketchRect`](SketchRect.md): A rectangle in the layout's coordinates.
 - [`SketchTile`](SketchTile.md): One tile of the drawing, in the asking output's logical pixels.
 - [`SketchProperty`](SketchProperty.md): A property of what is drawn that a scroll or a key changes.
-- [`Sketch`](Sketch.md): Annotations drawn over the desktop or on a board.
+- [`Sketch`](Sketch.md): Annotations drawn over the desktop, on a board or anywhere else the config names.
 
 ## sources.slint
 
