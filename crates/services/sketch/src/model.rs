@@ -1,6 +1,7 @@
 //! The drawing model: documents, tools, the pointer's interaction and the properties a scroll
 //! steps. Plain code with no runtime; the service feeds it events and reads what changed.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,16 +26,8 @@ const DRAG_SLOP: f64 = 6.0;
 /// A middle press that lasts longer than this is no click.
 const CLICK_DURATION: Duration = Duration::from_millis(300);
 
-/// One of the two documents.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Shape)]
-#[shape(name = "SketchCanvas")]
-pub enum Canvas {
-    /// The annotations over the desktop.
-    #[default]
-    Desktop,
-    /// The annotations on a board that replaces the desktop.
-    Board,
-}
+/// The canvas a config that never names one draws on.
+pub(crate) const DEFAULT_CANVAS: &str = "desktop";
 
 /// A property of what is drawn that a scroll or a key changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Shape)]
@@ -119,10 +112,6 @@ pub(crate) enum Cancelled {
 }
 
 /// What the view shows, as the model has it.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a view's flags are independent facts"
-)]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub tool: Tool,
@@ -132,8 +121,9 @@ pub struct Snapshot {
     pub roundness: f64,
     pub filled: bool,
     pub fills: [bool; 3],
-    pub canvas: Canvas,
-    pub annotated: bool,
+    pub canvas: String,
+    /// The canvases that have annotations, sorted.
+    pub annotated: Vec<String>,
     pub cursor: Cursor,
     pub brush: BrushKind,
     pub modifiers: Modifiers,
@@ -235,34 +225,113 @@ pub(crate) struct Preview {
     pub style: Style,
 }
 
-#[derive(Debug, Default)]
+/// The documents by canvas name. The edited one is held apart, so the pointer's events reach it
+/// without a lookup.
+#[derive(Debug)]
 struct Documents {
-    desktop: Document,
-    board: Document,
+    name: String,
+    edited: Document,
+    others: HashMap<String, Document>,
 }
 
 impl Documents {
-    fn get(&self, canvas: Canvas) -> &Document {
-        match canvas {
-            Canvas::Desktop => &self.desktop,
-            Canvas::Board => &self.board,
+    fn new() -> Self {
+        Self {
+            name: DEFAULT_CANVAS.to_owned(),
+            edited: Document::default(),
+            others: HashMap::new(),
         }
     }
 
-    fn get_mut(&mut self, canvas: Canvas) -> &mut Document {
-        match canvas {
-            Canvas::Desktop => &mut self.desktop,
-            Canvas::Board => &mut self.board,
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn edited(&self) -> &Document {
+        &self.edited
+    }
+
+    fn edited_mut(&mut self) -> &mut Document {
+        &mut self.edited
+    }
+
+    #[cfg(test)]
+    fn get(&self, canvas: &str) -> Option<&Document> {
+        if canvas == self.name {
+            Some(&self.edited)
+        } else {
+            self.others.get(canvas)
+        }
+    }
+
+    fn get_mut(&mut self, canvas: &str) -> Option<&mut Document> {
+        if canvas == self.name {
+            Some(&mut self.edited)
+        } else {
+            self.others.get_mut(canvas)
+        }
+    }
+
+    /// Edits `canvas`; the one left keeps its document unless it never had one.
+    fn switch(&mut self, canvas: &str) {
+        if canvas == self.name {
+            return;
+        }
+        let next = self.others.remove(canvas).unwrap_or_default();
+        let left = std::mem::replace(&mut self.edited, next);
+        let name = std::mem::replace(&mut self.name, canvas.to_owned());
+        if !left.is_pristine() {
+            self.others.insert(name, left);
+        }
+    }
+
+    /// Drops the document of `canvas`, its history too; the edited canvas starts afresh.
+    fn discard(&mut self, canvas: &str) -> Vec<Rect> {
+        if canvas == self.name {
+            let bounds = self.edited.clear();
+            self.edited = Document::default();
+            bounds
+        } else {
+            self.others
+                .remove(canvas)
+                .map_or_else(Vec::new, |mut document| document.clear())
+        }
+    }
+
+    /// The names of the documents with annotations, sorted.
+    fn annotated(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .others
+            .iter()
+            .filter(|(_, document)| !document.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect();
+        if !self.edited.is_empty() {
+            names.push(self.name.clone());
+        }
+        names.sort_unstable();
+        names
+    }
+}
+
+/// Notes `rect` as changed on `canvas`.
+fn note(damage: &mut HashMap<String, Vec<Rect>>, canvas: &str, rect: Rect) {
+    if !rect.is_finite() {
+        return;
+    }
+    match damage.get_mut(canvas) {
+        Some(rects) => rects.push(rect),
+        None => {
+            damage.insert(canvas.to_owned(), vec![rect]);
         }
     }
 }
 
-/// The two documents and the machine that edits them.
+/// The documents and the machine that edits them.
 #[derive(Debug)]
 pub(crate) struct Model {
     options: Options,
     documents: Documents,
-    canvas: Canvas,
     tool: Tool,
     last_non_eraser: Tool,
     props: ToolMap<Props>,
@@ -272,12 +341,12 @@ pub(crate) struct Model {
     middle: Option<Middle>,
     modifiers: Modifiers,
     active: bool,
-    /// The ids of the selected elements of the shown canvas, ascending, and their bounds.
+    /// The ids of the selected elements of the edited canvas, ascending, and their bounds.
     selection: Vec<u64>,
     selected_bounds: Rect,
     hover: Option<Point>,
-    damage: Vec<Rect>,
-    all_damaged: bool,
+    /// What changed on each canvas since its tiles were last drawn.
+    damage: HashMap<String, Vec<Rect>>,
     scroller: Scroller,
     fonts: SharedFonts,
     clicks: Clicks,
@@ -290,8 +359,7 @@ impl Model {
         let props = ToolMap::from_fn(|tool| initial(&options, tool));
         let tool = options.default_tool;
         Self {
-            documents: Documents::default(),
-            canvas: Canvas::Desktop,
+            documents: Documents::new(),
             tool,
             last_non_eraser: if tool == Tool::Eraser {
                 Tool::Pen
@@ -308,8 +376,7 @@ impl Model {
             selection: Vec::new(),
             selected_bounds: Rect::ZERO,
             hover: None,
-            damage: Vec::new(),
-            all_damaged: false,
+            damage: HashMap::new(),
             scroller: Scroller::default(),
             fonts: Arc::new(Mutex::new(Fonts::new(options.font.clone()))),
             clicks: Clicks::default(),
@@ -329,7 +396,7 @@ impl Model {
     }
 
     fn document(&mut self) -> &mut Document {
-        self.documents.get_mut(self.canvas)
+        self.documents.edited_mut()
     }
 
     fn props(&self, tool: Tool) -> Props {
@@ -373,8 +440,8 @@ impl Model {
             filled: edit.map_or(props.filled, |style| style.filled),
             fills: [Tool::Triangle, Tool::Rectangle, Tool::Ellipse]
                 .map(|tool| self.props(tool).filled),
-            canvas: self.canvas,
-            annotated: !self.documents.desktop.is_empty(),
+            canvas: self.documents.name().to_owned(),
+            annotated: self.documents.annotated(),
             cursor,
             brush,
             modifiers: self.modifiers,
@@ -388,7 +455,7 @@ impl Model {
 
     fn selected_element(&self) -> Option<&Arc<Element>> {
         match self.selection.as_slice() {
-            [id] => self.documents.get(self.canvas).get(*id),
+            [id] => self.documents.edited().get(*id),
             _ => None,
         }
     }
@@ -447,9 +514,7 @@ impl Model {
     // ----- damage and what a job draws
 
     fn dirty(&mut self, rect: Rect) {
-        if rect.is_finite() && !self.all_damaged {
-            self.damage.push(rect);
-        }
+        note(&mut self.damage, self.documents.name(), rect);
     }
 
     fn dirty_all(&mut self, rects: impl IntoIterator<Item = Rect>) {
@@ -458,20 +523,32 @@ impl Model {
         }
     }
 
-    /// The layout rectangles that changed since the last call, `None` when everything did.
-    pub(crate) fn take_damage(&mut self) -> Option<Vec<Rect>> {
-        let everything = std::mem::take(&mut self.all_damaged);
-        let damage = std::mem::take(&mut self.damage);
-        (!everything).then_some(damage)
+    /// The layout rectangles that changed on each canvas since the last call.
+    pub(crate) fn take_damage(&mut self) -> HashMap<String, Vec<Rect>> {
+        std::mem::take(&mut self.damage)
     }
 
-    pub(crate) fn has_damage(&self) -> bool {
-        self.all_damaged || !self.damage.is_empty()
+    pub(crate) fn has_damage(&self, canvas: &str) -> bool {
+        self.damage
+            .get(canvas)
+            .is_some_and(|rects| !rects.is_empty())
     }
 
-    /// Everything on the shown canvas, as a job draws it.
-    pub(crate) fn scene(&mut self) -> Arc<[Arc<Element>]> {
-        self.document().snapshot()
+    /// Forgets the damage of the canvases `keep` refuses: nothing draws them.
+    pub(crate) fn retain_damage(&mut self, keep: impl Fn(&str) -> bool) {
+        self.damage.retain(|canvas, _| keep(canvas));
+    }
+
+    /// The name of the edited canvas.
+    pub(crate) fn canvas(&self) -> &str {
+        self.documents.name()
+    }
+
+    /// Everything on `canvas`, as a job draws it; nothing for a name no document has.
+    pub(crate) fn scene(&mut self, canvas: &str) -> Arc<[Arc<Element>]> {
+        self.documents
+            .get_mut(canvas)
+            .map_or_else(|| Arc::from([]), Document::snapshot)
     }
 
     /// The stroke or shape in progress.
@@ -496,7 +573,7 @@ impl Model {
     /// Applies the moves and resizes of the selection since the last call to the document,
     /// whenever a raster job may start.
     pub(crate) fn flush(&mut self) {
-        let document = self.documents.get_mut(self.canvas);
+        let document = self.documents.edited_mut();
         match &mut self.interaction {
             Interaction::Moving {
                 originals,
@@ -839,7 +916,7 @@ impl Model {
                 ..
             } => {
                 let reach = (*bounds).union(*bounds + (*current - *start));
-                let document = self.documents.get_mut(self.canvas);
+                let document = self.documents.edited_mut();
                 for (at, original) in originals {
                     document.replace(*at, Arc::clone(original));
                 }
@@ -854,7 +931,7 @@ impl Model {
             } => {
                 let reach = (*reach).union(resize.original.bounds);
                 self.documents
-                    .get_mut(self.canvas)
+                    .edited_mut()
                     .replace(*index, Arc::clone(&resize.original));
                 self.dirty(reach.inflate(2.0, 2.0));
                 true
@@ -925,29 +1002,47 @@ impl Model {
         }
     }
 
-    /// Removes everything on `canvas`, as one step of its history.
-    pub(crate) fn clear(&mut self, canvas: Canvas) {
-        if canvas == self.canvas {
+    /// Removes everything on `canvas`, as one step of its history; a name no document has stays
+    /// without one.
+    pub(crate) fn clear(&mut self, canvas: &str) {
+        if canvas == self.documents.name() {
             self.commit_edit();
             self.cancel_interaction();
             self.clear_selection();
         }
-        let bounds = self.documents.get_mut(canvas).clear();
-        if canvas == self.canvas {
-            self.dirty_all(bounds.into_iter().map(|b| b.inflate(2.0, 2.0)));
+        let Some(document) = self.documents.get_mut(canvas) else {
+            return;
+        };
+        let bounds = document.clear();
+        self.damaged(canvas, bounds);
+    }
+
+    /// Drops `canvas` with its history. The edited canvas loses its typed text and what is in
+    /// progress, and is empty after.
+    pub(crate) fn discard(&mut self, canvas: &str) {
+        if canvas == self.documents.name() {
+            self.cancel_interaction();
+            self.clear_selection();
+        }
+        let bounds = self.documents.discard(canvas);
+        self.damaged(canvas, bounds);
+    }
+
+    fn damaged(&mut self, canvas: &str, bounds: Vec<Rect>) {
+        for bounds in bounds {
+            note(&mut self.damage, canvas, bounds.inflate(2.0, 2.0));
         }
     }
 
-    pub(crate) fn set_canvas(&mut self, canvas: Canvas) {
-        if canvas == self.canvas {
+    /// Edits `canvas`. What the old one had in progress ends there, and it is damaged for it.
+    pub(crate) fn set_canvas(&mut self, canvas: &str) {
+        if canvas == self.documents.name() {
             return;
         }
         self.commit_edit();
         self.cancel_interaction();
         self.clear_selection();
-        self.canvas = canvas;
-        self.damage.clear();
-        self.all_damaged = true;
+        self.documents.switch(canvas);
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
@@ -1008,16 +1103,13 @@ impl Model {
         }
         self.colour_edit(rgb, opacity);
         let ids = std::mem::take(&mut self.selection);
-        let bounds = self
-            .documents
-            .get_mut(self.canvas)
-            .restyle(&ids, |element| {
-                Some(Style {
-                    rgb,
-                    opacity,
-                    ..element.style
-                })
-            });
+        let bounds = self.documents.edited_mut().restyle(&ids, |element| {
+            Some(Style {
+                rgb,
+                opacity,
+                ..element.style
+            })
+        });
         self.selection = ids;
         self.changed(bounds);
         self.sync_stroke();
@@ -1057,7 +1149,7 @@ impl Model {
                 ..style
             };
             let bounds = whole_bounds(live.points(), style.size);
-            self.damage.push(bounds);
+            note(&mut self.damage, self.documents.name(), bounds);
         }
     }
 
@@ -1123,21 +1215,18 @@ impl Model {
         let mut first = None;
         let mut hit_stop = false;
         let ids = std::mem::take(&mut self.selection);
-        let bounds = self
-            .documents
-            .get_mut(self.canvas)
-            .restyle(&ids, |element| {
-                let (style, adjusted, stopped) = restep(
-                    options,
-                    tool_of(&element.kind),
-                    element.style,
-                    property,
-                    steps,
-                )?;
-                hit_stop |= stopped;
-                first.get_or_insert(adjusted);
-                Some(style)
-            });
+        let bounds = self.documents.edited_mut().restyle(&ids, |element| {
+            let (style, adjusted, stopped) = restep(
+                options,
+                tool_of(&element.kind),
+                element.style,
+                property,
+                steps,
+            )?;
+            hit_stop |= stopped;
+            first.get_or_insert(adjusted);
+            Some(style)
+        });
         self.selection = ids;
         self.changed(bounds);
         first.map(|adjusted| (adjusted, hit_stop))
@@ -1169,21 +1258,18 @@ impl Model {
         let mut default = None;
         let mut property = None;
         let ids = std::mem::take(&mut self.selection);
-        let bounds = self
-            .documents
-            .get_mut(self.canvas)
-            .restyle(&ids, |element| {
-                let tool = tool_of(&element.kind);
-                if !(tool.fills() || tool == Tool::Text) {
-                    return None;
-                }
-                property.get_or_insert(fill_property(tool));
-                default.get_or_insert(filled == options.tool(tool).filled);
-                Some(Style {
-                    filled,
-                    ..element.style
-                })
-            });
+        let bounds = self.documents.edited_mut().restyle(&ids, |element| {
+            let tool = tool_of(&element.kind);
+            if !(tool.fills() || tool == Tool::Text) {
+                return None;
+            }
+            property.get_or_insert(fill_property(tool));
+            default.get_or_insert(filled == options.tool(tool).filled);
+            Some(Style {
+                filled,
+                ..element.style
+            })
+        });
         self.selection = ids;
         self.changed(bounds);
         default.zip(property).map(|(default, property)| Adjusted {
@@ -1232,7 +1318,7 @@ impl Model {
 
     /// Drops the ids that are gone and takes the bounds of the rest.
     fn refresh_selection(&mut self) {
-        let document = self.documents.get(self.canvas);
+        let document = self.documents.edited();
         self.selection.retain(|id| document.get(*id).is_some());
         self.selected_bounds = self
             .selection
@@ -1259,7 +1345,7 @@ impl Model {
     /// The topmost element a point hits.
     fn hit_test(&self, at: Point) -> Option<u64> {
         self.documents
-            .get(self.canvas)
+            .edited()
             .elements()
             .iter()
             .rev()
@@ -1274,7 +1360,7 @@ impl Model {
         if !control
             && let Some(element) = self.selected_element().cloned()
             && let Some(handle) = select::handle_at(&element, at)
-            && let Some(index) = self.documents.get(self.canvas).index_of(element.id)
+            && let Some(index) = self.documents.edited().index_of(element.id)
         {
             let reach = reach_of(&element.kind, element.style.size);
             self.interaction = Interaction::Resizing {
@@ -1311,7 +1397,7 @@ impl Model {
         if self.click == 2 && self.selection == [id] && self.edit_existing(id) {
             return;
         }
-        let document = self.documents.get(self.canvas);
+        let document = self.documents.edited();
         let originals: Vec<(usize, Arc<Element>)> = self
             .selection
             .iter()
@@ -1363,7 +1449,7 @@ impl Model {
         let reach = bounds
             .union(bounds + (current - start))
             .union(bounds + delta);
-        let document = self.documents.get_mut(self.canvas);
+        let document = self.documents.edited_mut();
         let mut previous = Vec::with_capacity(originals.len());
         for (index, original) in originals {
             let moved = original
@@ -1387,7 +1473,7 @@ impl Model {
             .with_kind(kind)
             .filter(|_| *kind != original.kind)
             .map(Arc::new);
-        let document = self.documents.get_mut(self.canvas);
+        let document = self.documents.edited_mut();
         let shown = if let Some(made) = made {
             let bounds = made.bounds;
             document.replace(index, made);
@@ -1406,7 +1492,7 @@ impl Model {
         self.cancel_interaction();
         let ids: Vec<u64> = self
             .documents
-            .get(self.canvas)
+            .edited()
             .elements()
             .iter()
             .map(|element| element.id)
@@ -1435,12 +1521,12 @@ impl Model {
     /// The number of annotations on the shown canvas.
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
-        self.documents.get(self.canvas).len()
+        self.documents.edited().len()
     }
 
     #[cfg(test)]
-    pub(crate) fn document_ref(&self, canvas: Canvas) -> &Document {
-        self.documents.get(canvas)
+    pub(crate) fn document_ref(&self, canvas: &str) -> &Document {
+        self.documents.get(canvas).expect("a document")
     }
 }
 
@@ -1618,10 +1704,10 @@ mod tests {
         let mut mouse = Mouse::new();
         mouse.drag(Tool::Pen, (10.0, 10.0), (200.0, 120.0));
         assert_eq!(count(&mouse), 1);
-        assert!(mouse.model.snapshot().annotated);
+        assert_eq!(mouse.model.snapshot().annotated, ["desktop"]);
         mouse.model.undo();
         assert_eq!(count(&mouse), 0);
-        assert!(!mouse.model.snapshot().annotated);
+        assert_eq!(mouse.model.snapshot().annotated, [] as [&str; 0]);
         mouse.model.redo();
         assert_eq!(count(&mouse), 1);
     }
@@ -1678,7 +1764,7 @@ mod tests {
         );
         let bounds = mouse
             .model
-            .document_ref(Canvas::Desktop)
+            .document_ref("desktop")
             .elements()
             .first()
             .map(|element| element.bounds);
@@ -1811,24 +1897,99 @@ mod tests {
     }
 
     #[test]
-    fn the_two_canvases_have_their_own_documents_and_histories() {
+    fn canvases_have_their_own_documents_and_histories() {
         let mut mouse = Mouse::new();
         mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
-        mouse.model.set_canvas(Canvas::Board);
+        mouse.model.set_canvas("board");
         assert_eq!(count(&mouse), 0);
         mouse.drag(Tool::Line, (0.0, 40.0), (100.0, 40.0));
         mouse.model.undo();
         assert_eq!(count(&mouse), 0);
-        assert!(
+        assert_eq!(
             mouse.model.snapshot().annotated,
+            ["desktop"],
             "the desktop document is untouched"
         );
-        mouse.model.set_canvas(Canvas::Desktop);
+        mouse.model.set_canvas("desktop");
         assert_eq!(count(&mouse), 1);
-        mouse.model.clear(Canvas::Desktop);
-        assert!(!mouse.model.snapshot().annotated);
+        mouse.model.clear("desktop");
+        assert_eq!(mouse.model.snapshot().annotated, [] as [&str; 0]);
         mouse.model.undo();
-        assert!(mouse.model.snapshot().annotated, "a clear is one step");
+        assert_eq!(
+            mouse.model.snapshot().annotated,
+            ["desktop"],
+            "a clear is one step"
+        );
+    }
+
+    #[test]
+    fn a_clear_of_another_canvas_damages_it_and_an_unknown_name_stays_unknown() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
+        mouse.model.set_canvas("board");
+        mouse.model.take_damage();
+        mouse.model.clear("desktop");
+        assert!(mouse.model.has_damage("desktop"));
+        assert!(!mouse.model.has_damage("board"));
+        mouse.model.clear("never");
+        mouse.model.discard("never");
+        assert!(!mouse.model.has_damage("never"));
+        assert!(mouse.model.scene("never").is_empty());
+        mouse.model.set_canvas("never");
+        mouse.model.set_canvas("board");
+        assert_eq!(mouse.model.snapshot().annotated, [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_discard_drops_the_document_and_its_history() {
+        let mut mouse = Mouse::new();
+        mouse.drag(Tool::Line, (0.0, 20.0), (100.0, 20.0));
+        mouse.model.set_canvas("board");
+        mouse.drag(Tool::Line, (0.0, 40.0), (100.0, 40.0));
+        mouse.model.discard("desktop");
+        assert!(mouse.model.has_damage("desktop"));
+        assert_eq!(mouse.model.snapshot().annotated, ["board"]);
+        mouse.model.set_canvas("desktop");
+        assert_eq!(count(&mouse), 0);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 0, "no history is left");
+        mouse.model.set_canvas("board");
+        mouse.model.discard("board");
+        assert_eq!(count(&mouse), 0);
+        assert_eq!(
+            mouse.model.canvas(),
+            "board",
+            "the edited canvas stays edited"
+        );
+        assert_eq!(mouse.model.snapshot().annotated, [] as [&str; 0]);
+        mouse.model.undo();
+        assert_eq!(count(&mouse), 0, "a discarded canvas is fresh");
+    }
+
+    #[test]
+    fn a_discard_of_the_edited_canvas_drops_the_typed_text() {
+        let mut mouse = Mouse::new();
+        mouse.model.set_tool(Tool::Text);
+        mouse.event(Action::Down, Button::Left, 40.0, 40.0);
+        mouse.event(Action::Up, Button::Left, 40.0, 40.0);
+        mouse.model.key("H", Modifiers::default());
+        assert!(mouse.model.snapshot().editing_text);
+        mouse.model.discard("desktop");
+        assert!(!mouse.model.snapshot().editing_text);
+        assert_eq!(count(&mouse), 0, "the text isn't committed");
+    }
+
+    #[test]
+    fn a_stroke_in_progress_is_dropped_by_a_canvas_switch_and_lands_on_neither() {
+        let mut mouse = Mouse::new();
+        mouse.event(Action::Down, Button::Left, 10.0, 10.0);
+        mouse.event(Action::Move, Button::Other, 80.0, 10.0);
+        mouse.model.set_canvas("board");
+        mouse.event(Action::Up, Button::Left, 90.0, 10.0);
+        assert_eq!(count(&mouse), 0);
+        mouse.model.set_canvas("desktop");
+        assert_eq!(count(&mouse), 0);
+        assert_eq!(mouse.model.snapshot().annotated, [] as [&str; 0]);
     }
 
     #[test]
@@ -1951,7 +2112,9 @@ mod tests {
             mouse
                 .model
                 .take_damage()
-                .is_none_or(|rects| rects.iter().all(Rect::is_finite))
+                .values()
+                .flatten()
+                .all(Rect::is_finite)
         );
     }
 
@@ -1960,7 +2123,7 @@ mod tests {
     fn kinds(mouse: &Mouse) -> Vec<Kind> {
         mouse
             .model
-            .document_ref(mouse.model.canvas)
+            .document_ref("desktop")
             .elements()
             .iter()
             .map(|element| element.kind.clone())
@@ -2033,7 +2196,7 @@ mod tests {
     }
 
     fn damaged(model: &mut Model, extent: Rect) -> bool {
-        let damage = model.take_damage().expect("rectangles, not everything");
+        let damage = model.take_damage().remove("desktop").unwrap_or_default();
         [
             Point::new(extent.x0, extent.y0),
             Point::new(extent.x1, extent.y0),
@@ -2288,9 +2451,9 @@ mod tests {
     fn a_click_without_a_drag_moves_nothing_and_records_nothing() {
         let mut mouse = Mouse::new();
         rectangle(&mut mouse);
-        let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+        let steps = mouse.model.document_ref("desktop").undoable();
         click(&mut mouse, 10.0, 40.0);
-        assert_eq!(mouse.model.document_ref(Canvas::Desktop).undoable(), steps);
+        assert_eq!(mouse.model.document_ref("desktop").undoable(), steps);
     }
 
     #[test]
@@ -2305,12 +2468,12 @@ mod tests {
         assert_eq!(moving.cursor, Cursor::Move);
         assert!((moving.selection.rect.x0 - (at.x0 + 30.0)).abs() < 1e-9);
         assert_eq!(moving.selection.handles.len(), 0);
-        let live = mouse.model.document_ref(Canvas::Desktop).elements()[0].bounds;
+        let live = mouse.model.document_ref("desktop").elements()[0].bounds;
         assert!(
             (live.x0 - 30.0 - at.x0 - 4.0).abs() < 1.5,
             "the document shows the move"
         );
-        assert!(mouse.model.take_damage().is_some_and(|d| !d.is_empty()));
+        assert!(mouse.model.has_damage("desktop"));
         mouse.model.cancel();
         assert_eq!(
             only_rectangle(&mouse).0,
@@ -2537,12 +2700,12 @@ mod tests {
         mouse.model.select_all();
         assert_eq!(mouse.model.snapshot().tool, Tool::Select);
         assert_eq!(selected_count(&mouse), 2);
-        let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+        let steps = mouse.model.document_ref("desktop").undoable();
         mouse.model.set_color([1, 2, 3], 0.5);
         let styles = |mouse: &Mouse| -> Vec<Style> {
             mouse
                 .model
-                .document_ref(Canvas::Desktop)
+                .document_ref("desktop")
                 .elements()
                 .iter()
                 .map(|e| e.style)
@@ -2553,10 +2716,7 @@ mod tests {
                 .iter()
                 .all(|s| s.rgb == [1, 2, 3] && (s.opacity - 0.5).abs() < 1e-9)
         );
-        assert_eq!(
-            mouse.model.document_ref(Canvas::Desktop).undoable(),
-            steps + 1
-        );
+        assert_eq!(mouse.model.document_ref("desktop").undoable(), steps + 1);
         let adjusted = mouse.model.step(Property::Size, 2).map(|(a, _)| a);
         assert!(adjusted.is_some());
         assert!(
@@ -2564,10 +2724,7 @@ mod tests {
             "{:?}",
             styles(&mouse)
         );
-        assert_eq!(
-            mouse.model.document_ref(Canvas::Desktop).undoable(),
-            steps + 2
-        );
+        assert_eq!(mouse.model.document_ref("desktop").undoable(), steps + 2);
         let fill = mouse.model.set_filled(true).expect("a rectangle fills");
         assert_eq!(fill.property, Property::Fill);
         assert_eq!(
@@ -2644,7 +2801,7 @@ mod tests {
         mouse.model.set_tool(Tool::Line);
         assert_eq!(selected_count(&mouse), 0);
         click(&mut mouse, 10.0, 40.0);
-        mouse.model.clear(Canvas::Desktop);
+        mouse.model.clear("desktop");
         assert_eq!(selected_count(&mouse), 0);
         mouse.model.undo();
         click(&mut mouse, 10.0, 40.0);
@@ -2690,9 +2847,9 @@ mod tests {
             mouse.drag(Tool::Line, (10.0, 150.0), (200.0, 180.0));
             let before = kinds(&mouse);
             click(&mut mouse, 10.0, 40.0);
-            let steps = mouse.model.document_ref(Canvas::Desktop).undoable();
+            let steps = mouse.model.document_ref("desktop").undoable();
             drag_with_select(&mut mouse, from, (from.0 + dx, from.1 + dy));
-            if mouse.model.document_ref(Canvas::Desktop).undoable() > steps {
+            if mouse.model.document_ref("desktop").undoable() > steps {
                 mouse.model.undo();
             }
             proptest::prop_assert_eq!(kinds(&mouse), before);

@@ -13,8 +13,8 @@
 // Escape drops it), a press inside it moves the caret, and with s a double click edits a selected
 // text; the wheel, the colour and f (the background) change it while it is typed.
 //
-// The drawing is one document shared by every output: each window shows the tiles that fall on its
-// own output. Options, such as the default tool and the steps of the wheel, are the user's:
+// A canvas is a document shared by every output: each window shows the tiles that fall on its own
+// output. b switches the canvas that is drawn on between `desktop` and `board`; both show at once. Options, such as the default tool and the steps of the wheel, are the user's:
 // `[atria.sketch]` in settings.toml.
 //
 // Run: `atria --config examples/features/sketch`. In the headless session, which keeps it off your
@@ -39,7 +39,7 @@ export component Drawing inherits LayerWindow {
     exclusive-zone: ExclusiveZone.ignore;
     per-output: true;
     starts-hidden: true;
-    shown-while: State.drawing || Sketch.annotated;
+    shown-while: State.drawing || Sketch.annotated("desktop") || Sketch.annotated("board");
     pointer-input: State.drawing ? PointerInput.all : PointerInput.none;
     keyboard-focus: State.drawing && (area.has-hover || editing-here) ? KeyboardFocus.exclusive : KeyboardFocus.none;
     forward-focus: keys;
@@ -75,7 +75,14 @@ export component Drawing inherits LayerWindow {
         }
     }
 
-    for tile in Sketch.tiles(Screen.x, Screen.y, Screen.width, Screen.height): Image {
+    for tile in Sketch.tiles("desktop", Screen.x, Screen.y, Screen.width, Screen.height): Image {
+        x: tile.x;
+        y: tile.y;
+        width: tile.width;
+        height: tile.height;
+        source: tile.image;
+    }
+    for tile in Sketch.tiles("board", Screen.x, Screen.y, Screen.width, Screen.height): Image {
         x: tile.x;
         y: tile.y;
         width: tile.width;
@@ -170,6 +177,7 @@ export component Drawing inherits LayerWindow {
             if e.text == "e" { Sketch.set-tool(SketchTool.eraser); return accept; }
             if e.text == "x" { Sketch.set-tool(SketchTool.text); return accept; }
             if e.text == "f" { Sketch.set-filled(!Sketch.filled); return accept; }
+            if e.text == "b" { Sketch.set-canvas(Sketch.canvas == "board" ? "desktop" : "board"); return accept; }
             reject
         }
 

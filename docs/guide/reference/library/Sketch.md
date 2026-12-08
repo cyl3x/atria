@@ -2,11 +2,12 @@
 
 A global of the `@atria` library, declared in `sketch.slint`.
 
-Annotations drawn over the desktop or on a board.
+Annotations drawn over the desktop, on a board or anywhere else the config names.
 
-The drawing is one document for every window and output. Points and rectangles are in the
-layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is held
-while no window asks for tiles, and the document stays.
+A canvas is a name the config picks; each has one document for every window and output, which
+the first `set-canvas` or stroke on it creates. Points and rectangles are in the layout's
+coordinates; only the tiles are relative to an output. Nothing runs and nothing is held for a
+canvas no window asks tiles of, and the documents stay.
 
 ## Properties
 
@@ -19,8 +20,7 @@ while no window asks for tiles, and the document stays.
 | `roundness` | `in` | `float` | The tool's roundness, 0 to 1. |
 | `filled` | `in` | `bool` | Whether the tool fills its shapes. |
 | `fills` | `in` | [`SketchFills`](SketchFills.md) | Whether each shape tool fills its shapes. |
-| `canvas` | `in` | [`SketchCanvas`](SketchCanvas.md) | The document that is drawn and edited. |
-| `annotated` | `in` | `bool` | Whether the desktop document has any annotation. |
+| `canvas` | `in` | `string` | The canvas that is edited, `desktop` until `set-canvas` names another. |
 | `cursor` | `in` | `MouseCursor` | The pointer's cursor over the drawing. |
 | `brush` | `in` | [`SketchBrush`](SketchBrush.md) | What to draw at the pointer in place of the system cursor. |
 | `modifiers` | `in` | `KeyboardModifiers` | The modifiers last given to `set-modifiers`, pointer or scroll events. |
@@ -34,7 +34,8 @@ while no window asks for tiles, and the document stays.
 
 | Signature | Description |
 |---|---|
-| `pure callback tiles(x: length, y: length, width: length, height: length) -> [SketchTile]` | The tiles of the drawing that fall on an output.<br><br>A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something in them are listed, left to right in rows from the top. An output off the layout, or with a size that is not a size, has none.<br><br>The answer arrives later: until it does, this returns an empty list. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
+| `pure callback annotated(canvas: string) -> bool` | Whether a canvas has any annotation.<br><br>Answered from the state in the frame that asks, so a bar can show it without waiting for tiles.<br><br>Answered at once from the service's latest state: a binding that calls this runs again at every new state. |
+| `pure callback tiles(canvas: string, x: length, y: length, width: length, height: length) -> [SketchTile]` | The tiles of a canvas that fall on an output.<br><br>A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something in them are listed, left to right in rows from the top. An output off the layout, a size that is not a size and a canvas nothing was drawn on have none; asking creates no canvas. Input goes to the edited canvas only, but the tiles of several canvases can show at once.<br><br>The answer arrives later: until it does, this returns an empty list. A binding that calls this asks while its window counts, and runs again when the answer changes. A call that an `\|\|`, `&&` or `?:` skips asks nothing then: write it before what may skip it, as `Global.query(…) && !other` does. |
 
 ## Actions
 
@@ -44,18 +45,19 @@ while no window asks for tiles, and the document stays.
 | `callback scroll-event(delta: length, source: PointerScrollSource, stopped: bool, modifiers: KeyboardModifiers)` | command | A scroll event: steps the property the modifiers name (none: the size, control: the opacity, shift: the roundness) of the tool. A wheel notch is a step, a finger's slide steps every ten pixels, and a quick wheel steps more. The scroll stops at the default and at each stop until it pauses, reverses, changes its modifiers or ends. |
 | `callback key-event(text: string, modifiers: KeyboardModifiers)` | command | A key pressed while a text is typed, which `editing-text` says. The caret moves with the arrow keys, Home and End (Control: by word, to the ends of the text), Shift extends the selection, Backspace and Delete remove a character or the selection (Control with Backspace: a word), Control+A selects all, Shift+Enter inserts a line, Enter ends the text and Escape drops it. Any other key without Control or Alt types its text. |
 | `callback set-modifiers(modifiers: KeyboardModifiers)` | setter | Sets the modifiers a shape or a stroke in progress uses, without a pointer event: Shift and Alt pressed during a drag change the shape at once. |
-| `callback undo()` | command | Takes back the last step of the shown document, dropping a stroke in progress. |
+| `callback undo()` | command | Takes back the last step of the edited canvas, dropping a stroke in progress. |
 | `callback redo()` | command | Does again the step that was taken back. |
 | `callback cancel()` | command | Drops the stroke, shape or drag in progress; with none, clears the selection; with none, `sketch-nothing-to-cancel` is sent to the window. |
 | `callback toggle-eraser()` | command | The eraser, or back to the tool before it. |
 | `callback set-filled(filled: bool)` | setter | Fills the shapes of the current tool, or not; a tool that has no fill ignores it. |
 | `callback set-tool(tool: SketchTool)` | setter | Sets the tool. A stroke in progress is dropped, and the selection is cleared. |
 | `callback set-color(color: color)` | setter | Sets the colour of every tool, and the current tool's opacity to the colour's alpha. |
-| `callback set-canvas(canvas: SketchCanvas)` | setter | Shows and edits another document. A stroke in progress is dropped. |
+| `callback set-canvas(canvas: string)` | setter | Edits the canvas `canvas`. A stroke in progress is dropped. |
 | `callback set-active(active: bool)` | setter | Starts or ends the drawing session: an end drops what is in progress, and a start returns to the default tool unless the options remember the last one. |
-| `callback select-all()` | command | Selects every annotation of the shown document and switches to the select tool; with none, nothing changes. |
+| `callback select-all()` | command | Selects every annotation of the edited canvas and switches to the select tool; with none, nothing changes. |
 | `callback delete-selection()` | command | Removes the selected annotations, as one step that undo takes back. |
-| `callback clear(canvas: SketchCanvas)` | command | Removes everything on a document, as one step that undo takes back. |
+| `callback clear(canvas: string)` | command | Removes everything on a canvas, as one step that undo takes back. |
+| `callback discard(canvas: string)` | command | Drops a canvas with its document and history, which frees what it held. The edited canvas loses its typed text and what is in progress, and is empty after, as a new one. |
 
 ## Events
 

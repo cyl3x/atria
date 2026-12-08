@@ -2,12 +2,12 @@
 
 use atria_core::ImageAnswer;
 use atria_core::definition::{
-    Action, Color, Event, KeyboardModifiers, Length, MouseCursor, PointerEventButton,
+    Action, Color, Event, FunctionOver, KeyboardModifiers, Length, MouseCursor, PointerEventButton,
     PointerEventKind, PointerScrollSource, Project, Query, Shape, View,
 };
 use kurbo::Rect;
 
-use crate::model::{BrushKind, Canvas, Cursor, Property, Selected, Snapshot};
+use crate::model::{BrushKind, Cursor, DEFAULT_CANVAS, Property, Selected, Snapshot};
 use crate::tool::Tool;
 
 fn color_of([red, green, blue]: [u8; 3], opacity: f64) -> Color {
@@ -143,15 +143,12 @@ pub struct SketchTile {
     pub image: ImageAnswer,
 }
 
-/// Annotations drawn over the desktop or on a board.
+/// Annotations drawn over the desktop, on a board or anywhere else the config names.
 ///
-/// The drawing is one document for every window and output. Points and rectangles are in the
-/// layout's coordinates; only the tiles are relative to an output. Nothing runs and nothing is
-/// held while no window asks for tiles, and the document stays.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a view's flags are independent facts"
-)]
+/// A canvas is a name the config picks; each has one document for every window and output, which
+/// the first `set-canvas` or stroke on it creates. Points and rectangles are in the layout's
+/// coordinates; only the tiles are relative to an output. Nothing runs and nothing is held for a
+/// canvas no window asks tiles of, and the documents stay.
 #[derive(Debug, Clone, PartialEq, View)]
 #[view(global = "Sketch")]
 pub struct SketchView {
@@ -169,10 +166,8 @@ pub struct SketchView {
     pub filled: bool,
     /// Whether each shape tool fills its shapes.
     pub fills: SketchFills,
-    /// The document that is drawn and edited.
-    pub canvas: Canvas,
-    /// Whether the desktop document has any annotation.
-    pub annotated: bool,
+    /// The canvas that is edited, `desktop` until `set-canvas` names another.
+    pub canvas: String,
     /// The pointer's cursor over the drawing.
     pub cursor: MouseCursor,
     /// What to draw at the pointer in place of the system cursor.
@@ -214,8 +209,7 @@ impl Default for SketchView {
             roundness: 0.0,
             filled: false,
             fills: SketchFills::default(),
-            canvas: Canvas::default(),
-            annotated: false,
+            canvas: DEFAULT_CANVAS.to_owned(),
             cursor: MouseCursor::default(),
             brush: SketchBrush::default(),
             modifiers: KeyboardModifiers::default(),
@@ -243,8 +237,7 @@ impl Project<Snapshot> for SketchView {
                 rectangle: state.fills[1],
                 ellipse: state.fills[2],
             },
-            canvas: state.canvas,
-            annotated: state.annotated,
+            canvas: state.canvas.clone(),
             cursor: match state.cursor {
                 Cursor::Crosshair => MouseCursor::Crosshair,
                 Cursor::Hidden => MouseCursor::None,
@@ -293,14 +286,17 @@ impl Default for SketchTile {
     }
 }
 
-/// The tiles of the drawing that fall on an output.
+/// The tiles of a canvas that fall on an output.
 ///
 /// A grid anchored at the output's origin, 240 logical pixels a side; only tiles with something
-/// in them are listed, left to right in rows from the top. An output off the layout, or with a
-/// size that is not a size, has none.
+/// in them are listed, left to right in rows from the top. An output off the layout, a size that
+/// is not a size and a canvas nothing was drawn on have none; asking creates no canvas. Input
+/// goes to the edited canvas only, but the tiles of several canvases can show at once.
 #[derive(Debug, Clone, PartialEq, Query)]
 #[query(answer = Vec<SketchTile>)]
 pub struct Tiles {
+    /// The canvas.
+    pub canvas: String,
     /// The output's left edge in the layout.
     pub x: Length,
     /// The output's top edge in the layout.
@@ -372,7 +368,7 @@ pub struct SetModifiers {
     pub modifiers: KeyboardModifiers,
 }
 
-/// Takes back the last step of the shown document, dropping a stroke in progress.
+/// Takes back the last step of the edited canvas, dropping a stroke in progress.
 #[derive(Debug, Action)]
 #[action(command, repeat)]
 pub struct Undo;
@@ -401,7 +397,7 @@ pub struct SetFilled {
     pub filled: bool,
 }
 
-/// Selects every annotation of the shown document and switches to the select tool; with none,
+/// Selects every annotation of the edited canvas and switches to the select tool; with none,
 /// nothing changes.
 #[derive(Debug, Action)]
 #[action(command)]
@@ -428,12 +424,12 @@ pub struct SetColor {
     pub color: Color,
 }
 
-/// Shows and edits another document. A stroke in progress is dropped.
+/// Edits the canvas `canvas`. A stroke in progress is dropped.
 #[derive(Debug, Action)]
 #[action(setter, target = none)]
 pub struct SetCanvas {
-    /// The document.
-    pub canvas: Canvas,
+    /// The canvas.
+    pub canvas: String,
 }
 
 /// Starts or ends the drawing session: an end drops what is in progress, and a start returns to
@@ -445,12 +441,37 @@ pub struct SetActive {
     pub active: bool,
 }
 
-/// Removes everything on a document, as one step that undo takes back.
+/// Removes everything on a canvas, as one step that undo takes back.
 #[derive(Debug, Action)]
 #[action(command)]
 pub struct Clear {
-    /// The document.
-    pub canvas: Canvas,
+    /// The canvas.
+    pub canvas: String,
+}
+
+/// Drops a canvas with its document and history, which frees what it held. The edited canvas
+/// loses its typed text and what is in progress, and is empty after, as a new one.
+#[derive(Debug, Action)]
+#[action(command)]
+pub struct Discard {
+    /// The canvas.
+    pub canvas: String,
+}
+
+/// Whether a canvas has any annotation.
+///
+/// Answered from the state in the frame that asks, so a bar can show it without waiting for tiles.
+#[derive(Debug, Clone, PartialEq, Eq, Query)]
+#[query(answer = bool)]
+pub struct Annotated {
+    /// The canvas.
+    pub canvas: String,
+}
+
+impl FunctionOver<Snapshot> for Annotated {
+    fn answer_over(&self, state: &Snapshot, (): &()) -> bool {
+        state.annotated.binary_search(&self.canvas).is_ok()
+    }
 }
 
 /// A property changed by a scroll or a fill, for the feedback label. It reaches the window that

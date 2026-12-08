@@ -29,8 +29,9 @@ Each record states a decision, the context it answers, what it costs and rules o
 | 0024 | [One `Compositor` global with a backend per compositor; what is specific keeps the compositor's name](decisions/0024-compositor-backend-per-compositor.md) | One shape for windows and workspaces on every compositor (amended by 0046). |
 | 0025 | [The portable Wayland protocol globals are one service on a connection of their own, bound only while used](decisions/0025-portable-protocol-globals.md) | Eight globals behind one connection, bound only while used (amended by 0046). |
 | 0046 | [The protocols service backs `Compositor` where no IPC compositor answers](decisions/0046-protocols-back-compositor.md) | The fourth `Compositor` backend; `Toplevels` and `Workspaces` go. |
-| 0048 | [The drawing is a service that holds the document and answers tiles](decisions/0048-sketch-document-in-a-service.md) | One document across windows, rastered into a tiles query, paced by presentation. |
+| 0048 | [The drawing is a service that holds the document and answers tiles](decisions/0048-sketch-document-in-a-service.md) | One document across windows, rastered into a tiles query, paced by presentation (amended by 0050). |
 | 0049 | [Capture keeps stills by name, taken one at a time in numbered captures](decisions/0049-capture-keeps-stills-by-name.md) | Named stills, one picture each, bounded by what windows ask for; the live sample has a slot of its own (amends 0026). |
+| 0050 | [Sketch canvases are names](decisions/0050-sketch-canvases-are-names.md) | Any number of canvases, tiles by canvas, per-canvas damage, `discard` (amends 0048). |
 | 0026 | [Capture is one job at a time in shared memory, scaled and encoded off the runtime; the screenshot tool is a config](decisions/0026-capture-one-job.md) | How frames are taken, scaled and kept. |
 
 ## The config model

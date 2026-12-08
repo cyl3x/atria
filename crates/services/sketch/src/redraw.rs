@@ -1,13 +1,13 @@
 //! An incremental redraw, job after job, equals a full redraw of the same scene.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use atria_core::Pixels;
 use kurbo::Point;
 use proptest::prelude::*;
 
-use crate::model::{Action, Button, Canvas, Model, Modifiers, Property};
+use crate::model::{Action, Button, Model, Modifiers, Property};
 use crate::options::Options;
 use crate::raster::{self, Cell, Grid, Scene};
 use crate::stepping::Source;
@@ -23,8 +23,9 @@ enum Event {
     Key(&'static str),
     Undo,
     Redo,
-    Clear(Canvas),
-    SetCanvas(Canvas),
+    Clear(&'static str),
+    SetCanvas(&'static str),
+    Discard(&'static str),
     Color([u8; 3], f64),
     Filled(bool),
     SelectAll,
@@ -57,8 +58,11 @@ fn tool() -> impl Strategy<Value = Tool> {
     ]
 }
 
-fn canvas() -> impl Strategy<Value = Canvas> {
-    prop_oneof![Just(Canvas::Desktop), Just(Canvas::Board)]
+/// The few names the events use, so canvases are edited, cleared and discarded after one another.
+const CANVASES: [&str; 3] = ["desktop", "a", "b"];
+
+fn canvas() -> impl Strategy<Value = &'static str> {
+    prop::sample::select(CANVASES.to_vec())
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -92,7 +96,8 @@ fn event() -> impl Strategy<Value = Event> {
         2 => Just(Event::Undo),
         2 => Just(Event::Redo),
         1 => canvas().prop_map(Event::Clear),
-        1 => canvas().prop_map(Event::SetCanvas),
+        2 => canvas().prop_map(Event::SetCanvas),
+        1 => canvas().prop_map(Event::Discard),
         1 => (any::<[u8; 3]>(), 0.0..1.0).prop_map(|(c, a)| Event::Color(c, a)),
         1 => any::<bool>().prop_map(Event::Filled),
         1 => Just(Event::SelectAll),
@@ -109,7 +114,8 @@ struct Run {
     now: Instant,
     modifiers: Modifiers,
     grids: Vec<Grid>,
-    tiles: Vec<Option<BTreeMap<Cell, Pixels>>>,
+    /// The tiles each canvas has, per grid: what a window that asks for it keeps.
+    tiles: HashMap<&'static str, Vec<Option<BTreeMap<Cell, Pixels>>>>,
 }
 
 impl Run {
@@ -122,7 +128,7 @@ impl Run {
             model: Model::new(Options::default()),
             now: Instant::now(),
             modifiers: Modifiers::default(),
-            tiles: grids.iter().map(|_| None).collect(),
+            tiles: HashMap::new(),
             grids,
         }
     }
@@ -157,8 +163,9 @@ impl Run {
             }
             Event::Undo => model.undo(),
             Event::Redo => model.redo(),
-            Event::Clear(canvas) => model.clear(*canvas),
-            Event::SetCanvas(canvas) => model.set_canvas(*canvas),
+            Event::Clear(canvas) => model.clear(canvas),
+            Event::SetCanvas(canvas) => model.set_canvas(canvas),
+            Event::Discard(canvas) => model.discard(canvas),
             Event::Color(rgb, alpha) => model.set_color(*rgb, *alpha),
             Event::Filled(filled) => {
                 model.set_filled(*filled);
@@ -174,48 +181,65 @@ impl Run {
         }
     }
 
-    /// One job the way `Sketch::kick` runs it, checked against a full render.
+    /// One job the way `Sketch::kick` runs it, for a window per canvas and grid; each canvas is
+    /// checked against its full render.
     fn job(&mut self) -> Result<(), String> {
         self.model.flush();
-        // without damage `kick` runs no job: what is kept must still be what a full render makes
-        let elements = self.model.scene();
+        let edited = self.model.canvas().to_owned();
         let preview = self.model.preview();
         let typing = self.model.typing();
-        let damage = self.model.take_damage();
+        let mut damage = self.model.take_damage();
         let drawn = preview.and_then(raster::drawn_preview);
-        let scene = Scene {
-            elements: &elements,
-            typing: typing.as_ref(),
-            preview: drawn.as_ref(),
-        };
-        for (grid, kept) in self.grids.iter().zip(&mut self.tiles) {
-            let previous = damage.as_ref().and_then(|_| kept.clone());
-            let mut dirty = BTreeSet::new();
-            for rect in damage.iter().flatten() {
-                grid.cells_of(*rect, &mut dirty);
+        for canvas in CANVASES {
+            let elements = self.model.scene(canvas);
+            let shown = canvas == edited;
+            let scene = Scene {
+                elements: &elements,
+                typing: typing.as_ref().filter(|_| shown),
+                preview: drawn.as_ref().filter(|_| shown),
+            };
+            let damage = damage.remove(canvas);
+            let kept_tiles = self
+                .tiles
+                .entry(canvas)
+                .or_insert_with(|| self.grids.iter().map(|_| None).collect());
+            for (grid, kept) in self.grids.iter().zip(kept_tiles) {
+                // `kick` draws a canvas that has damage or no tiles, and leaves the rest alone
+                let incremental = match (&damage, kept.take()) {
+                    (Some(rects), previous) => {
+                        let mut dirty = BTreeSet::new();
+                        for rect in rects {
+                            grid.cells_of(*rect, &mut dirty);
+                        }
+                        painted(raster::rasterise(&scene, grid, previous, &dirty).tiles)
+                    }
+                    (None, Some(kept)) => kept,
+                    (None, None) => {
+                        painted(raster::rasterise(&scene, grid, None, &BTreeSet::new()).tiles)
+                    }
+                };
+                let full = painted(raster::rasterise(&scene, grid, None, &BTreeSet::new()).tiles);
+                if incremental != full {
+                    let cells =
+                        |tiles: &BTreeMap<Cell, Pixels>| tiles.keys().copied().collect::<Vec<_>>();
+                    let differing: Vec<Cell> = incremental
+                        .keys()
+                        .chain(full.keys())
+                        .copied()
+                        .filter(|cell| incremental.get(cell) != full.get(cell))
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect();
+                    return Err(format!(
+                        "canvas {canvas} (edited: {edited}) at scale {}: cells {:?} differ (incremental {:?}, full {:?}, damage {damage:?})",
+                        grid.scale,
+                        differing,
+                        cells(&incremental),
+                        cells(&full),
+                    ));
+                }
+                *kept = Some(incremental);
             }
-            let incremental = painted(raster::rasterise(&scene, grid, previous, &dirty).tiles);
-            let full = painted(raster::rasterise(&scene, grid, None, &BTreeSet::new()).tiles);
-            if incremental != full {
-                let cells =
-                    |tiles: &BTreeMap<Cell, Pixels>| tiles.keys().copied().collect::<Vec<_>>();
-                let differing: Vec<Cell> = incremental
-                    .keys()
-                    .chain(full.keys())
-                    .copied()
-                    .filter(|cell| incremental.get(cell) != full.get(cell))
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                return Err(format!(
-                    "scale {}: cells {:?} differ (incremental {:?}, full {:?}, damage {damage:?})",
-                    grid.scale,
-                    differing,
-                    cells(&incremental),
-                    cells(&full),
-                ));
-            }
-            *kept = Some(incremental);
         }
         Ok(())
     }
@@ -307,5 +331,48 @@ mod pinned {
             Event::Filled(true),
         ])
         .expect("a full redraw");
+    }
+
+    fn line() -> [Event; 3] {
+        [
+            down(10.0, 10.0),
+            Event::Pointer(Action::Move, Button::Other, 300.0, 10.0),
+            Event::Pointer(Action::Up, Button::Left, 300.0, 10.0),
+        ]
+    }
+
+    #[test]
+    fn a_canvas_switch_during_a_stroke_redraws_the_canvas_it_leaves() {
+        run(&[
+            down(10.0, 10.0),
+            Event::Pointer(Action::Move, Button::Other, 300.0, 10.0),
+            Event::SetCanvas("a"),
+        ])
+        .expect("a full redraw");
+    }
+
+    #[test]
+    fn a_clear_of_another_canvas_redraws_it() {
+        let mut events = line().to_vec();
+        events.extend([Event::SetCanvas("a"), Event::Clear("desktop")]);
+        run(&events).expect("a full redraw");
+    }
+
+    #[test]
+    fn a_discard_of_another_canvas_redraws_it() {
+        let mut events = line().to_vec();
+        events.extend([Event::SetCanvas("a"), Event::Discard("desktop")]);
+        run(&events).expect("a full redraw");
+    }
+
+    #[test]
+    fn a_discard_of_the_edited_canvas_with_a_stroke_in_progress_redraws_it() {
+        let mut events = line().to_vec();
+        events.extend([
+            down(10.0, 50.0),
+            Event::Pointer(Action::Move, Button::Other, 300.0, 50.0),
+            Event::Discard("desktop"),
+        ]);
+        run(&events).expect("a full redraw");
     }
 }

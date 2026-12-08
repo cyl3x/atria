@@ -203,7 +203,7 @@ impl Model {
 
     /// Edits the text element `id` of the shown document; `false` when it isn't a text.
     pub(super) fn edit_existing(&mut self, id: u64) -> bool {
-        let document = self.documents.get(self.canvas);
+        let document = self.documents.edited();
         let (Some(index), Some(element)) = (document.index_of(id), document.get(id).cloned())
         else {
             return false;
@@ -240,7 +240,7 @@ impl Model {
         if let Some((index, original)) = &edit.existing {
             element.id = original.id;
             self.documents
-                .get_mut(self.canvas)
+                .edited_mut()
                 .replace(*index, Arc::new(element));
         }
         self.dirty(before.union(after).inflate(2.0, 2.0));
@@ -347,7 +347,7 @@ impl Model {
             None if content.is_empty() => {}
             None => self.insert(&kind, edit.style),
             Some((index, original)) => {
-                let document = self.documents.get_mut(self.canvas);
+                let document = self.documents.edited_mut();
                 if content.is_empty() {
                     document.replace(index, Arc::clone(&original));
                     let removed = document.remove_where(|element| element.id == original.id);
@@ -367,7 +367,7 @@ impl Model {
     pub(super) fn discard_edit(&mut self, edit: &Editing) {
         if let Some((index, original)) = &edit.existing {
             self.documents
-                .get_mut(self.canvas)
+                .edited_mut()
                 .replace(*index, Arc::clone(original));
         }
         self.dirty(edit.shown.inflate(2.0, 2.0));
@@ -464,7 +464,7 @@ mod tests {
 
         fn texts(&self) -> Vec<String> {
             self.model
-                .document_ref(self.model.canvas)
+                .document_ref("desktop")
                 .elements()
                 .iter()
                 .filter_map(|element| match &element.kind {
@@ -522,13 +522,13 @@ mod tests {
         typist.key("\n", false, false);
         assert_eq!(typist.texts(), NONE);
         assert!(!typist.model.editing());
-        assert_eq!(typist.model.document_ref(typist.model.canvas).undoable(), 0);
+        assert_eq!(typist.model.document_ref("desktop").undoable(), 0);
         typist.click(50.0, 50.0, 1000);
         typist.type_text("gone");
         typist.key("\u{1b}", false, false);
         assert_eq!(typist.texts(), NONE);
         assert!(!typist.model.editing());
-        assert_eq!(typist.model.document_ref(typist.model.canvas).undoable(), 0);
+        assert_eq!(typist.model.document_ref("desktop").undoable(), 0);
     }
 
     #[test]
@@ -594,7 +594,7 @@ mod tests {
     fn select_text(typist: &mut Typist) -> u64 {
         typist.key("\n", false, false);
         typist.model.set_tool(Tool::Select);
-        let element = Arc::clone(&typist.model.document_ref(typist.model.canvas).elements()[0]);
+        let element = Arc::clone(&typist.model.document_ref("desktop").elements()[0]);
         let at = element.bounds.center();
         typist.click(at.x, at.y, 1000);
         assert_eq!(typist.model.selection, [element.id]);
@@ -609,7 +609,7 @@ mod tests {
         let id = select_text(&mut typist);
         let at = typist
             .model
-            .document_ref(typist.model.canvas)
+            .document_ref("desktop")
             .get(id)
             .expect("it")
             .bounds
@@ -622,7 +622,7 @@ mod tests {
         typist.type_text("d");
         assert_eq!(typist.texts(), ["abcd"], "the document shows the edit");
         typist.key("\n", false, false);
-        assert_eq!(typist.model.document_ref(typist.model.canvas).undoable(), 2);
+        assert_eq!(typist.model.document_ref("desktop").undoable(), 2);
         typist.model.undo();
         assert_eq!(typist.texts(), ["abc"]);
         typist.model.redo();
@@ -635,13 +635,10 @@ mod tests {
         typist.click(50.0, 50.0, 1000);
         typist.type_text("abc");
         let id = select_text(&mut typist);
-        let steps = typist.model.document_ref(typist.model.canvas).undoable();
+        let steps = typist.model.document_ref("desktop").undoable();
         assert!(typist.model.edit_existing(id));
         typist.key("\n", false, false);
-        assert_eq!(
-            typist.model.document_ref(typist.model.canvas).undoable(),
-            steps
-        );
+        assert_eq!(typist.model.document_ref("desktop").undoable(), steps);
         assert!(typist.model.edit_existing(id));
         typist.key("a", false, true);
         typist.key("\u{8}", false, false);
@@ -730,7 +727,7 @@ mod tests {
         typist.click(50.0, 50.0, 1000);
         typist.type_text("abc");
         typist.key("\n", false, false);
-        let bounds = typist.model.document_ref(typist.model.canvas).elements()[0].bounds;
+        let bounds = typist.model.document_ref("desktop").elements()[0].bounds;
         typist.model.set_tool(Tool::Eraser);
         let modifiers = Modifiers::default();
         let at = bounds.center();
@@ -751,7 +748,7 @@ mod tests {
         let id = select_text(&mut typist);
         let scale_of = |typist: &Typist| match &typist
             .model
-            .document_ref(typist.model.canvas)
+            .document_ref("desktop")
             .get(id)
             .expect("it")
             .kind
@@ -761,7 +758,7 @@ mod tests {
         };
         let bounds = typist
             .model
-            .document_ref(typist.model.canvas)
+            .document_ref("desktop")
             .get(id)
             .expect("it")
             .bounds;
@@ -795,7 +792,7 @@ mod tests {
         assert_eq!(scale_of(&typist), Vec2::new(1.0, 1.0));
         typist.model.redo();
         typist.model.set_tool(Tool::Select);
-        let id_again = typist.model.document_ref(typist.model.canvas).elements()[0].id;
+        let id_again = typist.model.document_ref("desktop").elements()[0].id;
         assert_eq!(id_again, id);
     }
 
