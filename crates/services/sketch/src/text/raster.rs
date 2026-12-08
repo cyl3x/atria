@@ -13,7 +13,8 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::types::F2Dot14;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use tiny_skia::{
-    Color, FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform,
+    Color, FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
+    Transform,
 };
 
 use super::layout::TextLayout;
@@ -44,7 +45,7 @@ pub(crate) struct Painted<'a> {
 ///
 /// A text off the pixmap draws nothing and allocates nothing; one that touches it costs one
 /// layer the size of the part that does.
-pub(crate) fn draw(pixmap: &mut Pixmap, to_pixels: Transform, text: &Painted<'_>) {
+pub(crate) fn draw(pixmap: &mut PixmapMut<'_>, to_pixels: Transform, text: &Painted<'_>) {
     let bounds = text
         .place
         .bounds(text.layout.width(), text.layout.height(), text.background);
@@ -482,8 +483,12 @@ mod tests {
             None,
         );
         let (mut left, mut right) = (Pixmap::new(120, 60).unwrap(), Pixmap::new(120, 60).unwrap());
-        draw(&mut left, Transform::identity(), &text);
-        draw(&mut right, Transform::from_translate(-120.0, 0.0), &text);
+        draw(&mut left.as_mut(), Transform::identity(), &text);
+        draw(
+            &mut right.as_mut(),
+            Transform::from_translate(-120.0, 0.0),
+            &text,
+        );
         assert_eq!(opaque(&left), 0, "nothing in the tile left of the text");
         assert!(opaque(&right) > 10, "the glyph is in the right tile");
         assert!(right.pixels().iter().any(|p| p.alpha() == 255));
@@ -504,8 +509,8 @@ mod tests {
             Pixmap::new(100, 60).unwrap(),
             Pixmap::new(200, 120).unwrap(),
         );
-        draw(&mut one, Transform::identity(), &text);
-        draw(&mut two, Transform::from_scale(2.0, 2.0), &text);
+        draw(&mut one.as_mut(), Transform::identity(), &text);
+        draw(&mut two.as_mut(), Transform::from_scale(2.0, 2.0), &text);
         assert!(opaque(&two) > opaque(&one) * 2);
     }
 
@@ -521,7 +526,7 @@ mod tests {
             [0.0, 0.0, 0.0, 1.0],
             Some(1.0),
         );
-        draw(&mut tile, Transform::identity(), &far);
+        draw(&mut tile.as_mut(), Transform::identity(), &far);
         assert_eq!(opaque(&tile), 0);
         let nan = Painted {
             place: Placement {
@@ -530,7 +535,7 @@ mod tests {
             },
             ..far
         };
-        draw(&mut tile, Transform::identity(), &nan);
+        draw(&mut tile.as_mut(), Transform::identity(), &nan);
         assert_eq!(opaque(&tile), 0);
         let long = painted(
             &layout,
@@ -539,7 +544,7 @@ mod tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
         );
-        draw(&mut tile, Transform::identity(), &long);
+        draw(&mut tile.as_mut(), Transform::identity(), &long);
         assert!(opaque(&tile) > 0, "the start of a long text is in the tile");
     }
 
@@ -552,7 +557,7 @@ mod tests {
         let mut full = Pixmap::new(200, 80).unwrap();
         let mut half = Pixmap::new(200, 80).unwrap();
         draw(
-            &mut full,
+            &mut full.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -563,7 +568,7 @@ mod tests {
             ),
         );
         draw(
-            &mut half,
+            &mut half.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -596,7 +601,7 @@ mod tests {
             Some(0.0),
         );
         let mut tile = Pixmap::new(120, 60).unwrap();
-        draw(&mut tile, Transform::identity(), &text);
+        draw(&mut tile.as_mut(), Transform::identity(), &text);
         let bounds = text
             .place
             .bounds(layout.width(), layout.height(), Some(0.0));
@@ -623,7 +628,7 @@ mod tests {
         );
         let mut round = Pixmap::new(120, 60).unwrap();
         draw(
-            &mut round,
+            &mut round.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -651,7 +656,7 @@ mod tests {
             Some(0.0),
         );
         let mut tile = Pixmap::new(120, 60).unwrap();
-        draw(&mut tile, Transform::identity(), &dark);
+        draw(&mut tile.as_mut(), Transform::identity(), &dark);
         assert!(
             at(
                 &tile,
@@ -670,7 +675,7 @@ mod tests {
         let mut straight = Pixmap::new(100, 80).unwrap();
         let mut mirrored = Pixmap::new(100, 80).unwrap();
         draw(
-            &mut straight,
+            &mut straight.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -681,7 +686,7 @@ mod tests {
             ),
         );
         draw(
-            &mut mirrored,
+            &mut mirrored.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -729,7 +734,7 @@ mod tests {
         let layout = fonts.layout("L", 40.0);
         let mut tile = Pixmap::new(100, 80).unwrap();
         draw(
-            &mut tile,
+            &mut tile.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
@@ -755,7 +760,7 @@ mod tests {
             let layout = fonts.layout("lll", 30.0);
             let mut tile = Pixmap::new(120, 60).unwrap();
             draw(
-                &mut tile,
+                &mut tile.as_mut(),
                 Transform::identity(),
                 &painted(
                     &layout,
@@ -834,7 +839,7 @@ mod tests {
         }
         let mut tile = Pixmap::new(120, 80).unwrap();
         draw(
-            &mut tile,
+            &mut tile.as_mut(),
             Transform::identity(),
             &painted(
                 &layout,
