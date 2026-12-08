@@ -733,6 +733,7 @@ impl Model {
     fn finish(&mut self, at: Point) {
         match std::mem::replace(&mut self.interaction, Interaction::Idle) {
             Interaction::Stroke { mut live, style } => {
+                self.dirty(whole_bounds(live.points(), live.size()));
                 live.sample(at);
                 let (size, roundness) = (live.size(), live.roundness());
                 let points = live.finish(at);

@@ -266,4 +266,14 @@ mod pinned {
     fn a_tool_change_during_a_stroke_redraws_the_stroke() {
         run(&[down(0.0, 0.0), Event::Tool(Tool::Line)]).expect("a full redraw");
     }
+
+    #[test]
+    fn a_stroke_released_behind_its_preview_redraws_the_preview() {
+        run(&[
+            down(0.0, 0.0),
+            Event::Pointer(Action::Move, Button::Left, 369.0, 0.0),
+            Event::Pointer(Action::Up, Button::Left, -31.0, 0.0),
+        ])
+        .expect("a full redraw");
+    }
 }
