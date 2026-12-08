@@ -1255,3 +1255,28 @@ fn a_huge_duration_is_clamped_instead_of_panicking() {
     assert_eq!(duration(Some(&Value::Number(f64::MAX))), Duration::MAX);
 }
 use atria_core::runtime::ServicesThread;
+
+/// The layout origin a window-point action is moved by, read through the window's handles, follows
+/// the screen as it moves.
+#[test]
+fn a_layout_origin_read_through_handles_follows_the_screen() {
+    let (window, _queue) = named(
+        r#"import { LayerWindow } from "@atria/lib.slint";
+export component Shown inherits LayerWindow {
+    namespace: "origin";
+    anchors: { top: true, left: true };
+    margins: { top: 10px, left: 20px, bottom: 0px, right: 0px };
+}"#,
+        "Shown",
+    );
+    let instance = window.instance();
+    let globals = super::Globals::default();
+    assert_eq!(super::layout_origin(instance, &globals), (20.0, 10.0));
+    instance
+        .set_global_property("Screen", "x", Value::Number(1920.0))
+        .unwrap();
+    instance
+        .set_global_property("Screen", "y", Value::Number(40.0))
+        .unwrap();
+    assert_eq!(super::layout_origin(instance, &globals), (1940.0, 50.0));
+}
