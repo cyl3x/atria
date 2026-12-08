@@ -555,7 +555,7 @@ impl Model {
     pub(crate) fn preview(&self) -> Option<Preview> {
         match &self.interaction {
             Interaction::Stroke { live, style } => Some(Preview {
-                kind: Kind::Freehand(live.points().to_vec()),
+                kind: Kind::Freehand(live.drawn()),
                 style: *style,
             }),
             Interaction::Shape {
@@ -754,8 +754,9 @@ impl Model {
         }
         match &mut self.interaction {
             Interaction::Stroke { live, .. } => {
-                if live.sample(at) {
-                    let bounds = tail_bounds(live);
+                let (before, tip) = (tail_bounds(live), live.tip());
+                if live.sample(at) || live.tip() != tip {
+                    let bounds = before.union(tail_bounds(live));
                     self.dirty(bounds);
                 }
             }
@@ -810,7 +811,7 @@ impl Model {
     fn finish(&mut self, at: Point) {
         match std::mem::replace(&mut self.interaction, Interaction::Idle) {
             Interaction::Stroke { mut live, style } => {
-                self.dirty(whole_bounds(live.points(), live.size()));
+                self.dirty(drawn_bounds(&live, live.size()));
                 live.sample(at);
                 let (size, roundness) = (live.size(), live.roundness());
                 let points = live.finish(at);
@@ -894,7 +895,7 @@ impl Model {
         let had = match &self.interaction {
             Interaction::Idle | Interaction::Editing(_) => false,
             Interaction::Stroke { live, .. } => {
-                let bounds = whole_bounds(live.points(), live.size());
+                let bounds = drawn_bounds(live, live.size());
                 self.dirty(bounds);
                 true
             }
@@ -1148,7 +1149,7 @@ impl Model {
                 roundness: style.roundness,
                 ..style
             };
-            let bounds = whole_bounds(live.points(), style.size);
+            let bounds = drawn_bounds(live, style.size);
             note(&mut self.damage, self.documents.name(), bounds);
         }
     }
@@ -1640,7 +1641,14 @@ fn overlaps(a: Rect, b: Rect) -> bool {
 
 /// The damage a stroke's last points make: the end of the line and its cap.
 fn tail_bounds(live: &Live) -> Rect {
-    whole_bounds(live.points().iter().rev().take(6), live.size())
+    let tip = live.tip();
+    whole_bounds(live.points().iter().rev().take(6).chain(&tip), live.size())
+}
+
+/// Where a stroke in progress is drawn, its tip too.
+fn drawn_bounds(live: &Live, size: f64) -> Rect {
+    let tip = live.tip();
+    whole_bounds(live.points().iter().chain(&tip), size)
 }
 
 fn whole_bounds<'a>(points: impl IntoIterator<Item = &'a Point>, size: f64) -> Rect {
@@ -2321,14 +2329,25 @@ mod tests {
     }
 
     #[test]
-    fn a_pen_drag_that_stops_ends_near_the_pointer_before_the_release() {
+    fn a_pen_line_reaches_the_pointer_while_drawn_and_after_the_release() {
         let mut model = Model::new(Options::default());
         let pointer = pen_drag(&mut model, 16);
         let end = *live_points(&model).last().expect("a stroke");
-        // the nib trails its target by under two steps; the alignment moves it by under a pixel
-        let reach = crate::freehand::stabiliser_delay(model.props(Tool::Pen).size) + 2.0 * ARC_STEP;
-        let distance = (pointer - end).hypot();
-        assert!(distance < reach + 1.0, "{distance} from the pointer");
+        // the alignment moves the line by under a pixel
+        assert!((pointer - end).hypot() < 1.0, "{end:?} for {pointer:?}");
+        model.pointer(
+            Action::Up,
+            Button::Left,
+            pointer,
+            Modifiers::default(),
+            Instant::now(),
+        );
+        let committed = model.document_ref("desktop").elements();
+        let Some(Kind::Freehand(points)) = committed.first().map(|element| &element.kind) else {
+            panic!("no stroke");
+        };
+        let end = *points.last().expect("a point");
+        assert!((pointer - end).hypot() < 1.0, "{end:?} for {pointer:?}");
     }
 
     fn only_rectangle(mouse: &Mouse) -> (Point, Point) {
