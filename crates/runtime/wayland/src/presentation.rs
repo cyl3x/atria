@@ -1,8 +1,9 @@
 //! Whether a window's frames reach the screen: `wp_presentation` feedback for each frame drawn
-//! while someone waits, and where the compositor lacks the protocol, the frame's callback, which
-//! compositors send a surface they show and hold back from one they don't. A frame the
-//! compositor discards (a later frame took its place) leaves the wait to the later one; only the
-//! surface's end tells a waiter its frames were discarded.
+//! while someone waits, and where none comes (the compositor lacks the protocol, or the frame has
+//! no damage, so nothing is presented) the frame's callback, which compositors send a surface they
+//! show and hold back from one they don't. A frame the compositor discards (a later frame took
+//! its place) leaves the wait to the later one; only the surface's end tells a waiter its frames
+//! were discarded.
 
 use std::mem;
 

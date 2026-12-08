@@ -17,6 +17,7 @@ use smithay_client_toolkit::shm::{
 use wayland_client::protocol::{wl_shm::Format, wl_surface::WlSurface};
 
 use crate::scale::to_i32;
+use crate::window::Committed;
 
 const BYTES_PER_PIXEL: usize = 4;
 const STRIDE_UNIT: i32 = 4;
@@ -113,7 +114,7 @@ impl ShmTarget {
         self.next.set(0);
     }
 
-    /// Draws what changed into the next buffer and commits it with its damage. `Ok(false)` when
+    /// Draws what changed into the next buffer and commits it with its damage. `Nothing` when
     /// nothing was committed: the size is 0, the compositor still holds the buffer, or it can't be
     /// attached.
     ///
@@ -125,39 +126,43 @@ impl ShmTarget {
         shm: &Shm,
         surface: &WlSurface,
         renderer: &SoftwareRenderer,
-    ) -> Result<bool, crate::Error> {
+    ) -> Result<Committed, crate::Error> {
         let size = self.size.get();
         let (width, height) = (size.width as usize, size.height as usize);
         if width == 0 || height == 0 {
-            return Ok(false);
+            return Ok(Committed::Nothing);
         }
         let mut slot = self.buffers.borrow_mut();
         if slot.is_none() {
             *slot = Some(make_buffers(shm, size)?);
         }
         let Some(Buffers { pool, pair }) = &mut *slot else {
-            return Ok(false);
+            return Ok(Committed::Nothing);
         };
         let index = self.next.get();
         let Some(buffer) = pair.get(index) else {
-            return Ok(false);
+            return Ok(Committed::Nothing);
         };
         let Some(canvas) = buffer.canvas(pool) else {
-            return Ok(false);
+            return Ok(Committed::Nothing);
         };
         // SAFETY: `Argb` is four bytes of alignment 1 and any bytes are valid values of it, so
         // the whole canvas reinterprets without a prefix or suffix.
         let (_, pixels, _) = unsafe { canvas.align_to_mut::<Argb>() };
         let region = renderer.render(pixels, width);
         if buffer.attach_to(surface).is_err() {
-            return Ok(false);
+            return Ok(Committed::Nothing);
         }
+        let mut committed = Committed::Unchanged;
         for (origin, size) in region.iter() {
             surface.damage_buffer(origin.x, origin.y, to_i32(size.width), to_i32(size.height));
+            if size.width > 0 && size.height > 0 {
+                committed = Committed::Changed;
+            }
         }
         surface.commit();
         self.next.set(1 - index);
-        Ok(true)
+        Ok(committed)
     }
 }
 
