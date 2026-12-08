@@ -523,7 +523,9 @@ async fn gate(ui: Ui) {
     });
     tokio::select! {
         _ = presented => {}
-        () = tokio::time::sleep(GATE) => {}
+        () = tokio::time::sleep(GATE) => {
+            tracing::debug!("no window that asks for tiles presented a frame within {GATE:?}");
+        }
     }
 }
 

@@ -7176,6 +7176,42 @@ fn a_stroke_is_drawn_into_the_tiles_and_undo_clears_it() {
     eventually("the stroke to be gone", || !on_stroke());
 }
 
+/// While a stroke is drawn on one output, cytria's drawing window on another has nothing new to
+/// show: its frames without damage count as presented, so no raster job waits out the fallback.
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_with_nothing_new_to_show_holds_no_raster_job_back() {
+    let session = Session::require();
+    let _outputs = session.keep_outputs();
+    let first = session.outputs().remove(0);
+    let other = session.create_output();
+    let shell = Shell::builder(SHELL, repo("examples/cytria"))
+        .env("RUST_LOG", "info,atria_sketch=debug")
+        .start();
+    let window = shell.window("atria-drawing").on_output(&first);
+    window.wait_until_listed();
+    shell.call("drawing", &["activate"]);
+    expect(&window).to_be_shown();
+    expect(&shell.window("atria-drawing").on_output(&other)).to_be_shown();
+
+    let pointer = shell.pointer();
+    pointer.move_to(300, 500);
+    expect(&window).to_have_keyboard();
+    pointer.press(Button::Left);
+    let fallbacks = || shell.log_count("presented a frame within");
+    let before = fallbacks();
+    // a move a frame (the brush follows the pointer) for about a second: each raster job waited
+    // the fallback before
+    for x in (310..=900).step_by(10) {
+        let mark = shell.events().mark();
+        pointer.move_to(x, 500);
+        mark.wait_for("frame_committed");
+    }
+    let waited = fallbacks() - before;
+    pointer.release(Button::Left);
+    assert!(waited <= 2, "{waited} raster jobs waited out the fallback");
+}
+
 /// Two canvases show at once, and a stroke on one leaves the other's alone.
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]

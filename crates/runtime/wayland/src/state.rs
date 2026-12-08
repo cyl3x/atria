@@ -107,7 +107,7 @@ use crate::{
     touch::Touches,
     touch_typing::TouchTyping,
     transfer::Transfers,
-    window::{self, LayerWindow, Request},
+    window::{self, Committed, LayerWindow, Request},
 };
 
 /// How long a layer surface waits for the configure that answers its new size, which only a
@@ -1049,10 +1049,15 @@ impl State {
             }
             match window.render(&wl_surface, &self.shm) {
                 // without a frame nothing was committed, and no callback comes
-                Ok(presented) => {
-                    surface.frame_pending = presented;
-                    lock_drew |= presented && matches!(surface.role, Role::Lock(_));
-                    if presented && self.presentation.is_none() && followed.is_some() {
+                Ok(committed) => {
+                    let drew = committed != Committed::Nothing;
+                    surface.frame_pending = drew;
+                    lock_drew |= drew && matches!(surface.role, Role::Lock(_));
+                    // its callback says a frame is shown where no presentation feedback comes:
+                    // without the protocol, or for a frame without damage, which isn't presented
+                    let by_callback =
+                        self.presentation.is_none() || committed == Committed::Unchanged;
+                    if drew && by_callback && followed.is_some() {
                         surface.followed = followed;
                     }
                 }

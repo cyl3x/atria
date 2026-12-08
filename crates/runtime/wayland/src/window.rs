@@ -45,6 +45,17 @@ use crate::{
     toplevel::{self, ToplevelConfig},
 };
 
+/// What a window's render committed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Committed {
+    /// Nothing, so no frame callback comes.
+    Nothing,
+    /// A frame without damage, which compositors don't present.
+    Unchanged,
+    /// A frame with damage.
+    Changed,
+}
+
 /// What a window asks the Wayland side to do.
 pub(crate) enum Request {
     Show(Weak<LayerWindow>),
@@ -926,28 +937,36 @@ impl LayerWindow {
         self.redraw.set(true);
     }
 
-    /// Renders the window and commits `surface`; `false` when no frame was presented, as at size
+    /// Renders the window and commits `surface`; `Nothing` when no frame was committed, as at size
     /// 0, where nothing is drawn and so no frame callback comes. `shm` serves the software
     /// renderer's buffers.
-    pub(crate) fn render(&self, surface: &WlSurface, shm: &Shm) -> Result<bool, PlatformError> {
+    pub(crate) fn render(
+        &self,
+        surface: &WlSurface,
+        shm: &Shm,
+    ) -> Result<Committed, PlatformError> {
         self.redraw.set(false);
         let started = Instant::now();
-        let presented = match (&self.drawing, self.drawing.software()) {
+        let committed = match (&self.drawing, self.drawing.software()) {
             (_, Some(Software { renderer, target })) => target
                 .present(shm, surface, renderer)
                 .map_err(|error| PlatformError::Other(error.to_string()))?,
             (Drawing::Gl { renderer, egl, .. }, None) => {
                 egl.take_presented();
                 renderer.render()?;
-                egl.take_presented()
+                if egl.take_presented() {
+                    Committed::Changed
+                } else {
+                    Committed::Nothing
+                }
             }
-            (Drawing::Software(_), None) => false,
+            (Drawing::Software(_), None) => Committed::Nothing,
         };
-        if presented {
+        if committed != Committed::Nothing {
             self.frames.record(started, started.elapsed());
             self.stamp_commit();
         }
-        Ok(presented)
+        Ok(committed)
     }
 
     /// Notes the time of a frame's commit: the GL swap and the shm attach both commit inside

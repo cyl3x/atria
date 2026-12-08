@@ -1265,11 +1265,11 @@ impl Handle {
     }
 
     /// Runs `hook` once a frame that `window` draws from now on is presented on an output, which
-    /// the compositor reports through `wp_presentation`; a compositor without the protocol stands
-    /// in its frame callback, which compositors send a surface they show and hold back from one
-    /// they don't. The window is asked for such a frame, so one whose content doesn't change draws
-    /// it anyway; one that isn't shown draws it when shown. Following frames costs nothing for a
-    /// window nobody waits on.
+    /// the compositor reports through `wp_presentation`. The frame's callback, which compositors
+    /// send a surface they show and hold back from one they don't, stands in without the protocol
+    /// and for a frame without damage, which compositors don't present. The window is asked for
+    /// such a frame, so one whose content doesn't change draws it anyway; one that isn't shown
+    /// draws it when shown. Following frames costs nothing for a window nobody waits on.
     ///
     /// `hook` gets [`Presentation::Presented`] then, or [`Presentation::Discarded`] when the
     /// window's surface goes before such a frame was presented: the window was hidden, the
