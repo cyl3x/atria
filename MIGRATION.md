@@ -2,7 +2,7 @@
 
 The breaking changes of each release, newest first, and the edit each needs; everything else is in the release notes. Until 1.0 a change to the public interface lands without a transition period ([ADR 0006](docs/decisions/0006-public-interface-promise.md)); `atria check` points at every line that no longer compiles.
 
-## Unreleased
+## 0.4.0
 
 ### `Sketch` canvases are names
 
@@ -39,8 +39,6 @@ Capture.save-region("shot", path, region);
 ```
 
 A freeze of every output at once is one name per output, `"freeze-" + Screen.name`, in place of a `Capture.preview` at the output's full size.
-
-## 0.4.0
 
 ### `Clock.date` rolls days over
 
