@@ -88,6 +88,11 @@ pub trait Platform {
         self.after_presented(global, done);
     }
 
+    /// Like [`after_answers_presented`](Self::after_answers_presented), at the frames' commit.
+    fn after_answers_drawn(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>) {
+        self.after_answers_presented(global, done);
+    }
+
     /// Asks the runtime to quit, as `atria msg quit` does: refused, and logged, while the session
     /// is locked.
     fn quit(&self);

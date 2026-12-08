@@ -266,6 +266,8 @@ pub(crate) struct LayerWindow {
     after_next_frame: RefCell<Vec<Box<dyn FnOnce()>>>,
     /// Wait for a frame to be presented on an output.
     presentation: RefCell<Waiters>,
+    /// Wait for the next frame's commit.
+    committed: RefCell<Vec<PresentedHook>>,
     /// Told whenever the window gains or loses the keyboard.
     on_keyboard: RefCell<Option<Rc<KeyboardHook>>>,
     /// Told when an Escape press no element of the window accepted.
@@ -426,6 +428,7 @@ impl LayerWindow {
             on_first_frame: RefCell::new(None),
             after_next_frame: RefCell::new(Vec::new()),
             presentation: RefCell::default(),
+            committed: RefCell::default(),
             on_keyboard: RefCell::new(None),
             on_pointer_over: RefCell::new(None),
             on_scroll: RefCell::new(None),
@@ -659,16 +662,23 @@ impl LayerWindow {
     }
 
     /// Forgets the first frame of this showing: the surface is gone, so the next frame starts
-    /// another. A frame that waited to be presented never will be.
+    /// another. A frame that waited to be presented or committed never will be.
     pub(crate) fn surface_removed(&self) {
         self.shown_frame_ns.set(None);
         self.touched.set(false);
         self.pointer_over_changed(false);
         self.blur_active_changed(false);
-        let hooks = self.presentation.borrow_mut().discarded();
+        let mut hooks = self.presentation.borrow_mut().discarded();
+        hooks.append(&mut self.committed.take());
         for hook in hooks {
             hook(Presentation::Discarded);
         }
+    }
+
+    /// Runs `hook` once a frame drawn from now on is committed, and asks for one.
+    pub(crate) fn add_after_committed(&self, hook: PresentedHook) {
+        self.committed.borrow_mut().push(hook);
+        self.redraw.set(true);
     }
 
     /// Runs `hook` once a frame drawn from now on is presented, and asks for one.
@@ -1000,6 +1010,9 @@ impl LayerWindow {
             if let Some(hook) = hook {
                 hook();
             }
+        }
+        for hook in self.committed.take() {
+            hook(Presentation::Presented);
         }
         self.run_frame_hooks();
     }
