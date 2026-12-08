@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use atria_core::Pixels;
-use kurbo::{PathEl, Rect};
+use kurbo::{PathEl, Point, Rect};
 use tiny_skia::{Color, FillRule as SkiaRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::document::Element;
@@ -113,7 +113,7 @@ fn count(side: f64) -> i32 {
 pub(crate) fn path_of(outline: &Outline) -> Option<tiny_skia::Path> {
     let mut builder = PathBuilder::new();
     #[expect(clippy::cast_possible_truncation, reason = "tiny-skia paths are f32")]
-    let point = |p: kurbo::Point| (p.x as f32, p.y as f32);
+    let point = |p: Point| (p.x as f32, p.y as f32);
     for element in outline.path.elements() {
         match *element {
             PathEl::MoveTo(p) => builder.move_to(point(p).0, point(p).1),
@@ -138,7 +138,24 @@ pub(crate) struct Scene<'a> {
     pub elements: &'a [Arc<Element>],
     /// A text being typed, on top of the elements.
     pub typing: Option<&'a Arc<Element>>,
-    pub preview: Option<&'a (tiny_skia::Path, Preview, FillRule, Rect)>,
+    pub preview: Option<&'a Drawn>,
+}
+
+/// The preview as a job draws it.
+pub(crate) struct Drawn {
+    path: tiny_skia::Path,
+    preview: Preview,
+    rule: FillRule,
+    bounds: Rect,
+    contours: Vec<Vec<Point>>,
+}
+
+/// Whether what is drawn of `kind` reaches into `area`. A shape is tested against its contours,
+/// so a tile inside a hollow one is left out; a stroke or a text against its bounds.
+fn reaches(kind: &Kind, contours: &[Vec<Point>], rule: FillRule, bounds: Rect, area: Rect) -> bool {
+    touches(bounds, area)
+        && (matches!(kind, Kind::Freehand(_) | Kind::Text(_))
+            || geometry::reaches(contours, rule, area))
 }
 
 fn paint(
@@ -203,15 +220,31 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
         grid.x + x + width,
         grid.y + y + height,
     );
+    // anti-aliasing reaches a device pixel past an edge, and the contours stray by their tolerance
+    let near = area.inflate(2.0 / grid.scale.min(1.0), 2.0 / grid.scale.min(1.0));
     let touching: Vec<&Arc<Element>> = scene
         .elements
         .iter()
         .chain(scene.typing)
-        .filter(|element| touches(element.bounds, area))
+        .filter(|element| {
+            reaches(
+                &element.kind,
+                &element.contours,
+                element.rule,
+                element.bounds,
+                near,
+            )
+        })
         .collect();
-    let preview = scene
-        .preview
-        .filter(|(_, _, _, bounds)| touches(*bounds, area));
+    let preview = scene.preview.filter(|drawn| {
+        reaches(
+            &drawn.preview.kind,
+            &drawn.contours,
+            drawn.rule,
+            drawn.bounds,
+            near,
+        )
+    });
     if touching.is_empty() && preview.is_none() {
         return None;
     }
@@ -245,13 +278,13 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
             );
         }
     }
-    if let Some((path, live, rule, _)) = preview {
+    if let Some(drawn) = preview {
         paint(
             &mut pixmap,
-            path,
-            *rule,
-            live.style.rgb,
-            live.style.opacity,
+            &drawn.path,
+            drawn.rule,
+            drawn.preview.style.rgb,
+            drawn.preview.style.opacity,
             transform,
         );
     }
@@ -263,13 +296,23 @@ fn touches(a: Rect, b: Rect) -> bool {
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }
 
-/// The preview as a job draws it, with its bounds.
-pub(crate) fn drawn_preview(
-    preview: Preview,
-) -> Option<(tiny_skia::Path, Preview, FillRule, Rect)> {
+/// The preview as a job draws it.
+pub(crate) fn drawn_preview(preview: Preview) -> Option<Drawn> {
     let outline = geometry::outline(&preview.kind, &preview.style);
     let bounds = outline.bounds()?;
-    Some((path_of(&outline)?, preview, outline.rule, bounds))
+    // a stroke is tested by its bounds, and its contours grow with it
+    let contours = if matches!(preview.kind, Kind::Freehand(_)) {
+        Vec::new()
+    } else {
+        geometry::contours(&outline)
+    };
+    Some(Drawn {
+        path: path_of(&outline)?,
+        contours,
+        rule: outline.rule,
+        bounds,
+        preview,
+    })
 }
 
 /// The cells a scene reaches on `grid`.
@@ -278,8 +321,8 @@ pub(crate) fn reached(scene: &Scene<'_>, grid: &Grid) -> BTreeSet<Cell> {
     for element in scene.elements.iter().chain(scene.typing) {
         grid.cells_of(element.bounds, &mut cells);
     }
-    if let Some((_, _, _, bounds)) = scene.preview {
-        grid.cells_of(*bounds, &mut cells);
+    if let Some(drawn) = scene.preview {
+        grid.cells_of(drawn.bounds, &mut cells);
     }
     cells
 }
@@ -338,7 +381,7 @@ mod tests {
         let text = Text::new(
             &fonts,
             content,
-            kurbo::Point::new(x, 20.0),
+            Point::new(x, 20.0),
             kurbo::Vec2::new(1.0, 1.0),
             24.0,
         );
@@ -385,6 +428,130 @@ mod tests {
                 .tiles
                 .is_empty()
         );
+    }
+
+    fn style(size: f64, filled: bool, roundness: f64) -> geometry::Style {
+        geometry::Style {
+            size,
+            rgb: [0, 0, 255],
+            opacity: 1.0,
+            roundness,
+            filled,
+        }
+    }
+
+    fn hollow_box() -> Kind {
+        Kind::Rectangle {
+            min: Point::new(10.0, 10.0),
+            max: Point::new(1190.0, 950.0),
+        }
+    }
+
+    /// The cells of a 5 by 4 grid off the ring round its edge.
+    const INSIDE: [Cell; 6] = [(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)];
+
+    #[test]
+    fn the_inside_of_a_hollow_shape_has_no_tiles_drawn_or_in_progress() {
+        let grid = Grid::new(0.0, 0.0, 1200.0, 960.0, 1.0).expect("sane");
+        let drawn = Arc::new(Element::new(&hollow_box(), style(5.0, false, 0.0)).expect("drawn"));
+        let in_progress = drawn_preview(Preview {
+            kind: hollow_box(),
+            style: style(5.0, false, 0.0),
+        })
+        .expect("a preview");
+        let scenes = [
+            Scene {
+                elements: std::slice::from_ref(&drawn),
+                typing: None,
+                preview: None,
+            },
+            Scene {
+                elements: &[],
+                typing: None,
+                preview: Some(&in_progress),
+            },
+        ];
+        for scene in &scenes {
+            let made = rasterise(scene, &grid, None, &BTreeSet::new());
+            assert_eq!(made.tiles.len(), 20 - INSIDE.len());
+            assert!(INSIDE.iter().all(|cell| !made.tiles.contains_key(cell)));
+        }
+    }
+
+    /// Whether `element` alone paints a pixel of `cell`.
+    fn paints(element: &Element, grid: &Grid, cell: Cell) -> bool {
+        let (x, y, width, height) = grid.place(cell);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a tile of a test grid"
+        )]
+        let (wide, high) = (
+            (width * grid.scale).round() as u32,
+            (height * grid.scale).round() as u32,
+        );
+        let (Some(mut pixmap), Some(path)) = (Pixmap::new(wide, high), &element.path) else {
+            return false;
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "tiny-skia transforms are f32"
+        )]
+        let transform = Transform::from_row(
+            grid.scale as f32,
+            0.0,
+            0.0,
+            grid.scale as f32,
+            -(x * grid.scale) as f32,
+            -(y * grid.scale) as f32,
+        );
+        paint(&mut pixmap, path, element.rule, [0, 0, 255], 1.0, transform);
+        pixmap.data().chunks(4).any(|pixel| pixel[3] != 0)
+    }
+
+    fn shape() -> impl Strategy<Value = Kind> {
+        let point = || (-200.0..1400.0, -200.0..1200.0).prop_map(|(x, y)| Point::new(x, y));
+        prop_oneof![
+            (point(), point(), any::<bool>()).prop_map(|(from, to, arrow)| Kind::Segment {
+                from,
+                to,
+                arrow
+            }),
+            (point(), point(), point()).prop_map(|(a, b, c)| Kind::Triangle([a, b, c])),
+            (point(), point()).prop_map(|(a, b)| Kind::Rectangle {
+                min: Point::new(a.x.min(b.x), a.y.min(b.y)),
+                max: Point::new(a.x.max(b.x), a.y.max(b.y)),
+            }),
+            (point(), 0.0..800.0, 0.0..800.0).prop_map(|(center, x, y)| Kind::Ellipse {
+                center,
+                radii: kurbo::Vec2::new(x, y),
+            }),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn a_tile_left_out_has_none_of_the_shapes_pixels(
+            kind in shape(),
+            size in 1.0_f64..100.0,
+            filled in any::<bool>(),
+            roundness in 0.0_f64..=1.0,
+            scale in prop::sample::select(vec![0.5_f32, 1.0, 1.25, 2.0]),
+        ) {
+            let Some(element) = Element::new(&kind, style(size, filled, roundness)) else {
+                return Ok(());
+            };
+            let grid = Grid::new(0.0, 0.0, 1200.0, 960.0, scale).expect("sane");
+            let element = Arc::new(element);
+            let scene = Scene { elements: std::slice::from_ref(&element), typing: None, preview: None };
+            for row in 0..4 {
+                for column in 0..5 {
+                    if tile(&scene, &grid, (column, row)).is_none() {
+                        prop_assert!(!paints(&element, &grid, (column, row)), "cell {column},{row}");
+                    }
+                }
+            }
+        }
     }
 
     proptest! {

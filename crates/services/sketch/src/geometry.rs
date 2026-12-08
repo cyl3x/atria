@@ -521,6 +521,31 @@ pub(crate) fn inside(contours: &[Vec<Point>], rule: FillRule, point: Point) -> b
     }
 }
 
+/// Whether the filled area reaches into `rect`: it holds the centre, or an edge passes through.
+pub(crate) fn reaches(contours: &[Vec<Point>], rule: FillRule, rect: Rect) -> bool {
+    inside(contours, rule, rect.center()) || edges(contours).any(|(a, b)| meets(a, b, rect))
+}
+
+/// Whether the segment from `a` to `b` meets `rect`: their boxes overlap, and the corners don't
+/// all lie on one side of the segment's line.
+fn meets(a: Point, b: Point, rect: Rect) -> bool {
+    if a.x.max(b.x) < rect.x0
+        || a.x.min(b.x) > rect.x1
+        || a.y.max(b.y) < rect.y0
+        || a.y.min(b.y) > rect.y1
+    {
+        return false;
+    }
+    let sides = [
+        (rect.x0, rect.y0),
+        (rect.x1, rect.y0),
+        (rect.x1, rect.y1),
+        (rect.x0, rect.y1),
+    ]
+    .map(|(x, y)| orientation(a, b, Point::new(x, y)));
+    !(sides.iter().all(|side| *side > 0.0) || sides.iter().all(|side| *side < 0.0))
+}
+
 fn segment_distance(a: Point, b: Point, point: Point) -> f64 {
     let along = b - a;
     let square = along.hypot2();
