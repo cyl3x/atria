@@ -2,34 +2,44 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: atria <noreply@atria.invalid>
 Subject: [PATCH] Sample a scaled image bilinearly
 
-## Problem
 `draw_texture_line` computes each target pixel's source position in 24.8 fixed point and passes its fractions to `fetch_blend_pixel`, which reads only the integer index. Every scaled RGB, RGBA and premultiplied RGBA image is therefore sampled nearest-neighbour: an enlarged icon has hard stairs, and a shrunk one drops all but one source pixel per target pixel (a 24 px tray icon drawn at 16 px, a 256 px icon at 32 px). The GPU renderers filter; SVG images are rasterised at the target size and are fine.
 
-## Proposal
 A scaled draw (either step differs from 1) of those three formats blends the four neighbours of the pixel's centre, `blend_bilinear`, with 8-bit weights.
 - The centre lies half a step into the pixel's footprint, `(step - 1) / 2` source pixels past its first edge. Without that a 2x downscale would still read one source pixel.
 - RGBA is mixed premultiplied, so a transparent pixel's colour does not bleed into its neighbours. With a colorize colour only the alpha channel is mixed.
 - Neighbours clamp at the image's edges, in both orientations of a 90 degree rotation. A tiled image blends its seam with the edge pixel instead of the opposite one.
+- An image with `image-rendering: pixelated` keeps the nearest-neighbour fetch (`DrawTextureArgs::pixelated`), so an enlarged pixel stays a hard-edged block.
 - An unscaled draw, the contiguous path, alpha maps, glyphs, Gray8 and RGB565 keep their code.
 
-## Measurements
 A 2x2 checker drawn at 8x8 had the values 0 and 255 only, and now ramps between them. A 256 px image drawn at 16 px blends two neighbours at most: a stripe pattern still aliases there, which the next patch addresses.
 
-## Risks
-Four fetches and a weighted sum per pixel of a scaled image, and only for those. An image deliberately enlarged to look blocky is smoothed, as the GPU renderers smooth it.
+Four fetches and a weighted sum per pixel of a scaled image, and only for those.
 ---
- draw_functions.rs | 209 ++++++++++++++++++++++++++++++++++++++++++----
- 1 file changed, 194 insertions(+), 15 deletions(-)
+ draw_functions.rs      | 253 ++++++++++++++++++++++++++++++++++++++---
+ lib.rs                 |  14 ++-
+ scene.rs               |   3 +
+ target_pixel_buffer.rs |   3 +
+ 4 files changed, 254 insertions(+), 19 deletions(-)
 
 diff --git a/draw_functions.rs b/draw_functions.rs
-index ee3321d..6584880 100644
+index ee3321d..904f6e1 100644
 --- a/draw_functions.rs
 +++ b/draw_functions.rs
-@@ -89,8 +89,38 @@ pub(super) fn draw_texture_line(
+@@ -32,7 +32,8 @@ pub(super) fn draw_texture_line(
+         data,
+         format,
+         pixel_stride,
+-        extra: super::SceneTextureExtra { colorize, alpha, rotation, dx, dy, off_x, off_y },
++        extra:
++            super::SceneTextureExtra { colorize, alpha, pixelated, rotation, dx, dy, off_x, off_y },
+     } = *texture;
+ 
+     let source_size = texture.source_size().cast::<i32>();
+@@ -89,8 +90,38 @@ pub(super) fn draw_texture_line(
          let contiguous = delta == Fixed::from_integer(1)
              && alpha == 0xff
              && has_contiguous_path(format, colorize);
-+        let bilinear = filters_scaling(format) && !is_unscaled(dx, dy);
++        let bilinear = filters_scaling(format) && !pixelated && !is_unscaled(dx, dy);
 +        // the row pair and its weight; a pixel's centre is half a step into its footprint
 +        let (row_a, row_step, row_weight) = if bilinear {
 +            let at = (row % Fixed::from_integer(source_size.height)).0 + half_step(dy);
@@ -65,11 +75,11 @@ index ee3321d..6584880 100644
                  draw_contiguous_pixels(
                      &mut line_buffer[begin..end],
                      format,
-@@ -133,6 +163,14 @@ pub(super) fn draw_texture_line(
+@@ -133,6 +164,14 @@ pub(super) fn draw_texture_line(
      } else {
          let col = off_x + dx * y;
          let col_fract = col.fract();
-+        let bilinear = filters_scaling(format) && !is_unscaled(dx, dy);
++        let bilinear = filters_scaling(format) && !pixelated && !is_unscaled(dx, dy);
 +        let (col_a, col_step, col_weight) = if bilinear {
 +            let at = (col % Fixed::from_integer(source_size.width)).0 + half_step(dx);
 +            let (a, b) = neighbours(at >> 8, source_size.width);
@@ -80,7 +90,7 @@ index ee3321d..6584880 100644
          let col = (col.truncate() % source_size.width) as usize * bpp;
          let stride = pixel_stride as usize * bpp;
          let mut row_delta = dy;
-@@ -163,20 +201,43 @@ pub(super) fn draw_texture_line(
+@@ -163,20 +202,43 @@ pub(super) fn draw_texture_line(
          end = end.min(len);
          let mut begin = 0;
          while begin < len {
@@ -138,7 +148,7 @@ index ee3321d..6584880 100644
              begin = end;
              end += tile_len;
              row = row_init;
-@@ -197,6 +258,124 @@ pub(super) fn draw_texture_line(
+@@ -197,6 +259,124 @@ pub(super) fn draw_texture_line(
          }
      };
  
@@ -263,3 +273,185 @@ index ee3321d..6584880 100644
      fn has_contiguous_path(format: TexturePixelFormat, colorize: Color) -> bool {
          match format {
              TexturePixelFormat::Rgb => true,
+@@ -2110,6 +2290,7 @@ fn unscaled_texture_line_wraps_into_next_tile() {
+                 off_y: Fixed(0),
+                 colorize: Color::default(),
+                 alpha: 0xff,
++                pixelated: false,
+                 rotation: Default::default(),
+             },
+         };
+@@ -2242,3 +2423,43 @@ fn clipped_line_does_not_depend_on_split() {
+         }
+     }
+ }
++
++#[test]
++fn pixelated_scaled_texture_keeps_hard_edges() {
++    use super::{SceneTexture, SceneTextureExtra};
++
++    // A 2×2 checker drawn at 8×8.
++    let checker = [0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0];
++    let draw = |pixelated| {
++        let texture = SceneTexture {
++            data: &checker,
++            format: TexturePixelFormat::Rgb,
++            pixel_stride: 2,
++            extra: SceneTextureExtra {
++                dx: Fixed::from_fraction(2, 8),
++                dy: Fixed::from_fraction(2, 8),
++                off_x: Fixed(0),
++                off_y: Fixed(0),
++                colorize: Color::default(),
++                alpha: 0xff,
++                pixelated,
++                rotation: Default::default(),
++            },
++        };
++        let mut lines = [[Rgb8Pixel::default(); 8]; 8];
++        for (y, line) in lines.iter_mut().enumerate() {
++            draw_texture_line(
++                &PhysicalRect::from_size(euclid::size2(8, 8)),
++                PhysicalLength::new(y as i16),
++                &texture,
++                line,
++                0,
++                0,
++            );
++        }
++        lines.into_iter().flatten().map(|p| p.r).collect::<alloc::vec::Vec<_>>()
++    };
++
++    assert!(draw(true).iter().all(|&v| v == 0 || v == 255));
++    assert!(draw(false).iter().any(|&v| v != 0 && v != 255));
++}
+diff --git a/lib.rs b/lib.rs
+index 3657b6e..ca2884f 100644
+--- a/lib.rs
++++ b/lib.rs
+@@ -2528,6 +2528,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+             tiled,
+         }: i_slint_core::graphics::FitResult,
+         colorize: Color,
++        pixelated: bool,
+     ) {
+         let global_alpha_u16 = (self.current_state.alpha * 255.) as u16;
+         let offset =
+@@ -2647,6 +2648,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+                     dst_y: target_rect.origin.y as _,
+                     dst_width: target_rect.size.width as _,
+                     dst_height: target_rect.size.height as _,
++                    pixelated,
+                     rotation: self.rotation.orientation,
+                     tiling,
+                 };
+@@ -2724,6 +2726,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+                         dst_y: target_rect.origin.y as _,
+                         dst_width: target_rect.size.width as _,
+                         dst_height: target_rect.size.height as _,
++                        pixelated,
+                         rotation: self.rotation.orientation,
+                         tiling,
+                     };
+@@ -2835,6 +2838,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+                             colorize: color,
+                             // color already is mixed with global alpha
+                             alpha: color.alpha(),
++                            pixelated: false,
+                             rotation: self.rotation.orientation,
+                             dx: scale_delta,
+                             dy: scale_delta,
+@@ -2912,6 +2916,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+                         dst_y: target_rect.origin.y as _,
+                         dst_width: target_rect.size.width as _,
+                         dst_height: target_rect.size.height as _,
++                        pixelated: false,
+                         rotation: self.rotation.orientation,
+                         tiling: None,
+                     };
+@@ -3084,6 +3089,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
+         if self.should_draw(&geom) {
+             let source = image.source();
+ 
++            let pixelated = image.rendering() == i_slint_core::items::ImageRendering::Pixelated;
+             let image_inner: &ImageInner = (&source).into();
+             if let ImageInner::NineSlice(nine) = image_inner {
+                 let colorize = image.colorize().color();
+@@ -3096,7 +3102,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
+                     image.alignment(),
+                     image.tiling(),
+                 ) {
+-                    self.draw_image_impl(&nine.0, fit, colorize);
++                    self.draw_image_impl(&nine.0, fit, colorize, pixelated);
+                 }
+                 return;
+             }
+@@ -3118,7 +3124,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
+                 image.alignment(),
+                 image.tiling(),
+             ) {
+-                self.draw_image_impl(image_inner, fit, image.colorize().color());
++                self.draw_image_impl(image_inner, fit, image.colorize().color(), pixelated);
+             }
+         }
+     }
+@@ -3603,6 +3609,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
+                     dst_y: offset.y as _,
+                     dst_width: width as _,
+                     dst_height: height as _,
++                    pixelated: false,
+                     rotation: self.rotation.orientation,
+                     tiling: None,
+                 };
+@@ -3681,7 +3688,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
+         ) else {
+             return;
+         };
+-        self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
++        self.draw_image_impl(image_inner, fit, i_slint_core::Color::default(), false);
+     }
+ 
+     fn window(&self) -> &i_slint_core::window::WindowInner {
+@@ -3897,6 +3904,7 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
+                 dst_y: target_rect.origin.y as _,
+                 dst_width: target_rect.size.width as _,
+                 dst_height: target_rect.size.height as _,
++                pixelated: false,
+                 rotation: self.rotation.orientation,
+                 tiling: None,
+             };
+diff --git a/scene.rs b/scene.rs
+index 5a97a6b..d48479a 100644
+--- a/scene.rs
++++ b/scene.rs
+@@ -436,6 +436,8 @@ pub struct SceneTextureExtra {
+     /// The alpha of this color is ignored. (it is supposed to be mixed in `Self::alpha`)
+     pub colorize: Color,
+     pub alpha: u8,
++    /// Sample nearest-neighbour when scaled.
++    pub pixelated: bool,
+     pub rotation: RenderingRotation,
+ }
+ 
+@@ -491,6 +493,7 @@ impl SceneTextureExtra {
+             Self {
+                 colorize: texture.colorize.unwrap_or_default(),
+                 alpha: texture.alpha,
++                pixelated: texture.pixelated,
+                 rotation: texture.rotation,
+                 dx: Fixed::try_from_fixed(dx).ok()?,
+                 dy: Fixed::try_from_fixed(dy).ok()?,
+diff --git a/target_pixel_buffer.rs b/target_pixel_buffer.rs
+index 0348679..34a9f67 100644
+--- a/target_pixel_buffer.rs
++++ b/target_pixel_buffer.rs
+@@ -81,6 +81,9 @@ pub struct DrawTextureArgs {
+     /// The height of the image in the destination. The Image should be scaled to fit
+     pub dst_height: usize,
+ 
++    /// When set, a scaled texture is sampled nearest-neighbour, keeping its pixels' hard edges.
++    pub pixelated: bool,
++
+     /// the rotation to apply to the texture
+     pub rotation: RenderingRotation,
+ 
