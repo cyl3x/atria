@@ -384,7 +384,6 @@ impl Sketch {
         if self.running || self.gating {
             return;
         }
-        // a pen's moves are damage only once flushed
         self.model.flush();
         if !(self.model.has_damage() || self.asks.iter().any(|a| !self.tiles.contains_key(&key(a))))
         {
