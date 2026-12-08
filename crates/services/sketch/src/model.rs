@@ -573,10 +573,10 @@ impl Model {
         }
     }
 
-    /// A rectangle that holds a shape dragged between two points, without building it.
+    /// A rectangle that holds the shape dragged between two points as the modifiers draw it: a
+    /// triangle's corners and a centred shape reach past the two points.
     fn shape_reach(&self, tool: Tool, a: Point, b: Point) -> Rect {
-        let reach = self.props(tool).size * 6.0 + 32.0;
-        Rect::from_points(a, b).inflate(reach, reach)
+        reach_of(&self.shape_kind(tool, a, b), self.props(tool).size)
     }
 
     // ----- pointer
@@ -743,10 +743,16 @@ impl Model {
                 };
                 self.insert(&Kind::Freehand(points), style);
             }
-            Interaction::Shape { tool, start, .. } => {
+            Interaction::Shape {
+                tool,
+                start,
+                current,
+            } => {
                 let kind = self.shape_kind(tool, start, at);
                 let style = self.style_of(tool);
-                let reach = self.shape_reach(tool, start, at);
+                let reach = self
+                    .shape_reach(tool, start, current)
+                    .union(self.shape_reach(tool, start, at));
                 self.dirty(reach);
                 self.insert(&kind, style);
             }
@@ -872,15 +878,7 @@ impl Model {
         if modifiers == self.modifiers {
             return;
         }
-        self.modifiers = modifiers;
-        if matches!(self.interaction, Interaction::Resizing { .. }) {
-            self.resize_to(None);
-        }
-        let reach = match &mut self.interaction {
-            Interaction::Stroke { live, .. } => {
-                live.set_snap(modifiers.shift);
-                None
-            }
+        let shape = match &self.interaction {
             Interaction::Shape {
                 tool,
                 start,
@@ -888,9 +886,17 @@ impl Model {
             } => Some((*tool, *start, *current)),
             _ => None,
         };
-        if let Some((tool, start, current)) = reach {
-            let reach = self.shape_reach(tool, start, current);
-            self.damage.push(reach);
+        let before = shape.map(|(tool, start, current)| self.shape_reach(tool, start, current));
+        self.modifiers = modifiers;
+        if matches!(self.interaction, Interaction::Resizing { .. }) {
+            self.resize_to(None);
+        }
+        if let Interaction::Stroke { live, .. } = &mut self.interaction {
+            live.set_snap(modifiers.shift);
+        }
+        if let (Some((tool, start, current)), Some(before)) = (shape, before) {
+            let after = self.shape_reach(tool, start, current);
+            self.dirty(before.union(after));
         }
     }
 
@@ -1987,6 +1993,122 @@ mod tests {
         }
         model.flush();
         on_arc(60)
+    }
+
+    fn preview_extent(model: &Model) -> Rect {
+        model
+            .preview()
+            .map(|preview| preview.kind.extent())
+            .expect("a shape")
+    }
+
+    fn damaged(model: &mut Model, extent: Rect) -> bool {
+        let damage = model.take_damage().expect("rectangles, not everything");
+        [
+            Point::new(extent.x0, extent.y0),
+            Point::new(extent.x1, extent.y0),
+            Point::new(extent.x0, extent.y1),
+            Point::new(extent.x1, extent.y1),
+        ]
+        .into_iter()
+        .all(|corner| damage.iter().any(|rect| rect.contains(corner)))
+    }
+
+    #[test]
+    fn a_shape_drag_damages_the_shape_it_draws_and_the_one_it_drew() {
+        let now = Instant::now();
+        let mods = Modifiers::default();
+        let mut model = Model::new(Options::default());
+        model.set_tool(Tool::Triangle);
+        model.pointer(
+            Action::Down,
+            Button::Left,
+            Point::new(100.0, 400.0),
+            mods,
+            now,
+        );
+        model.pointer(
+            Action::Move,
+            Button::Other,
+            Point::new(900.0, 400.0),
+            mods,
+            now,
+        );
+        let before = preview_extent(&model);
+        model.take_damage();
+        // the corners stand off the drag's axis by more than any fixed margin
+        model.pointer(
+            Action::Move,
+            Button::Other,
+            Point::new(100.0, 1200.0),
+            mods,
+            now,
+        );
+        let after = preview_extent(&model);
+        assert!(damaged(&mut model, before.union(after)));
+    }
+
+    #[test]
+    fn a_release_away_from_the_last_move_damages_the_last_drawn_shape() {
+        let now = Instant::now();
+        let mods = Modifiers::default();
+        let mut model = Model::new(Options::default());
+        model.set_tool(Tool::Rectangle);
+        model.pointer(
+            Action::Down,
+            Button::Left,
+            Point::new(100.0, 100.0),
+            mods,
+            now,
+        );
+        model.pointer(
+            Action::Move,
+            Button::Other,
+            Point::new(900.0, 900.0),
+            mods,
+            now,
+        );
+        let drawn = preview_extent(&model);
+        model.take_damage();
+        model.pointer(
+            Action::Up,
+            Button::Left,
+            Point::new(300.0, 300.0),
+            mods,
+            now,
+        );
+        assert!(damaged(&mut model, drawn));
+    }
+
+    #[test]
+    fn a_modifier_that_changes_a_shape_damages_the_old_one_too() {
+        let now = Instant::now();
+        let mods = Modifiers::default();
+        let mut model = Model::new(Options::default());
+        model.set_tool(Tool::Ellipse);
+        model.pointer(
+            Action::Down,
+            Button::Left,
+            Point::new(500.0, 500.0),
+            mods,
+            now,
+        );
+        model.pointer(
+            Action::Move,
+            Button::Other,
+            Point::new(900.0, 700.0),
+            mods,
+            now,
+        );
+        let before = preview_extent(&model);
+        model.take_damage();
+        // Alt centres the ellipse on the press
+        model.set_modifiers(Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        });
+        let after = preview_extent(&model);
+        assert!(damaged(&mut model, before.union(after)));
     }
 
     fn live_points(model: &Model) -> Vec<Point> {
