@@ -2,8 +2,9 @@
 //!
 //! The handlers do constant work per event: they update the model and note the damage. A raster
 //! job runs on the blocking pool over the damage noted since the previous job, and the next one
-//! waits until the windows that show the drawing have presented a frame, or [`GATE`] has passed,
-//! so a fast pointer costs one raster per frame instead of one per event.
+//! waits until the windows that show the drawing have presented a frame, or committed one
+//! [`AFTER_COMMIT`] ago, or [`GATE`] has passed, so a fast pointer costs one raster per frame
+//! instead of one per event.
 
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
@@ -32,8 +33,13 @@ use crate::view::{
     SetModifiers, SetTool, SketchTile, SketchView, Tiles, ToggleEraser, Undo,
 };
 
-/// The longest a raster job waits for a presented frame.
+/// The longest a raster job waits for a frame.
 pub(crate) const GATE: Duration = Duration::from_millis(33);
+/// How long after a commit a raster job stops waiting for the frame's presentation. A window
+/// that redraws every frame (a brush cursor) commits the tiles a frame after they arrive; a job
+/// started this late still ends before the next frame at 60 Hz, with most of this frame's moves.
+/// At a higher rate the presentation comes first.
+const AFTER_COMMIT: Duration = Duration::from_millis(11);
 
 /// The options, which a later `set_options` replaces; `generation` counts the replacements.
 #[derive(Debug)]
@@ -508,21 +514,37 @@ impl Sketch {
     }
 }
 
-/// Resolves once the windows that ask for tiles have presented a frame, or after [`GATE`]. A
-/// window that isn't shown, or whose frame was discarded, ends it at once.
+/// Resolves once the windows that ask for tiles have presented a frame or committed one
+/// [`AFTER_COMMIT`] ago, or after [`GATE`]. A window that isn't shown, or whose surface went, ends
+/// it at once.
 async fn gate(ui: Ui) {
-    let (done, presented) = oneshot::channel();
+    // the wait may have ended on the fallback, so a send may find no receiver
+    let (committed, drawn) = oneshot::channel();
+    let (shown, presented) = oneshot::channel();
     ui.tell(move |platform| {
+        platform.after_answers_drawn(
+            "Sketch",
+            Box::new(move |_| {
+                let _ended = committed.send(());
+            }),
+        );
         platform.after_answers_presented(
             "Sketch",
-            Box::new(move |_presented| {
-                // the wait may have ended on the fallback
-                let _ended = done.send(());
+            Box::new(move |_| {
+                let _ended = shown.send(());
             }),
         );
     });
+    let after_commit = async {
+        if drawn.await.is_ok() {
+            tokio::time::sleep(AFTER_COMMIT).await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
     tokio::select! {
         _ = presented => {}
+        () = after_commit => {}
         () = tokio::time::sleep(GATE) => {
             tracing::debug!("no window that asks for tiles presented a frame within {GATE:?}");
         }
@@ -552,14 +574,26 @@ mod tests {
 
     struct Frames {
         presents: bool,
+        /// Whether a frame is committed at once, presented or not.
+        draws: bool,
         asked: Mutex<usize>,
         held: Mutex<VecDeque<Done>>,
     }
 
     impl Frames {
         fn ui(presents: bool) -> (Ui, Arc<Self>) {
+            Self::with(presents, false)
+        }
+
+        /// Frames committed at once and never presented.
+        fn drawing() -> (Ui, Arc<Self>) {
+            Self::with(false, true)
+        }
+
+        fn with(presents: bool, draws: bool) -> (Ui, Arc<Self>) {
             let frames = Arc::new(Self {
                 presents,
+                draws,
                 asked: Mutex::new(0),
                 held: Mutex::default(),
             });
@@ -597,6 +631,14 @@ mod tests {
                     .push_back(done);
             }
         }
+        fn after_answers_drawn(&self, global: &'static str, done: Done) {
+            if self.draws {
+                *self.asked.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+                done(Presented::Presented);
+            } else {
+                self.after_presented(global, done);
+            }
+        }
         fn quit(&self) {}
         fn runtime_dir(&self) -> Option<PathBuf> {
             None
@@ -629,7 +671,10 @@ mod tests {
     }
 
     fn running(presents: bool) -> (Running<Sketch>, Arc<Frames>) {
-        let (ui, frames) = Frames::ui(presents);
+        running_on(Frames::ui(presents))
+    }
+
+    fn running_on((ui, frames): (Ui, Arc<Frames>)) -> (Running<Sketch>, Arc<Frames>) {
         let running = Running::<Sketch>::start(SketchConfig::new(Options::default(), ui));
         running.mailbox.demand(Demand::default().query(ask()));
         (running, frames)
@@ -917,21 +962,39 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_presented_frame_opens_the_gate_before_the_fallback() {
+        the_gate_opens_before_the_fallback(Frames::ui(true)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_committed_frame_opens_the_gate_before_it_is_presented() {
+        the_gate_opens_before_the_fallback(Frames::drawing()).await;
+    }
+
+    async fn the_gate_opens_before_the_fallback(frames: (Ui, Arc<Frames>)) {
         LocalSet::new()
             .run_until(async {
-                let (mut running, frames) = running(true);
+                let (mut running, frames) = running_on(frames);
+                running.mailbox.act(SetTool {
+                    tool: Tool::Rectangle,
+                });
                 running
                     .mailbox
                     .act(event(PointerEventKind::Down, 20.0, 20.0));
-                running.settled().await;
-                let before = running.snapshot.borrow().answer_of(&ask()).cloned();
+                running.mailbox.quiet().await;
                 let started = tokio::time::Instant::now();
-                running.mailbox.act(PointerEvent {
-                    button: PointerEventButton::Other,
-                    ..event(PointerEventKind::Move, 300.0, 300.0)
-                });
+                // the first move's job starts at once, the second move's after the gate
+                for (x, y) in [(100.0, 100.0), (600.0, 300.0)] {
+                    running.mailbox.act(PointerEvent {
+                        button: PointerEventButton::Other,
+                        ..event(PointerEventKind::Move, x, y)
+                    });
+                }
                 until(&mut running.snapshot, |state| {
-                    state.answer_of(&ask()).cloned() != before
+                    state.answer_of(&ask()).is_some_and(|tiles| {
+                        tiles
+                            .iter()
+                            .any(|tile| tile.x.0 >= 480.0 && tile.y.0 >= 240.0)
+                    })
                 })
                 .await;
                 assert!(started.elapsed() < GATE, "{:?}", started.elapsed());

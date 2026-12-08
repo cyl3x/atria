@@ -89,7 +89,7 @@ impl Platform for Runtime<'_> {
 
     fn after_presented(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>) {
         let windows = presenting(self.surfaces.windows(), |window| window.shows(global));
-        self.after_frames(&windows, done);
+        self.after_frames(&windows, done, Handle::after_presented);
     }
 
     fn after_answers_presented(
@@ -100,7 +100,14 @@ impl Platform for Runtime<'_> {
         let windows = presenting(self.surfaces.windows(), |window| {
             window.counts_calls(global)
         });
-        self.after_frames(&windows, done);
+        self.after_frames(&windows, done, Handle::after_presented);
+    }
+
+    fn after_answers_drawn(&self, global: &'static str, done: Box<dyn FnOnce(Presented) + Send>) {
+        let windows = presenting(self.surfaces.windows(), |window| {
+            window.counts_calls(global)
+        });
+        self.after_frames(&windows, done, Handle::after_committed);
     }
 
     fn quit(&self) {
@@ -113,8 +120,14 @@ impl Platform for Runtime<'_> {
 }
 
 impl Runtime<'_> {
-    /// Calls `done` once each of `windows` has presented a frame drawn from now on.
-    fn after_frames(&self, windows: &[&dyn ShellWindow], done: Box<dyn FnOnce(Presented) + Send>) {
+    /// Calls `done` once each of `windows` has had a frame drawn from now on followed by `follow`:
+    /// presented or committed.
+    fn after_frames(
+        &self,
+        windows: &[&dyn ShellWindow],
+        done: Box<dyn FnOnce(Presented) + Send>,
+        follow: fn(&Handle, &slint::Window, Hook) -> Result<(), atria_wayland::Error>,
+    ) {
         if windows.is_empty() {
             done(Presented::NotShown);
             return;
@@ -126,12 +139,14 @@ impl Runtime<'_> {
         }));
         for window in windows {
             let hook = Rc::clone(&waiting);
-            let hooked = self
-                .handle
-                .after_presented(window.window(), move |presentation| {
+            let hooked = follow(
+                self.handle,
+                window.window(),
+                Box::new(move |presentation| {
                     hook.borrow_mut()
                         .one(presentation == Presentation::Discarded);
-                });
+                }),
+            );
             if hooked.is_err() {
                 waiting.borrow_mut().one(true);
             }
@@ -148,6 +163,8 @@ pub(crate) fn presenting<'a>(
         .filter(|window| window.as_any().downcast_ref::<Window>().is_some_and(&waits))
         .collect()
 }
+
+type Hook = Box<dyn FnOnce(Presentation)>;
 
 /// The windows [`Platform::after_presented`] waits for, and what waits.
 struct Waiting {

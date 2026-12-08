@@ -1248,6 +1248,21 @@ impl Handle {
         Ok(())
     }
 
+    /// Like [`after_presented`](Self::after_presented), at the frame's commit rather than its
+    /// presentation: a frame sooner, while the compositor still shows the one before.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownWindow`] when `window` doesn't belong to this platform.
+    pub fn after_committed(
+        &self,
+        window: &slint::Window,
+        hook: impl FnOnce(Presentation) + 'static,
+    ) -> Result<(), Error> {
+        self.ours(window)?.add_after_committed(Box::new(hook));
+        Ok(())
+    }
+
     /// Runs `hook` once, after the next frame `window` commits to the compositor, with either
     /// renderer: at once if that frame is the one being committed. A frame of one of its popups
     /// counts too. Costs nothing for a window nobody waits on. UI thread only.
