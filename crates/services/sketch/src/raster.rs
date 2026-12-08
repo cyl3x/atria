@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use atria_core::Pixels;
 use kurbo::{PathEl, Point, Rect};
-use tiny_skia::{Color, FillRule as SkiaRule, Paint, PathBuilder, Pixmap, Transform};
+use tiny_skia::{Color, FillRule as SkiaRule, Paint, PathBuilder, PixmapMut, Transform};
 
 use crate::document::Element;
 use crate::geometry::{self, FillRule, Kind, Outline};
@@ -159,7 +159,7 @@ fn reaches(kind: &Kind, contours: &[Vec<Point>], rule: FillRule, bounds: Rect, a
 }
 
 fn paint(
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     path: &tiny_skia::Path,
     rule: FillRule,
     rgb: [u8; 3],
@@ -180,7 +180,7 @@ fn paint(
     pixmap.fill_path(path, &paint, rule, transform, None);
 }
 
-fn draw_text(pixmap: &mut Pixmap, transform: Transform, element: &Element, text: &Text) {
+fn draw_text(pixmap: &mut PixmapMut<'_>, transform: Transform, element: &Element, text: &Text) {
     let Some(place) = text.placement() else {
         return;
     };
@@ -248,7 +248,10 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
     if touching.is_empty() && preview.is_none() {
         return None;
     }
-    let mut pixmap = Pixmap::new(wide, high)?;
+    // drawn into the buffer the tile is handed on in: a pixmap of its own would be copied
+    let bytes = usize::try_from(u64::from(wide) * u64::from(high) * 4).ok()?;
+    let mut rgba: Arc<[u8]> = std::iter::repeat_n(0, bytes).collect();
+    let mut pixmap = PixmapMut::from_bytes(Arc::get_mut(&mut rgba)?, wide, high)?;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "tiny-skia transforms are f32"
@@ -288,7 +291,6 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
             transform,
         );
     }
-    let rgba: Arc<[u8]> = Arc::from(pixmap.take());
     Pixels::from_shared(wide, high, rgba)
 }
 
@@ -361,6 +363,7 @@ pub(crate) fn rasterise(
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use tiny_skia::Pixmap;
 
     use super::*;
 
@@ -505,7 +508,14 @@ mod tests {
             -(x * grid.scale) as f32,
             -(y * grid.scale) as f32,
         );
-        paint(&mut pixmap, path, element.rule, [0, 0, 255], 1.0, transform);
+        paint(
+            &mut pixmap.as_mut(),
+            path,
+            element.rule,
+            [0, 0, 255],
+            1.0,
+            transform,
+        );
         pixmap.data().chunks(4).any(|pixel| pixel[3] != 0)
     }
 
