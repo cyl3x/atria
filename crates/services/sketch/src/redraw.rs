@@ -253,3 +253,17 @@ proptest! {
         }
     }
 }
+
+/// Failures the property found, pinned as the shortest sequence.
+mod pinned {
+    use super::*;
+
+    fn down(x: f64, y: f64) -> Event {
+        Event::Pointer(Action::Down, Button::Left, x, y)
+    }
+
+    #[test]
+    fn a_tool_change_during_a_stroke_redraws_the_stroke() {
+        run(&[down(0.0, 0.0), Event::Tool(Tool::Line)]).expect("a full redraw");
+    }
+}
