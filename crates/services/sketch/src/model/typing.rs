@@ -326,6 +326,9 @@ impl Model {
     /// Ends the edit and keeps what was typed: a new text is inserted unless it is empty, an
     /// existing one is updated, or removed when emptied.
     pub(crate) fn commit_edit(&mut self) {
+        if !self.editing() {
+            return;
+        }
         let Interaction::Editing(edit) =
             std::mem::replace(&mut self.interaction, Interaction::Idle)
         else {

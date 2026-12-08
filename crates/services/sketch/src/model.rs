@@ -733,6 +733,7 @@ impl Model {
     fn finish(&mut self, at: Point) {
         match std::mem::replace(&mut self.interaction, Interaction::Idle) {
             Interaction::Stroke { mut live, style } => {
+                self.dirty(whole_bounds(live.points(), live.size()));
                 live.sample(at);
                 let (size, roundness) = (live.size(), live.roundness());
                 let points = live.finish(at);
@@ -996,6 +997,10 @@ impl Model {
 
     /// Sets the colour, and the opacity of the tool from its alpha.
     pub(crate) fn set_color(&mut self, rgb: [u8; 3], alpha: f64) {
+        self.redrawing_shape(|model| model.colour(rgb, alpha));
+    }
+
+    fn colour(&mut self, rgb: [u8; 3], alpha: f64) {
         self.rgb = rgb;
         let opacity = alpha.clamp(MIN_OPACITY, 1.0);
         if self.tool.has_opacity() {
@@ -1016,6 +1021,29 @@ impl Model {
         self.selection = ids;
         self.changed(bounds);
         self.sync_stroke();
+    }
+
+    /// Where the shape being dragged reaches with the current properties.
+    fn drawing_reach(&self) -> Option<Rect> {
+        match &self.interaction {
+            Interaction::Shape {
+                tool,
+                start,
+                current,
+            } => Some(self.shape_reach(*tool, *start, *current)),
+            _ => None,
+        }
+    }
+
+    /// Redraws the shape being dragged after `change` altered the properties it is drawn with.
+    fn redrawing_shape(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self.drawing_reach();
+        change(self);
+        if let Some(before) = before
+            && let Some(after) = self.drawing_reach()
+        {
+            self.dirty(before.union(after));
+        }
     }
 
     /// Carries a changed colour or size into the stroke being drawn.
@@ -1070,12 +1098,14 @@ impl Model {
             _ => return None,
         };
         let stepped = stepped_with_stops(current, default, steps, increment, range, &held);
-        let slot = self.props.get_mut(tool);
-        match property {
-            Property::Size => slot.size = stepped.value,
-            Property::Opacity => slot.opacity = stepped.value,
-            _ => slot.roundness = stepped.value,
-        }
+        self.redrawing_shape(|model| {
+            let slot = model.props.get_mut(tool);
+            match property {
+                Property::Size => slot.size = stepped.value,
+                Property::Opacity => slot.opacity = stepped.value,
+                _ => slot.roundness = stepped.value,
+            }
+        });
         self.sync_stroke();
         Some((
             Adjusted {
@@ -1126,7 +1156,7 @@ impl Model {
         if !(tool.fills() || tool == Tool::Text) {
             return None;
         }
-        self.props.get_mut(tool).filled = filled;
+        self.redrawing_shape(|model| model.props.get_mut(tool).filled = filled);
         Some(Adjusted {
             property: fill_property(tool),
             value: f64::from(u8::from(filled)),
