@@ -36,6 +36,8 @@ pub(crate) struct Live {
     /// The points dropped between the point before the tail and the tail.
     run: Vec<Point>,
     stabilised: Point,
+    /// The pointer's last place, aligned like the points.
+    pointer: Point,
     locked: bool,
     size: f64,
     roundness: f64,
@@ -54,6 +56,7 @@ impl Live {
             pending: false,
             run: Vec::new(),
             stabilised: first,
+            pointer: first,
             locked: false,
             size,
             roundness,
@@ -63,6 +66,17 @@ impl Live {
 
     pub(crate) fn points(&self) -> &[Point] {
         &self.points
+    }
+
+    /// Where the line ends while the pointer is down: at the pointer, past the nib, once the
+    /// stroke's direction is locked.
+    pub(crate) fn tip(&self) -> Option<Point> {
+        (self.locked && self.points.last() != Some(&self.pointer)).then_some(self.pointer)
+    }
+
+    /// The points as drawn while the pointer is down: the stroke, then the [`tip`](Self::tip).
+    pub(crate) fn drawn(&self) -> Vec<Point> {
+        self.points.iter().copied().chain(self.tip()).collect()
     }
 
     pub(crate) fn size(&self) -> f64 {
@@ -80,7 +94,8 @@ impl Live {
     /// Moves the nib toward the pointer's new place; whether the stroke changed.
     pub(crate) fn sample(&mut self, at: Point) -> bool {
         let before = (self.points.len(), self.points.last().copied());
-        self.advance(at + self.offset, FOLLOW);
+        self.pointer = at + self.offset;
+        self.advance(self.pointer, FOLLOW);
         before != (self.points.len(), self.points.last().copied())
     }
 
@@ -188,22 +203,18 @@ impl Live {
             }
             self.anchor += shift;
             self.stabilised += shift;
+            self.pointer += shift;
             self.offset = offset;
         }
         self.size = size;
         self.roundness = roundness;
     }
 
-    /// The finished stroke's points: the pointer's last place is no catch-up of the nib, except
-    /// for a stroke that never moved far enough to lock.
+    /// The finished stroke's points, which end where the pointer let go, as the drawn line did.
     pub(crate) fn finish(mut self, released: Point) -> Vec<Point> {
-        if !self.locked {
-            let end = released + self.offset;
-            if let Some(start) = self.points.first().copied()
-                && (end - start).hypot2() > 0.0
-            {
-                self.points.push(end);
-            }
+        let end = released + self.offset;
+        if self.points.last() != Some(&end) {
+            self.points.push(end);
         }
         if let [only] = self.points.as_slice() {
             let stamp = Point::new(only.x, only.y - STAMP_DIRECTION_LENGTH);
