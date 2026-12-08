@@ -100,3 +100,61 @@ fn each_capture_ends_its_own_attempt() {
         attempt.text().starts_with("failed")
     });
 }
+
+const RED: [u8; 3] = [255, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+/// A picker at `scale`: the pointer on the first blue pixel, whose boundary is at logical 400,
+/// and the magnifier at logical 20 (physical `start`) read back through the output's picture.
+fn sample_at_scale(scale: &str, physical: f64, start: u32) {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let output = session.outputs().remove(0);
+    session.swaymsg(&["output", &output, "scale", scale]);
+    eventually("the output at the scale", || {
+        (session.output_scale() - physical).abs() < 0.01
+    });
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/capture-sample"));
+    let panel = shell.window("test-capture-sample");
+    shell.wait_until_available("Capture");
+    expect(&panel).to_be_shown();
+    let (left, top, ..) = session.output_rect_of(&output);
+
+    shell.pointer().move_to(left + 400, top + 200);
+    expect(panel.id("hex")).to_have_text("#0000ff");
+    expect(panel.id("side")).to_have_text("11");
+
+    // five red columns, then six blue ones
+    let first_blue = start + 5;
+    // the software renderer blends the image a little where its edge is not on a pixel (1.2)
+    let near =
+        |pixel: [u8; 3], colour: [u8; 3]| pixel.iter().zip(colour).all(|(a, b)| a.abs_diff(b) < 12);
+    eventually("the magnifier's picture", || {
+        let at = |x, y| session.pixel(&output, x, y);
+        near(at(start, start), RED)
+            && near(at(first_blue - 1, start + 10), RED)
+            && near(at(first_blue, start + 10), BLUE)
+            && near(at(start + 10, start + 10), BLUE)
+            && !near(at(start + 11, start + 10), BLUE)
+    });
+
+    shell.pointer().move_to(left + 100, top + 200);
+    expect(panel.id("hex")).to_have_text("#ff0000");
+
+    // an output that isn't there has no pixels: the square and the colour are blank
+    shell.pointer().click();
+    expect(panel.id("hex")).to_have_text("#000000");
+    expect(panel.id("side")).to_have_text("11");
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_sample_at_scale_one_and_a_half_is_the_pixels_around_the_pointer() {
+    sample_at_scale("1.5", 1.5, 30);
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_sample_at_scale_one_point_two_is_the_pixels_around_the_pointer() {
+    sample_at_scale("1.2", 1.2, 24);
+}

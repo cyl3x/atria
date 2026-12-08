@@ -28,6 +28,7 @@ mod gamma;
 mod input_method;
 mod output;
 mod output_management;
+mod sampling;
 mod virtual_keys;
 mod workspace_manager;
 
@@ -66,6 +67,8 @@ pub(crate) struct Demand {
     pub(crate) clipboard: bool,
     /// The quota of the history's unpinned text while it is kept.
     pub(crate) clipboard_history: Option<u64>,
+    /// Whether a window reads the sample, which keeps capture and the outputs bound.
+    pub(crate) sample: bool,
     pub(crate) previews: Vec<CaptureTarget>,
     pub(crate) live_previews: Vec<CaptureTarget>,
     pub(crate) preview_interval: Option<Duration>,
@@ -127,7 +130,7 @@ impl Demand {
     }
 
     pub(crate) fn wants_capture(&self) -> bool {
-        !self.previews.is_empty() || self.wants_still()
+        !self.previews.is_empty() || self.wants_still() || self.sample
     }
 }
 
@@ -550,6 +553,8 @@ pub(crate) struct Client {
     management: Option<LiveOutputs>,
     clipboard: Option<LiveClipboard>,
     capture: Option<capture::LiveCapture>,
+    /// The live sample, kept beside the capture: its point outlives the windows that read it.
+    sampling: sampling::Sampling,
     gamma: Option<gamma::LiveGamma>,
     input_method: Option<input_method::LiveInputMethod>,
     /// Whether the seat has a touch device.
@@ -608,6 +613,7 @@ impl Client {
             management: None,
             clipboard: None,
             capture: None,
+            sampling: sampling::Sampling::default(),
             gamma: None,
             input_method: None,
             touch: false,
@@ -741,6 +747,7 @@ impl Client {
             Command::SaveStill { .. } | Command::CopyStill { .. } | Command::DiscardStill(_) => {
                 self.capture_command(command);
             }
+            Command::SampleAt { .. } => self.sample_command(command),
             Command::CommitText(_) | Command::DeleteSurrounding { .. } => {
                 self.input_method_command(command);
             }

@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use atria_core::definition::{Action, Length, Project, Query, Shape, View};
-use atria_core::{ImageAnswer, UnavailableReason};
+use atria_core::definition::{Action, Color, Context, Length, Project, Query, Shape, View};
+use atria_core::{Cached, Image, ImageAnswer, ImageCache, UnavailableReason};
 
 use crate::ProtocolsState;
 use crate::state::{CaptureTarget, OutputId, Region, ToplevelId};
@@ -61,6 +61,7 @@ impl From<CaptureTargetRef> for CaptureTarget {
 #[view(
     global = "Capture",
     availability,
+    context = CaptureImages,
     available_doc = "Whether the service reaches the compositor and the compositor has a capture protocol; `availability` is `not-supported` when it hasn't. The rest is empty while it isn't."
 )]
 pub struct CaptureView {
@@ -74,6 +75,45 @@ pub struct CaptureView {
     pub windows: Vec<CaptureWindow>,
     /// The file the latest save wrote; empty until there was one.
     pub saved_path: String,
+    /// The square of pixels around the point of the latest `sample-at`, transparent where the
+    /// output ends, and the screen's changes follow into it. Empty before the first `sample-at`
+    /// and without `wlr-screencopy`. A magnifier:
+    ///
+    /// ```slint
+    /// Image { source: Capture.sample; image-rendering: pixelated; width: 110px; height: 110px; }
+    /// ```
+    ///
+    /// At a fractional scale the output's last row and column may be out of reach: they are
+    /// transparent. The cursor is not in it, unless the compositor draws it into frames (a software cursor):
+    /// hide it over the overlay with `mouse-cursor: none`. A frame is taken at every change of the
+    /// output while a window reads it; pixels equal to the last ones update nothing.
+    #[view(watched)]
+    pub sample: Image,
+    /// The colour of the centre pixel of `sample`: the pixel under the point, transparent when
+    /// that pixel is off the output. Followed as `sample` is.
+    #[view(watched)]
+    pub sample_color: Color,
+}
+
+/// What the view of `Capture` shares on the UI thread: the picture of the sample, made once while
+/// the same pixels come.
+#[derive(Debug)]
+pub struct CaptureImages {
+    sample: ImageCache<()>,
+}
+
+impl Default for CaptureImages {
+    fn default() -> Self {
+        Self {
+            sample: ImageCache::new("capture sample"),
+        }
+    }
+}
+
+impl Context for CaptureImages {
+    fn caches(&self, each: &mut dyn FnMut(&dyn Cached)) {
+        each(&self.sample);
+    }
 }
 
 /// A window a capture can target.
@@ -89,9 +129,20 @@ pub struct CaptureWindow {
 }
 
 impl Project<ProtocolsState> for CaptureView {
-    fn project(state: &ProtocolsState, (): &()) -> Self {
+    fn project(state: &ProtocolsState, images: &CaptureImages) -> Self {
         let capture = &state.capture;
         Self {
+            sample: Image(
+                capture
+                    .sample
+                    .as_ref()
+                    .map(|pixels| images.sample.picture((), pixels)),
+            ),
+            sample_color: capture
+                .sample
+                .as_ref()
+                .map(crate::sample::centre_color)
+                .unwrap_or_default(),
             windows_supported: capture.toplevels_supported,
             windows: if capture.toplevels_supported && state.toplevels.identified {
                 state
@@ -220,6 +271,26 @@ pub struct Still {
     pub name: String,
 }
 
+/// Moves the point `sample` and `sample-color` are taken at: the pixel (`x`, `y`) of the output
+/// `output`, with a square of `size` pixels around it.
+///
+/// The point is in the output's pixels, as every region of a still is: the pointer's logical
+/// position times `Screen.scale`, which is 0 until `output-known`. `size` is cut to 1 through 64.
+/// A newer call replaces one that waits, whichever its output. The point is kept while no window
+/// reads the sample.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(setter, target = none)]
+pub struct SampleAt {
+    /// The output's name, as `Screen.name`.
+    pub output: String,
+    /// The column, in the output's pixels.
+    pub x: i32,
+    /// The row, in the output's pixels.
+    pub y: i32,
+    /// The side of the square, in pixels.
+    pub size: i32,
+}
+
 /// Captures the target at its full resolution as the still `name`, replacing the earlier still of
 /// that name once the new one is in.
 ///
@@ -324,6 +395,8 @@ pub(crate) fn in_home(path: &str, home: Option<std::ffi::OsString>) -> std::path
 mod tests {
     use std::path::PathBuf;
 
+    use atria_core::Pixels;
+
     use super::*;
 
     #[test]
@@ -390,7 +463,7 @@ mod tests {
 
     #[test]
     fn the_windows_are_the_capturable_ones_in_the_order_of_the_book() {
-        let view = CaptureView::project(&windows_state(true, true), &());
+        let view = CaptureView::project(&windows_state(true, true), &CaptureImages::default());
         let listed: Vec<_> = view
             .windows
             .iter()
@@ -408,13 +481,63 @@ mod tests {
     #[test]
     fn no_window_is_listed_without_an_identifier_or_without_window_capture() {
         for (supported, identified) in [(true, false), (false, true), (false, false)] {
-            let view = CaptureView::project(&windows_state(supported, identified), &());
+            let view = CaptureView::project(
+                &windows_state(supported, identified),
+                &CaptureImages::default(),
+            );
             assert_eq!(
                 view.windows,
                 [],
                 "supported {supported}, identified {identified}"
             );
         }
+    }
+
+    #[test]
+    fn the_sample_and_its_colour_are_projected_from_one_set_of_pixels() {
+        let pixels = Pixels::new(
+            3,
+            3,
+            &[
+                [0, 0, 0, 0].repeat(4),
+                vec![50, 100, 150, 255],
+                [0, 0, 0, 0].repeat(4),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let state = ProtocolsState {
+            capture: std::sync::Arc::new(crate::CaptureState {
+                sample: Some(pixels.clone()),
+                ..crate::CaptureState::default()
+            }),
+            ..ProtocolsState::default()
+        };
+        let images = CaptureImages::default();
+
+        let view = CaptureView::project(&state, &images);
+
+        let picture = view.sample.0.as_ref().expect("a picture");
+        assert_eq!(picture.size(), (3, 3));
+        assert_eq!(
+            view.sample_color,
+            Color {
+                red: 50,
+                green: 100,
+                blue: 150,
+                alpha: 255
+            }
+        );
+        assert_eq!(
+            CaptureView::project(&state, &images).sample,
+            view.sample,
+            "the same pixels are the same picture"
+        );
+        let empty = CaptureView::project(&ProtocolsState::default(), &images);
+        assert_eq!(
+            (empty.sample, empty.sample_color),
+            (Image(None), Color::default())
+        );
     }
 
     #[test]

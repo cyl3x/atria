@@ -329,6 +329,22 @@ impl<K: Clone + PartialEq> Book<K> {
         })
     }
 
+    /// How the enabled head named `name` shows its pixels; `None` while it is off or has no mode.
+    pub(crate) fn geometry_of(&self, name: &str) -> Option<crate::sample::Geometry> {
+        let head = self
+            .heads
+            .iter()
+            .find(|head| head.name == name && head.enabled)?;
+        let (width, height) = Self::current_size(head)?;
+        let scale = crate::sample::wlroots_scale(head.scale);
+        Some(crate::sample::Geometry {
+            width: u32::try_from(width).ok()?,
+            height: u32::try_from(height).ok()?,
+            scale,
+            transform: head.transform,
+        })
+    }
+
     /// The scale of the head named `name`.
     pub(crate) fn scale_of(&self, name: &str) -> Option<f64> {
         self.heads

@@ -49,6 +49,13 @@ pub(super) struct LiveOutputs {
     pub(super) wanted: bool,
 }
 
+impl LiveOutputs {
+    /// Whether the compositor has listed its heads.
+    pub(super) fn listed(&self) -> bool {
+        self.serial.is_some()
+    }
+}
+
 impl Client {
     pub(super) fn start_outputs(&mut self) {
         let manager: Option<ZwlrOutputManagerV1> = self.globals.bind(&self.qh, 1..=4, ()).ok();

@@ -101,6 +101,7 @@ mod frames;
 mod gamma;
 mod link;
 mod outputs;
+mod sample;
 mod service;
 mod state;
 #[cfg(test)]

@@ -63,6 +63,14 @@ pub(crate) enum Command {
     },
     /// Drops the named still.
     DiscardStill(String),
+    /// Moves the live sample to a square of `size` pixels centred on (`x`, `y`) in the pixels of
+    /// the output `output`; kept while nothing reads the sample.
+    SampleAt {
+        output: String,
+        x: i32,
+        y: i32,
+        size: i32,
+    },
     /// Puts `text` into the field that wants input.
     CommitText(Text),
     /// Deletes text around the cursor in the field that wants input.
