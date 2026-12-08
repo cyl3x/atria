@@ -8,6 +8,8 @@ use atria_wayland::{
 use slint::ComponentHandle as _;
 use slint_interpreter::{ComponentInstance, Value};
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use super::field;
@@ -15,7 +17,11 @@ use super::field;
 /// The window's placement, from the `Placement` global its `LayerWindow`, `NormalWindow` or
 /// `LockWindow` filled; `None` when the component is none of them.
 pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> {
-    let get = |property| instance.get_global_property("Placement", property).ok();
+    placement_from(|property| instance.get_global_property("Placement", property).ok())
+}
+
+/// The placement whose `Placement` properties `get` reads.
+fn placement_from(get: impl Fn(&'static str) -> Option<Value>) -> Option<Placement> {
     let namespace = match get("namespace")? {
         Value::String(namespace) if !namespace.is_empty() => namespace.to_string(),
         _ => return None,
@@ -101,9 +107,9 @@ pub(super) fn read_placement(instance: &ComponentInstance) -> Option<Placement> 
 /// in the layout plus the window's place on it. A layer window is placed by its anchors and
 /// margins, centered along an axis it isn't anchored to; any other window, whose place the
 /// compositor chooses, counts from the output's top left.
-pub(crate) fn layout_origin(instance: &ComponentInstance) -> (f64, f64) {
-    let screen = |property| match instance.get_global_property("Screen", property) {
-        Ok(Value::Number(pixels)) if pixels.is_finite() => pixels,
+pub(crate) fn layout_origin(instance: &ComponentInstance, globals: &Globals) -> (f64, f64) {
+    let screen = |property| match globals.get(instance, "Screen", property) {
+        Some(Value::Number(pixels)) if pixels.is_finite() => pixels,
         _ => 0.0,
     };
     let window = instance.window();
@@ -117,13 +123,38 @@ pub(crate) fn layout_origin(instance: &ComponentInstance) -> (f64, f64) {
         width: screen("width"),
         height: screen("height"),
     };
-    let layer = read_placement(instance)
+    let layer = placement_from(|property| globals.get(instance, "Placement", property))
         .filter(|placement| matches!(placement.role, WindowRole::Layer))
         .map(|placement| placement.layer);
     let (x, y) = layer.map_or((0.0, 0.0), |layer| {
         place_on_output(layer.anchor, &layer.margins, (width, height), &output)
     });
     (output.x + x, output.y + y)
+}
+
+/// Global properties of one window, each read through its handle, which the first read finds by
+/// name: a lookup by name scans every global of the config, too slow for each pointer event.
+#[derive(Default)]
+pub(crate) struct Globals(RefCell<HashMap<(&'static str, &'static str), Option<Property>>>);
+
+type Property = std::pin::Pin<std::rc::Rc<i_slint_core::Property<Value>>>;
+
+impl Globals {
+    /// The property's value; `None` for one the instance's globals don't have.
+    fn get(
+        &self,
+        instance: &ComponentInstance,
+        global: &'static str,
+        property: &'static str,
+    ) -> Option<Value> {
+        let handle = self
+            .0
+            .borrow_mut()
+            .entry((global, property))
+            .or_insert_with(|| instance.global_property_handle(global, property))
+            .clone()?;
+        Some(handle.as_ref().get())
+    }
 }
 
 /// An output's rectangle in the layout.

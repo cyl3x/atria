@@ -53,7 +53,7 @@ use slint::ComponentHandle as _;
 use slint_interpreter::{ComponentDefinition, ComponentInstance};
 use tracing::{debug, error, info, warn};
 
-use crate::bridge::layout_origin;
+use crate::bridge::{Globals, layout_origin};
 use crate::commands::{Command, Commands};
 use crate::registry::Registry;
 pub(crate) use demand::{Held, Read, Use};
@@ -1131,6 +1131,7 @@ impl Services {
         let own = Rc::clone(own);
         let window = instance.as_weak();
         let id = WindowId::of(instance.window());
+        let globals = Globals::default();
         Box::new(move |args| {
             let (Some(inner), Some(mut values)) = (weak.upgrade(), convert::arguments(args)) else {
                 return slint_interpreter::Value::Void;
@@ -1140,7 +1141,7 @@ impl Services {
                 && action.window_point
                 && let Some(instance) = window.upgrade()
             {
-                into_layout(action, &mut values, layout_origin(&instance));
+                into_layout(action, &mut values, layout_origin(&instance, &globals));
             }
             services.act(
                 &Called {
