@@ -73,8 +73,8 @@ export component RadialPicker inherits Rectangle {
         inner: Style.picker-dead;
         outer: Style.picker-colors;
         color: swatch;
-        stroke: root.hover == place ? Theme.foreground : Theme.background;
-        stroke-width: root.hover == place ? 3px : 2px;
+        stroke: Theme.background;
+        stroke-width: 2px;
     }
 
     for slot in Radial.tools: WheelWedge {
@@ -86,8 +86,23 @@ export component RadialPicker inherits Rectangle {
         inner: Style.picker-tools-from;
         outer: Style.picker-tools;
         color: root.hover == root.colors + slot ? Theme.highlight : Sketch.tool == Radial.tool(slot) ? Theme.selection : Theme.background.with-alpha(0.95);
-        stroke: root.hover == root.colors + slot ? Theme.foreground : Theme.border;
+        stroke: Theme.border;
         stroke-width: 2px;
+    }
+
+    // the hovered wedge's outline, above both rings: a wedge drawn after it would cover one side
+    if root.hover >= 0: WheelWedge {
+        property <bool> swatch: root.hover < root.colors;
+        index: self.swatch ? root.hover : root.hover - root.colors;
+        count: self.swatch ? root.colors : Radial.tools;
+        origin: 90deg;
+        cx: root.width / 2;
+        cy: root.height / 2;
+        inner: self.swatch ? Style.picker-dead : Style.picker-tools-from;
+        outer: self.swatch ? Style.picker-colors : Style.picker-tools;
+        color: transparent;
+        stroke: Theme.foreground;
+        stroke-width: self.swatch ? 3px : 2px;
     }
 
     for slot in Radial.tools: ToolIcon {
