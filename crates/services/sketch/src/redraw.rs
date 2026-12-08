@@ -268,11 +268,43 @@ mod pinned {
     }
 
     #[test]
+    fn a_colour_change_during_a_shape_redraws_the_shape() {
+        run(&[
+            Event::Tool(Tool::Rectangle),
+            down(0.0, 0.0),
+            Event::Color([0, 0, 0], 0.0),
+        ])
+        .expect("a full redraw");
+    }
+
+    #[test]
     fn a_stroke_released_behind_its_preview_redraws_the_preview() {
         run(&[
             down(0.0, 0.0),
             Event::Pointer(Action::Move, Button::Left, 369.0, 0.0),
             Event::Pointer(Action::Up, Button::Left, -31.0, 0.0),
+        ])
+        .expect("a full redraw");
+    }
+
+    #[test]
+    fn a_size_step_during_a_shape_redraws_the_shape() {
+        run(&[
+            Event::Tool(Tool::Rectangle),
+            down(100.0, 100.0),
+            Event::Pointer(Action::Move, Button::Left, 200.0, 200.0),
+            Event::Step(Property::Size, 8),
+        ])
+        .expect("a full redraw");
+    }
+
+    #[test]
+    fn a_fill_during_a_shape_redraws_the_shape() {
+        run(&[
+            Event::Tool(Tool::Rectangle),
+            down(100.0, 100.0),
+            Event::Pointer(Action::Move, Button::Left, 200.0, 200.0),
+            Event::Filled(true),
         ])
         .expect("a full redraw");
     }
