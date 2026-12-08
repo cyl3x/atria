@@ -10,6 +10,8 @@ mod geometry;
 mod model;
 mod options;
 mod raster;
+#[cfg(test)]
+mod redraw;
 mod select;
 mod service;
 mod stepping;
