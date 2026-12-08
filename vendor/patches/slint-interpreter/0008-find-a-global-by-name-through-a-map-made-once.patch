@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atria <noreply@atria.invalid>
+Subject: [PATCH] Find a global by name through a map made once
+
+## Problem
+`GlobalStorage::find_by_name` scans every global and normalizes the name and each alias of every exported one, on every call. Every call that names a global goes through it: `get_global_property`, `set_global_property`, `global_property_handle`, `set_global_callback` and `invoke_global`. A host that reads a global by name per input event pays for all the globals each time: with 169 globals, about 170 identifier normalizations a read.
+
+## Change
+`GlobalStorage` keeps a map from the normalized name and aliases of each exported global to its index, made on the first lookup by name. A name two globals share stays with the first, as the scan found it. A lookup normalizes only the name it is given.
+
+## Measurements
+atria with a config of 169 globals reads a few global properties by name per pointer event. In a profile of a 1000 Hz drag, `find_by_name`, `normalize_identifier` and their `SmolStr`s took 16 % of the UI thread. The thread's CPU, as % of a core, mean of two runs:
+
+| | before | after |
+|---|---|---|
+| pen, 1000 Hz | 17.2 | 15.5 |
+| shape, 1000 Hz | 24.1 | 22.2 |
+| pen, 125 Hz | 7.5 | 7.7 |
+| shape, 125 Hz | 15.1 | 14.3 |
+
+At rest nothing changes: 22 ms of CPU in 30 s, and the same frame times.
+
+## Notes / risks
+The map lives as long as the instance's globals and holds one key per exported name and alias. Globals don't change after the compilation unit is built, so the map never goes stale.
+
+## Status
+Carried in vendor/slint-interpreter. Not filed upstream.
+---
+ globals.rs | 34 +++++++++++++++++++---------------
+ 1 file changed, 19 insertions(+), 15 deletions(-)
+
+diff --git a/globals.rs b/globals.rs
+index 07c8d28..8683829 100644
+--- a/globals.rs
++++ b/globals.rs
+@@ -114,6 +114,8 @@ pub struct GlobalInstance {
+ /// All globals for one root component.
+ pub struct GlobalStorage {
+     globals: TiVec<GlobalIdx, Option<Rc<GlobalInstance>>>,
++    /// The exported globals by normalized name and alias, made on the first lookup by name.
++    by_name: OnceCell<HashMap<SmolStr, GlobalIdx>>,
+     /// The owning instance, so global bindings can reach the window.
+     pub root: OnceCell<vtable::VWeak<ItemTreeVTable, Instance>>,
+     pub context: SlintContext,
+@@ -178,6 +180,7 @@ impl GlobalStorage {
+             .collect();
+         Self {
+             globals,
++            by_name: OnceCell::new(),
+             root: OnceCell::new(),
+             context,
+             resources,
+@@ -196,22 +199,23 @@ impl GlobalStorage {
+         compilation_unit: &'a CompilationUnit,
+         name: &str,
+     ) -> Option<(&'a i_slint_compiler::llr::GlobalComponent, &'a Rc<GlobalInstance>)> {
+-        let needle = i_slint_compiler::names::normalize_identifier(name);
+-        for (idx, global) in compilation_unit.globals.iter_enumerated() {
+-            if !global.exported {
+-                continue;
+-            }
+-            let name_matches =
+-                i_slint_compiler::names::normalize_identifier(&global.name) == needle;
+-            let alias_matches = global
+-                .aliases
+-                .iter()
+-                .any(|a| i_slint_compiler::names::normalize_identifier(a) == needle);
+-            if name_matches || alias_matches {
+-                return self.get(idx).map(|inst| (global, inst));
++        let by_name = self.by_name.get_or_init(|| {
++            let mut by_name = HashMap::new();
++            for (idx, global) in compilation_unit.globals.iter_enumerated() {
++                if !global.exported {
++                    continue;
++                }
++                for name in core::iter::once(&global.name).chain(&global.aliases) {
++                    // the first global with a name keeps it
++                    by_name
++                        .entry(i_slint_compiler::names::normalize_identifier(name))
++                        .or_insert(idx);
++                }
+             }
+-        }
+-        None
++            by_name
++        });
++        let idx = *by_name.get(i_slint_compiler::names::normalize_identifier(name).as_str())?;
++        self.get(idx).map(|inst| (&compilation_unit.globals[idx], inst))
+     }
+ }
+ 
