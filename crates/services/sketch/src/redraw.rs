@@ -1,6 +1,7 @@
 //! An incremental redraw, job after job, equals a full redraw of the same scene.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use atria_core::Pixels;
@@ -116,6 +117,8 @@ struct Run {
     grids: Vec<Grid>,
     /// The tiles each canvas has, per grid: what a window that asks for it keeps.
     tiles: HashMap<&'static str, Vec<Option<BTreeMap<Cell, Pixels>>>>,
+    /// The buffers of the tiles the last job replaced, as `Sketch` keeps them.
+    spare: Vec<Arc<[u8]>>,
 }
 
 impl Run {
@@ -129,6 +132,7 @@ impl Run {
             now: Instant::now(),
             modifiers: Modifiers::default(),
             tiles: HashMap::new(),
+            spare: Vec::new(),
             grids,
         }
     }
@@ -190,6 +194,8 @@ impl Run {
         let typing = self.model.typing();
         let mut damage = self.model.take_damage();
         let drawn = preview.and_then(raster::drawn_preview);
+        let mut spare = raster::Spare::new(std::mem::take(&mut self.spare));
+        let mut retired = Vec::new();
         for canvas in CANVASES {
             let elements = self.model.scene(canvas);
             let shown = canvas == edited;
@@ -211,14 +217,28 @@ impl Run {
                         for rect in rects {
                             grid.cells_of(*rect, &mut dirty);
                         }
-                        painted(raster::rasterise(&scene, grid, previous, &dirty).tiles)
+                        let old = previous.clone();
+                        let made =
+                            raster::rasterise(&scene, grid, previous, &dirty, &mut spare).tiles;
+                        retired
+                            .extend(old.into_iter().flat_map(|old| raster::replaced(old, &made)));
+                        painted(made)
                     }
                     (None, Some(kept)) => kept,
-                    (None, None) => {
-                        painted(raster::rasterise(&scene, grid, None, &BTreeSet::new()).tiles)
-                    }
+                    (None, None) => painted(
+                        raster::rasterise(&scene, grid, None, &BTreeSet::new(), &mut spare).tiles,
+                    ),
                 };
-                let full = painted(raster::rasterise(&scene, grid, None, &BTreeSet::new()).tiles);
+                let full = painted(
+                    raster::rasterise(
+                        &scene,
+                        grid,
+                        None,
+                        &BTreeSet::new(),
+                        &mut raster::Spare::default(),
+                    )
+                    .tiles,
+                );
                 if incremental != full {
                     let cells =
                         |tiles: &BTreeMap<Cell, Pixels>| tiles.keys().copied().collect::<Vec<_>>();
@@ -241,6 +261,7 @@ impl Run {
                 *kept = Some(incremental);
             }
         }
+        self.spare = retired;
         Ok(())
     }
 }

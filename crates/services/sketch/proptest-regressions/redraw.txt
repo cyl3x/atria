@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3c1804db7744da3a1f0b69949a1726226c555675f4b3d19c86ccc95b09c684d7 # shrinks to events = [Pointer(Down, Left, 0.0, 288.94436155783586), Step(Size, 0), Pointer(Move, Left, 0.0, 0.0)]

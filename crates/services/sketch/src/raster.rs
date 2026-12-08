@@ -200,7 +200,12 @@ fn draw_text(pixmap: &mut PixmapMut<'_>, transform: Transform, element: &Element
 }
 
 /// The pixels of one tile, `None` when nothing reaches it.
-pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels> {
+pub(crate) fn tile(
+    scene: &Scene<'_>,
+    grid: &Grid,
+    cell: Cell,
+    spare: &mut Spare,
+) -> Option<Pixels> {
     let (x, y, width, height) = grid.place(cell);
     #[expect(
         clippy::cast_possible_truncation,
@@ -250,7 +255,7 @@ pub(crate) fn tile(scene: &Scene<'_>, grid: &Grid, cell: Cell) -> Option<Pixels>
     }
     // drawn into the buffer the tile is handed on in: a pixmap of its own would be copied
     let bytes = usize::try_from(u64::from(wide) * u64::from(high) * 4).ok()?;
-    let mut rgba: Arc<[u8]> = std::iter::repeat_n(0, bytes).collect();
+    let mut rgba = spare.take(bytes);
     let mut pixmap = PixmapMut::from_bytes(Arc::get_mut(&mut rgba)?, wide, high)?;
     #[expect(
         clippy::cast_possible_truncation,
@@ -329,6 +334,47 @@ pub(crate) fn reached(scene: &Scene<'_>, grid: &Grid) -> BTreeSet<Cell> {
     cells
 }
 
+/// The buffers of replaced tiles, for a job to draw into again: a fresh buffer costs a page fault
+/// for each page it is first written to. A buffer is taken only while nobody else holds it, so no
+/// answer or picture of it is alive; the rest go with the job.
+#[derive(Debug, Default)]
+pub(crate) struct Spare(Vec<Arc<[u8]>>);
+
+impl Spare {
+    pub(crate) fn new(buffers: Vec<Arc<[u8]>>) -> Self {
+        Self(buffers)
+    }
+
+    /// `len` zero bytes: a spare buffer nobody else holds, or a new one.
+    fn take(&mut self, len: usize) -> Arc<[u8]> {
+        let free = self
+            .0
+            .iter_mut()
+            .position(|buffer| buffer.len() == len && Arc::get_mut(buffer).is_some());
+        if let Some(at) = free {
+            let mut buffer = self.0.swap_remove(at);
+            if let Some(bytes) = Arc::get_mut(&mut buffer) {
+                bytes.fill(0);
+                return buffer;
+            }
+        }
+        std::iter::repeat_n(0, len).collect()
+    }
+}
+
+/// The buffers of the tiles in `old` that `new` doesn't keep.
+pub(crate) fn replaced(
+    old: BTreeMap<Cell, Pixels>,
+    new: &BTreeMap<Cell, Pixels>,
+) -> impl Iterator<Item = Arc<[u8]>> + '_ {
+    old.into_iter()
+        .filter(|(cell, pixels)| {
+            !new.get(cell)
+                .is_some_and(|kept| std::ptr::eq(kept.rgba(), pixels.rgba()))
+        })
+        .map(|(_, pixels)| pixels.into_shared())
+}
+
 /// The tiles of one ask after a job.
 #[derive(Debug, Default)]
 pub(crate) struct Rastered {
@@ -342,13 +388,14 @@ pub(crate) fn rasterise(
     grid: &Grid,
     previous: Option<BTreeMap<Cell, Pixels>>,
     dirty: &BTreeSet<Cell>,
+    spare: &mut Spare,
 ) -> Rastered {
     let (mut tiles, cells) = match previous {
         Some(tiles) => (tiles, dirty.clone()),
         None => (BTreeMap::new(), reached(scene, grid)),
     };
     for cell in cells {
-        match tile(scene, grid, cell) {
+        match tile(scene, grid, cell, spare) {
             Some(pixels) => {
                 tiles.insert(cell, pixels);
             }
@@ -408,7 +455,7 @@ mod tests {
             typing: Some(&far),
             preview: None,
         };
-        let made = rasterise(&scene, &grid, None, &BTreeSet::new());
+        let made = rasterise(&scene, &grid, None, &BTreeSet::new(), &mut Spare::default());
         assert_eq!(
             made.tiles.keys().copied().collect::<Vec<_>>(),
             [(0, 0), (1, 0)]
@@ -427,7 +474,7 @@ mod tests {
             preview: None,
         };
         assert!(
-            rasterise(&none, &grid, None, &BTreeSet::new())
+            rasterise(&none, &grid, None, &BTreeSet::new(), &mut Spare::default())
                 .tiles
                 .is_empty()
         );
@@ -475,10 +522,56 @@ mod tests {
             },
         ];
         for scene in &scenes {
-            let made = rasterise(scene, &grid, None, &BTreeSet::new());
+            let made = rasterise(scene, &grid, None, &BTreeSet::new(), &mut Spare::default());
             assert_eq!(made.tiles.len(), 20 - INSIDE.len());
             assert!(INSIDE.iter().all(|cell| !made.tiles.contains_key(cell)));
         }
+    }
+
+    #[test]
+    fn a_spare_buffer_is_drawn_into_only_while_nobody_else_holds_it() {
+        let grid = Grid::new(0.0, 0.0, 240.0, 240.0, 1.0).expect("sane");
+        let small = Kind::Rectangle {
+            min: Point::new(100.0, 100.0),
+            max: Point::new(140.0, 140.0),
+        };
+        let element = Arc::new(Element::new(&small, style(5.0, false, 0.0)).expect("drawn"));
+        let scene = Scene {
+            elements: std::slice::from_ref(&element),
+            typing: None,
+            preview: None,
+        };
+        let stale = || -> Arc<[u8]> { std::iter::repeat_n(0xaa, 240 * 240 * 4).collect() };
+        // shown: the picture the runtime keeps while an answer holds the tile
+        let shown = stale();
+        let picture =
+            atria_core::ImageAnswer(Pixels::from_shared(240, 240, Arc::clone(&shown))).picture();
+        let free = stale();
+        let free_at = free.as_ptr();
+        let mut spare = Spare::new(vec![Arc::clone(&shown), free]);
+
+        let drawn = tile(&scene, &grid, (0, 0), &mut spare).expect("a tile");
+        assert_eq!(
+            drawn.rgba().as_ptr(),
+            free_at,
+            "the free buffer is drawn into"
+        );
+        assert_eq!(
+            drawn.rgba().get(..4),
+            Some(&[0, 0, 0, 0][..]),
+            "and cleared first"
+        );
+        assert!(
+            shown.iter().all(|byte| *byte == 0xaa),
+            "the shown one is left alone"
+        );
+        let again = tile(&scene, &grid, (0, 0), &mut spare).expect("a tile");
+        assert_ne!(
+            again.rgba().as_ptr(),
+            shown.as_ptr(),
+            "not even when it is the last"
+        );
+        drop(picture);
     }
 
     /// Whether `element` alone paints a pixel of `cell`.
@@ -556,7 +649,7 @@ mod tests {
             let scene = Scene { elements: std::slice::from_ref(&element), typing: None, preview: None };
             for row in 0..4 {
                 for column in 0..5 {
-                    if tile(&scene, &grid, (column, row)).is_none() {
+                    if tile(&scene, &grid, (column, row), &mut Spare::default()).is_none() {
                         prop_assert!(!paints(&element, &grid, (column, row)), "cell {column},{row}");
                     }
                 }
@@ -581,7 +674,7 @@ mod tests {
         ) {
             if let Some(grid) = Grid::new(x, y, width, height, scale) {
                 let scene = Scene { elements: &[], typing: None, preview: None };
-                let made = rasterise(&scene, &grid, None, &BTreeSet::new());
+                let made = rasterise(&scene, &grid, None, &BTreeSet::new(), &mut Spare::default());
                 prop_assert!(made.tiles.is_empty());
             }
         }
