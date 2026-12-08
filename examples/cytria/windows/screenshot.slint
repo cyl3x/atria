@@ -61,7 +61,7 @@ export component Screenshot inherits ThemedWindow {
     property <CaptureRegion> region;
     property <string> failure;
     // still pixels per logical pixel: the output's scale
-    property <float> factor: Capture.still-width / max(root.width / 1px, 1);
+    function factor() -> float { return Capture.still("screenshot").width / max(root.width / 1px, 1); }
     property <AttemptStatus> save-status: Capture.save-attempt().status;
     property <AttemptStatus> copy-status: Capture.copy-attempt().status;
 
@@ -76,7 +76,7 @@ export component Screenshot inherits ThemedWindow {
         root.failure = "";
         root.own = true;
         // asked before the window is shown, so the picture never holds the overlay
-        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        Capture.capture("screenshot", { kind: CaptureKind.output, id: Screen.name });
         Shell.show(root.namespace);
     }
 
@@ -89,7 +89,7 @@ export component Screenshot inherits ThemedWindow {
         root.own = false;
         root.saving = false;
         // 4 bytes a pixel, held twice: dropped as soon as it isn't needed
-        Capture.discard();
+        Capture.discard("screenshot");
         Shell.hide(root.namespace);
     }
 
@@ -104,18 +104,18 @@ export component Screenshot inherits ThemedWindow {
     // the selection, in the still's pixels, to a file the editor opens, else to a file and the
     // clipboard
     function capture() {
-        if root.saving || !root.has-selection || root.sel-width < 4px || root.sel-height < 4px || !Capture.has-still {
+        if root.saving || !root.has-selection || root.sel-width < 4px || root.sel-height < 4px || Capture.still("screenshot").width == 0 {
             return;
         }
         root.saving = true;
         root.failure = "";
         root.region = {
-            x: round(root.sel-x / 1px * root.factor),
-            y: round(root.sel-y / 1px * root.factor),
-            width: round(root.sel-width / 1px * root.factor),
-            height: round(root.sel-height / 1px * root.factor),
+            x: round(root.sel-x / 1px * root.factor()),
+            y: round(root.sel-y / 1px * root.factor()),
+            width: round(root.sel-width / 1px * root.factor()),
+            height: round(root.sel-height / 1px * root.factor()),
         };
-        Capture.save-region(Settings.commands.screenshot-editor != "" ? "~/.cache/screenshot.png"
+        Capture.save-region("screenshot", Settings.commands.screenshot-editor != "" ? "~/.cache/screenshot.png"
             : root.dir + "/screenshot-" + Clock.format(Clock.now, "%Y-%m-%d_%H-%M-%S") + ".png", root.region);
     }
 
@@ -128,7 +128,7 @@ export component Screenshot inherits ThemedWindow {
             Exec.spawn(["sh", "-c", Settings.commands.screenshot-editor, "screenshot-editor", Capture.saved-path]);
             root.dismiss();
         } else if root.save-status == AttemptStatus.done {
-            Capture.copy-region(root.region);
+            Capture.copy-region("screenshot", root.region);
         } else if root.save-status == AttemptStatus.failed {
             root.saving = false;
             root.failure = Capture.save-attempt().failure.detail;
@@ -184,13 +184,13 @@ export component Screenshot inherits ThemedWindow {
             released => { if !root.tools { root.capture(); } }
         }
 
-        if root.own && Capture.has-still: view := Rectangle {
+        if root.own && Capture.still("screenshot").width > 0: view := Rectangle {
             // the still first, then the dim, then the tools rising out of the bottom edge
             appear := Appear { }
             property <bool> up: appear.appeared && !root.saving;
 
             Image {
-                source: Capture.still;
+                source: Capture.still("screenshot");
                 width: parent.width;
                 height: parent.height;
                 image-fit: fill;
@@ -211,7 +211,7 @@ export component Screenshot inherits ThemedWindow {
                 Image {
                     x: -root.sel-x;
                     y: -root.sel-y;
-                    source: Capture.still;
+                    source: Capture.still("screenshot");
                     width: root.width;
                     height: root.height;
                     image-fit: fill;
@@ -248,7 +248,7 @@ export component Screenshot inherits ThemedWindow {
                     border-radius: self.height / 2;
                     background: Theme.background.with-alpha(0.85);
                     size-text := Caption {
-                        text: round(root.sel-width / 1px * root.factor) + " × " + round(root.sel-height / 1px * root.factor);
+                        text: round(root.sel-width / 1px * root.factor()) + " × " + round(root.sel-height / 1px * root.factor());
                         color: Theme.foreground;
                     }
                 }

@@ -395,7 +395,6 @@ impl Wanting {
             (self.compositor_windows, CompositorView::WINDOWS),
             (self.outputs, OutputsView::OUTPUTS),
             (self.clipboard, ClipboardView::SELECTION),
-            (self.still, CaptureView::STILL),
             (self.gamma, GammaView::OUTPUTS),
         ] {
             if wanted {
@@ -417,6 +416,9 @@ impl Wanting {
             });
         }
         let mut queries: Vec<AnyQuery> = Vec::new();
+        if self.still {
+            queries.push(AnyQuery::new(still_ask()));
+        }
         let (width, height) = self.preview_size.unwrap_or((320, 180));
         let (width, height) = (Length(f64::from(width)), Length(f64::from(height)));
         queries.extend(
@@ -440,6 +442,19 @@ impl Wanting {
         );
         Demand { wants, queries }
     }
+}
+
+/// The name the still of every test is kept under.
+pub(crate) const STILL: &str = "shot";
+
+/// The ask `WantStill` makes.
+pub(crate) fn still_ask() -> capture::Still {
+    capture::Still { name: STILL.into() }
+}
+
+/// The picture of the still `WantStill` asks for: `None` until it exists and after it is gone.
+pub(crate) fn still_in(snapshot: &SnapshotOf<Protocols>) -> Option<&atria_core::Pixels> {
+    snapshot.answer_of(&still_ask())?.0.as_ref()
 }
 
 pub(crate) fn target_ref(target: &CaptureTarget) -> CaptureTargetRef {
@@ -501,21 +516,32 @@ impl Commands {
             }
             Command::WantPreviewInterval(interval) => wanting.preview_interval = interval,
             Command::CaptureStill(target) => self.call(capture::Capture {
+                name: STILL.into(),
                 target: target_ref(&target),
             }),
-            Command::DiscardStill => mailbox.act(capture::Discard),
+            Command::DiscardStill => mailbox.act(capture::Discard { name: STILL.into() }),
             Command::SaveStill { path, region } => {
                 let path = path.display().to_string();
                 match region {
                     Some(region) => {
-                        self.call(capture::SaveRegion { path, region });
+                        self.call(capture::SaveRegion {
+                            name: STILL.into(),
+                            path,
+                            region,
+                        });
                     }
-                    None => self.call(capture::Save { path }),
+                    None => self.call(capture::Save {
+                        name: STILL.into(),
+                        path,
+                    }),
                 }
             }
             Command::CopyStill { region } => match region {
-                Some(region) => self.call(capture::CopyRegion { region }),
-                None => self.call(capture::Copy),
+                Some(region) => self.call(capture::CopyRegion {
+                    name: STILL.into(),
+                    region,
+                }),
+                None => self.call(capture::Copy { name: STILL.into() }),
             },
             Command::SetClipboardText(text) => mailbox.act(clipboard::SetText { text }),
             Command::CopyEntry(entry_id) => mailbox.act(clipboard::Copy { entry_id }),
@@ -666,6 +692,18 @@ pub(crate) struct Started {
 }
 
 impl Started {
+    /// Waits until the still `WantStill` asks for passes `check`, which is given its picture.
+    pub(crate) async fn until_still(
+        &mut self,
+        check: impl Fn(Option<&atria_core::Pixels>) -> bool,
+    ) -> Option<atria_core::Pixels> {
+        let snapshot = atria_test_support::until(&mut self.running.snapshot, |snapshot| {
+            check(still_in(snapshot))
+        })
+        .await;
+        still_in(&snapshot).cloned()
+    }
+
     pub(crate) async fn shutdown(self) {
         self.running.shutdown().await;
     }

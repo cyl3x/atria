@@ -29,8 +29,7 @@ use atria_protocols::view::outputs;
 use atria_protocols::{
     CaptureFailureReason, CaptureTarget, ClipboardKind, ClipboardState, EntryId, Head,
     InputMethodPolicy, OutputChange, OutputFailureReason, OutputId, OutputStatus, OutputsState,
-    Protocols, ProtocolsConfig, Region, StillStatus, Text, Toplevel, ToplevelId, ToplevelsState,
-    WorkspaceId,
+    Protocols, ProtocolsConfig, Region, Text, Toplevel, ToplevelId, ToplevelsState, WorkspaceId,
 };
 use atria_test_support::until as until_snapshot;
 use fake::{Command, Commands, Started, until};
@@ -435,23 +434,17 @@ async fn check_capture(running: &mut Running, session: &Session) {
     let directory = tempfile::tempdir().expect("a directory for the files");
 
     // nothing is captured while nothing is wanted: no frames
-    assert!(
-        running.states.capture.get().previews.is_empty()
-            && running.states.capture.get().still.is_none()
-    );
+    assert_eq!(running.states.capture.get().previews, []);
 
     // the still: the output at its full resolution, then a window
     running.commands.send(Command::WantStill(true));
     running
         .commands
         .send(Command::CaptureStill(output_target(&name)));
-    let state = until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready
-    })
-    .await;
+    let still = running.until_still(|still| still.is_some()).await.unwrap();
+    let state = running.states.capture.get();
     assert_eq!(state.supported, Some(true));
     assert!(state.toplevels_supported);
-    let still = state.still.clone().unwrap();
     assert_eq!((still.width(), still.height()), (width, height));
     // a state that is printed leaves the pixels out
     assert!(format!("{state:?}").len() < 1000);
@@ -459,15 +452,10 @@ async fn check_capture(running: &mut Running, session: &Session) {
     running
         .commands
         .send(Command::CaptureStill(CaptureTarget::Toplevel(window_id)));
-    let state = until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready
-            && state
-                .still
-                .as_ref()
-                .is_some_and(|still| still.width() != width)
-    })
-    .await;
-    let window_still = state.still.unwrap();
+    let window_still = running
+        .until_still(|still| still.is_some_and(|still| still.width() != width))
+        .await
+        .unwrap();
     println!(
         "window still: {}x{}",
         window_still.width(),
@@ -546,7 +534,13 @@ async fn check_capture(running: &mut Running, session: &Session) {
             .is_some_and(|failure| failure.detail.contains("a file")),
         "{failed:?}"
     );
-    assert!(running.states.capture.get().still.is_some());
+    assert!(
+        running
+            .snapshot
+            .borrow()
+            .answer_of(&fake::still_ask())
+            .is_some()
+    );
 
     // on the clipboard: another client reads the PNG the service serves
     running.commands.send(Command::CopyStill { region: None });
@@ -623,14 +617,9 @@ async fn check_capture(running: &mut Running, session: &Session) {
     running
         .commands
         .send(Command::CaptureStill(output_target(&name)));
-    until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready
-            && state
-                .still
-                .as_ref()
-                .is_some_and(|still| still.width() == width)
-    })
-    .await;
+    running
+        .until_still(|still| still.is_some_and(|still| still.width() == width))
+        .await;
 
     // a window that opens is previewed once it is named
     let _second = session.open_window_as("atria-protocols-test", "capture second");
@@ -653,12 +642,11 @@ async fn check_capture(running: &mut Running, session: &Session) {
     // nothing wants them: previews and still are dropped, and the window's output stays quiet
     running.commands.send(Command::WantPreviews(Vec::new()));
     running.commands.send(Command::WantStill(false));
-    let state = until(&mut running.states.capture, |state| {
-        state.previews.is_empty() && state.still.is_none()
+    until(&mut running.states.capture, |state| {
+        state.previews.is_empty()
     })
     .await;
-    assert!(state.still.is_none());
-    assert_eq!(state.status, StillStatus::Idle);
+    running.until_still(|still| still.is_none()).await;
     close_window(running, "capture window").await;
     close_window(running, "capture second").await;
 }
@@ -705,11 +693,10 @@ async fn check_outliving_demand(running: &mut Running) {
     running
         .commands
         .send(Command::CaptureStill(output_target(&name)));
-    let state = until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready
-    })
-    .await;
-    assert_eq!(state.supported, Some(true));
+    assert_eq!(
+        running.ended::<capture::Capture>("Capture").await,
+        AttemptValue::DONE
+    );
     running.commands.send(Command::WantClipboard(true));
     until(&mut running.states.clipboard, |state| {
         state.supported == Some(true)
@@ -722,7 +709,6 @@ async fn check_outliving_demand(running: &mut Running) {
     );
     running.commands.send(Command::WantClipboard(false));
     running.commands.send(Command::DiscardStill);
-    until(&mut running.states.capture, |state| state.still.is_none()).await;
     until(&mut running.states.clipboard, |state| {
         state.selection.is_none()
     })
@@ -735,12 +721,9 @@ async fn check_outliving_demand(running: &mut Running) {
         .commands
         .send(Command::CaptureStill(output_target(&name)));
     running.commands.send(Command::WantStill(true));
-    until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready
-    })
-    .await;
+    running.until_still(|still| still.is_some()).await;
     running.commands.send(Command::WantStill(false));
-    until(&mut running.states.capture, |state| state.still.is_none()).await;
+    running.until_still(|still| still.is_none()).await;
 
     // another client takes the selection over, and the service lets it go
     copy(running, &["--clear"], b"").await;
@@ -1115,10 +1098,10 @@ async fn a_copy_opens_the_clipboard() {
     commands.send(Command::WantOutputs(false));
     let (name, _, _) = first_output(&outputs);
     commands.send(Command::CaptureStill(output_target(&name)));
-    until(&mut running.started.states.capture, |state| {
-        state.status == StillStatus::Ready
-    })
-    .await;
+    assert_eq!(
+        running.started.ended::<capture::Capture>("Capture").await,
+        AttemptValue::DONE
+    );
     let started = Instant::now();
     commands.send(Command::CopyStill { region: None });
     assert_eq!(
@@ -1127,10 +1110,6 @@ async fn a_copy_opens_the_clipboard() {
     );
     println!("the still was copied after {:?}", started.elapsed());
     commands.send(Command::DiscardStill);
-    until(&mut running.started.states.capture, |state| {
-        state.still.is_none()
-    })
-    .await;
     let types = {
         let display = display.clone();
         spawn_blocking(move || wl_clipboard(&display, "wl-paste", &["--list-types"], None))

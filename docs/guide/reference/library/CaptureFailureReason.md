@@ -10,7 +10,7 @@ import { CaptureFailureReason } from "@atria/capture.slint";
 
 ## Values
 
-- `failed`: It didn't work, and the service doesn't say why: the still was dropped before it came, or a newer `copy` took the clipboard first.
+- `failed`: It didn't work, and the service doesn't say why: the still was dropped before it came, a newer capture of its name took its place, or a newer `copy` took the clipboard first.
 - `unavailable`: The service isn't running, or went away meanwhile.
 - `not-found`: The output or window to capture isn't there, or went away meanwhile.
 - `not-allowed`: The call is refused: it isn't allowed now, or the service has no permission.

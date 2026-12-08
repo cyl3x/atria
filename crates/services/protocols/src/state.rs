@@ -445,19 +445,9 @@ impl std::fmt::Debug for Shot {
     }
 }
 
-/// Whether there is a still.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum StillStatus {
-    /// There is no still: nothing was captured yet, or the still was discarded.
-    #[default]
-    Idle,
-    /// The still is there.
-    Ready,
-}
-
 /// Why `Capture.capture-attempt`, `save-attempt` or `copy-attempt` has failed.
 #[failure_reason(
-    failed = "It didn't work, and the service doesn't say why: the still was dropped before it came, or a newer `copy` took the clipboard first.",
+    failed = "It didn't work, and the service doesn't say why: the still was dropped before it came, a newer capture of its name took its place, or a newer `copy` took the clipboard first.",
     unavailable = "The service isn't running, or went away meanwhile.",
     not_found = "The output or window to capture isn't there, or went away meanwhile.",
     timed_out = "The compositor didn't answer in time."
@@ -479,7 +469,7 @@ pub enum CaptureFailureReason {
 ///
 /// Pixels never leave memory but where an action says: the state has no serde derives, its
 /// `Debug` prints sizes and not pixels, and nothing is captured while nothing asks for it.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct CaptureState {
     /// Whether the compositor has a capture protocol, once the service has read its globals;
     /// `None` before that, or while it can't connect.
@@ -490,11 +480,9 @@ pub struct CaptureState {
     /// One row for each wanted target that exists, in the order wanted, with its latest frame
     /// once it has one.
     pub previews: Vec<Shot>,
-    /// The still, at the full resolution of its source; `None` until captured.
-    pub still: Option<atria_core::Pixels>,
-    /// Whether there is a still.
-    pub status: StillStatus,
-    /// The file the still was last saved to; `None` until it was.
+    /// The stills held by name, each at the full resolution of its source.
+    pub stills: Vec<(String, atria_core::Pixels)>,
+    /// The file the latest save wrote; `None` until there was one.
     pub saved: Option<std::path::PathBuf>,
 }
 
@@ -505,28 +493,15 @@ impl std::fmt::Debug for CaptureState {
             .field("toplevels_supported", &self.toplevels_supported)
             .field("previews", &self.previews)
             .field(
-                "still",
+                "stills",
                 &self
-                    .still
-                    .as_ref()
-                    .map(|pixels| (pixels.width(), pixels.height())),
+                    .stills
+                    .iter()
+                    .map(|(name, pixels)| (name, pixels.width(), pixels.height()))
+                    .collect::<Vec<_>>(),
             )
-            .field("status", &self.status)
             .field("saved", &self.saved)
             .finish()
-    }
-}
-
-impl Default for CaptureState {
-    fn default() -> Self {
-        Self {
-            supported: None,
-            toplevels_supported: false,
-            previews: Vec::new(),
-            still: None,
-            status: StillStatus::Idle,
-            saved: None,
-        }
     }
 }
 

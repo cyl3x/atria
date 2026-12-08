@@ -1,7 +1,8 @@
 //! Capturing: the objects bound while a preview is asked for or a still is wanted, and one capture
 //! at a time through a shared-memory pool.
 //!
-//! One job runs at once, a still before the previews, so the pool holds one frame and no more.
+//! One job runs at once, the stills (in the order asked) before the previews, so the pool holds one
+//! frame and no more.
 //! `ext-image-copy-capture-v1` is used where the compositor has it, `zwlr_screencopy_manager_v1`
 //! for outputs where it hasn't; windows need the ext protocols. A job makes its session, waits for
 //! the constraints, asks for one frame, and when it is ready reads it out of the pool on the
@@ -50,9 +51,7 @@ use super::{Client, Demand};
 use crate::command::{Command, Ended};
 use crate::frames::{self, DEFAULT_PREVIEW, Layout, PixelFormat, Schedule};
 use crate::outputs::transform_from_wire;
-use crate::state::{
-    CaptureFailureReason, CaptureState, CaptureTarget, Region, Shot, StillStatus, Transform,
-};
+use crate::state::{CaptureFailureReason, CaptureState, CaptureTarget, Region, Shot, Transform};
 use atria_core::actor::Failure;
 
 /// How long a capture has before it is given up: the compositor never answering must not hold up
@@ -75,7 +74,6 @@ pub(crate) enum Finished {
     },
     Saved {
         request: u64,
-        serial: u64,
         outcome: Result<PathBuf, String>,
     },
     Encoded {
@@ -97,10 +95,19 @@ enum Purpose {
     Still,
 }
 
+/// The request a still's capture answers: its number and the name of the still.
+#[derive(Debug, Clone)]
+struct Named {
+    request: u64,
+    name: String,
+}
+
 /// The capture in flight, with every object it made.
 struct Job {
     id: u64,
     purpose: Purpose,
+    /// What the capture is for, when it is a still's.
+    still: Option<Named>,
     target: CaptureTarget,
     deadline: Instant,
     session: Option<ExtImageCopyCaptureSessionV1>,
@@ -135,8 +142,9 @@ impl Job {
     }
 }
 
-/// A still asked for whose source isn't known yet.
-struct Pending {
+/// A still asked for that waits for the job before it, or for its source to be known.
+struct Queued {
+    still: Named,
     target: CaptureTarget,
     until: Instant,
 }
@@ -148,16 +156,10 @@ struct Pool {
     capacity: usize,
 }
 
-/// The still, as held until another replaces it or nothing wants it.
-#[derive(Default)]
-struct Still {
-    pixels: Option<Pixels>,
-    /// Counts stills, so that a result for an earlier one is told apart.
-    serial: u64,
-    /// Whether the compositor is asked for a newer still: what is held then is the older one,
-    /// which a save or a copy doesn't take.
-    capturing: bool,
-    saved: Option<PathBuf>,
+/// A still, as held until another of its name replaces it or nothing wants it.
+struct Kept {
+    name: String,
+    pixels: Pixels,
 }
 
 #[derive(Default)]
@@ -176,12 +178,13 @@ pub(super) struct LiveCapture {
     present: Vec<CaptureTarget>,
     schedule: Schedule,
     size: (u32, u32),
-    wants_still: bool,
-    pending: Option<Pending>,
+    queue: Vec<Queued>,
     job: Option<Job>,
     next_job: u64,
     previews: Vec<Shot>,
-    still: Still,
+    stills: Vec<Kept>,
+    /// The file the latest save wrote.
+    saved: Option<PathBuf>,
     work: JoinSet<()>,
 }
 
@@ -236,18 +239,47 @@ impl LiveCapture {
     /// waiting for its source gives up.
     pub(super) fn deadline(&self) -> Option<Instant> {
         let job = self.job.as_ref().map(|job| job.deadline);
-        let pending = self.pending.as_ref().map(|pending| pending.until);
-        let previews = match self.job {
-            None => self.schedule.deadline(),
-            Some(_) => None,
+        let (queued, previews) = match self.job {
+            None => (
+                self.queue.iter().map(|queued| queued.until).min(),
+                self.schedule.deadline(),
+            ),
+            Some(_) => (None, None),
         };
-        [job, pending, previews].into_iter().flatten().min()
+        [job, queued, previews].into_iter().flatten().min()
+    }
+
+    /// Whether the compositor is asked for a newer still of `name`: what is held then is the
+    /// older one, which a save or a copy doesn't take.
+    fn capturing(&self, name: &str) -> bool {
+        self.queue.iter().any(|queued| queued.still.name == name)
+            || self
+                .job
+                .as_ref()
+                .and_then(|job| job.still.as_ref())
+                .is_some_and(|still| still.name == name)
+    }
+
+    /// The names of every still held or on its way.
+    fn names(&self) -> Vec<String> {
+        let running = self.job.as_ref().and_then(|job| job.still.as_ref());
+        let mut names: Vec<String> = self
+            .stills
+            .iter()
+            .map(|kept| kept.name.clone())
+            .chain(self.queue.iter().map(|queued| queued.still.name.clone()))
+            .chain(running.map(|still| still.name.clone()))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 }
 
 impl Client {
     /// Brings capturing in line with `demand`: binds what is needed while something is wanted,
-    /// takes up a new still request, and lets everything go when nothing is.
+    /// takes up the new still requests and drops the stills nothing wants, and lets everything
+    /// go when nothing is.
     pub(super) fn watch_capture(&mut self, demand: &mut Demand) {
         if !demand.wants_capture() {
             self.stop_capture();
@@ -263,18 +295,19 @@ impl Client {
         live.schedule.set_interval(demand.preview_interval);
         live.explicit.clone_from(&demand.previews);
         live.schedule.set_live(&demand.live_previews);
-        if live.wants_still != demand.wants_still() {
-            live.wants_still = demand.wants_still();
-            if !demand.wants_still() {
-                self.drop_still();
+        for name in live.names() {
+            if !demand.stills.contains(&name) {
+                self.drop_still(&name);
             }
         }
-        if demand.wants_still()
-            && let Some(target) = &demand.still_target
-            && demand.still_requests != demand.still_taken
+        let taken = demand.captures_taken;
+        for request in demand
+            .captures
+            .iter()
+            .filter(|request| request.number > taken)
         {
-            demand.still_taken = demand.still_requests;
-            self.request_still(target.clone());
+            demand.captures_taken = demand.captures_taken.max(request.number);
+            self.request_still(request.number, &request.name, request.target.clone());
         }
         self.pump_capture();
         self.refresh_capture();
@@ -357,6 +390,15 @@ impl Client {
     }
 
     pub(super) fn stop_capture(&mut self) {
+        // the captures that never land end failed, not busy for ever
+        for name in self
+            .capture
+            .as_ref()
+            .map(LiveCapture::names)
+            .unwrap_or_default()
+        {
+            self.drop_still(&name);
+        }
         let Some(mut live) = self.capture.take() else {
             return;
         };
@@ -390,71 +432,91 @@ impl Client {
             supported: Some(live.supported()),
             toplevels_supported: live.toplevels_supported(),
             previews,
-            still: live.still.pixels.clone(),
-            status: if live.still.pixels.is_some() {
-                StillStatus::Ready
-            } else {
-                StillStatus::Idle
-            },
-            saved: live.still.saved.clone(),
+            stills: live
+                .stills
+                .iter()
+                .map(|kept| (kept.name.clone(), kept.pixels.clone()))
+                .collect(),
+            saved: live.saved.clone(),
         });
     }
 
-    fn request_still(&mut self, target: CaptureTarget) {
+    /// Queues the capture of `target` as the still of `name`, in place of the one `name` has
+    /// queued.
+    fn request_still(&mut self, request: u64, name: &str, target: CaptureTarget) {
         let Some(live) = &mut self.capture else {
             return;
         };
-        if live
-            .job
-            .as_ref()
-            .is_some_and(|job| job.purpose == Purpose::Still)
-        {
-            self.end_job();
-        }
-        let Some(live) = &mut self.capture else {
-            return;
-        };
-        live.still.serial += 1;
-        live.still.capturing = true;
-        live.pending = Some(Pending {
+        let replaced: Vec<u64> = live
+            .queue
+            .iter()
+            .filter(|queued| queued.still.name == name)
+            .map(|queued| queued.still.request)
+            .collect();
+        live.queue.retain(|queued| queued.still.name != name);
+        live.queue.push(Queued {
+            still: Named {
+                request,
+                name: name.to_owned(),
+            },
             target,
             until: Instant::now() + SOURCE_PATIENCE,
         });
+        for request in replaced {
+            self.end_capture(
+                request,
+                Failure::new(
+                    CaptureFailureReason::Failed,
+                    "a newer capture of the name took its place",
+                ),
+            );
+        }
     }
 
-    /// The still and everything about it goes: nothing shows it any more. A capture that was
-    /// under way ends failed.
-    fn drop_still(&mut self) {
-        if self
-            .capture
+    fn end_capture(&mut self, request: u64, failure: Failure<CaptureFailureReason>) {
+        self.ended.push(Ended::Capture {
+            request,
+            outcome: Err(failure),
+        });
+    }
+
+    /// The still `name` and everything about it goes: nothing shows it any more. A capture of
+    /// it that was under way ends failed.
+    fn drop_still(&mut self, name: &str) {
+        let Some(live) = &mut self.capture else {
+            return;
+        };
+        live.stills.retain(|kept| kept.name != name);
+        let mut dropped: Vec<u64> = live
+            .queue
+            .iter()
+            .filter(|queued| queued.still.name == name)
+            .map(|queued| queued.still.request)
+            .collect();
+        live.queue.retain(|queued| queued.still.name != name);
+        let running = live
+            .job
             .as_ref()
-            .is_some_and(|live| live.still.capturing)
-        {
-            self.ended.push(Ended::Capture(Err(Failure::new(
-                CaptureFailureReason::Failed,
-                "the still was dropped before it came",
-            ))));
-        }
-        if self
-            .capture
-            .as_ref()
-            .and_then(|live| live.job.as_ref())
-            .is_some_and(|job| job.purpose == Purpose::Still)
-        {
+            .and_then(|job| job.still.as_ref())
+            .filter(|still| still.name == name)
+            .map(|still| still.request);
+        dropped.extend(running);
+        if running.is_some() {
             self.end_job();
         }
-        if let Some(live) = &mut self.capture {
-            live.pending = None;
-            live.still.serial += 1;
-            live.still = Still {
-                serial: live.still.serial,
-                ..Still::default()
-            };
-            self.release_pool_if_idle();
+        for request in dropped {
+            self.end_capture(
+                request,
+                Failure::new(
+                    CaptureFailureReason::Failed,
+                    "the still was dropped before it came",
+                ),
+            );
         }
+        self.release_pool_if_idle();
     }
 
-    /// Starts the next capture if none runs: a pending still first, then the preview that is due.
+    /// Starts the next capture if none runs: a queued still first, then the preview that is due.
     pub(super) fn pump_capture(&mut self) {
         if self.sync_targets() {
             self.refresh_capture();
@@ -466,29 +528,42 @@ impl Client {
         if live.job.is_some() {
             return;
         }
-        if let Some(pending) = live.pending.take() {
-            match self.begin(Purpose::Still, &pending.target) {
-                Begin::Started => return,
-                Begin::Unresolved if now < pending.until => {
-                    if let Some(live) = &mut self.capture {
-                        live.pending = Some(pending);
-                    }
-                    return;
-                }
-                Begin::Unresolved => {
-                    self.fail_still(CaptureFailureReason::NotFound, "no such output or window");
-                }
-                Begin::Unsupported(reason) => {
-                    self.fail_still(CaptureFailureReason::NotSupported, reason);
-                }
+        let waiting = std::mem::take(&mut live.queue);
+        let mut kept = Vec::new();
+        let mut started = false;
+        for queued in waiting {
+            if started {
+                kept.push(queued);
+                continue;
             }
+            let named = Some(queued.still.clone());
+            match self.begin(Purpose::Still, &queued.target, named) {
+                Begin::Started => started = true,
+                Begin::Unresolved if now < queued.until => kept.push(queued),
+                Begin::Unresolved => self.fail_still(
+                    queued.still.request,
+                    CaptureFailureReason::NotFound,
+                    "no such output or window",
+                ),
+                Begin::Unsupported(reason) => self.fail_still(
+                    queued.still.request,
+                    CaptureFailureReason::NotSupported,
+                    reason,
+                ),
+            }
+        }
+        if let Some(live) = &mut self.capture {
+            live.queue = kept;
+        }
+        if started {
+            return;
         }
         while let Some(live) = &mut self.capture
             && live.job.is_none()
             && let Some(target) = live.schedule.next(now)
         {
             // A target that can't start keeps its row and last frame; it is tried again next round
-            if !matches!(self.begin(Purpose::Preview, &target), Begin::Started)
+            if !matches!(self.begin(Purpose::Preview, &target, None), Begin::Started)
                 && let Some(live) = &mut self.capture
             {
                 live.schedule.failed(&target);
@@ -496,17 +571,13 @@ impl Client {
         }
     }
 
-    fn fail_still(&mut self, reason: CaptureFailureReason, detail: &str) {
-        if let Some(live) = &mut self.capture {
-            live.still.capturing = false;
-            self.ended
-                .push(Ended::Capture(Err(Failure::new(reason, detail))));
-        }
+    fn fail_still(&mut self, request: u64, reason: CaptureFailureReason, detail: &str) {
+        self.end_capture(request, Failure::new(reason, detail));
         self.refresh_capture();
     }
 
     /// Makes the source, and the session or the frame, for `target`.
-    fn begin(&mut self, purpose: Purpose, target: &CaptureTarget) -> Begin {
+    fn begin(&mut self, purpose: Purpose, target: &CaptureTarget, still: Option<Named>) -> Begin {
         let Some(live) = &self.capture else {
             return Begin::Unsupported("capture is not wanted");
         };
@@ -517,6 +588,7 @@ impl Client {
         let mut job = Job {
             id,
             purpose,
+            still,
             target: target.clone(),
             deadline: Instant::now() + JOB_PATIENCE,
             session: None,
@@ -643,8 +715,7 @@ impl Client {
         let Some(job) = live.job_mut(id) else {
             return;
         };
-        let purpose = job.purpose;
-        let target = job.target.clone();
+        let (purpose, target, still) = (job.purpose, job.target.clone(), job.still.clone());
         debug!(id, detail, "capture failed");
         self.end_job();
         if purpose == Purpose::Preview
@@ -652,8 +723,8 @@ impl Client {
         {
             live.schedule.failed(&target);
         }
-        if purpose == Purpose::Still {
-            self.fail_still(reason, detail);
+        if let Some(still) = still {
+            self.fail_still(still.request, reason, detail);
         }
         self.pump_capture();
     }
@@ -804,20 +875,14 @@ impl Client {
     pub(super) fn capture_finished(&mut self, finished: Finished) {
         match finished {
             Finished::Frame { job, outcome } => self.frame_rendered(job, outcome),
-            Finished::Saved {
-                request,
-                serial,
-                outcome,
-            } => {
+            Finished::Saved { request, outcome } => {
                 let outcome = match outcome {
                     Ok(path) => {
-                        // a path for the still that was replaced meanwhile isn't the new one's
-                        if let Some(live) = self
-                            .capture
-                            .as_mut()
-                            .filter(|live| live.still.serial == serial)
+                        // a newer save names the file
+                        if request == self.save_serial
+                            && let Some(live) = &mut self.capture
                         {
-                            live.still.saved = Some(path);
+                            live.saved = Some(path);
                         }
                         Ok(())
                     }
@@ -853,7 +918,7 @@ impl Client {
         let Some(job) = live.job_mut(id) else {
             return;
         };
-        let (purpose, target) = (job.purpose, job.target.clone());
+        let (purpose, target, still) = (job.purpose, job.target.clone(), job.still.clone());
         let rendered = match outcome {
             Ok(rendered) => rendered,
             Err(reason) => {
@@ -879,10 +944,17 @@ impl Client {
                 }
             }
             Purpose::Still => {
-                live.still.pixels = Some(rendered.pixels);
-                live.still.capturing = false;
-                live.still.saved = None;
-                self.ended.push(Ended::Capture(Ok(())));
+                if let Some(Named { request, name }) = still {
+                    let pixels = rendered.pixels;
+                    match live.stills.iter_mut().find(|kept| kept.name == name) {
+                        Some(kept) => kept.pixels = pixels,
+                        None => live.stills.push(Kept { name, pixels }),
+                    }
+                    self.ended.push(Ended::Capture {
+                        request,
+                        outcome: Ok(()),
+                    });
+                }
             }
         }
         self.pump_capture();
@@ -910,31 +982,42 @@ impl Client {
         match command {
             Command::SaveStill {
                 request,
+                name,
                 path,
                 region,
-            } => self.save_still(*request, path.clone(), *region),
-            Command::CopyStill { request, region } => self.copy_still(*request, *region),
-            Command::DiscardStill => self.drop_still(),
+            } => self.save_still(*request, name, path.clone(), *region),
+            Command::CopyStill {
+                request,
+                name,
+                region,
+            } => self.copy_still(*request, name, *region),
+            Command::DiscardStill(name) => {
+                self.drop_still(name);
+                self.pump_capture();
+            }
             _ => return,
         }
         self.refresh_capture();
     }
 
-    /// The still to work with, or `None` while there is none or a newer one is on its way.
-    fn held_still(&self) -> Option<(Pixels, u64)> {
+    /// The still `name` to work with, or `None` while there is none or a newer one is on its way.
+    fn held_still(&self, name: &str) -> Option<Pixels> {
         let live = self.capture.as_ref()?;
-        match &live.still.pixels {
-            Some(pixels) if !live.still.capturing => Some((pixels.clone(), live.still.serial)),
-            _ => None,
+        if live.capturing(name) {
+            return None;
         }
+        live.stills
+            .iter()
+            .find(|kept| kept.name == name)
+            .map(|kept| kept.pixels.clone())
     }
 
     fn no_still() -> Failure<CaptureFailureReason> {
         Failure::new(CaptureFailureReason::NotReady, "there is no still")
     }
 
-    fn save_still(&mut self, request: u64, path: PathBuf, region: Option<Region>) {
-        let Some((pixels, serial)) = self.held_still() else {
+    fn save_still(&mut self, request: u64, name: &str, path: PathBuf, region: Option<Region>) {
+        let Some(pixels) = self.held_still(name) else {
             self.ended.push(Ended::Save {
                 request,
                 outcome: Err(Self::no_still()),
@@ -942,18 +1025,18 @@ impl Client {
             return;
         };
         let finished = self.finished_captures.clone();
+        self.save_serial = request;
         let Some(live) = &mut self.capture else {
             return;
         };
         live.spawn_work(finished, move || Finished::Saved {
             request,
-            serial,
             outcome: write_file(&path, &pixels, region).map(|()| path),
         });
     }
 
-    fn copy_still(&mut self, request: u64, region: Option<Region>) {
-        let Some((pixels, _)) = self.held_still() else {
+    fn copy_still(&mut self, request: u64, name: &str, region: Option<Region>) {
+        let Some(pixels) = self.held_still(name) else {
             self.ended.push(Ended::Copy {
                 request,
                 outcome: Err(Self::no_still()),
@@ -1228,6 +1311,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use crate::OutputId;
+    use crate::client::CaptureRequest;
     use crate::testing::EmptyCompositor;
     use std::path::PathBuf;
 
@@ -1254,9 +1338,12 @@ mod tests {
             .await
             .expect("a connection");
         let mut demand = Demand {
-            still: true,
-            still_target: Some(CaptureTarget::Output(OutputId("HEADLESS-1".into()))),
-            still_requests: 1,
+            stills: vec!["a".into()],
+            captures: vec![CaptureRequest {
+                number: 1,
+                name: "a".into(),
+                target: CaptureTarget::Output(OutputId("HEADLESS-1".into())),
+            }],
             ..Demand::default()
         };
         wayland.apply(&mut demand);
@@ -1277,7 +1364,7 @@ mod tests {
                     .take_ended()
                     .into_iter()
                     .find_map(|ended| match ended {
-                        Ended::Capture(outcome) => Some(outcome),
+                        Ended::Capture { outcome, .. } => Some(outcome),
                         _ => None,
                     });
                 if let (Some(state), Some(outcome)) = (state, capture) {
@@ -1298,8 +1385,7 @@ mod tests {
         .await;
         let (ready, outcome) = ready.expect("the capture never ended");
         assert!(outcome.is_ok(), "{outcome:?}");
-        assert_eq!(ready.status, StillStatus::Ready);
-        let still = ready.still.expect("a still");
+        let (_, still) = ready.stills.into_iter().next().expect("a still");
         assert!(still.width() >= 640 && still.height() >= 480);
     }
 
@@ -1307,9 +1393,12 @@ mod tests {
     async fn a_still_request_is_taken_up_once_however_often_the_connection_is_made() {
         let compositor = EmptyCompositor::start();
         let mut demand = Demand {
-            still: true,
-            still_target: Some(CaptureTarget::Output(OutputId("OUT".into()))),
-            still_requests: 1,
+            stills: vec!["a".into()],
+            captures: vec![CaptureRequest {
+                number: 1,
+                name: "a".into(),
+                target: CaptureTarget::Output(OutputId("OUT".into())),
+            }],
             ..Demand::default()
         };
 
@@ -1328,7 +1417,7 @@ mod tests {
             "a still held across a reconnect is not captured again"
         );
 
-        demand.still_requests += 1;
+        demand.captures[0].number += 1;
         second.apply(&mut demand);
         assert!(took_up(&mut second), "a new request is taken up");
     }
@@ -1339,7 +1428,7 @@ mod tests {
         wayland
             .take_ended()
             .iter()
-            .any(|ended| matches!(ended, Ended::Capture(_)))
+            .any(|ended| matches!(ended, Ended::Capture { .. }))
     }
 
     /// Whether a still is asked of the compositor and hasn't come.
@@ -1348,7 +1437,7 @@ mod tests {
             .client
             .capture
             .as_ref()
-            .is_some_and(|live| live.still.capturing)
+            .is_some_and(|live| live.capturing("a"))
     }
 
     #[tokio::test]
@@ -1356,22 +1445,30 @@ mod tests {
      {
         let compositor = EmptyCompositor::start();
         let mut demand = Demand {
-            still: true,
-            still_target: Some(CaptureTarget::Output(OutputId("OUT".into()))),
-            still_requests: 1,
+            stills: vec!["a".into()],
+            captures: vec![CaptureRequest {
+                number: 1,
+                name: "a".into(),
+                target: CaptureTarget::Output(OutputId("OUT".into())),
+            }],
             ..Demand::default()
         };
         let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
         wayland.apply(&mut demand);
         wayland.dispatch().unwrap();
 
-        wayland.client.save_still(7, "/nowhere/a.png".into(), None);
+        wayland
+            .client
+            .save_still(7, "a", "/nowhere/a.png".into(), None);
 
         let reasons: Vec<_> = wayland
             .take_ended()
             .into_iter()
             .map(|ended| match ended {
-                Ended::Capture(outcome) => ("capture", outcome.err().map(|f| f.reason)),
+                Ended::Capture { request, outcome } => {
+                    assert_eq!(request, 1);
+                    ("capture", outcome.err().map(|f| f.reason))
+                }
                 Ended::Save { request, outcome } => {
                     assert_eq!(request, 7);
                     ("save", outcome.err().map(|f| f.reason))
@@ -1407,15 +1504,18 @@ mod tests {
     async fn a_copy_lands_although_the_still_was_discarded_before_it_was_encoded() {
         let compositor = EmptyCompositor::start();
         let mut demand = Demand {
-            still: true,
+            stills: vec!["a".into()],
             ..Demand::default()
         };
         let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
         wayland.apply(&mut demand);
         let live = wayland.client.capture.as_mut().expect("capture is live");
-        live.still.pixels = Some(still(1));
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
 
-        wayland.client.copy_still(1, None);
+        wayland.client.copy_still(1, "a", None);
         wayland.client.stop_capture();
 
         let finished = tokio::time::timeout(Duration::from_secs(5), wayland.captures.recv())
@@ -1428,15 +1528,18 @@ mod tests {
     async fn a_copy_needs_no_read_of_the_clipboard_and_fails_only_where_there_is_no_protocol() {
         let compositor = EmptyCompositor::start();
         let mut demand = Demand {
-            still: true,
+            stills: vec!["a".into()],
             ..Demand::default()
         };
         let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
         wayland.apply(&mut demand);
         let live = wayland.client.capture.as_mut().expect("capture is live");
-        live.still.pixels = Some(still(1));
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
 
-        wayland.client.copy_still(1, None);
+        wayland.client.copy_still(1, "a", None);
 
         let finished = tokio::time::timeout(Duration::from_secs(5), wayland.captures.recv())
             .await
@@ -1467,16 +1570,19 @@ mod tests {
         let compositor = EmptyCompositor::start();
         let directory = tempfile::tempdir().unwrap();
         let mut demand = Demand {
-            still: true,
+            stills: vec!["a".into()],
             ..Demand::default()
         };
         let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
         wayland.apply(&mut demand);
         let live = wayland.client.capture.as_mut().expect("capture is live");
-        live.still.pixels = Some(still(1));
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
         for round in 0..30 {
             let file = directory.path().join(format!("{round}.png"));
-            wayland.client.save_still(round, file, None);
+            wayland.client.save_still(round, "a", file, None);
             // the task sends its outcome in its last poll, so the next save finds it finished
             let saved = tokio::time::timeout(Duration::from_secs(10), wayland.captures.recv())
                 .await
@@ -1488,6 +1594,219 @@ mod tests {
         }
         let live = wayland.client.capture.as_ref().expect("capture is live");
         assert!(live.work.len() <= 2, "{} entries held", live.work.len());
+    }
+
+    fn output(name: &str) -> CaptureTarget {
+        CaptureTarget::Output(OutputId(name.into()))
+    }
+
+    fn request(number: u64, name: &str) -> CaptureRequest {
+        CaptureRequest {
+            number,
+            name: name.into(),
+            target: output("OUT"),
+        }
+    }
+
+    fn captures_ended(wayland: &mut Wayland) -> Vec<(u64, Option<CaptureFailureReason>)> {
+        wayland
+            .take_ended()
+            .into_iter()
+            .filter_map(|ended| match ended {
+                Ended::Capture { request, outcome } => {
+                    Some((request, outcome.err().map(|failure| failure.reason)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn each_capture_ends_with_its_own_number() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into(), "b".into()],
+            captures: vec![request(4, "a"), request(7, "b")],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+
+        wayland.apply(&mut demand);
+
+        let mut ended = captures_ended(&mut wayland);
+        ended.sort_unstable_by_key(|(request, _)| *request);
+        let reason = Some(CaptureFailureReason::NotSupported);
+        assert_eq!(ended, [(4, reason), (7, reason)]);
+        assert_eq!(demand.captures_taken, 7);
+    }
+
+    #[tokio::test]
+    async fn a_capture_of_a_name_replaces_the_one_that_waits_for_its_name() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into(), "b".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+
+        wayland.client.request_still(1, "a", output("OUT"));
+        wayland.client.request_still(2, "b", output("OUT"));
+        wayland.client.request_still(3, "a", output("OUT"));
+
+        assert_eq!(
+            captures_ended(&mut wayland),
+            [(1, Some(CaptureFailureReason::Failed))]
+        );
+        let live = wayland.client.capture.as_ref().expect("capture is live");
+        let waiting: Vec<_> = live
+            .queue
+            .iter()
+            .map(|queued| queued.still.request)
+            .collect();
+        assert_eq!(waiting, [2, 3]);
+    }
+
+    #[tokio::test]
+    async fn stills_of_two_names_are_held_side_by_side_and_a_discard_keeps_the_other() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into(), "b".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        let live = wayland.client.capture.as_mut().expect("capture is live");
+        for (name, value) in [("a", 1), ("b", 2)] {
+            live.stills.push(Kept {
+                name: name.into(),
+                pixels: still(value),
+            });
+        }
+
+        wayland
+            .client
+            .capture_command(&Command::DiscardStill("a".into()));
+
+        assert!(wayland.client.held_still("a").is_none());
+        assert!(wayland.client.held_still("b").is_some());
+        assert!(wayland.client.held_still("unknown").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_still_is_replaced_in_its_name_and_kept_while_asked() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        let live = wayland.client.capture.as_mut().expect("capture is live");
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
+        // a newer capture of the name is on its way: the older still isn't saved or copied
+        live.queue.push(Queued {
+            still: Named {
+                request: 9,
+                name: "a".into(),
+            },
+            target: output("OUT"),
+            until: Instant::now() + Duration::from_secs(60),
+        });
+        assert!(wayland.client.held_still("a").is_none());
+        wayland.client.capture.as_mut().unwrap().queue.clear();
+        assert!(wayland.client.held_still("a").is_some());
+
+        // a window that doesn't ask any more, and no request holds it: it goes
+        demand.stills.clear();
+        wayland.apply(&mut demand);
+        assert!(wayland.client.held_still("a").is_none());
+    }
+
+    #[tokio::test]
+    async fn dropping_a_still_ends_its_waiting_capture_failed() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        wayland.client.request_still(5, "a", output("OUT"));
+
+        wayland.client.drop_still("a");
+
+        assert_eq!(
+            captures_ended(&mut wayland),
+            [(5, Some(CaptureFailureReason::Failed))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_capture_that_never_landed_ends_failed_when_nothing_wants_capture() {
+        let compositor = EmptyCompositor::start();
+        let mut demand = Demand {
+            stills: vec!["a".into(), "b".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        wayland.client.request_still(1, "a", output("OUT"));
+        wayland.client.request_still(2, "b", output("OUT"));
+
+        let mut nothing = Demand::default();
+        wayland.apply(&mut nothing);
+
+        let mut ended = captures_ended(&mut wayland);
+        ended.sort_unstable_by_key(|(request, _)| *request);
+        let failed = Some(CaptureFailureReason::Failed);
+        assert_eq!(ended, [(1, failed), (2, failed)]);
+    }
+
+    #[tokio::test]
+    async fn saved_path_is_the_latest_saves_though_an_older_one_ends_last() {
+        let compositor = EmptyCompositor::start();
+        let directory = tempfile::tempdir().unwrap();
+        let mut demand = Demand {
+            stills: vec!["a".into()],
+            ..Demand::default()
+        };
+        let mut wayland = Wayland::connect(&compositor.socket).await.unwrap();
+        wayland.apply(&mut demand);
+        let live = wayland.client.capture.as_mut().expect("capture is live");
+        live.stills.push(Kept {
+            name: "a".into(),
+            pixels: still(1),
+        });
+        let (older, newer) = (
+            directory.path().join("1.png"),
+            directory.path().join("2.png"),
+        );
+        wayland.client.save_still(1, "a", older.clone(), None);
+        wayland.client.save_still(2, "a", newer.clone(), None);
+        let mut done = Vec::new();
+        for _ in 0..2 {
+            let finished = tokio::time::timeout(Duration::from_secs(10), wayland.captures.recv())
+                .await
+                .expect("the save ended")
+                .expect("a result");
+            done.push(finished);
+        }
+        done.sort_by_key(|finished| match finished {
+            Finished::Saved { request, .. } => std::cmp::Reverse(*request),
+            _ => std::cmp::Reverse(0),
+        });
+
+        // the newer save ends first, the older after it
+        for finished in done {
+            wayland.capture_finished(finished);
+        }
+
+        let live = wayland.client.capture.as_ref().expect("capture is live");
+        assert_eq!(live.saved.as_deref(), Some(newer.as_path()));
     }
 
     fn still(value: u8) -> Pixels {

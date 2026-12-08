@@ -10,9 +10,9 @@
 // annotations-show, annotations-hide and annotations-toggle, and answers true or false to is-active
 // and is-text-editing. The options are `[draw]` and `[atria.sketch]` in settings.toml.
 //
-// The freeze is a picture of the output under the drawing (Capture.preview), asked once a frame
-// without the drawing has been shown, so it holds none of it. It holds a still of the output
-// (4 bytes a pixel) until it is lifted.
+// The freeze is a still of the output under the drawing (Capture.capture, one named still per
+// output), taken once a frame without the drawing has been shown, so it holds none of it. It holds
+// 4 bytes a pixel of the output until it is lifted.
 
 import { Appear, ExclusiveZone, Ipc, Keyboard, KeyboardFocus, Layer, Pointer, PointerInput, Screen } from "@atria/lib.slint";
 import { Capture, CaptureKind } from "@atria/capture.slint";
@@ -108,16 +108,22 @@ component FrozenView inherits Rectangle {
     callback arrived();
     callback timed-out();
 
-    property <image> empty;
+    property <string> still: "freeze-" + Screen.name;
     property <bool> ready: picture.source.width > 0;
     changed ready => {
         if self.ready { root.arrived(); }
     }
 
-    // asked only after a frame without the drawing was shown
+    // taken only after a frame without the drawing was shown
     appear := Appear { }
+    property <bool> appeared: appear.appeared;
+    changed appeared => {
+        if self.appeared {
+            Capture.capture(root.still, { kind: CaptureKind.output, id: Screen.name });
+        }
+    }
     picture := Image {
-        source: appear.appeared ? Capture.preview({ kind: CaptureKind.output, id: Screen.name }, Screen.width, Screen.height) : root.empty;
+        source: Capture.still(root.still);
         width: parent.width;
         height: parent.height;
         image-fit: fill;

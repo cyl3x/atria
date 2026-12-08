@@ -1,0 +1,30 @@
+// Every output frozen at once, a still each named after its output, for the test in tests/e2e/capture.rs.
+// Each window's text is the width of its output's still, 0 while there is none.
+// Test hooks: the `test-capture-outputs` namespace and the `accessible-id`s.
+
+import { LayerWindow, Screen } from "@atria/lib.slint";
+import { Capture, CaptureKind } from "@atria/capture.slint";
+
+export component Panel inherits LayerWindow {
+    namespace: "test-capture-outputs";
+    anchors: { top: true, left: true };
+    per-output: true;
+
+    property <string> name: "freeze-" + Screen.name;
+    property <bool> taken;
+
+    Timer {
+        interval: 100ms;
+        running: Screen.output-known && !root.taken;
+        triggered => {
+            root.taken = true;
+            Capture.capture(root.name, { kind: CaptureKind.output, id: Screen.name });
+        }
+    }
+
+    Text {
+        text: Capture.still(root.name).width;
+        accessible-role: text;
+        accessible-id: "still width";
+    }
+}

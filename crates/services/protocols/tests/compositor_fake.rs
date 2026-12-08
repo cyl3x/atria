@@ -20,7 +20,7 @@ use atria_core::definition::AttemptValue;
 use atria_protocols::view::{capture, outputs};
 use atria_protocols::{
     CaptureFailureReason, ModeId, OutputChange, OutputFailureReason, OutputId, OutputStatus,
-    Region, StillStatus, WorkspaceId,
+    Region, WorkspaceId,
 };
 use fake::{Base, Command, OutputName, Started, child, until};
 use tempfile::TempDir;
@@ -1190,7 +1190,13 @@ async fn a_capture_the_compositor_cant_take_fails_not_supported_and_a_save_or_co
                 Some(CaptureFailureReason::NotSupported),
                 "{failed:?}"
             );
-            assert_eq!(running.states.capture.get().status, StillStatus::Idle);
+            assert!(
+                running
+                    .snapshot
+                    .borrow()
+                    .answer_of(&fake::still_ask())
+                    .is_none()
+            );
 
             // a save and a copy of the whole or of a region are one attempt each
             let path = dir.path().join("shot.png");

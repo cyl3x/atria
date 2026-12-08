@@ -13,7 +13,7 @@ use std::time::Duration;
 use atria_core::definition::{AttemptValue, Length};
 use atria_e2e::Session;
 use atria_protocols::view::capture::{self, PreviewEvery};
-use atria_protocols::{CaptureTarget, OutputId, OutputsState, StillStatus};
+use atria_protocols::{CaptureTarget, OutputId, OutputsState};
 use atria_test_support::until as until_snapshot;
 use fake::{Command, until};
 use tokio::task::LocalSet;
@@ -94,10 +94,7 @@ async fn measure() {
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = proc_kib("VmRSS");
     running.commands.send(Command::CaptureStill(target.clone()));
-    until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Ready && state.still.is_some()
-    })
-    .await;
+    running.until_still(|still| still.is_some()).await;
     let held = proc_kib("VmRSS");
     let peak = proc_kib("VmHWM");
     println!(
@@ -123,10 +120,7 @@ async fn measure() {
     );
     std::fs::remove_file(&path).unwrap();
     running.commands.send(Command::DiscardStill);
-    until(&mut running.states.capture, |state| {
-        state.status == StillStatus::Idle
-    })
-    .await;
+    running.until_still(|still| still.is_none()).await;
     running.commands.send(Command::WantStill(false));
     tokio::time::sleep(Duration::from_millis(500)).await;
     println!(
@@ -143,16 +137,10 @@ async fn measure() {
     for _ in 0..12 {
         let started = std::time::Instant::now();
         running.commands.send(Command::CaptureStill(target.clone()));
-        until(&mut running.states.capture, |state| {
-            state.status == StillStatus::Ready && state.still.is_some()
-        })
-        .await;
+        running.until_still(|still| still.is_some()).await;
         times.push(started.elapsed());
         running.commands.send(Command::DiscardStill);
-        until(&mut running.states.capture, |state| {
-            state.status == StillStatus::Idle
-        })
-        .await;
+        running.until_still(|still| still.is_none()).await;
     }
     times.sort();
     running.commands.send(Command::WantStill(false));

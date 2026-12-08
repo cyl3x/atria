@@ -14,11 +14,11 @@
 //!
 //! | Protocol | Bound while |
 //! |---|---|
-//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or still, or a window action waits for the windows to arrive (a target not in them is dropped then; 2 s at most) |
+//! | windows | `Capture.windows` or `Compositor.windows` is read (`Compositor.workspaces` binds them for the focused window's output alone, and a title that changes publishes nothing then), a window is the target of a preview or a still, or a window action waits for the windows to arrive (a target not in them is dropped then; 2 s at most) |
 //! | workspaces | `Compositor.workspaces` is read, or `activate-workspace` waits for its target |
 //! | outputs | `Outputs.outputs` is read, or a change is staged or out: `set-…`, `test` and `apply` bind them until the changes are applied or discarded |
 //! | clipboard | `Clipboard.selection` is read or a `ClipboardHistory` is placed; a selection set by the service is served until another client takes it |
-//! | capture | `Capture.preview` or `Capture.preview-every` is called, `Capture.still` is read, or a still was captured |
+//! | capture | `Capture.preview` or `Capture.preview-every` or `Capture.still` is called, or a still was captured and not yet discarded |
 //! | gamma | `Gamma.outputs` is read, a tint is set, or a `GammaLease` is placed |
 //! | input method | an `InputMethodKeyboard` is placed, where the user allowed it |
 //!
@@ -119,10 +119,10 @@ pub use state::{
     CaptureFailureReason, CaptureState, CaptureTarget, ClipboardEntry, ClipboardKind,
     ClipboardState, EntryId, GammaOutput, GammaState, Head, InputMethodState, InputMethodStatus,
     InputPurpose, Mode, ModeId, OutputFailureReason, OutputId, OutputStatus, OutputsState,
-    ProtocolsState, Region, Selection, Shot, StillStatus, Text, Toplevel, ToplevelId,
-    ToplevelsState, Transform, Workspace, WorkspaceId, WorkspacesState,
+    ProtocolsState, Region, Selection, Shot, Text, Toplevel, ToplevelId, ToplevelsState, Transform,
+    Workspace, WorkspaceId, WorkspacesState,
 };
-pub use view::capture::{CaptureImages, CaptureView, CaptureWindow};
+pub use view::capture::{CaptureView, CaptureWindow};
 pub use view::clipboard::{ClipboardHistory, ClipboardView};
 pub use view::gamma::{GammaLease, GammaView};
 pub use view::input_method::{InputMethodKeyboard, InputMethodView};

@@ -1,10 +1,10 @@
-//! The `Capture` global: previews of outputs and windows as the answers of asks, and a still that
-//! can be saved or copied.
+//! The `Capture` global: previews of outputs and windows as the answers of asks, and stills kept
+//! by name that can be saved or copied.
 
 use std::time::Duration;
 
-use atria_core::definition::{Action, Context, Length, Project, Query, Shape, View};
-use atria_core::{Cached, Image, ImageAnswer, ImageCache, UnavailableReason};
+use atria_core::definition::{Action, Length, Project, Query, Shape, View};
+use atria_core::{ImageAnswer, UnavailableReason};
 
 use crate::ProtocolsState;
 use crate::state::{CaptureTarget, OutputId, Region, ToplevelId};
@@ -54,11 +54,13 @@ impl From<CaptureTargetRef> for CaptureTarget {
 /// dropped when none does. A window that calls `save` and then hides keeps counting what it read
 /// until the service is done, so the still is held until the file is written and a `changed`
 /// handler on `save-attempt().status` still hears it end.
+///
+/// A still has a name the config picks, and every action names its still: `capture("shot", …)`,
+/// then `save("shot", …)`. Stills of different names live side by side.
 #[derive(Debug, Clone, Default, PartialEq, View)]
 #[view(
     global = "Capture",
     availability,
-    context = CaptureImages,
     available_doc = "Whether the service reaches the compositor and the compositor has a capture protocol; `availability` is `not-supported` when it hasn't. The rest is empty while it isn't."
 )]
 pub struct CaptureView {
@@ -70,17 +72,7 @@ pub struct CaptureView {
     /// their place by `id`.
     #[view(key = id, watched)]
     pub windows: Vec<CaptureWindow>,
-    /// The still: the whole of its source at the source's resolution, which is the output's
-    /// pixels (3840 by 2160 for a 1920 by 1080 output at scale 2). Costs 4 bytes a pixel, held
-    /// twice while shown. A counting window that reads it keeps the still; it is dropped when
-    /// none does and `capture` hasn't asked for it.
-    #[view(watched, has_doc = "Whether `still` holds a picture.")]
-    pub still: Option<Image>,
-    /// The still's width in pixels; 0 without `has-still`.
-    pub still_width: u32,
-    /// The still's height in pixels; 0 without `has-still`.
-    pub still_height: u32,
-    /// The file the still was last written to; empty until it was.
+    /// The file the latest save wrote; empty until there was one.
     pub saved_path: String,
 }
 
@@ -96,31 +88,9 @@ pub struct CaptureWindow {
     pub title: String,
 }
 
-/// What the view of `Capture` shares on the UI thread: the picture of the still, made once while
-/// the same pixels come.
-#[derive(Debug)]
-pub struct CaptureImages {
-    still: ImageCache<&'static str>,
-}
-
-impl Default for CaptureImages {
-    fn default() -> Self {
-        Self {
-            still: ImageCache::new("capture still"),
-        }
-    }
-}
-
-impl Context for CaptureImages {
-    fn caches(&self, each: &mut dyn FnMut(&dyn Cached)) {
-        each(&self.still);
-    }
-}
-
 impl Project<ProtocolsState> for CaptureView {
-    fn project(state: &ProtocolsState, images: &CaptureImages) -> Self {
+    fn project(state: &ProtocolsState, (): &()) -> Self {
         let capture = &state.capture;
-        let still = capture.still.as_ref();
         Self {
             windows_supported: capture.toplevels_supported,
             windows: if capture.toplevels_supported && state.toplevels.identified {
@@ -137,9 +107,6 @@ impl Project<ProtocolsState> for CaptureView {
             } else {
                 Vec::new()
             },
-            still: still.map(|pixels| Image(Some(images.still.picture("still", pixels)))),
-            still_width: still.map_or(0, atria_core::Pixels::width),
-            still_height: still.map_or(0, atria_core::Pixels::height),
             saved_path: capture
                 .saved
                 .as_ref()
@@ -239,21 +206,47 @@ fn pixels(width: Length, height: Length, scale: f32) -> (u32, u32) {
     (side(width), side(height))
 }
 
-/// Captures the target at its full resolution as the still.
+/// The still `name`: the whole of its source at the source's resolution, which is the output's
+/// pixels (3840 by 2160 for a 1920 by 1080 output at scale 2). Read its size from the picture,
+/// `still(name).width` and `.height`, which every region is in.
 ///
-/// Its attempt (`capture-attempt`) is `busy` until the compositor gave the still, then `done`, or
-/// `failed`: `not-found` (the output or window isn't there), `not-supported`, `compositor`,
-/// `timed-out`, or `failed` when `discard` dropped it first. It needs no read of `still`, so it
-/// works before the window that shows the still is shown: the still is then held until
-/// `discard()`, or until a window that read the still doesn't any more.
+/// It is empty until the still exists, and after it is discarded. A counting window that asks for
+/// it keeps it: the still is dropped when no window asks any more, unless a `capture` of it is
+/// held until `discard`.
+#[derive(Debug, Clone, PartialEq, Query)]
+#[query(answer = ImageAnswer)]
+pub struct Still {
+    /// The name the still was captured under.
+    pub name: String,
+}
+
+/// Captures the target at its full resolution as the still `name`, replacing the earlier still of
+/// that name once the new one is in.
+///
+/// A still costs 4 bytes a pixel of its source, held twice while shown, until `discard(name)` or
+/// until no window asks for `still(name)` any more after one did. Freezing every output holds one
+/// still each, named by its output:
+///
+/// ```slint
+/// Capture.capture("freeze-" + Screen.name, { kind: CaptureKind.output, id: Screen.name });
+/// ```
+///
+/// Captures run one at a time, in the order of the calls; a capture of a name that waits is
+/// replaced by a newer one of the name. Its attempt (`capture-attempt`, the latest call's) is
+/// `busy` until the compositor gave the still, then `done`, or `failed`: `not-found` (the output
+/// or window isn't there), `not-supported`, `compositor`, `timed-out`, or `failed` when `discard`
+/// or a newer capture of the name dropped it first. It needs no read of `still(name)`, so it
+/// works before the window that shows the still is shown.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Capture {
+    /// The name the still is kept under.
+    pub name: String,
     /// What to capture.
     pub target: CaptureTargetRef,
 }
 
-/// Writes the whole still to the path as a PNG that only its owner can read.
+/// Writes the whole still `name` to the path as a PNG that only its owner can read.
 ///
 /// A file there is replaced, and a symlink there is replaced, not followed. Missing directories on
 /// the way are created. A leading `~/` is the home directory. This and `save-region` are the only
@@ -261,11 +254,13 @@ pub struct Capture {
 ///
 /// Its attempt (`save-attempt`, which `save-region` feeds too) is `busy` until the file is
 /// written, then `done` (`saved-path` is the file), or `failed`: `write` (the reason is in the
-/// detail) or `not-ready` (no still, or a newer one is on its way). A failed save leaves the still
-/// where it was.
+/// detail) or `not-ready` (no such still, or a newer one is on its way). A failed save leaves the
+/// still where it was.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
 pub struct Save {
+    /// The still to write.
+    pub name: String,
     /// Where the file goes.
     pub path: String,
 }
@@ -275,13 +270,15 @@ pub struct Save {
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, reports = Save)]
 pub struct SaveRegion {
+    /// The still to write.
+    pub name: String,
     /// Where the file goes.
     pub path: String,
     /// The part of the still.
     pub region: Region,
 }
 
-/// Makes the whole still the clipboard's selection as `image/png`.
+/// Makes the whole still `name` the clipboard's selection as `image/png`.
 ///
 /// It needs no read of `Clipboard`. The service serves the picture until another client copies
 /// something, as for `Clipboard.set-text`, even after the window and the still are gone. Its
@@ -289,21 +286,29 @@ pub struct SaveRegion {
 /// then `done`, or `failed`: `write`, `not-ready`, or `failed` when a newer copy took its place.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, target = none, attempt)]
-pub struct Copy;
+pub struct Copy {
+    /// The still to copy.
+    pub name: String,
+}
 
 /// As `copy`, for a rectangle of the still; it reports on `copy-attempt`. A rectangle with
 /// nothing left of it fails `write`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command, reports = Copy)]
 pub struct CopyRegion {
+    /// The still to copy.
+    pub name: String,
     /// The part of the still.
     pub region: Region,
 }
 
-/// Drops the still.
+/// Drops the still `name`.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(command)]
-pub struct Discard;
+pub struct Discard {
+    /// The still to drop.
+    pub name: String,
+}
 
 /// `path` with a leading `~/` replaced by `home`: a config can't know the home directory, and a
 /// screenshot belongs in the user's pictures, not in a directory everyone writes to. Without a
@@ -318,8 +323,6 @@ pub(crate) fn in_home(path: &str, home: Option<std::ffi::OsString>) -> std::path
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-
-    use atria_core::Pixels;
 
     use super::*;
 
@@ -387,7 +390,7 @@ mod tests {
 
     #[test]
     fn the_windows_are_the_capturable_ones_in_the_order_of_the_book() {
-        let view = CaptureView::project(&windows_state(true, true), &CaptureImages::default());
+        let view = CaptureView::project(&windows_state(true, true), &());
         let listed: Vec<_> = view
             .windows
             .iter()
@@ -405,38 +408,13 @@ mod tests {
     #[test]
     fn no_window_is_listed_without_an_identifier_or_without_window_capture() {
         for (supported, identified) in [(true, false), (false, true), (false, false)] {
-            let view = CaptureView::project(
-                &windows_state(supported, identified),
-                &CaptureImages::default(),
-            );
+            let view = CaptureView::project(&windows_state(supported, identified), &());
             assert_eq!(
                 view.windows,
                 [],
                 "supported {supported}, identified {identified}"
             );
         }
-    }
-
-    #[test]
-    fn the_still_shows_with_its_size_and_where_it_was_saved() {
-        let state = ProtocolsState {
-            capture: std::sync::Arc::new(crate::CaptureState {
-                supported: Some(true),
-                still: Pixels::new(4, 1, &[9; 16]),
-                status: crate::state::StillStatus::Ready,
-                saved: Some("/tmp/shot.png".into()),
-                ..crate::CaptureState::default()
-            }),
-            ..ProtocolsState::default()
-        };
-        let images = CaptureImages::default();
-
-        let view = CaptureView::project(&state, &images);
-
-        assert!(view.still.is_some());
-        assert_eq!((view.still_width, view.still_height), (4, 1));
-        assert_eq!(view.saved_path, "/tmp/shot.png");
-        assert_eq!(images.still.stats().entries, 1);
     }
 
     #[test]

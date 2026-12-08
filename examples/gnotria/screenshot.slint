@@ -74,7 +74,7 @@ export component Screenshot inherits ShellWindow {
     // the output the still was asked of; empty before the output is known
     property <string> captured;
     // the picture of the output is there and the window draws
-    property <bool> ready: root.captured != "" && Capture.has-still && Capture.capture-attempt().status == AttemptStatus.done;
+    property <bool> ready: root.captured != "" && Capture.still("screenshot").width > 0 && Capture.capture-attempt().status == AttemptStatus.done;
     // what happens to a shot after the window is hidden: 1 waits for the window's picture, 2 for the
     // file, 3 for the clipboard
     property <int> phase;
@@ -94,7 +94,7 @@ export component Screenshot inherits ShellWindow {
     property <length> sy;
     property <length> sw;
     property <length> sh;
-    property <float> scale: Screen.width > 0 ? Capture.still-width * 1px / Screen.width : 1;
+    property <float> scale: Screen.width > 0 ? Capture.still("screenshot").width * 1px / Screen.width : 1;
 
     callback shown();
     callback hidden();
@@ -110,7 +110,7 @@ export component Screenshot inherits ShellWindow {
     // a shot that is being stored keeps its still until its last step
     hidden => {
         if root.phase == 0 {
-            Capture.discard();
+            Capture.discard("screenshot");
         }
     }
 
@@ -129,7 +129,7 @@ export component Screenshot inherits ShellWindow {
     function ask() {
         root.captured = Screen.name;
         root.reset();
-        Capture.capture({ kind: CaptureKind.output, id: Screen.name });
+        Capture.capture("screenshot", { kind: CaptureKind.output, id: Screen.name });
     }
 
     // a quarter of the output's area, in the middle
@@ -167,7 +167,7 @@ export component Screenshot inherits ShellWindow {
         root.shot-region = root.region();
         if root.mode == "window" {
             root.phase = 1;
-            Capture.capture({ kind: CaptureKind.toplevel, id: root.picked });
+            Capture.capture("screenshot", { kind: CaptureKind.toplevel, id: root.picked });
         } else {
             root.store();
         }
@@ -181,9 +181,9 @@ export component Screenshot inherits ShellWindow {
         } else {
             root.phase = 2;
             if root.shot-mode == "area" {
-                Capture.save-region(root.path(), root.shot-region);
+                Capture.save-region("screenshot", root.path(), root.shot-region);
             } else {
-                Capture.save(root.path());
+                Capture.save("screenshot", root.path());
             }
         }
         Surface.hide();
@@ -191,14 +191,14 @@ export component Screenshot inherits ShellWindow {
 
     function done() {
         root.phase = 0;
-        Capture.discard();
+        Capture.discard("screenshot");
     }
 
     function put() {
         if root.shot-mode == "area" {
-            Capture.copy-region(root.shot-region);
+            Capture.copy-region("screenshot", root.shot-region);
         } else {
-            Capture.copy();
+            Capture.copy("screenshot");
         }
     }
 
@@ -345,7 +345,7 @@ export component Screenshot inherits ShellWindow {
         accessible-description: root.mode;
 
         Image {
-            source: Capture.still;
+            source: Capture.still("screenshot");
             width: parent.width;
             height: parent.height;
             image-fit: fill;

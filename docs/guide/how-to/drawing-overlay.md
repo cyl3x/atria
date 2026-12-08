@@ -65,12 +65,12 @@ export component Drawing inherits LayerWindow {
 - To draw the pen's nib or the eraser's circle in place of the hidden cursor, read `Sketch.brush` at the pointer while its `kind` isn't `none`.
 - To draw the selection, read `Sketch.selection` and its `handles`.
 - To draw on a board instead of the desktop, call `Sketch.set-canvas(SketchCanvas.board)` and put an opaque rectangle under the tiles.
-- To freeze the screen, show the output's `Capture.preview` at `Screen.width` by `Screen.height` under the tiles, asked once an `Appear` saw a frame without them: `examples/cytria/windows/drawing.slint`.
+- To freeze the screen, call `Capture.capture("freeze-" + Screen.name, …)` for the output once an `Appear` saw a frame without the tiles, and show `Capture.still("freeze-" + Screen.name)` under them: `examples/cytria/windows/drawing.slint`.
 - To change the defaults (the tool, the sizes, the steps of the wheel), use `[atria.sketch]` in [settings.toml](../reference/settings.md).
 
 **Traps**
 - Tiles are in the asking output's coordinates; the selection, its handles, the caret, the highlight and the pointer are in the layout's. Subtract `Screen.x` and `Screen.y` from the selection to place it in a window.
 - Without `Sketch.set-modifiers(Keyboard.modifiers)` while the pointer is over the window, Shift and Alt pressed in the middle of a drag reach it only with the next event.
-- A frozen picture asked before such a frame contains the drawing. While it is shown, every other preview of that output is as large, and it holds the output's full size in memory.
+- A still taken before such a frame contains the drawing. It holds 4 bytes a pixel of the output while it is shown, and goes when the window stops asking for it.
 
 Reference: [`Sketch`](../reference/library/Sketch.md), [`SketchTile`](../reference/library/SketchTile.md), [`Pointer`](../reference/library/Pointer.md); the full overlay is cytria's (`examples/cytria/windows/drawing.slint`).
