@@ -57,6 +57,12 @@ impl Pixels {
         )
     }
 
+    /// The bytes, shared with whoever else holds them; [`Arc::get_mut`] tells when nobody does.
+    #[must_use]
+    pub fn into_shared(self) -> Arc<[u8]> {
+        self.rgba
+    }
+
     /// The width in pixels.
     pub fn width(&self) -> u32 {
         self.width

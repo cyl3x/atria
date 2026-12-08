@@ -158,6 +158,8 @@ pub struct Sketch {
     tiles: HashMap<Key, BTreeMap<Cell, Pixels>>,
     running: bool,
     gating: bool,
+    /// The buffers of the tiles the last job replaced, for the next one to draw into.
+    spare: Vec<Arc<[u8]>>,
 }
 
 impl Service for Sketch {
@@ -210,6 +212,7 @@ impl Service for Sketch {
             tiles: HashMap::new(),
             running: false,
             gating: false,
+            spare: Vec::new(),
         }))
     }
 
@@ -247,6 +250,7 @@ impl Sketch {
     fn forgotten(&mut self, _ctx: &mut Ctx<Self>) {
         self.asks.clear();
         self.tiles.clear();
+        self.spare.clear();
     }
 
     /// Takes the options a reload set since the last event.
@@ -424,6 +428,8 @@ impl Sketch {
             })
             .collect();
         if wanted.is_empty() {
+            // nothing to draw for now: the spare buffers would only take memory
+            self.spare.clear();
             return;
         }
         let edited = self.model.canvas().to_owned();
@@ -449,6 +455,7 @@ impl Sketch {
             })
             .collect();
         self.running = true;
+        let mut spare = raster::Spare::new(std::mem::take(&mut self.spare));
         ctx.spawn_blocking(
             move || {
                 let drawn = preview.and_then(raster::drawn_preview);
@@ -467,7 +474,8 @@ impl Sketch {
                     for rect in &job.damage {
                         grid.cells_of(*rect, &mut dirty);
                     }
-                    let rastered = raster::rasterise(&scene, &grid, job.previous, &dirty);
+                    let rastered =
+                        raster::rasterise(&scene, &grid, job.previous, &dirty, &mut spare);
                     results.push((job.key, job.asked, rastered.tiles));
                 }
                 Done { results }
@@ -498,7 +506,10 @@ impl Sketch {
                         .collect()
                 })
                 .unwrap_or_default();
-            self.tiles.insert(asked_key, tiles);
+            let replaced = self.tiles.insert(asked_key.clone(), tiles);
+            if let (Some(old), Some(new)) = (replaced, self.tiles.get(&asked_key)) {
+                self.spare.extend(raster::replaced(old, new));
+            }
             if ctx.needs().queries::<Tiles>().any(|a| *a == asked) {
                 ctx.answer(&asked, answer);
             }
@@ -725,6 +736,7 @@ mod tests {
                 tiles: HashMap::new(),
                 running: false,
                 gating: false,
+                spare: Vec::new(),
             }
             .work(needs)
             .described()
