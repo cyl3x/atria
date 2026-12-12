@@ -199,6 +199,8 @@ in
       warnings = lib.optional (!config.services.gpg-agent.enable)
         "programs.atria.pinentry.enable does nothing without services.gpg-agent.enable";
       services.gpg-agent.pinentry.package = lib.mkDefault pinentry;
+      # gpg-agent reads its pinentry at start or reload only: a switch that changes it reloads the running agent
+      systemd.user.services.gpg-agent.Unit.X-Reload-Triggers = lib.mkIf config.services.gpg-agent.enable [ "${pinentry}" ];
     })
 
     (lib.mkIf (cfg.enable && cfg.notifications.activation.enable) {
