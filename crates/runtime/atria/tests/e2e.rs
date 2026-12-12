@@ -1229,6 +1229,103 @@ fn a_window_on_a_powered_off_output_is_hidden_until_the_output_is_on_again() {
     expect(strip.id("state")).to_have_text("shown");
 }
 
+/// Enables the outputs the session had when it was made, which a test disabled.
+struct OutputsEnabled<'a>(&'a Session, Vec<String>);
+
+impl Drop for OutputsEnabled<'_> {
+    fn drop(&mut self) {
+        for name in &self.1 {
+            drop(self.0.try_swaymsg(&["output", name, "enable"]));
+        }
+    }
+}
+
+/// Starts the no-output shell and disables the session's only output.
+fn without_output(session: &Session) -> (Shell, Vec<String>) {
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/no-output"));
+    let outputs = session.outputs();
+    for name in &outputs {
+        session.swaymsg(&["output", name, "disable"]);
+    }
+    eventually("the outputs to be gone", || !session.has_outputs());
+    (shell, outputs)
+}
+
+fn enable_outputs(session: &Session, outputs: &[String]) {
+    for name in outputs {
+        session.swaymsg(&["output", name, "enable"]);
+    }
+    eventually("the outputs to be back", || session.has_outputs());
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_shown_while_no_output_exists_shows_when_one_comes() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let (shell, outputs) = without_output(&session);
+    let _enabled = OutputsEnabled(&session, outputs.clone());
+    let window = shell.window("test-no-output-followed");
+    shell.call("want", &["true"]);
+    expect(&window).to_be_hidden();
+    enable_outputs(&session, &outputs);
+    expect(&window).to_be_shown();
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_asked_for_while_no_output_exists_shows_when_one_comes() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let (shell, outputs) = without_output(&session);
+    let _enabled = OutputsEnabled(&session, outputs.clone());
+    let window = shell.window("test-no-output-asked");
+    shell.show("test-no-output-asked");
+    expect(&window).to_be_hidden();
+    enable_outputs(&session, &outputs);
+    expect(&window).to_be_shown();
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_shown_window_whose_only_output_goes_and_comes_back_is_shown_again() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let shell = Shell::start(SHELL, repo("crates/runtime/atria/tests/e2e/no-output"));
+    let window = shell.window("test-no-output-asked");
+    shell.opens(&window, || shell.show("test-no-output-asked"));
+    let outputs = session.outputs();
+    let _enabled = OutputsEnabled(&session, outputs.clone());
+    for name in &outputs {
+        session.swaymsg(&["output", name, "disable"]);
+    }
+    eventually("the outputs to be gone", || !session.has_outputs());
+    expect(&window).to_be_hidden();
+    enable_outputs(&session, &outputs);
+    expect(&window).to_be_shown();
+}
+
+#[test]
+#[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
+fn a_window_that_stops_being_wanted_while_no_output_exists_stays_hidden() {
+    let session = Session::require();
+    let _kept = session.keep_outputs();
+    let (shell, outputs) = without_output(&session);
+    let _enabled = OutputsEnabled(&session, outputs.clone());
+    let window = shell.window("test-no-output-followed");
+    let asked = shell.window("test-no-output-asked");
+    shell.call("want", &["true"]);
+    shell.show("test-no-output-asked");
+    // long enough for the compositor to have closed them
+    wait(Duration::from_millis(300));
+    shell.call("want", &["false"]);
+    shell.hide("test-no-output-asked");
+    enable_outputs(&session, &outputs);
+    wait(Duration::from_millis(500));
+    expect(&window).to_be_hidden();
+    expect(&asked).to_be_hidden();
+}
+
 #[test]
 #[ignore = "end-to-end: runs in a headless session (docs/testing.md)"]
 fn a_sway_binding_reaches_a_config_that_imports_no_compositor_global() {
