@@ -13,7 +13,7 @@ Tests serve two goals: correctness, and keeping the performance budgets ([perfor
 
 **A fix's test and untrusted input.** A fix comes with a test that fails without it: revert the fix locally, run the test, restore. A test of hostile input runs where it enters, at the size that hurts (a megabyte title, ten thousand menu entries), and fails without its guard. Anything that could hang runs on a thread that reports within a timeout; the icon loader is tested with FIFOs and symlinks to `/dev/zero`. Two clients on the private bus (one the sender, one listening with a match rule) test that notification signals reach the sender only.
 
-**Debug info.** The dev profile keeps line tables only; for a debugger, `CARGO_PROFILE_DEV_DEBUG=true cargo test -p <crate>` in a target directory of its own.
+**Debug info.** The dev profile keeps line tables for atria's crates and none for dependencies; for a debugger, `CARGO_PROFILE_DEV_DEBUG=true cargo test -p <crate>` in a target directory of its own.
 
 ## Generated files
 
