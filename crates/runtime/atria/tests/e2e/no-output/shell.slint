@@ -1,0 +1,32 @@
+// A window that starts hidden and one that shows while a flag holds, for the no-output tests in
+// tests/e2e.rs: the IPC handler `want` sets the flag.
+
+import { LayerWindow, Logic } from "@atria/lib.slint";
+
+export global State {
+    in-out property <bool> on;
+}
+
+export component Control inherits Logic {
+    callback want(bool);
+    want(on) => { State.on = on; }
+}
+
+export component Followed inherits LayerWindow {
+    namespace: "test-no-output-followed";
+    starts-hidden: true;
+    shown-while: State.on;
+    anchors: { top: true, right: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}
+
+export component Asked inherits LayerWindow {
+    namespace: "test-no-output-asked";
+    starts-hidden: true;
+    anchors: { top: true, left: true };
+    width: 100px;
+    height: 20px;
+    background: white;
+}

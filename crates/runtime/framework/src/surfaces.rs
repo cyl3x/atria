@@ -414,6 +414,9 @@ struct Instance {
     hide_after: Countdown,
     /// A hide waits for the window's own drag to end ([`Self::holds_hide`]).
     hide_deferred: bool,
+    /// The compositor closed the window while no output existed, and it is still asked to be on
+    /// screen: the next output presents it. A hide ends the wait.
+    awaits_output: bool,
 }
 
 impl Instance {
@@ -423,6 +426,7 @@ impl Instance {
             unmap: None,
             hide_after: Countdown::new(hide_after),
             hide_deferred: false,
+            awaits_output: false,
         }
     }
 
@@ -1050,7 +1054,8 @@ impl Surfaces {
     /// Brings windows in line with the outputs: new outputs get per-output windows, windows of
     /// removed outputs go, and a single window the compositor closed (as it does to the surfaces
     /// on an output that goes) is shown again, unless it starts hidden or is a normal window its
-    /// user closed: then it counts as hidden.
+    /// user closed: then it counts as hidden. A single window closed while no output exists is shown
+    /// when one comes, if nothing hid it meanwhile.
     pub fn outputs_changed(&mut self) {
         let outputs = self.platform.outputs();
         let appeared: Vec<String> = {
@@ -1131,7 +1136,8 @@ impl Surfaces {
 
     /// What a single window does when the outputs changed under it: one the compositor closed is
     /// shown again unless it starts hidden or is a normal window its user closed, and one whose
-    /// output is gone waits for it, hidden.
+    /// output is gone waits for it, hidden. One closed while no output exists, and still asked to
+    /// be on screen, waits for any output, and a hide ends the wait.
     fn single_window_after_outputs_changed(
         &self,
         entry: &mut Entry,
@@ -1166,6 +1172,18 @@ impl Surfaces {
         } else if came {
             debug!(window = name, "its output came");
             self.present_window(&**window, &entry.placement, None);
+        } else if instance.awaits_output && !outputs.is_empty() {
+            debug!(
+                window = name,
+                "an output came for a window that waited for one"
+            );
+            instance.awaits_output = false;
+            self.present_window(&**window, &entry.placement, None);
+        } else if instance.visible && outputs.is_empty() {
+            // the compositor closed it for want of an output: still wanted, it waits for one
+            instance.awaits_output = true;
+            window.set_shown(false);
+            window.unmapped();
         } else if entry.placement.starts_hidden || entry.placement.is_normal() {
             // a window that starts hidden, or one its user closed
             instance.visible = false;
@@ -1631,6 +1649,7 @@ impl Surfaces {
             step
         };
         instance.visible = visible;
+        instance.awaits_output &= visible;
         if step != Step::Nothing {
             info!(
                 target: "atria_test",

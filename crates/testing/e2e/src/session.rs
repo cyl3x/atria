@@ -375,6 +375,11 @@ impl Session {
             .collect()
     }
 
+    /// Whether the compositor has an output enabled; [`outputs`](Self::outputs) panics with none.
+    pub fn has_outputs(&self) -> bool {
+        place::outputs().is_ok()
+    }
+
     /// A property of an object on the session's own session bus, as `dbus-send` prints it: the
     /// value without its type, and a string without its quotes.
     pub fn session_property(
