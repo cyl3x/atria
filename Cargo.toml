@@ -244,9 +244,11 @@ debug = true
 [profile.dev]
 debug = "line-tables-only"
 
-# the renderer and Wayland stack are slow unoptimized; our own crates stay quick to rebuild
+# the renderer and Wayland stack are slow unoptimized, and their debug info is most of the target; our own
+# crates stay quick to rebuild
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # the interpreter keeps the compiler's whole object tree alive for tooling atria doesn't use
 [patch.crates-io]
