@@ -342,6 +342,8 @@ in
         warnings = lib.optional (!config.programs.gnupg.agent.enable)
           "programs.atria.pinentry.enable does nothing without programs.gnupg.agent.enable";
         programs.gnupg.agent.pinentryPackage = lib.mkDefault pinentry;
+        # gpg-agent reads its pinentry at start or reload only: a switch that changes it reloads the running agent
+        systemd.user.services.gpg-agent.reloadTriggers = lib.mkIf config.programs.gnupg.agent.enable [ pinentry ];
       })
 
       (lib.mkIf greeter.enable {

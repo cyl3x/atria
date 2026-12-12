@@ -204,6 +204,19 @@ let
   }).config;
   nixosPinentry = nixosWith { pinentry.enable = true; pinentry.fallback = pkgs.pinentry-curses; };
   homePinentry = home { pinentry.enable = true; pinentry.fallback = pkgs.pinentry-curses; };
+  # gpg-agent on, so its unit is the module's to extend
+  nixosPinentryAgent = (nixpkgs.lib.nixosSystem {
+    modules = [
+      self.nixosModules.default
+      {
+        nixpkgs.hostPlatform = system;
+        system.stateVersion = lib.trivial.release;
+        programs.gnupg.agent.enable = true;
+        programs.atria = { enable = true; pinentry.enable = true; };
+      }
+    ];
+  }).config;
+  homePinentryAgent = (homePinentry.extendModules { modules = [{ services.gpg-agent.enable = true; }]; }).config;
   # the parts asked for, but not the module itself
   homeOff = home { enable = false; pinentry.enable = true; notifications.activation.enable = true; };
   swayLine = "output * scale 2";
@@ -322,6 +335,10 @@ let
     "the pinentry options make gpg-agent run pinentry-atria" =
       lib.getExe nixosPinentry.programs.gnupg.agent.pinentryPackage == "${nixosPinentry.programs.gnupg.agent.pinentryPackage}/bin/pinentry-atria"
       && lib.getExe homePinentry.config.services.gpg-agent.pinentry.package == "${homePinentry.config.services.gpg-agent.pinentry.package}/bin/pinentry-atria";
+    "a pinentry change reloads the running gpg-agent" =
+      nixosPinentryAgent.systemd.user.services.gpg-agent.reloadTriggers == [ nixosPinentryAgent.programs.gnupg.agent.pinentryPackage ]
+      && lib.hasInfix "X-Reload-Triggers=" nixosPinentryAgent.systemd.user.units."gpg-agent.service".text
+      && homePinentryAgent.systemd.user.services.gpg-agent.Unit.X-Reload-Triggers == [ "${homePinentryAgent.services.gpg-agent.pinentry.package}" ];
     "the chooser option sets xdpw's chooser_cmd to the shell's handler" = nixosChooser.xdg.portal.wlr.settings.screencast == { chooser_type = "simple"; chooser_cmd = "${lib.getExe atria} msg call screencast-chooser"; };
     "without the chooser option xdpw's settings stay empty" = nixos.xdg.portal.wlr.settings == { };
     "the greeter is greetd's default session" = nixosFull.services.greetd.enable && nixosFull.services.greetd.settings.default_session.command == lib.getExe greeterScripts.session;
