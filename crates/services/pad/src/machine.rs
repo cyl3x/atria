@@ -6,13 +6,13 @@
 //! # Notes
 //!
 //! - **Buttons by position,** named after a PlayStation controller (cross is Xbox's A). `xpad`
-//!   reports X (left) as `BTN_NORTH` and Y (top) as `BTN_WEST`, which are swapped back. The layout
-//!   for labels is Xbox for `xpad` and Microsoft's controllers and PlayStation for the rest; the
-//!   state's is that of the controller connected or pressed last. Named buttons (D-pad, face
-//!   buttons, L1, R1, L2, R2) go down and up once each as `Event::Button`; one that two sources
-//!   hold (the D-pad and the left stick) goes up with the last. The left stick pushed past 0.6 is
-//!   the D-pad until it's back under 0.35; analog triggers count as L2 and R2 (0.5 and 0.35), only
-//!   on controllers without trigger buttons (a DualSense has both).
+//!   and `hid-steam` report X (left) as `BTN_NORTH` and Y (top) as `BTN_WEST`, which are swapped
+//!   back. The layout for labels is Xbox for `xpad` and Microsoft's controllers and PlayStation for
+//!   the rest; the state's is that of the controller connected or pressed last. Named buttons
+//!   (D-pad, face buttons, L1, R1, L2, R2) go down and up once each as `Event::Button`; one that
+//!   two sources hold (the D-pad and the left stick) goes up with the last. The left stick pushed
+//!   past 0.6 is the D-pad until it's back under 0.35; analog triggers count as L2 and R2 (0.5 and
+//!   0.35), only on controllers without trigger buttons (a DualSense has both).
 //! - **Shell keys** (`Event::Key`): the D-pad, repeating after 350 ms and then every 80 ms, cross,
 //!   circle, L1, and R1.
 //! - **The wheel:** the PS button held 0.4 s opens it (`PadState::wheel`), and nothing asks for
@@ -104,8 +104,9 @@ struct Pad {
     id: ControllerId,
     name: String,
     layout: Layout,
-    /// xpad reports X (left) as `BTN_NORTH` and Y (top) as `BTN_WEST`, unlike every other driver.
-    xpad: bool,
+    /// xpad and hid-steam report X (left) as `BTN_NORTH` and Y (top) as `BTN_WEST`: by Xbox label,
+    /// not by position.
+    by_label: bool,
     /// Since when the PS button is held, until the wheel opens.
     mode_since: Option<Instant>,
     /// When each held D-pad direction repeats next, while the shell takes the keys.
@@ -628,7 +629,7 @@ impl Pad {
             id,
             name: description.name.clone(),
             layout: description.layout(),
-            xpad: description.driver == "xpad",
+            by_label: matches!(description.driver.as_str(), "xpad" | "hid-steam"),
             mode_since: None,
             repeats: Directions::default(),
             hat_x: 0,
@@ -653,9 +654,9 @@ impl Pad {
         Some(match code {
             BTN_SOUTH => Button::Cross,
             BTN_EAST => Button::Circle,
-            BTN_NORTH if self.xpad => Button::Square,
+            BTN_NORTH if self.by_label => Button::Square,
             BTN_NORTH => Button::Triangle,
-            BTN_WEST if self.xpad => Button::Triangle,
+            BTN_WEST if self.by_label => Button::Triangle,
             BTN_WEST => Button::Square,
             BTN_TL => Button::L1,
             BTN_TR => Button::R1,
@@ -1245,6 +1246,21 @@ mod tests {
         assert_eq!(
             bench.events(),
             [xbox(Button::Square), xbox(Button::Triangle)]
+        );
+    }
+
+    #[test]
+    fn hid_steam_swaps_face_buttons_as_xpad_does() {
+        let steam = Description {
+            driver: "hid-steam".into(),
+            vendor: 0x28de,
+            ..dualsense()
+        };
+        let mut bench = Bench::new(&steam);
+        bench.send(0, &[key(BTN_NORTH, 1), key(BTN_WEST, 1)]);
+        assert_eq!(
+            bench.events(),
+            [button(Button::Square, true), button(Button::Triangle, true)]
         );
     }
 
