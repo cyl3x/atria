@@ -7,8 +7,8 @@
 //!
 //! - **Buttons by position,** named after a PlayStation controller (cross is Xbox's A). `xpad`
 //!   and `hid-steam` report X (left) as `BTN_NORTH` and Y (top) as `BTN_WEST`, which are swapped
-//!   back. The layout for labels is Xbox for `xpad` and Microsoft's controllers and PlayStation for
-//!   the rest; the state's is that of the controller connected or pressed last. Named buttons
+//!   back. The layout for labels is Xbox for `xpad` and Microsoft's and Valve's controllers and
+//!   PlayStation for the rest; the state's is that of the controller connected or pressed last. Named buttons
 //!   (D-pad, face buttons, L1, R1, L2, R2) go down and up once each as `Event::Button`; one that
 //!   two sources hold (the D-pad and the left stick) goes up with the last. The left stick pushed
 //!   past 0.6 is the D-pad until it's back under 0.35; analog triggers count as L2 and R2 (0.5 and
