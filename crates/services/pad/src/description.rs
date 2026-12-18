@@ -10,6 +10,8 @@ use crate::codes::{ABS_X, ABS_Y, BTN_MODE, BTN_SOUTH};
 
 /// The vendor id of Microsoft's controllers.
 const MICROSOFT: u16 = 0x045e;
+/// The vendor id of Valve's controllers, whose buttons read A, B, X and Y where Xbox's do.
+const VALVE: u16 = 0x28de;
 
 /// Where uinput's devices are in sysfs, whoever made them and whatever they're called.
 const UINPUT: &str = "/sys/devices/virtual/input";
@@ -83,10 +85,10 @@ impl Description {
         }
     }
 
-    /// Xbox labels for `xpad` and for any Microsoft controller (an Xbox pad over Bluetooth comes
-    /// through another driver); the rest are named by position.
+    /// Xbox labels for `xpad` and for any Microsoft or Valve controller (an Xbox pad over Bluetooth
+    /// comes through another driver); the rest are named by position.
     pub(crate) fn layout(&self) -> Layout {
-        if self.driver == "xpad" || self.vendor == MICROSOFT {
+        if self.driver == "xpad" || matches!(self.vendor, MICROSOFT | VALVE) {
             Layout::Xbox
         } else {
             Layout::PlayStation
@@ -287,5 +289,15 @@ pub(crate) mod tests {
             ..dualsense()
         };
         assert_eq!(unknown.layout(), Layout::PlayStation);
+    }
+
+    #[test]
+    fn valves_controllers_have_xbox_labels() {
+        let steam = Description {
+            driver: "hid-steam".into(),
+            vendor: 0x28de,
+            ..dualsense()
+        };
+        assert_eq!(steam.layout(), Layout::Xbox);
     }
 }
